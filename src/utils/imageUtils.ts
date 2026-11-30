@@ -122,8 +122,30 @@ export const compressImageToWebP = (
  */
 export const normalizeImageUrl = (url?: string | null): string => {
   if (!url || typeof url !== 'string') return '';
-  let trimmed = url.trim();
+  const trimmed = url.trim();
   if (!trimmed) return '';
+  if (trimmed.startsWith('data:image/') || trimmed.startsWith('blob:')) return trimmed;
+
+  // Rewrite restricted Cloudflare R2 (.r2.dev / .r2.cloudflarestorage.com) URLs to our authenticated /api/storage/* endpoint
+  if (trimmed.includes('.r2.dev/')) {
+    const key = trimmed.split('.r2.dev/')[1]?.replace(/^\/+/, '');
+    if (key) return `/api/storage/${key}`;
+  }
+  if (trimmed.includes('.r2.cloudflarestorage.com/')) {
+    const afterHost = trimmed.split('.r2.cloudflarestorage.com/')[1] || '';
+    const segs = afterHost.split('/').filter(Boolean);
+    const key = segs.length > 1 ? segs.slice(1).join('/') : segs[0];
+    if (key) return `/api/storage/${key}`;
+  }
+  // Rewrite direct Supabase Storage public URLs to /api/storage/*
+  if (trimmed.includes('.supabase.co/storage/v1/object/public/')) {
+    const parts = trimmed.split('/storage/v1/object/public/')[1];
+    if (parts) {
+      const segs = parts.split('/').filter(Boolean);
+      const key = segs.length > 1 ? segs.slice(1).join('/') : segs[0];
+      if (key) return `/api/storage/${key}`;
+    }
+  }
   if (trimmed.includes('/api/storage/')) {
     return trimmed.replace(/^https?:\/\/[^\/]+\/api\/storage\//, '/api/storage/');
   }

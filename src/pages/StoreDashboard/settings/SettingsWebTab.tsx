@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
 import { ShopThemeStudio } from "../../../components/dashboard/ShopThemeStudio";
 import { HorecaThemeStudio } from "../../../components/dashboard/HorecaThemeStudio";
 import { BookstoreThemeStudio } from "../../../components/dashboard/BookstoreThemeStudio";
 import { resolveDomainId } from "../../../utils/sectorCapability";
+import { normalizeImageUrl } from "../../../utils/imageUtils";
 import {
   Palette,
   Tag,
@@ -85,6 +86,14 @@ export const SettingsWebTab = ({
   savingBranding,
 }: SettingsWebTabProps) => {
   const txt = (tr: string, en: string, el: string) => (lang === "tr" ? tr : lang === "el" ? el : en);
+  const [logoLoadError, setLogoLoadError] = useState(false);
+  const normalizedLogoUrl = normalizeImageUrl(branding?.logo_url);
+  const normalizedFaviconUrl = normalizeImageUrl(branding?.favicon_url);
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [branding?.logo_url]);
+
   const domainId = resolveDomainId(branding);
   const isCafeRestaurant = domainId === 'HORECA' || domainId === 'HOTEL';
   const isBookstore = domainId === 'BOOKSTORE';
@@ -194,15 +203,20 @@ export const SettingsWebTab = ({
 
               {/* Logo Görsel Önizleme Alanı */}
               <div className="flex items-center justify-center p-4 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 min-h-[110px] relative overflow-hidden group">
-                {branding?.logo_url ? (
+                {normalizedLogoUrl && !logoLoadError ? (
                   <img
-                    src={branding?.logo_url}
+                    src={normalizedLogoUrl}
                     alt="Logo Preview"
                     className="max-h-24 max-w-full object-contain drop-shadow-xs transition-transform group-hover:scale-105 duration-200"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=400";
-                    }}
+                    onError={() => setLogoLoadError(true)}
                   />
+                ) : normalizedLogoUrl && logoLoadError ? (
+                  <div className="text-center space-y-1">
+                    <ImageIcon className="w-7 h-7 text-amber-400 mx-auto" />
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 font-bold">
+                      {txt('Logo görseli yüklenemedi — lütfen yeniden yükleyin', 'Logo image could not be loaded — please re-upload', 'Αδυναμία φόρτωσης λογοτύπου')}
+                    </p>
+                  </div>
                 ) : (
                   <div className="text-center space-y-1">
                     <ImageIcon className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
@@ -298,9 +312,9 @@ export const SettingsWebTab = ({
                 </span>
                 <div className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 max-w-xs shadow-2xs">
                   <div className="w-4 h-4 rounded-sm flex items-center justify-center shrink-0 overflow-hidden bg-slate-50 dark:bg-slate-800">
-                    {branding?.favicon_url ? (
+                    {normalizedFaviconUrl ? (
                       <img
-                        src={branding?.favicon_url}
+                        src={normalizedFaviconUrl}
                         alt="Favicon"
                         className="w-4 h-4 object-contain"
                         onError={(e) => {

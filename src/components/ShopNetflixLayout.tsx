@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
+import { normalizeImageUrl } from "../utils/imageUtils";
 import { 
   Search, 
   ShoppingBag, 
@@ -62,22 +63,7 @@ export const getProductImageUrl = (p: Product): string => {
 
   if (!url) return "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80";
 
-  // Normalize absolute domain URLs containing /api/storage/ to relative path so it loads from active domain
-  if (url.includes("/api/storage/")) {
-    url = url.replace(/^https?:\/\/[^\/]+\/api\/storage\//, '/api/storage/');
-  }
-
-  // Pre-emptively proxy domains known to enforce strict Hotlink / NotSameOrigin 403 blocks
-  if (
-    url &&
-    !url.includes("/api/proxy-image") &&
-    (url.includes("shopdelta.eu") ||
-      url.includes("extrememobiles.com.cy") ||
-      url.includes("wp-content/uploads/woocommerce"))
-  ) {
-    return `/api/proxy-image?url=${encodeURIComponent(url)}`;
-  }
-  return url;
+  return normalizeImageUrl(url) || url;
 };
 
 export const getProductStockCount = (p: Product): number => {
@@ -219,7 +205,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   }, [searchQuery, selectedCategory, selectedSubCategory, selectedBrand, selectedBadge, sortBy, activeTab]);
 
   const storeName = store?.branding?.store_name || store?.name || (isTr ? "Seçkin Mağaza" : "Elite Store");
-  const storeLogo = store?.branding?.logo_url || store?.logo_url;
+  const storeLogo = normalizeImageUrl(store?.branding?.logo_url || store?.logo_url);
 
   // Pre-process products to dynamically ensure that we never show 0 products in any of the Netflix rows!
   const processedProducts = useMemo(() => {

@@ -52,6 +52,7 @@ import {
   CompletedReservationVoucher
 } from "./horeca/cafe/cafeTypes";
 import { CafeRoomDetailModal } from "./horeca/cafe/CafeRoomDetailModal";
+import { normalizeImageUrl } from "../utils/imageUtils";
 import { CafeRoomBookingModal } from "./horeca/cafe/CafeRoomBookingModal";
 import { CafeBookingVoucherModal } from "./horeca/cafe/CafeBookingVoucherModal";
 import { CafeInstagramFeed } from "./horeca/cafe/CafeInstagramFeed";
@@ -211,7 +212,7 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
     if (imgs.length === 0) {
       imgs = ["https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1000&q=80"];
     }
-    return imgs.filter(Boolean);
+    return imgs.filter(Boolean).map((u) => normalizeImageUrl(u) || u);
   };
 
   // Listen to window events to automatically sync room additions/edits made by the operator

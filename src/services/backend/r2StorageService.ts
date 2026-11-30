@@ -211,6 +211,8 @@ export async function uploadBufferToR2(
   }
 }
 
+let r2PublicUrlBlockedUntil = 0;
+
 export async function getBufferFromR2(
   filenameOrVariants: string | string[]
 ): Promise<{ buffer: Buffer; mimetype: string; filename: string } | null> {
@@ -223,8 +225,8 @@ export async function getBufferFromR2(
 
   for (const key of candidates) {
     try {
-      // Fast path via public CDN URL if configured
-      if (cfg.publicUrl) {
+      // Fast path via public CDN URL only if configured and not auth-blocked (401/403)
+      if (cfg.publicUrl && Date.now() >= r2PublicUrlBlockedUntil) {
         const pubResp = await fetch(`${cfg.publicUrl}/${encodeS3Path(key)}`, {
           method: "GET",
           signal: AbortSignal.timeout(12000),
@@ -237,7 +239,12 @@ export async function getBufferFromR2(
             mimetype: pubResp.headers.get("content-type") || "application/octet-stream",
           };
         }
-        if (pubResp.status === 404) continue;
+        if (pubResp.status === 401 || pubResp.status === 403) {
+          r2PublicUrlBlockedUntil = Date.now() + 6 * 60 * 60 * 1000;
+          console.warn(`[Storage R2] Public URL returned HTTP ${pubResp.status} — switching to authenticated SigV4 R2 reads for 6h.`);
+        } else if (pubResp.status === 404) {
+          continue;
+        }
       }
 
       // Authenticated SigV4 GET directly from R2 S3 API

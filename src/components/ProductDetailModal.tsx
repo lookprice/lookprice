@@ -505,7 +505,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const getAnnotatedImageUrl = (originalUrl: string) => {
     if (!product || !originalUrl) return originalUrl;
     let url = originalUrl;
-    if (url.includes("/api/storage/")) {
+    if (url.includes('.r2.dev/')) {
+      const key = url.split('.r2.dev/')[1]?.replace(/^\/+/, '');
+      if (key) url = `/api/storage/${key}`;
+    } else if (url.includes("/api/storage/")) {
       url = url.replace(/^https?:\/\/[^\/]+\/api\/storage\//, '/api/storage/');
     }
 

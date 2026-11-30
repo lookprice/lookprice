@@ -400,7 +400,7 @@ router.get("/", async (req: any, res) => {
       }
     }
 
-    const { normalizeStorageUrl } = await import("../utils/imageStorage");
+    const { normalizeStorageUrl, normalizeHotelRoomsMedia } = await import("../utils/imageStorage");
     if (store.logo_url || store.branding?.logo_url) {
       const normalizedLogo = normalizeStorageUrl(store.logo_url || store.branding?.logo_url, store.id, store.name);
       store.logo_url = normalizedLogo;
@@ -410,6 +410,19 @@ router.get("/", async (req: any, res) => {
       const normalizedFavicon = normalizeStorageUrl(store.favicon_url || store.branding?.favicon_url, store.id, store.name);
       store.favicon_url = normalizedFavicon;
       store.branding.favicon_url = normalizedFavicon;
+    }
+    if (store.hero_image_url || store.branding?.hero_image_url) {
+      const normalizedHero = normalizeStorageUrl(store.hero_image_url || store.branding?.hero_image_url, store.id);
+      store.hero_image_url = normalizedHero;
+      store.branding.hero_image_url = normalizedHero;
+    }
+    if (store.background_image_url || store.branding?.background_image_url) {
+      const normalizedBg = normalizeStorageUrl(store.background_image_url || store.branding?.background_image_url, store.id);
+      store.background_image_url = normalizedBg;
+      store.branding.background_image_url = normalizedBg;
+    }
+    if (Array.isArray(store.branding?.hotel_rooms)) {
+      store.branding.hotel_rooms = normalizeHotelRoomsMedia(store.branding.hotel_rooms, store.id);
     }
 
     res.json(store);

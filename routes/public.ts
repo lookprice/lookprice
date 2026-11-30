@@ -1352,8 +1352,8 @@ router.get("/store/:slug", async (req, res) => {
       store.branches = branchesRes.rows;
     }
     store.blog_posts = blogRes.rows;
-    // Normalize logo & favicon URLs so restricted Supabase Storage URLs always route through /api/storage/*
-    const { normalizeStorageUrl } = await import("./utils/imageStorage");
+    // Normalize logo, favicon, and hotel_rooms URLs so restricted Supabase/.r2.dev URLs always route through /api/storage/*
+    const { normalizeStorageUrl, normalizeHotelRoomsMedia } = await import("./utils/imageStorage");
     store.consultants = consultantsRes2.rows.map((c: any) => ({
       ...c,
       image_url: c.image_url ? normalizeStorageUrl(c.image_url, store.id, c.name || "Danışman") : c.image_url
@@ -1372,6 +1372,12 @@ router.get("/store/:slug", async (req, res) => {
       if (store.branding && typeof store.branding === 'object') {
         store.branding.favicon_url = normFav;
       }
+    }
+    if (store.branding && Array.isArray(store.branding.hotel_rooms)) {
+      store.branding.hotel_rooms = normalizeHotelRoomsMedia(store.branding.hotel_rooms, store.id);
+    }
+    if (Array.isArray(store.hotel_rooms)) {
+      store.hotel_rooms = normalizeHotelRoomsMedia(store.hotel_rooms, store.id);
     }
 
     publicApiCache.set(cacheKey, store, 300);
@@ -4574,7 +4580,11 @@ router.get("/hotel-rooms", async (req: any, res) => {
       }
     }
 
-    const rooms = Array.isArray(branding.hotel_rooms) ? branding.hotel_rooms : [];
+    const { normalizeHotelRoomsMedia } = await import("./utils/imageStorage");
+    const rooms = normalizeHotelRoomsMedia(
+      Array.isArray(branding.hotel_rooms) ? branding.hotel_rooms : [],
+      storeId
+    );
     return res.json({ success: true, rooms });
   } catch (err: any) {
     console.error("Error in public GET /hotel-rooms:", err);

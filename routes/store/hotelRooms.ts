@@ -1,7 +1,7 @@
 import express from "express";
 import { pool } from "../../models/db";
 import { getAuthorizedStoreId } from "./utils";
-import { cleanDeepBase64 } from "../utils/imageStorage";
+import { cleanDeepBase64, normalizeHotelRoomsMedia } from "../utils/imageStorage";
 import { publicApiCache } from "../public";
 
 const router = express.Router();
@@ -33,7 +33,10 @@ router.get("/", async (req: any, res) => {
       }
     }
 
-    const rooms = Array.isArray(branding.hotel_rooms) ? branding.hotel_rooms : [];
+    const rooms = normalizeHotelRoomsMedia(
+      Array.isArray(branding.hotel_rooms) ? branding.hotel_rooms : [],
+      targetStoreId
+    );
     return res.json({ success: true, rooms });
   } catch (err: any) {
     console.error("Error in GET /api/store/hotel-rooms:", err);
@@ -73,8 +76,11 @@ router.post("/", async (req: any, res) => {
       }
     }
 
-    // Clean base64 in room objects
-    const cleanedRooms = await cleanDeepBase64(rooms, `store_${targetStoreId}_rooms`);
+    // Clean base64 in room objects and normalize any legacy .r2.dev / supabase URLs
+    const cleanedRooms = normalizeHotelRoomsMedia(
+      await cleanDeepBase64(rooms, `store_${targetStoreId}_rooms`),
+      targetStoreId
+    );
 
     branding.hotel_rooms = cleanedRooms;
 

@@ -19,6 +19,7 @@ import { useLanguage } from "../../contexts/LanguageContext";
 import { api } from "../../services/api";
 import { toast } from "sonner";
 import { FooterLink } from "../../types/websiteGenerator";
+import { normalizeImageUrl } from "../../utils/imageUtils";
 
 export const RealEstateWebsiteGenerator = ({
   storeId,
@@ -203,7 +204,7 @@ export const RealEstateWebsiteGenerator = ({
                 />
                 {logoUrl && (
                   <div className="w-12 h-12 rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center p-1 shrink-0">
-                    <img src={logoUrl} alt="Logo" className="max-h-full max-w-full object-contain" onError={(e) => { (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=400"; }} />
+                    <img src={normalizeImageUrl(logoUrl)} alt="Logo" className="max-h-full max-w-full object-contain" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
                   </div>
                 )}
               </div>

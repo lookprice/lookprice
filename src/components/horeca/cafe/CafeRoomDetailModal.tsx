@@ -9,6 +9,7 @@ import {
   Building2
 } from "lucide-react";
 import { HotelRoom } from "../hotel/hotelTypes";
+import { normalizeImageUrl } from "../../../utils/imageUtils";
 
 interface CafeRoomDetailModalProps {
   room: HotelRoom | null;
@@ -53,7 +54,7 @@ export const CafeRoomDetailModal: React.FC<CafeRoomDetailModalProps> = ({
     if (imgs.length === 0) {
       imgs = ["https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1000&q=80"];
     }
-    return imgs.filter(Boolean);
+    return imgs.filter(Boolean).map((u) => normalizeImageUrl(u) || u);
   })();
   const currentPhotoIndex = activeDetailImageIndex % galleryPhotos.length;
 

@@ -1,7 +1,7 @@
 import express from "express";
 import { pool } from "../../models/db";
 import { getAuthorizedStoreId } from "./utils";
-import { cleanDeepBase64, replaceAllBase64InString } from "../utils/imageStorage";
+import { cleanDeepBase64, replaceAllBase64InString, normalizeStorageUrl, normalizeHotelRoomsMedia } from "../utils/imageStorage";
 import { publicApiCache } from "../public";
 
 const router = express.Router();
@@ -155,9 +155,9 @@ router.post("/", async (req: any, res) => {
 
     // Ensure hotel_rooms are NEVER unintentionally wiped out by general branding updates
     if (cleanedBody.hotel_rooms && Array.isArray(cleanedBody.hotel_rooms) && cleanedBody.hotel_rooms.length > 0) {
-      updatedBranding.hotel_rooms = cleanedBody.hotel_rooms;
+      updatedBranding.hotel_rooms = normalizeHotelRoomsMedia(cleanedBody.hotel_rooms, targetStoreId);
     } else if (existingBranding.hotel_rooms && Array.isArray(existingBranding.hotel_rooms) && existingBranding.hotel_rooms.length > 0) {
-      updatedBranding.hotel_rooms = existingBranding.hotel_rooms;
+      updatedBranding.hotel_rooms = normalizeHotelRoomsMedia(existingBranding.hotel_rooms, targetStoreId);
     }
 
     // Ensure payment_settings are merged and kept consistent across branding and payment_settings column
@@ -209,10 +209,10 @@ router.post("/", async (req: any, res) => {
     const store_name = cleanedBody.store_name || cleanedBody.name || existingStore.name;
     const name = store_name;
     const contact_person = cleanedBody.contact_person !== undefined ? cleanedBody.contact_person : existingStore.contact_person;
-    const logo_url = await replaceAllBase64InString(cleanedBody.logo_url !== undefined ? cleanedBody.logo_url : existingStore.logo_url, `store_${targetStoreId}_logo`);
-    const favicon_url = await replaceAllBase64InString(cleanedBody.favicon_url !== undefined ? cleanedBody.favicon_url : existingStore.favicon_url, `store_${targetStoreId}_favicon`);
+    const logo_url = normalizeStorageUrl(await replaceAllBase64InString(cleanedBody.logo_url !== undefined ? cleanedBody.logo_url : existingStore.logo_url, `store_${targetStoreId}_logo`), targetStoreId, name);
+    const favicon_url = normalizeStorageUrl(await replaceAllBase64InString(cleanedBody.favicon_url !== undefined ? cleanedBody.favicon_url : existingStore.favicon_url, `store_${targetStoreId}_favicon`), targetStoreId, name);
     const primary_color = cleanedBody.primary_color !== undefined ? cleanedBody.primary_color : existingStore.primary_color;
-    const background_image_url = await replaceAllBase64InString(cleanedBody.background_image_url !== undefined ? cleanedBody.background_image_url : existingStore.background_image_url, `store_${targetStoreId}_bg`);
+    const background_image_url = normalizeStorageUrl(await replaceAllBase64InString(cleanedBody.background_image_url !== undefined ? cleanedBody.background_image_url : existingStore.background_image_url, `store_${targetStoreId}_bg`), targetStoreId);
     const about_text = cleanedBody.about_text !== undefined ? cleanedBody.about_text : existingStore.about_text;
     const description = cleanedBody.description !== undefined ? cleanedBody.description : existingStore.description;
     const phone = cleanedBody.phone !== undefined ? cleanedBody.phone : existingStore.phone;
@@ -263,7 +263,7 @@ router.post("/", async (req: any, res) => {
 
     const hero_title = (!isBranchStore && cleanedBody.hero_title !== undefined) ? cleanedBody.hero_title : existingStore.hero_title;
     const hero_subtitle = (!isBranchStore && cleanedBody.hero_subtitle !== undefined) ? cleanedBody.hero_subtitle : existingStore.hero_subtitle;
-    const hero_image_url = await replaceAllBase64InString((!isBranchStore && cleanedBody.hero_image_url !== undefined) ? cleanedBody.hero_image_url : existingStore.hero_image_url, `store_${targetStoreId}_hero`);
+    const hero_image_url = normalizeStorageUrl(await replaceAllBase64InString((!isBranchStore && cleanedBody.hero_image_url !== undefined) ? cleanedBody.hero_image_url : existingStore.hero_image_url, `store_${targetStoreId}_hero`), targetStoreId);
     const instagram_url = cleanedBody.instagram_url !== undefined ? cleanedBody.instagram_url : existingStore.instagram_url;
     const facebook_url = cleanedBody.facebook_url !== undefined ? cleanedBody.facebook_url : existingStore.facebook_url;
     const twitter_url = cleanedBody.twitter_url !== undefined ? cleanedBody.twitter_url : existingStore.twitter_url;

@@ -20,6 +20,7 @@ import {
   Info
 } from 'lucide-react';
 import { HotelRoom } from '../HotelRoomManagement';
+import { normalizeImageUrl } from '../../../utils/imageUtils';
 
 const getNextDay = (dateStr: string): string => {
   if (!dateStr) return new Date().toISOString().split('T')[0];
@@ -1007,7 +1008,7 @@ export const HotelRoomEditModal: React.FC<HotelRoomEditModalProps> = ({
                             isCover ? "border-amber-500 ring-2 ring-amber-400/50" : "border-slate-200 dark:border-slate-700"
                           }`}
                         >
-                          <img src={imgUrl} alt={`Room ${idx + 1}`} className="w-full h-full object-cover" />
+                          <img src={normalizeImageUrl(imgUrl)} alt={`Room ${idx + 1}`} className="w-full h-full object-cover" />
                           {isCover && (
                             <span className="absolute top-1 left-1 bg-amber-500 text-white text-[8px] font-black uppercase px-1 rounded">
                               Kapak

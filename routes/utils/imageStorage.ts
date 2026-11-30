@@ -141,8 +141,14 @@ export async function getFileFromDatabase(
 }
 
 export function resolvePublicMediaUrl(filename: string): string {
-  const r2Pub = getR2PublicUrl(filename);
-  if (r2Pub) return r2Pub;
+  // Always serve via our resilient /api/storage/* endpoint (RAM cache -> Local Disk -> R2 SigV4 $0 egress -> PG -> 5TB Drive Vault)
+  // so Cloudflare .r2.dev 401/403 access restrictions or custom-domain CORS issues can never break logos or room/product photos.
+  if (process.env.R2_DIRECT_PUBLIC_URLS === 'true') {
+    const r2Pub = getR2PublicUrl(filename);
+    if (r2Pub && !r2Pub.includes('.r2.dev/') && !r2Pub.includes('.r2.cloudflarestorage.com/')) {
+      return r2Pub;
+    }
+  }
   return `/api/storage/${filename}`;
 }
 
@@ -261,27 +267,29 @@ export async function cleanDeepBase64(data: any, prefix: string): Promise<any> {
 }
 
 /**
- * Rewrites legacy direct Supabase Storage URLs or /uploads paths to our resilient /api/storage/* endpoint
- * (or preserves direct Cloudflare R2 CDN URLs) so media loads with zero Supabase egress.
+ * Rewrites legacy direct Supabase Storage URLs, restricted .r2.dev URLs, or /uploads paths
+ * to our resilient /api/storage/* endpoint so media loads cleanly with zero 401/402 failures.
  */
 export function normalizeStorageUrl(rawUrl: string | null | undefined, storeId?: number | string | null, brandName?: string | null): string {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.startsWith('data:image/')) return trimmed;
 
-  const r2PublicBase = getR2Config().publicUrl;
-  if (
-    (r2PublicBase && trimmed.startsWith(r2PublicBase)) ||
-    trimmed.includes('.r2.dev/') ||
-    trimmed.includes('.r2.cloudflarestorage.com/')
-  ) {
-    return trimmed;
-  }
-
   let storagePath = '';
 
-  // 1. Direct Supabase Storage public URL -> extract filename
-  if (trimmed.includes('.supabase.co/storage/v1/object/public/')) {
+  const r2PublicBase = getR2Config().publicUrl;
+
+  // 1. Cloudflare R2 public dev URLs (*.r2.dev) or direct S3 URLs -> rewrite to /api/storage/<key>
+  if (trimmed.includes('.r2.dev/')) {
+    storagePath = trimmed.split('.r2.dev/')[1] || '';
+  } else if (trimmed.includes('.r2.cloudflarestorage.com/')) {
+    const afterHost = trimmed.split('.r2.cloudflarestorage.com/')[1] || '';
+    const segs = afterHost.split('/');
+    storagePath = segs.length > 1 ? segs.slice(1).join('/') : segs[0];
+  } else if (r2PublicBase && trimmed.startsWith(r2PublicBase + '/') && process.env.R2_DIRECT_PUBLIC_URLS !== 'true') {
+    storagePath = trimmed.slice(r2PublicBase.length + 1);
+  } else if (trimmed.includes('.supabase.co/storage/v1/object/public/')) {
+    // 2. Direct Supabase Storage public URL -> extract filename
     const parts = trimmed.split('/storage/v1/object/public/')[1];
     if (parts) {
       const segs = parts.split('/');
@@ -313,6 +321,37 @@ export function normalizeStorageUrl(rawUrl: string | null | undefined, storeId?:
   }
   const qs = params.toString();
   return `/api/storage/${cleanPath}${qs ? `?${qs}` : ''}`;
+}
+
+export function normalizeHotelRoomsMedia(rooms: any[], storeId?: number | string | null): any[] {
+  if (!Array.isArray(rooms)) return [];
+  return rooms.map((room: any) => {
+    if (!room || typeof room !== 'object') return room;
+    const copy = { ...room };
+    if (Array.isArray(copy.images)) {
+      copy.images = copy.images.map((img: any) =>
+        typeof img === 'string' ? normalizeStorageUrl(img, storeId) : img
+      );
+    } else if (typeof copy.images === 'string' && copy.images.trim()) {
+      try {
+        const parsed = JSON.parse(copy.images);
+        if (Array.isArray(parsed)) {
+          copy.images = parsed.map((img: any) => (typeof img === 'string' ? normalizeStorageUrl(img, storeId) : img));
+        } else {
+          copy.images = normalizeStorageUrl(copy.images, storeId);
+        }
+      } catch {
+        copy.images = normalizeStorageUrl(copy.images, storeId);
+      }
+    }
+    if (typeof copy.cover_image === 'string' && copy.cover_image.trim()) {
+      copy.cover_image = normalizeStorageUrl(copy.cover_image, storeId);
+    }
+    if (typeof copy.image === 'string' && copy.image.trim()) {
+      copy.image = normalizeStorageUrl(copy.image, storeId);
+    }
+    return copy;
+  });
 }
 
 
