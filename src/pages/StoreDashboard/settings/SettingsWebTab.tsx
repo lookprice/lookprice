@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { ShopThemeStudio } from "../../../components/dashboard/ShopThemeStudio";
 import { HorecaThemeStudio } from "../../../components/dashboard/HorecaThemeStudio";
 import { BookstoreThemeStudio } from "../../../components/dashboard/BookstoreThemeStudio";
+import { WebReviewsAndAlertsPanel } from "../../../components/dashboard/WebReviewsAndAlertsPanel";
 import { resolveDomainId } from "../../../utils/sectorCapability";
 import { normalizeImageUrl } from "../../../utils/imageUtils";
 import {
@@ -109,14 +110,15 @@ export const SettingsWebTab = ({
     branding?.sector === 'corporate_website'
   );
 
-  const [activeSubTab, setActiveSubTab] = useState<'brand' | 'theme' | 'labels' | 'legal' | 'contact' | 'analytics'>('brand');
+  const [activeSubTab, setActiveSubTab] = useState<'brand' | 'theme' | 'labels' | 'legal' | 'contact' | 'analytics' | 'reviews_alerts'>('brand');
 
   const subNavItems = [
     { id: 'brand', label: txt('Logo & Favicon', 'Logo & Favicon', 'Λογότυπο & Favicon'), icon: ImageIcon, show: true },
     { id: 'theme', label: txt('Vitrin & Görsel Tasarım Stüdyosu', 'Visual Theme Studio', 'Βιτρίνα & Στούντιο Σχεδίασης'), icon: Palette, show: !isCorporateWebsite },
     { id: 'legal', label: txt('Hakkımızda & Politikalar', 'About & Policies', 'Σχετικά & Πολιτικές'), icon: FileText, show: !isPortfolio && !isCafeRestaurant && !isCorporateWebsite },
-    { id: 'contact', label: txt('İletişim', 'Contact', 'Επικοινωνία'), icon: Share2, show: true },
+    { id: 'contact', label: txt('İletişim & Sosyal Giriş', 'Contact & Social Auth', 'Επικοινωνία'), icon: Share2, show: true },
     { id: 'analytics', label: txt('SEO & Analitik', 'SEO & Analytics', 'SEO & Αναλυτικά'), icon: BarChart3, show: true },
+    { id: 'reviews_alerts', label: txt('Yorumlar & Stok/Fiyat Talepleri', 'Reviews & Stock/Price Alerts', 'Κριτικές & Ειδοποιήσεις'), icon: MessageCircle, show: !isCorporateWebsite },
   ].filter(item => item.show);
 
   return (
@@ -833,10 +835,13 @@ export const SettingsWebTab = ({
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {[
-                  { icon: <Instagram className="w-3.5 h-3.5 text-pink-500" />, key: "instagram_url", label: "Instagram", placeholder: "@kullaniciadi" },
+                  { icon: <Instagram className="w-3.5 h-3.5 text-pink-500" />, key: "instagram_url", label: "Instagram", placeholder: "@kullaniciadi veya https://..." },
                   { icon: <Facebook className="w-3.5 h-3.5 text-blue-600" />, key: "facebook_url", label: "Facebook", placeholder: "facebook.com/sayfa" },
-                  { icon: <Twitter className="w-3.5 h-3.5 text-sky-500" />, key: "twitter_url", label: "Twitter (X)", placeholder: "@twitter" },
-                  { icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />, key: "whatsapp_number", label: "WhatsApp", placeholder: "+90..." },
+                  { icon: <Twitter className="w-3.5 h-3.5 text-sky-500" />, key: "twitter_url", label: "Twitter (X)", placeholder: "@kullaniciadi" },
+                  { icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-500" />, key: "whatsapp_number", label: "WhatsApp", placeholder: "+90 5XX XXX XX XX" },
+                  { icon: <Globe className="w-3.5 h-3.5 text-red-500" />, key: "youtube_url", label: "YouTube", placeholder: "youtube.com/@kanal" },
+                  { icon: <Share2 className="w-3.5 h-3.5 text-slate-900 dark:text-white" />, key: "tiktok_url", label: "TikTok", placeholder: "tiktok.com/@hesap" },
+                  { icon: <Users className="w-3.5 h-3.5 text-blue-700" />, key: "linkedin_url", label: "LinkedIn", placeholder: "linkedin.com/company/..." },
                 ].map((social) => (
                   <div key={social.key} className="flex items-center gap-2 p-2 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700">
                     <div className="p-1 bg-white dark:bg-slate-700 rounded-lg shadow-2xs">{social.icon}</div>
@@ -845,7 +850,7 @@ export const SettingsWebTab = ({
                       <input
                         className="w-full bg-transparent text-xs font-bold text-slate-900 dark:text-white outline-none placeholder:text-slate-300"
                         placeholder={social.placeholder}
-                        value={branding?.[social.key as keyof typeof branding] || ""}
+                        value={branding?.[social.key as keyof typeof branding] || branding?.social_media?.[social.key.replace("_url", "")] || ""}
                         onChange={(e) => onBrandingChange(social.key as any, e.target.value)}
                       />
                     </div>
@@ -854,24 +859,254 @@ export const SettingsWebTab = ({
               </div>
             </div>
           </div>
+
+          {/* Canlı WhatsApp Destek Balonu & KVKK Çerez Bandı + Müşteri Sosyal Giriş Ayarları */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+            {/* Canlı WhatsApp & KVKK Çerez Bandı */}
+            <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+              <div className="flex items-center justify-between">
+                <h5 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <MessageCircle className="w-4 h-4 text-emerald-500" />
+                  {txt('Canlı WhatsApp Destek Balonu & KVKK Çerez Bandı', 'Live WhatsApp Widget & Cookie Banner', 'Ζωντανή Υποστήριξη WhatsApp & Cookies')}
+                </h5>
+                <span className="text-[9px] font-bold px-2 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 rounded-md">
+                  {txt('Vitrinde Canlı', 'Live on Storefront', 'Ενεργό')}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-900 dark:text-white">
+                      {txt('WhatsApp Destek Balonu', 'WhatsApp Floating Widget', 'WhatsApp Widget')}
+                    </p>
+                    <p className="text-[9px] text-slate-500">
+                      {txt('Sağ altta hızlı müşteri sohbeti', 'Floating live chat button', 'Κουμπί συνομιλίας')}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={branding?.whatsapp_widget_enabled !== false}
+                    onChange={(e) => onBrandingChange("whatsapp_widget_enabled", e.target.checked)}
+                    className="w-4 h-4 accent-emerald-600 rounded cursor-pointer"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-900 dark:text-white">
+                      {txt('KVKK & Çerez Onay Bandı', 'GDPR / KVKK Cookie Banner', 'Cookie Consent Banner')}
+                    </p>
+                    <p className="text-[9px] text-slate-500">
+                      {txt('İlk ziyarette yasal çerez bildirimi', 'First-visit cookie consent bar', 'Ειδοποίηση cookies')}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={branding?.cookie_banner_enabled !== false}
+                    onChange={(e) => onBrandingChange("cookie_banner_enabled", e.target.checked)}
+                    className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  {txt('WhatsApp Karşılama Mesajı', 'WhatsApp Welcome Message', 'Μήνυμα Καλωσορίσματος WhatsApp')}
+                </label>
+                <input
+                  type="text"
+                  value={branding?.whatsapp_welcome_message || ""}
+                  onChange={(e) => onBrandingChange("whatsapp_welcome_message", e.target.value)}
+                  placeholder={txt('Merhaba! Size nasıl yardımcı olabiliriz?', 'Hello! How can we help you today?', 'Γεια σας! Πώς μπορούμε να βοηθήσουμε;')}
+                  className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            {/* Müşteri Sosyal Giriş Ayarları (Google & Facebook OAuth) */}
+            <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+              <div className="flex items-center justify-between">
+                <h5 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  {txt('Google & Facebook ile Müşteri Hesap Girişi', 'Google & Facebook Customer Login', 'Σύνδεση Πελατών με Google & Facebook')}
+                </h5>
+                <span className="text-[9px] font-bold px-2 py-0.5 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-md">
+                  1-Tıkla Üyelik & Giriş
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-900 dark:text-white">
+                      {txt('Google ile Giriş / Kayıt', 'Sign in with Google', 'Σύνδεση με Google')}
+                    </p>
+                    <p className="text-[9px] text-slate-500">
+                      {txt('Müşteriler Google hesabıyla bağlanır', 'Customers sign in via Google', 'Σύνδεση Google')}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={branding?.social_login_settings?.google_enabled !== false}
+                    onChange={(e) =>
+                      onBrandingChange("social_login_settings", {
+                        ...(branding?.social_login_settings || {}),
+                        google_enabled: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <div>
+                    <p className="text-[11px] font-bold text-slate-900 dark:text-white">
+                      {txt('Facebook ile Giriş / Kayıt', 'Sign in with Facebook', 'Σύνδεση με Facebook')}
+                    </p>
+                    <p className="text-[9px] text-slate-500">
+                      {txt('Müşteriler Facebook ile bağlanır', 'Customers sign in via Facebook', 'Σύνδεση Facebook')}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={branding?.social_login_settings?.facebook_enabled !== false}
+                    onChange={(e) =>
+                      onBrandingChange("social_login_settings", {
+                        ...(branding?.social_login_settings || {}),
+                        facebook_enabled: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[9px] font-bold text-slate-500 uppercase">
+                    {txt('Özel Google Client ID (Opsiyonel)', 'Custom Google Client ID (Optional)', 'Google Client ID')}
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    value={branding?.social_login_settings?.google_client_id || ""}
+                    onChange={(e) =>
+                      onBrandingChange("social_login_settings", {
+                        ...(branding?.social_login_settings || {}),
+                        google_client_id: e.target.value,
+                      })
+                    }
+                    placeholder={txt('Boş bırakılırsa sistem OAuth kullanılır', 'System OAuth used if blank', 'Προαιρετικό')}
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[9px] font-bold text-slate-500 uppercase">
+                    {txt('Özel Facebook App ID (Opsiyonel)', 'Custom Facebook App ID (Optional)', 'Facebook App ID')}
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    value={branding?.social_login_settings?.facebook_app_id || ""}
+                    onChange={(e) =>
+                      onBrandingChange("social_login_settings", {
+                        ...(branding?.social_login_settings || {}),
+                        facebook_app_id: e.target.value,
+                      })
+                    }
+                    placeholder={txt('Boş bırakılırsa hızlı sosyal giriş çalışır', 'Direct social auth if blank', 'Προαιρετικό')}
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-mono text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
       {/* SUB-TAB 5: SEO VE ANALİTİK */}
       {activeSubTab === 'analytics' && (
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3">
+        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
           <div className="pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
               <BarChart3 className="w-3.5 h-3.5 text-emerald-500" />
-              {txt('Google İzleme & Dijital Analitik', 'Google Tracking & Digital Analytics', 'Google Analytics & SEO')}
+              {txt('Google SEO Meta & Dijital Analitik Kodları', 'Google SEO Meta & Digital Analytics', 'Google Analytics & SEO')}
             </h3>
-            <span className="text-[10px] text-slate-400 font-medium">Google Analytics / GTM / Search Console</span>
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+              {txt('Web Vitrini <head> İle Canlı Senkronize', 'Live Synced with Storefront <head>', 'Συγχρονισμένο')}
+            </span>
           </div>
 
+          {/* SEO Başlık, Açıklama ve Anahtar Kelimeler */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                Google Analytics ID (gtag)
+                {txt('SEO Sayfa Başlığı (Meta Title)', 'SEO Meta Title', 'Τίτλος SEO')}
+              </label>
+              <input
+                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white"
+                placeholder={branding?.store_name || branding?.name || "Resmi Online Mağaza"}
+                value={
+                  branding?.meta_settings && typeof branding.meta_settings === "object"
+                    ? branding.meta_settings.meta_title || ""
+                    : ""
+                }
+                onChange={(e) => {
+                  const newSettings = { ...(branding?.meta_settings || {}) };
+                  newSettings.meta_title = e.target.value;
+                  onBrandingChange("meta_settings", newSettings);
+                }}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                {txt('SEO Açıklaması (Meta Description)', 'SEO Meta Description', 'Περιγραφή SEO')}
+              </label>
+              <input
+                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white"
+                placeholder={txt('Google arama sonuçlarında görünecek özet açıklama...', 'Summary shown in Google search results...', 'Περιγραφή...')}
+                value={
+                  branding?.meta_settings && typeof branding.meta_settings === "object"
+                    ? branding.meta_settings.meta_description || ""
+                    : ""
+                }
+                onChange={(e) => {
+                  const newSettings = { ...(branding?.meta_settings || {}) };
+                  newSettings.meta_description = e.target.value;
+                  onBrandingChange("meta_settings", newSettings);
+                }}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                {txt('Anahtar Kelimeler (Meta Keywords)', 'Meta Keywords', 'Λέξεις-κλειδιά')}
+              </label>
+              <input
+                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white"
+                placeholder="online alışveriş, mağaza, hızlı kargo..."
+                value={
+                  branding?.meta_settings && typeof branding.meta_settings === "object"
+                    ? branding.meta_settings.meta_keywords || ""
+                    : ""
+                }
+                onChange={(e) => {
+                  const newSettings = { ...(branding?.meta_settings || {}) };
+                  newSettings.meta_keywords = e.target.value;
+                  onBrandingChange("meta_settings", newSettings);
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Google Analytics ID (GA4)
               </label>
               <input
                 className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-white"
@@ -935,10 +1170,41 @@ export const SettingsWebTab = ({
                   onBrandingChange("meta_settings", newSettings);
                 }}
               />
-              <p className="text-[9px] text-slate-400">{txt("Site doğrulama meta content değeri", "Site verification meta content", "Τιμή περιεχομένου επαλήθευσης")}</p>
+              <p className="text-[9px] text-slate-400">{txt("google-site-verification değeri", "Site verification meta content", "Τιμή περιεχομένου επαλήθευσης")}</p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Meta / Facebook Pixel ID
+              </label>
+              <input
+                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-white"
+                placeholder="123456789012345"
+                value={
+                  branding?.meta_settings &&
+                  typeof branding.meta_settings === "object" &&
+                  !Array.isArray(branding.meta_settings)
+                    ? branding.meta_settings.pixel_id || ""
+                    : ""
+                }
+                onChange={(e) => {
+                  const newSettings = { ...(branding?.meta_settings || {}) };
+                  newSettings.pixel_id = e.target.value;
+                  onBrandingChange("meta_settings", newSettings);
+                }}
+              />
+              <p className="text-[9px] text-slate-400">{txt("Meta Reklam Dönüşüm Pixel Kodu", "Meta Ads Pixel ID", "Meta Pixel ID")}</p>
             </div>
           </div>
         </div>
+      )}
+
+      {/* SUB-TAB 6: MÜŞTERİ YORUMLARI VE STOK/FİYAT TALEPLERİ */}
+      {activeSubTab === 'reviews_alerts' && (
+        <WebReviewsAndAlertsPanel
+          storeId={branding?.id ? Number(branding.id) : undefined}
+          lang={lang}
+        />
       )}
     </motion.div>
   );

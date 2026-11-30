@@ -806,7 +806,7 @@ router.get("/auth-url", authenticate, async (req: any, res) => {
   }
 });
 
-// 2. Google Auth Callback (Supports both SuperAdmin 5TB Vault & Store Level)
+// 2. Google Auth Callback (Supports SuperAdmin 5TB Vault, Store Level, and Storefront Customer Google Login)
 router.get("/callback", async (req: any, res) => {
   const { code, state } = req.query;
 
@@ -815,6 +815,29 @@ router.get("/callback", async (req: any, res) => {
   }
 
   try {
+    const stateStr = String(state);
+    if (stateStr.startsWith("customer_google_auth:")) {
+      const targetStoreId = Number(stateStr.replace("customer_google_auth:", ""));
+      const record = await getSuperAdminDriveConfig();
+      const oauth2Client = getOAuth2Client(req, record?.client_id, record?.client_secret);
+      const { tokens } = await oauth2Client.getToken(code as string);
+      oauth2Client.setCredentials(tokens);
+      const oauth2 = google.oauth2({ version: "v2", auth: oauth2Client });
+      const userInfo = await oauth2.userinfo.get();
+      const u = userInfo.data || {};
+      const { upsertSocialCustomerAndSignJwt, renderCustomerSocialAuthPopupHtml } = await import("./public");
+      const authResult = await upsertSocialCustomerAndSignJwt({
+        storeId: targetStoreId,
+        provider: "google",
+        email: u.email || "",
+        name: u.given_name || u.name || "",
+        surname: u.family_name || "",
+        avatar_url: u.picture || "",
+        social_id: String(u.id || "")
+      });
+      return res.send(renderCustomerSocialAuthPopupHtml({ provider: "google", ...authResult }));
+    }
+
     const oauth2Client = getOAuth2Client(req);
     const { tokens } = await oauth2Client.getToken(code as string);
 

@@ -89,14 +89,26 @@ export function SuperAdminVideosManager({ lang }: SuperAdminVideosManagerProps) 
   // Extract YouTube ID from paste
   const extractYoutubeId = (urlOrId: string): string => {
     if (!urlOrId) return "";
-    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
-    const match = urlOrId.match(regExp);
-    return (match && match[2].length === 11) ? match[2] : urlOrId;
+    const trimmed = urlOrId.trim();
+    if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+    const regExp = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/|u\/\w\/))([a-zA-Z0-9_-]{11})/i;
+    const match = trimmed.match(regExp);
+    return match ? match[1] : trimmed;
   };
 
   const handleYoutubeIdChange = (val: string) => {
     const extracted = extractYoutubeId(val);
-    setFormData(prev => ({ ...prev, youtube_id: extracted }));
+    setFormData(prev => {
+      const currCover = String(prev.cover_img || "").trim();
+      const shouldAutoThumbnail =
+        /^[a-zA-Z0-9_-]{11}$/.test(extracted) &&
+        (!currCover || /(?:youtu\.be\/|youtube\.com\/|img\.youtube\.com\/vi\/)/i.test(currCover));
+      return {
+        ...prev,
+        youtube_id: extracted,
+        ...(shouldAutoThumbnail ? { cover_img: `https://img.youtube.com/vi/${extracted}/hqdefault.jpg` } : {})
+      };
+    });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -415,7 +427,7 @@ export function SuperAdminVideosManager({ lang }: SuperAdminVideosManagerProps) 
                   className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs"
                   placeholder="https://www.youtube.com/watch?v=... veya bdbXezbS35c"
                   onChange={(e) => handleYoutubeIdChange(e.target.value)}
-                  defaultValue={formData.youtube_id || ""}
+                  value={formData.youtube_id || ""}
                 />
                 <div className="flex justify-between items-center mt-1.5">
                   <span className="text-[9px] text-gray-400 block">Link yapıştırdığınızda ID otomatik çözümlenir.</span>

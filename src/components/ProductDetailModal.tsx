@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { getExchangeRate } from "../services/currencyService";
+import {
+  getExchangeRate,
+  useVisitorCurrency,
+  SupportedCurrency,
+  CURRENCY_SYMBOLS,
+} from "../services/currencyService";
+import { ProductConversionExtras } from "./showcase/ProductConversionExtras";
 import { sanitizeHtml } from "../utils/sanitizeHtml";
 import {
   Check,
@@ -86,6 +92,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 }) => {
   const { lang } = useLanguage();
   const isStoreBookstore = isBookstoreStore(store);
+  const { displayCurrency, setDisplayCurrency, formatConvertedPrice } = useVisitorCurrency(
+    store?.default_currency || store?.currency || product?.currency || "TRY",
+    (store as any)?.currency_rates || store?.branding?.currency_rates
+  );
   const [branchStocks, setBranchStocks] = useState<any[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(false);
   const [selectedBranchIdx, setSelectedBranchIdx] = useState(0);
@@ -1094,17 +1104,44 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 {product.name}
               </h2>
 
-              <div className="flex items-baseline gap-2">
-                <span
-                  className={`text-xl sm:text-2xl text-slate-900 ${isLuxury ? "!font-sans !font-medium" : "font-black font-display"}`}
-                >
-                  {formatPrice(convertedPrice, store?.currency || product.currency || '', sector, store?.store_type)}
-                </span>
-                {product.unit && (
-                  <span className="text-xs text-slate-400 font-medium">
-                    / {product.unit}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-baseline gap-2">
+                  <span
+                    className={`text-xl sm:text-2xl text-slate-900 ${isLuxury ? "!font-sans !font-medium" : "font-black font-display"}`}
+                  >
+                    {formatConvertedPrice(
+                      convertedPrice,
+                      store?.currency || product.currency || "TRY",
+                      store?.store_type === "real_estate" ||
+                        store?.store_type === "motor_vehicle" ||
+                        product.type === "real_estate" ||
+                        product.type === "vehicle"
+                    )}
                   </span>
-                )}
+                  {product.unit && (
+                    <span className="text-xs text-slate-400 font-medium">
+                      / {product.unit}
+                    </span>
+                  )}
+                </div>
+
+                {/* Inline Live Currency Switcher Pills */}
+                <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
+                  {(["TRY", "USD", "EUR", "GBP"] as SupportedCurrency[]).map((curr) => (
+                    <button
+                      key={curr}
+                      type="button"
+                      onClick={() => setDisplayCurrency(curr)}
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-black transition-all cursor-pointer ${
+                        displayCurrency === curr
+                          ? "bg-slate-900 text-white shadow-2xs"
+                          : "text-slate-500 hover:text-slate-900"
+                      }`}
+                    >
+                      {CURRENCY_SYMBOLS[curr]} {curr}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -1533,6 +1570,39 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 )}
               </div>
             )}
+
+            <ProductConversionExtras
+              product={product}
+              store={store}
+              lang={lang}
+              isOutOfStock={
+                (product.stock_quantity !== undefined &&
+                  product.stock_quantity !== null &&
+                  Number(product.stock_quantity) <= 0) ||
+                (branchStocks.length > 0 && branchStocks[selectedBranchIdx]?.stock <= 0) ||
+                Boolean(
+                  selectedVariant &&
+                    selectedVariant.stock_quantity !== undefined &&
+                    Number(selectedVariant.stock_quantity) <= 0
+                )
+              }
+              isPortfolio={
+                store?.store_type === "real_estate" ||
+                store?.store_type === "motor_vehicle" ||
+                product.type === "real_estate" ||
+                product.type === "vehicle"
+              }
+              isHoreca={
+                (store?.store_type as string) === "horeca" ||
+                (store?.store_type as string) === "cafe_restaurant" ||
+                sector === "horeca" ||
+                sector === "cafe_restaurant"
+              }
+              effectivePrice={convertedPrice}
+              sourceCurrency={store?.currency || product.currency || "TRY"}
+              allProducts={allProducts}
+              onNavigateProduct={(target) => handleNavigate(target)}
+            />
           </div>
 
           {/* Sticky Bottom Action Bar (Branch Selector & Buy / Add-to-Cart) */}

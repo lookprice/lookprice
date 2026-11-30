@@ -524,6 +524,21 @@ export const api = {
 
   customerLogin: (data: any) => api.post("/api/public/customers/login", data),
   customerRegister: (data: any) => api.post("/api/public/customers/register", data),
+  customerSocialAuth: (data: {
+    storeId: number;
+    provider: 'google' | 'facebook';
+    email?: string;
+    name?: string;
+    surname?: string;
+    phone?: string;
+    avatar_url?: string;
+    social_id?: string;
+    credential?: string;
+  }) => api.post("/api/public/customers/social-auth", data),
+  getCustomerOAuthUrl: (provider: 'google' | 'facebook', storeId: number) =>
+    api.get(`/api/public/customers/oauth/${provider}/url?storeId=${storeId}`),
+  getCustomerFavorites: () => api.get("/api/public/customers/favorites"),
+  syncCustomerFavorites: (favorites: string[]) => api.post("/api/public/customers/favorites/sync", { favorites }),
   getCustomerProfile: () => api.get("/api/public/customers/profile"),
   updateCustomerProfile: (data: any) => api.put("/api/public/customers/profile", data),
   getCustomerOrders: () => api.get("/api/public/customers/orders"),
@@ -1000,6 +1015,46 @@ export const api = {
   },
   updateTransferStatusRich: (transferId: number, data: any, storeId?: number) =>
     api.put(`/api/store/stock-transfers/${transferId}/status${storeId ? `?storeId=${storeId}` : ""}`, data),
+
+  // Global Storefront Features: Guest Order Tracking, Stock/Price Alerts, Persistent Product Reviews
+  trackPublicOrder: (data: { storeId?: number; orderNumber: string; contact: string }) =>
+    api.post("/api/public/orders/track", data),
+  createPublicStockAlert: (data: {
+    storeId: number;
+    productId: string | number;
+    productName: string;
+    alertType: "back_in_stock" | "price_drop";
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    currentPrice?: number;
+    targetPrice?: number;
+    currency?: string;
+  }) => api.post("/api/public/stock-alerts", data),
+  getPublicProductReviews: (storeId: number, productId?: string | number) =>
+    api.get(`/api/public/stores/${storeId}/reviews${productId ? `?productId=${encodeURIComponent(String(productId))}` : ""}`),
+  createPublicProductReview: (storeId: number, data: {
+    productId: string | number;
+    productName: string;
+    customerName: string;
+    customerEmail?: string;
+    rating: number;
+    comment: string;
+  }) => api.post(`/api/public/stores/${storeId}/reviews`, data),
+
+  // Operator Panel: Reviews & Stock/Price Alerts Management
+  getStoreReviews: (storeId?: number) =>
+    api.get(`/api/store/reviews${storeId ? `?storeId=${storeId}` : ""}`),
+  updateStoreReview: (id: number, data: { operator_reply?: string; is_approved?: boolean }, storeId?: number) =>
+    api.put(`/api/store/reviews/${id}${storeId ? `?storeId=${storeId}` : ""}`, data),
+  deleteStoreReview: (id: number, storeId?: number) =>
+    api.delete(`/api/store/reviews/${id}${storeId ? `?storeId=${storeId}` : ""}`),
+  getStoreProductAlerts: (storeId?: number) =>
+    api.get(`/api/store/product-alerts${storeId ? `?storeId=${storeId}` : ""}`),
+  updateStoreProductAlert: (id: number, status: string, storeId?: number) =>
+    api.put(`/api/store/product-alerts/${id}${storeId ? `?storeId=${storeId}` : ""}`, { status }),
+  deleteStoreProductAlert: (id: number, storeId?: number) =>
+    api.delete(`/api/store/product-alerts/${id}${storeId ? `?storeId=${storeId}` : ""}`),
 };
 
 

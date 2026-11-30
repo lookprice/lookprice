@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { sanitizeHtml } from "../utils/sanitizeHtml";
+import { useVisitorCurrency } from "../services/currencyService";
 import {
   Map,
   Layout,
@@ -413,7 +414,17 @@ export const ModernAutomotiveLayout: React.FC<ModernAutomotiveLayoutProps> = ({
     // Standard link click handler
   };
 
+  const { formatConvertedPrice } = useVisitorCurrency(
+    store?.default_currency || store?.currency || "GBP",
+    (store as any)?.currency_rates || (store as any)?.branding?.currency_rates
+  );
+
   const formatPrice = (value: number, curr?: string) => {
+    const hasVisitorOverride =
+      typeof window !== "undefined" && Boolean(localStorage.getItem("visitor_display_currency"));
+    if (hasVisitorOverride) {
+      return formatConvertedPrice(Number(value) || 0, curr || store?.currency || "GBP", true);
+    }
     const symbol = curr === "EUR" ? "€" : curr === "USD" ? "$" : curr === "TRY" ? "₺" : "£";
     return `${symbol}${Number(value).toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
   };
@@ -434,10 +445,38 @@ export const ModernAutomotiveLayout: React.FC<ModernAutomotiveLayoutProps> = ({
         </div>
         <div className="hidden md:flex items-center gap-6">
           <a href="#portfolio" className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm">{lang === 'tr' ? 'PRESTİJLİ GALERİ' : 'PRESTIGE GALLERY'}</a>
-          <div className="bg-white/10 backdrop-blur-md border border-white/20 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest cursor-pointer ml-2">MENU</div>
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("open-store-overlay-modal", {
+                  detail: localStorage.getItem("customer") ? "profile" : "auth",
+                })
+              )
+            }
+            className="bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest cursor-pointer ml-2 transition-colors"
+          >
+            {localStorage.getItem("customer")
+              ? (lang === 'tr' ? 'HESABIM & FAVORİLER' : 'MY ACCOUNT')
+              : (lang === 'tr' ? 'ÜYE GİRİŞİ' : 'SIGN IN')}
+          </button>
         </div>
         <div className="md:hidden">
-          <div className="bg-white/10 backdrop-blur-md border border-white/20 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest cursor-pointer">MENU</div>
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("open-store-overlay-modal", {
+                  detail: localStorage.getItem("customer") ? "profile" : "auth",
+                })
+              )
+            }
+            className="bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest cursor-pointer"
+          >
+            {localStorage.getItem("customer")
+              ? (lang === 'tr' ? 'HESABIM' : 'ACCOUNT')
+              : (lang === 'tr' ? 'GİRİŞ' : 'SIGN IN')}
+          </button>
         </div>
       </div>
 

@@ -108,6 +108,7 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                 src={ytEmbedUrl}
                 title={previewAsset.name || "YouTube Video"}
                 className="w-full h-full border-0"
+                referrerPolicy="strict-origin-when-cross-origin"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
               />

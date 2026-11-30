@@ -1471,7 +1471,9 @@ export class HepsiburadaService {
             throw err;
           }
           lastError = err;
-          console.warn(`[HB updatePriceAndStock] ${ep.name} (${cand.username}) denemesi başarısız oldu:`, err.response?.data || err.message);
+          if (!this.isAuthError(err)) {
+            console.warn(`[HB updatePriceAndStock] ${ep.name} (${cand.username}) denemesi başarısız oldu:`, err.response?.data || err.message);
+          }
           if (this.isAuthError(err) && !this.config.isTestMode) {
             // In production all 3 listing endpoints share listing-external.hepsiburada.com,
             // so on 401/403 advance directly to the next auth candidate.
@@ -1481,8 +1483,8 @@ export class HepsiburadaService {
       }
     }
 
-    // If bulk endpoints failed, try single-SKU PUT fallback with auth retry
-    if (payloadV2.length > 0) {
+    // If bulk endpoints failed, try single-SKU PUT fallback with auth retry (only if bulk failure was NOT a global 401/403 auth error)
+    if (payloadV2.length > 0 && !this.isAuthError(lastError)) {
       try {
         const singleResults = await this.withAuthRetry(
           async (putHeaders) => {
@@ -1519,7 +1521,7 @@ export class HepsiburadaService {
     }
 
     // Format error response
-    console.error("[HB updatePriceAndStock] Tüm aktarım kanalları başarısız oldu:", lastError?.response?.data || lastError?.message);
+    console.warn("[HB updatePriceAndStock] Aktarım tamamlanamadı:", lastError?.response?.data || lastError?.message);
     const errObj = lastError?.response?.data;
     let errMsg =
       errObj?.message ||

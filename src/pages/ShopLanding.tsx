@@ -485,9 +485,10 @@ export default function ShopLanding() {
                   isVideoPlaying ? (
                     <div className="relative w-full h-full">
                       <iframe
-                        src={`https://www.youtube.com/embed/${videoTabs[activeVideoTab].youtubeId}?autoplay=1&rel=0&modestbranding=1`}
+                        src={`https://www.youtube.com/embed/${videoTabs[activeVideoTab].youtubeId}?autoplay=1&rel=0&modestbranding=1&playsinline=1`}
                         title={videoTabs[activeVideoTab].title}
                         className="w-full h-full border-0 absolute inset-0"
+                        referrerPolicy="strict-origin-when-cross-origin"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                         allowFullScreen
                       />

@@ -1203,6 +1203,26 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
             <a href="#hours" className={isLightTheme ? "hover:text-slate-900 transition-colors" : "hover:text-white transition-colors"}>{isTr ? "Çalışma Saatleri" : "Hours"}</a>
             <a href="#contact" className={isLightTheme ? "hover:text-slate-900 transition-colors" : "hover:text-white transition-colors"}>{isTr ? "İletişim" : "Contact"}</a>
           </nav>
+
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("open-store-overlay-modal", {
+                  detail: localStorage.getItem("customer") ? "profile" : "auth",
+                })
+              )
+            }
+            className={`px-2.5 py-1.5 rounded-xl font-black text-[10px] uppercase tracking-wider transition-all cursor-pointer shrink-0 border ${
+              isLightTheme
+                ? "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-200"
+                : "bg-slate-800/80 hover:bg-slate-700 text-white border-slate-700"
+            }`}
+          >
+            {localStorage.getItem("customer")
+              ? (isTr ? "Hesabım" : "Account")
+              : (isTr ? "Giriş Yap" : "Sign In")}
+          </button>
         </div>
       </header>
 

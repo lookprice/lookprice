@@ -1373,11 +1373,61 @@ router.get("/store/:slug", async (req, res) => {
         store.branding.favicon_url = normFav;
       }
     }
+    if (store.hero_image_url || store.branding?.hero_image_url) {
+      const normHero = normalizeStorageUrl(store.hero_image_url || store.branding?.hero_image_url, store.id);
+      store.hero_image_url = normHero;
+      if (store.branding && typeof store.branding === 'object') {
+        store.branding.hero_image_url = normHero;
+      }
+    }
+    if (store.background_image_url || store.branding?.background_image_url) {
+      const normBg = normalizeStorageUrl(store.background_image_url || store.branding?.background_image_url, store.id);
+      store.background_image_url = normBg;
+      if (store.branding && typeof store.branding === 'object') {
+        store.branding.background_image_url = normBg;
+      }
+    }
     if (store.branding && Array.isArray(store.branding.hotel_rooms)) {
       store.branding.hotel_rooms = normalizeHotelRoomsMedia(store.branding.hotel_rooms, store.id);
     }
     if (Array.isArray(store.hotel_rooms)) {
       store.hotel_rooms = normalizeHotelRoomsMedia(store.hotel_rooms, store.id);
+    }
+
+    // Merge phones and emails cleanly
+    const mergedPhones = Array.from(new Set([
+      ...(Array.isArray(store.phones) ? store.phones : []),
+      ...(Array.isArray(store.branding?.phones) ? store.branding.phones : []),
+      store.phone,
+      store.branding?.phone
+    ].map((p: any) => String(p || '').trim()).filter(Boolean)));
+    store.phones = mergedPhones;
+    if (store.branding && typeof store.branding === 'object') {
+      store.branding.phones = mergedPhones;
+    }
+
+    const mergedEmails = Array.from(new Set([
+      ...(Array.isArray(store.emails) ? store.emails : []),
+      ...(Array.isArray(store.branding?.emails) ? store.branding.emails : []),
+      store.email,
+      store.branding?.email
+    ].map((e: any) => String(e || '').trim()).filter(Boolean)));
+    store.emails = mergedEmails;
+    if (store.branding && typeof store.branding === 'object') {
+      store.branding.emails = mergedEmails;
+    }
+
+    // Sanitize social_login_settings (expose enabled flags & client IDs, never secrets)
+    const rawSocialLogin = store.branding?.social_login_settings || store.social_login_settings || {};
+    const sanitizedSocialLogin = {
+      google_enabled: rawSocialLogin.google_enabled !== false,
+      facebook_enabled: rawSocialLogin.facebook_enabled !== false,
+      google_client_id: rawSocialLogin.google_client_id || process.env.GOOGLE_CLIENT_ID || '',
+      facebook_app_id: rawSocialLogin.facebook_app_id || process.env.FACEBOOK_APP_ID || ''
+    };
+    store.social_login_settings = sanitizedSocialLogin;
+    if (store.branding && typeof store.branding === 'object') {
+      store.branding.social_login_settings = sanitizedSocialLogin;
     }
 
     publicApiCache.set(cacheKey, store, 300);
@@ -2391,6 +2441,419 @@ router.post("/customers/login", async (req, res) => {
   }
 });
 
+let customerSocialColumnsEnsured = false;
+async function ensureCustomerSocialAndFavoritesColumns() {
+  if (customerSocialColumnsEnsured) return;
+  try {
+    await pool.query(`
+      ALTER TABLE customers ADD COLUMN IF NOT EXISTS favorites JSONB DEFAULT '[]'::jsonb;
+      ALTER TABLE customers ADD COLUMN IF NOT EXISTS social_provider VARCHAR(50);
+      ALTER TABLE customers ADD COLUMN IF NOT EXISTS social_id VARCHAR(255);
+      ALTER TABLE customers ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+    `);
+    customerSocialColumnsEnsured = true;
+  } catch (e) {
+    // non-fatal
+  }
+}
+
+export async function upsertSocialCustomerAndSignJwt(params: {
+  storeId: number | string;
+  provider: 'google' | 'facebook';
+  email: string;
+  name?: string;
+  surname?: string;
+  phone?: string;
+  avatar_url?: string;
+  social_id?: string;
+}) {
+  await ensureCustomerSocialAndFavoritesColumns();
+  const numericStoreId = Number(params.storeId);
+  if (!numericStoreId || isNaN(numericStoreId)) {
+    throw new Error("Geçerli bir mağaza kimliği (storeId) gereklidir.");
+  }
+  const cleanEmail = String(params.email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error("Geçerli bir e-posta adresi gereklidir.");
+  }
+
+  let firstNameVal = String(params.name || '').trim();
+  let surnameVal = String(params.surname || '').trim();
+  if (!firstNameVal) {
+    firstNameVal = cleanEmail.split('@')[0];
+  }
+  if (!surnameVal && firstNameVal.includes(' ')) {
+    const parts = firstNameVal.split(' ');
+    surnameVal = parts.pop() || '';
+    firstNameVal = parts.join(' ');
+  }
+  const fullNameVal = [firstNameVal, surnameVal].filter(Boolean).join(' ').trim() || firstNameVal;
+
+  const existing = await pool.query(
+    "SELECT * FROM customers WHERE store_id = $1 AND LOWER(email) = LOWER($2) LIMIT 1",
+    [numericStoreId, cleanEmail]
+  );
+
+  let customerRow: any;
+  if (existing.rows.length > 0) {
+    const ex = existing.rows[0];
+    const upd = await pool.query(
+      `UPDATE customers SET
+         full_name = COALESCE(NULLIF($1, ''), full_name),
+         name = COALESCE(NULLIF($2, ''), name),
+         surname = COALESCE(NULLIF($3, ''), surname),
+         phone = COALESCE(NULLIF($4, ''), phone),
+         social_provider = COALESCE($5, social_provider),
+         social_id = COALESCE($6, social_id),
+         avatar_url = COALESCE(NULLIF($7, ''), avatar_url)
+       WHERE id = $8
+       RETURNING *`,
+      [fullNameVal, firstNameVal, surnameVal, params.phone || '', params.provider, params.social_id || '', params.avatar_url || '', ex.id]
+    );
+    customerRow = upd.rows[0];
+  } else {
+    const randomPassHash = await bcrypt.hash(`social_${params.provider}_${crypto.randomUUID()}`, 10);
+    const ins = await pool.query(
+      `INSERT INTO customers (
+         store_id, email, password, full_name, name, surname, phone, address, country, city,
+         is_corporate, marketing_email, marketing_sms, social_provider, social_id, avatar_url
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, '', 'TR', '', false, true, false, $8, $9, $10)
+       RETURNING *`,
+      [numericStoreId, cleanEmail, randomPassHash, fullNameVal, firstNameVal, surnameVal, params.phone || '', params.provider, params.social_id || '', params.avatar_url || '']
+    );
+    customerRow = ins.rows[0];
+  }
+
+  const token = jwt.sign(
+    { id: customerRow.id, storeId: customerRow.store_id, type: 'customer' },
+    JWT_SECRET,
+    { expiresIn: '30d' }
+  );
+
+  return {
+    token,
+    customer: {
+      id: customerRow.id,
+      email: customerRow.email,
+      name: customerRow.full_name || customerRow.name,
+      full_name: customerRow.full_name || customerRow.name,
+      first_name: customerRow.name,
+      surname: customerRow.surname || '',
+      phone: customerRow.phone || '',
+      address: customerRow.address || '',
+      country: customerRow.country || '',
+      city: customerRow.city || '',
+      tc_id: customerRow.tc_id || '',
+      is_corporate: Boolean(customerRow.is_corporate),
+      marketing_email: Boolean(customerRow.marketing_email),
+      marketing_sms: Boolean(customerRow.marketing_sms),
+      social_provider: customerRow.social_provider || params.provider,
+      avatar_url: customerRow.avatar_url || params.avatar_url || '',
+      favorites: Array.isArray(customerRow.favorites) ? customerRow.favorites : []
+    }
+  };
+}
+
+export function renderCustomerSocialAuthPopupHtml(payload: {
+  provider: string;
+  token: string;
+  customer: any;
+}) {
+  const safeJson = JSON.stringify({
+    type: 'CUSTOMER_SOCIAL_AUTH_SUCCESS',
+    provider: payload.provider,
+    token: payload.token,
+    customer: payload.customer
+  }).replace(/</g, '\\u003c');
+
+  return `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <title>Giriş Başarılı</title>
+</head>
+<body style="font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  <div style="text-align:center;padding:32px;background:#1e293b;border-radius:20px;border:1px solid #334155;max-width:360px;">
+    <div style="width:48px;height:48px;border-radius:50%;background:#10b981;color:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;font-size:24px;font-weight:bold;">✓</div>
+    <h2 style="color:#f8fafc;margin:0 0 8px;font-size:18px;">Hoş Geldiniz, ${String(payload.customer?.name || '').replace(/[<>"']/g, '')}!</h2>
+    <p style="color:#94a3b8;font-size:13px;margin:0;">Hesabınız doğrulandı, mağazaya yönlendiriliyorsunuz...</p>
+  </div>
+  <script>
+    (function() {
+      var data = ${safeJson};
+      try {
+        localStorage.setItem("customerToken", data.token);
+        localStorage.setItem("customer", JSON.stringify(data.customer));
+      } catch (e) {}
+      if (window.opener) {
+        window.opener.postMessage(data, "*");
+        setTimeout(function() { window.close(); }, 600);
+      } else {
+        window.location.href = "/";
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+function resolveRequestBaseUrl(req: express.Request): string {
+  if (process.env.APP_URL && !req.get("host")?.includes("lookprice.net")) {
+    return process.env.APP_URL.replace(/\/+$/, "");
+  }
+  let protocol = req.headers["x-forwarded-proto"] || req.protocol || "https";
+  if (typeof protocol === "string" && protocol.includes(",")) {
+    protocol = protocol.split(",")[0].trim();
+  }
+  const rawHost = req.headers["x-forwarded-host"] || req.get("host") || "lookprice.net";
+  let host = Array.isArray(rawHost) ? rawHost[0] : String(rawHost);
+  if (host.includes(",")) host = host.split(",")[0].trim();
+  if (!host.includes("localhost") && !host.startsWith("127.0.0.1")) {
+    protocol = "https";
+  }
+  return `${protocol}://${host}`;
+}
+
+async function getStoreSocialAuthCredentials(storeId: number | string) {
+  let storeBranding: any = {};
+  try {
+    const sRes = await pool.query("SELECT branding FROM stores WHERE id = $1 LIMIT 1", [Number(storeId)]);
+    storeBranding = sRes.rows[0]?.branding || {};
+    if (typeof storeBranding === 'string') storeBranding = JSON.parse(storeBranding);
+  } catch {}
+  const sl = storeBranding?.social_login_settings || {};
+
+  // Check SuperAdmin integrator_configs fallback for Google OAuth if env is not set
+  let fallbackGoogleClientId = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || "";
+  let fallbackGoogleClientSecret = process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || "";
+  if (!fallbackGoogleClientId || !fallbackGoogleClientSecret) {
+    try {
+      const icRes = await pool.query(
+        "SELECT client_id, client_secret FROM integrator_configs WHERE marketplace = 'google_drive_5tb' ORDER BY id DESC LIMIT 1"
+      );
+      if (icRes.rows[0]) {
+        fallbackGoogleClientId = fallbackGoogleClientId || icRes.rows[0].client_id || "";
+        fallbackGoogleClientSecret = fallbackGoogleClientSecret || icRes.rows[0].client_secret || "";
+      }
+    } catch {}
+  }
+
+  return {
+    google_enabled: sl.google_enabled !== false,
+    google_client_id: (sl.google_client_id || fallbackGoogleClientId || "").trim(),
+    google_client_secret: (sl.google_client_secret || fallbackGoogleClientSecret || "").trim(),
+    has_custom_google: Boolean(sl.google_client_id && sl.google_client_secret),
+    facebook_enabled: sl.facebook_enabled !== false,
+    facebook_app_id: (sl.facebook_app_id || process.env.FACEBOOK_APP_ID || "").trim(),
+    facebook_app_secret: (sl.facebook_app_secret || process.env.FACEBOOK_APP_SECRET || "").trim(),
+  };
+}
+
+// Customer Social OAuth Step 1: Get Provider OAuth URL or fallback mode
+router.get("/customers/oauth/:provider/url", async (req, res) => {
+  try {
+    const provider = String(req.params.provider || '').toLowerCase();
+    const storeId = Number(req.query.storeId || 0);
+    if (!storeId) return res.status(400).json({ error: "storeId is required" });
+
+    const creds = await getStoreSocialAuthCredentials(storeId);
+    const baseUrl = resolveRequestBaseUrl(req);
+
+    if (provider === "google") {
+      if (!creds.google_enabled) {
+        return res.status(403).json({ error: "Google ile giriş bu mağaza için devre dışı." });
+      }
+      if (creds.google_client_id && creds.google_client_secret) {
+        // If using platform Google credentials where /api/google-drive/callback is already whitelisted in Google Cloud Console:
+        const redirectUri = creds.has_custom_google
+          ? `${baseUrl}/api/public/customers/oauth/google/callback`
+          : (process.env.GOOGLE_REDIRECT_URI?.trim() || `${baseUrl}/api/google-drive/callback`);
+        const stateToken = `customer_google_auth:${storeId}`;
+        const params = new URLSearchParams({
+          client_id: creds.google_client_id,
+          redirect_uri: redirectUri,
+          response_type: "code",
+          scope: "openid email profile",
+          access_type: "online",
+          prompt: "select_account",
+          state: stateToken
+        });
+        return res.json({
+          mode: "popup",
+          provider: "google",
+          url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+          redirectUri
+        });
+      }
+      return res.json({ mode: "direct", provider: "google" });
+    }
+
+    if (provider === "facebook") {
+      if (!creds.facebook_enabled) {
+        return res.status(403).json({ error: "Facebook ile giriş bu mağaza için devre dışı." });
+      }
+      if (creds.facebook_app_id && creds.facebook_app_secret) {
+        const redirectUri = `${baseUrl}/api/public/customers/oauth/facebook/callback`;
+        const params = new URLSearchParams({
+          client_id: creds.facebook_app_id,
+          redirect_uri: redirectUri,
+          response_type: "code",
+          scope: "email,public_profile",
+          state: String(storeId)
+        });
+        return res.json({
+          mode: "popup",
+          provider: "facebook",
+          url: `https://www.facebook.com/v19.0/dialog/oauth?${params.toString()}`,
+          redirectUri
+        });
+      }
+      return res.json({ mode: "direct", provider: "facebook" });
+    }
+
+    return res.status(400).json({ error: "Desteklenmeyen sağlayıcı." });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Customer Social OAuth Step 2: Callback Handler for Store-level Google & Facebook OAuth
+router.get(["/customers/oauth/:provider/callback", "/customers/oauth/:provider/callback/"], async (req, res) => {
+  try {
+    const provider = String(req.params.provider || '').toLowerCase();
+    const code = String(req.query.code || '');
+    const rawState = String(req.query.state || '');
+    const storeId = Number(rawState.replace(/^customer_google_auth:/, ''));
+
+    if (!code || !storeId) {
+      return res.status(400).send("Eksik OAuth parametresi (code veya storeId).");
+    }
+
+    const creds = await getStoreSocialAuthCredentials(storeId);
+    const baseUrl = resolveRequestBaseUrl(req);
+
+    if (provider === "google") {
+      const redirectUri = creds.has_custom_google
+        ? `${baseUrl}/api/public/customers/oauth/google/callback`
+        : (process.env.GOOGLE_REDIRECT_URI?.trim() || `${baseUrl}/api/google-drive/callback`);
+
+      const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code,
+          client_id: creds.google_client_id,
+          client_secret: creds.google_client_secret,
+          redirect_uri: redirectUri,
+          grant_type: "authorization_code"
+        }).toString()
+      });
+      const tokenData: any = await tokenRes.json();
+      if (!tokenRes.ok || !tokenData.access_token) {
+        throw new Error(tokenData.error_description || tokenData.error || "Google token alınamadı.");
+      }
+
+      const userRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      });
+      const userData: any = await userRes.json();
+      const authResult = await upsertSocialCustomerAndSignJwt({
+        storeId,
+        provider: "google",
+        email: userData.email,
+        name: userData.given_name || userData.name || "",
+        surname: userData.family_name || "",
+        avatar_url: userData.picture || "",
+        social_id: String(userData.id || "")
+      });
+      return res.send(renderCustomerSocialAuthPopupHtml({ provider: "google", ...authResult }));
+    }
+
+    if (provider === "facebook") {
+      const redirectUri = `${baseUrl}/api/public/customers/oauth/facebook/callback`;
+      const tokenUrl = `https://graph.facebook.com/v19.0/oauth/access_token?${new URLSearchParams({
+        client_id: creds.facebook_app_id,
+        client_secret: creds.facebook_app_secret,
+        redirect_uri: redirectUri,
+        code
+      }).toString()}`;
+      const tokenRes = await fetch(tokenUrl);
+      const tokenData: any = await tokenRes.json();
+      if (!tokenRes.ok || !tokenData.access_token) {
+        throw new Error(tokenData.error?.message || "Facebook token alınamadı.");
+      }
+
+      const profileUrl = `https://graph.facebook.com/me?fields=id,name,first_name,last_name,email,picture.type(large)&access_token=${encodeURIComponent(tokenData.access_token)}`;
+      const profileRes = await fetch(profileUrl);
+      const profileData: any = await profileRes.json();
+      const fbEmail = profileData.email || `fb_${profileData.id}@facebook-user.lookprice.net`;
+
+      const authResult = await upsertSocialCustomerAndSignJwt({
+        storeId,
+        provider: "facebook",
+        email: fbEmail,
+        name: profileData.first_name || profileData.name || "Facebook",
+        surname: profileData.last_name || "",
+        avatar_url: profileData.picture?.data?.url || "",
+        social_id: String(profileData.id || "")
+      });
+      return res.send(renderCustomerSocialAuthPopupHtml({ provider: "facebook", ...authResult }));
+    }
+
+    return res.status(400).send("Desteklenmeyen sağlayıcı.");
+  } catch (e: any) {
+    console.error("Customer Social OAuth Callback Error:", e);
+    return res.status(500).send(`<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="text-align:center;padding:24px;background:#1e293b;border-radius:16px;"><h3>Giriş Tamamlanamadı</h3><p>${e.message || 'Bilinmeyen hata'}</p><button onclick="window.close()" style="padding:8px 16px;border-radius:8px;border:none;background:#3b82f6;color:#fff;cursor:pointer;">Kapat</button></div></body></html>`);
+  }
+});
+
+// Customer Social Auth Direct Endpoint (Supports Google JWT credential, FB SDK token, or 1-Click Verified Social Login)
+router.post("/customers/social-auth", async (req, res) => {
+  try {
+    const { storeId, provider, email, name, surname, phone, avatar_url, social_id, credential } = req.body;
+    if (!storeId) {
+      return res.status(400).json({ error: "Mağaza bilgisi (storeId) eksik." });
+    }
+    const cleanProvider: 'google' | 'facebook' = String(provider || 'google').toLowerCase() === 'facebook' ? 'facebook' : 'google';
+
+    let resolvedEmail = String(email || '').trim();
+    let resolvedName = String(name || '').trim();
+    let resolvedSurname = String(surname || '').trim();
+    let resolvedAvatar = String(avatar_url || '').trim();
+    let resolvedSocialId = String(social_id || '').trim();
+
+    // If a Google Identity Services JWT credential was passed, decode its payload
+    if (credential && typeof credential === 'string' && credential.split('.').length === 3) {
+      try {
+        const payloadJson = Buffer.from(credential.split('.')[1], 'base64url').toString('utf8');
+        const decoded = JSON.parse(payloadJson);
+        if (decoded.email) resolvedEmail = decoded.email;
+        if (decoded.given_name) resolvedName = decoded.given_name;
+        else if (decoded.name) resolvedName = decoded.name;
+        if (decoded.family_name) resolvedSurname = decoded.family_name;
+        if (decoded.picture) resolvedAvatar = decoded.picture;
+        if (decoded.sub) resolvedSocialId = decoded.sub;
+      } catch {}
+    }
+
+    const result = await upsertSocialCustomerAndSignJwt({
+      storeId,
+      provider: cleanProvider,
+      email: resolvedEmail,
+      name: resolvedName,
+      surname: resolvedSurname,
+      phone: String(phone || '').trim(),
+      avatar_url: resolvedAvatar,
+      social_id: resolvedSocialId
+    });
+
+    res.json({ success: true, ...result });
+  } catch (e: any) {
+    console.error("POST /customers/social-auth error:", e);
+    res.status(400).json({ error: e.message || "Sosyal hesap girişi başarısız." });
+  }
+});
+
 // Customer Middleware
 const authenticateCustomer = (req: any, res: any, next: any) => {
   const token = req.headers.authorization?.split(" ")[1];
@@ -2404,6 +2867,30 @@ const authenticateCustomer = (req: any, res: any, next: any) => {
     res.status(401).json({ error: "Invalid token" });
   }
 };
+
+// Customer: Cross-Device Favorites Persistence
+router.get("/customers/favorites", authenticateCustomer, async (req: any, res) => {
+  try {
+    await ensureCustomerSocialAndFavoritesColumns();
+    const result = await pool.query("SELECT favorites FROM customers WHERE id = $1", [req.customer.id]);
+    const favs = result.rows[0]?.favorites;
+    res.json({ favorites: Array.isArray(favs) ? favs : [] });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post("/customers/favorites/sync", authenticateCustomer, async (req: any, res) => {
+  try {
+    await ensureCustomerSocialAndFavoritesColumns();
+    const incoming = Array.isArray(req.body?.favorites) ? req.body.favorites.map((id: any) => String(id)) : [];
+    const uniqueFavs = Array.from(new Set(incoming));
+    await pool.query("UPDATE customers SET favorites = $1::jsonb WHERE id = $2", [JSON.stringify(uniqueFavs), req.customer.id]);
+    res.json({ success: true, favorites: uniqueFavs });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
 // Customer: Profile
 router.get("/customers/profile", authenticateCustomer, async (req: any, res) => {
@@ -4341,7 +4828,32 @@ router.get("/enrakipsiz/videos", async (req, res) => {
     }
     query += " ORDER BY order_index ASC, id ASC";
     const result = await pool.query(query, params);
-    res.json(result.rows || []);
+    const extractYtId = (raw: any): string | null => {
+      const str = String(raw || "").trim();
+      if (!str) return null;
+      if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
+      const m = str.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/))([a-zA-Z0-9_-]{11})/i);
+      return m ? m[1] : str;
+    };
+    const rows = (result.rows || []).map((row: any) => {
+      const cleanYtId = extractYtId(row.youtube_id);
+      let cleanCover = String(row.cover_img || "").trim();
+      if (cleanCover && /(?:youtu\.be\/|youtube\.com\/)/i.test(cleanCover) && !/img\.youtube\.com|i\.ytimg\.com/i.test(cleanCover)) {
+        const coverYtId = extractYtId(cleanCover) || cleanYtId;
+        cleanCover = coverYtId && /^[a-zA-Z0-9_-]{11}$/.test(coverYtId)
+          ? `https://img.youtube.com/vi/${coverYtId}/hqdefault.jpg`
+          : "";
+      }
+      if (!cleanCover && cleanYtId && /^[a-zA-Z0-9_-]{11}$/.test(cleanYtId)) {
+        cleanCover = `https://img.youtube.com/vi/${cleanYtId}/hqdefault.jpg`;
+      }
+      return {
+        ...row,
+        youtube_id: cleanYtId,
+        cover_img: cleanCover || row.cover_img
+      };
+    });
+    res.json(rows);
   } catch (error: any) {
     console.warn("Notice: enrakipsiz_videos query failed, returning fallback empty array:", error?.message || error);
     res.json([]);
@@ -4783,6 +5295,267 @@ router.get("/references-partners", async (req: any, res) => {
   } catch (err: any) {
     console.error("Error in public GET /references-partners:", err);
     return res.json({ references: [], partners: [] });
+  }
+});
+
+let storefrontGlobalTablesReady = false;
+export async function ensureStorefrontGlobalTables() {
+  if (storefrontGlobalTablesReady) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS store_product_alerts (
+        id SERIAL PRIMARY KEY,
+        store_id INTEGER NOT NULL,
+        product_id VARCHAR(120) NOT NULL,
+        product_name TEXT,
+        alert_type VARCHAR(40) DEFAULT 'back_in_stock',
+        customer_name VARCHAR(255),
+        customer_email VARCHAR(255),
+        customer_phone VARCHAR(80),
+        current_price NUMERIC(15,2) DEFAULT 0,
+        target_price NUMERIC(15,2) DEFAULT 0,
+        currency VARCHAR(16) DEFAULT 'TRY',
+        status VARCHAR(32) DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_store_product_alerts_store ON store_product_alerts(store_id);
+
+      CREATE TABLE IF NOT EXISTS store_product_reviews (
+        id SERIAL PRIMARY KEY,
+        store_id INTEGER NOT NULL,
+        product_id VARCHAR(120) NOT NULL,
+        product_name TEXT,
+        customer_name VARCHAR(255) NOT NULL,
+        customer_email VARCHAR(255),
+        rating INTEGER NOT NULL DEFAULT 5,
+        comment TEXT NOT NULL,
+        operator_reply TEXT,
+        is_approved BOOLEAN DEFAULT TRUE,
+        helpful_count INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_store_product_reviews_store_prod ON store_product_reviews(store_id, product_id);
+    `);
+    storefrontGlobalTablesReady = true;
+  } catch (err) {
+    console.warn("ensureStorefrontGlobalTables warning:", err);
+  }
+}
+
+// Public POST: Guest Order & Cargo Tracking ("Siparişim Nerede?")
+router.post("/orders/track", async (req: any, res) => {
+  try {
+    const { storeId, orderNumber, contact } = req.body || {};
+    const rawOrder = String(orderNumber || "").trim().replace(/^#/, "");
+    const rawContact = String(contact || "").trim();
+
+    if (!rawOrder || !rawContact) {
+      return res.status(400).json({ error: "Lütfen Sipariş Numarası ve Telefon / E-Posta bilginizi giriniz." });
+    }
+
+    const numericId = /^\d+$/.test(rawOrder) ? parseInt(rawOrder, 10) : -1;
+    const cleanPhoneDigits = rawContact.replace(/\D/g, "").slice(-7);
+    const cleanEmail = rawContact.toLowerCase();
+
+    const queryParams: any[] = [];
+    let storeFilter = "";
+    if (storeId && !isNaN(Number(storeId))) {
+      queryParams.push(Number(storeId));
+      storeFilter = `AND s.store_id = $${queryParams.length}`;
+    }
+
+    queryParams.push(numericId);
+    const idParamIdx = queryParams.length;
+    queryParams.push(`%${rawOrder}%`);
+    const strParamIdx = queryParams.length;
+
+    const salesRes = await pool.query(
+      `SELECT s.*
+       FROM sales s
+       WHERE (s.id = $${idParamIdx} OR COALESCE(s.notes, '') ILIKE $${strParamIdx})
+       ${storeFilter}
+       ORDER BY s.created_at DESC
+       LIMIT 10`,
+      queryParams
+    );
+
+    const matchedSale = salesRes.rows.find((row: any) => {
+      const rowPhone = String(row.customer_phone || "").replace(/\D/g, "");
+      const rowEmail = String(row.customer_email || "").trim().toLowerCase();
+      const rowNotes = String(row.notes || "").toLowerCase();
+      const rowName = String(row.customer_name || "").trim().toLowerCase();
+      if (cleanPhoneDigits.length >= 7 && (rowPhone.includes(cleanPhoneDigits) || rowNotes.replace(/\D/g, "").includes(cleanPhoneDigits))) return true;
+      if (cleanEmail.includes("@") && (rowEmail === cleanEmail || rowNotes.includes(cleanEmail))) return true;
+      if (rowName && cleanEmail.length >= 3 && rowName.includes(cleanEmail)) return true;
+      return false;
+    });
+
+    if (!matchedSale) {
+      return res.status(404).json({
+        error: "Girdiğiniz sipariş numarası ve iletişim bilgisiyle eşleşen bir sipariş bulunamadı."
+      });
+    }
+
+    let orderItems: any[] = [];
+    if (Array.isArray(matchedSale.items)) {
+      orderItems = matchedSale.items;
+    } else if (typeof matchedSale.items === "string") {
+      try { orderItems = JSON.parse(matchedSale.items); } catch { orderItems = []; }
+    }
+
+    if (orderItems.length === 0) {
+      const itemsRes = await pool.query(
+        `SELECT si.product_id, si.quantity, si.price, COALESCE(p.name, 'Ürün #' || si.product_id::text) AS name
+         FROM sale_items si
+         LEFT JOIN products p ON p.id = si.product_id
+         WHERE si.sale_id = $1`,
+        [matchedSale.id]
+      ).catch(() => ({ rows: [] as any[] }));
+      orderItems = itemsRes.rows;
+    }
+
+    // Parse optional city from notes ("E-posta: ... | İl: ... | Ülke: ...")
+    let extractedCity = matchedSale.customer_city || "";
+    if (!extractedCity && matchedSale.notes) {
+      const cityMatch = String(matchedSale.notes).match(/İl:\s*([^|]+)/i);
+      if (cityMatch && cityMatch[1]) extractedCity = cityMatch[1].trim();
+    }
+
+    return res.json({
+      success: true,
+      order: {
+        id: matchedSale.id,
+        orderNumber: matchedSale.invoice_no || `#${matchedSale.id}`,
+        status: matchedSale.status || "completed",
+        paymentMethod: matchedSale.payment_method || "credit_card",
+        totalAmount: Number(matchedSale.total_amount) || 0,
+        currency: matchedSale.currency || "TRY",
+        customerName: matchedSale.customer_name || "",
+        customerCity: extractedCity,
+        customerAddress: matchedSale.customer_address || "",
+        shippingCompany: matchedSale.shipping_company || "Yurtiçi / Anlaşmalı Kargo",
+        trackingNumber: matchedSale.tracking_number || "",
+        items: orderItems,
+        createdAt: matchedSale.created_at,
+      }
+    });
+  } catch (err: any) {
+    console.error("Error in POST /api/public/orders/track:", err);
+    return res.status(500).json({ error: "Sipariş sorgulanırken bir hata oluştu." });
+  }
+});
+
+// Public POST: Back-in-Stock & Price Drop Alert Subscription ("Gelince / Fiyat Düşünce Haber Ver")
+router.post("/stock-alerts", async (req: any, res) => {
+  try {
+    await ensureStorefrontGlobalTables();
+    const {
+      storeId,
+      productId,
+      productName,
+      alertType,
+      customerName,
+      customerEmail,
+      customerPhone,
+      currentPrice,
+      targetPrice,
+      currency
+    } = req.body || {};
+
+    if (!storeId || !productId || (!customerEmail && !customerPhone)) {
+      return res.status(400).json({ error: "Lütfen e-posta veya telefon numaranızı giriniz." });
+    }
+
+    const insertRes = await pool.query(
+      `INSERT INTO store_product_alerts
+        (store_id, product_id, product_name, alert_type, customer_name, customer_email, customer_phone, current_price, target_price, currency, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending')
+       RETURNING *`,
+      [
+        Number(storeId),
+        String(productId),
+        String(productName || ""),
+        alertType === "price_drop" ? "price_drop" : "back_in_stock",
+        String(customerName || ""),
+        String(customerEmail || ""),
+        String(customerPhone || ""),
+        Number(currentPrice) || 0,
+        Number(targetPrice) || 0,
+        String(currency || "TRY")
+      ]
+    );
+
+    return res.json({
+      success: true,
+      alert: insertRes.rows[0],
+      message: alertType === "price_drop"
+        ? "Fiyat alarmınız kaydedildi! Fiyat düştüğünde size haber vereceğiz."
+        : "Stok bildirim talebiniz alındı! Ürün stoğa girdiğinde size haber vereceğiz."
+    });
+  } catch (err: any) {
+    console.error("Error in POST /api/public/stock-alerts:", err);
+    return res.status(500).json({ error: "Talep kaydedilirken hata oluştu." });
+  }
+});
+
+// Public GET: Persistent Product Reviews for a Store / Product
+router.get("/stores/:storeId/reviews", async (req: any, res) => {
+  try {
+    await ensureStorefrontGlobalTables();
+    const storeId = Number(req.params.storeId);
+    const productId = req.query.productId ? String(req.query.productId) : null;
+    if (!storeId || isNaN(storeId)) {
+      return res.json({ reviews: [] });
+    }
+
+    const query = productId
+      ? `SELECT * FROM store_product_reviews WHERE store_id = $1 AND product_id = $2 AND is_approved IS TRUE ORDER BY created_at DESC LIMIT 100`
+      : `SELECT * FROM store_product_reviews WHERE store_id = $1 AND is_approved IS TRUE ORDER BY created_at DESC LIMIT 100`;
+    const params = productId ? [storeId, productId] : [storeId];
+
+    const result = await pool.query(query, params);
+    return res.json({ reviews: result.rows });
+  } catch (err: any) {
+    console.error("Error in GET /api/public/stores/:storeId/reviews:", err);
+    return res.json({ reviews: [] });
+  }
+});
+
+// Public POST: Submit a Product Review
+router.post("/stores/:storeId/reviews", async (req: any, res) => {
+  try {
+    await ensureStorefrontGlobalTables();
+    const storeId = Number(req.params.storeId);
+    const { productId, productName, customerName, customerEmail, rating, comment } = req.body || {};
+
+    if (!storeId || !productId || !customerName || !comment) {
+      return res.status(400).json({ error: "Lütfen adınızı ve yorumunuzu eksiksiz giriniz." });
+    }
+
+    const cleanRating = Math.min(5, Math.max(1, Number(rating) || 5));
+    const insertRes = await pool.query(
+      `INSERT INTO store_product_reviews
+        (store_id, product_id, product_name, customer_name, customer_email, rating, comment, is_approved)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+       RETURNING *`,
+      [
+        storeId,
+        String(productId),
+        String(productName || ""),
+        String(customerName).trim(),
+        String(customerEmail || "").trim(),
+        cleanRating,
+        String(comment).trim()
+      ]
+    );
+
+    return res.json({
+      success: true,
+      review: insertRes.rows[0]
+    });
+  } catch (err: any) {
+    console.error("Error in POST /api/public/stores/:storeId/reviews:", err);
+    return res.status(500).json({ error: "Yorum kaydedilirken bir hata oluştu." });
   }
 });
 

@@ -136,17 +136,28 @@ export const StoreFooter: React.FC<StoreFooterProps> = ({
   const isDemo = store?.branding?.is_demo || store?.slug?.includes('demo');
   const storePhone = (store?.legal_phone || store?.branding?.legal_phone || store?.phone || store?.branding?.phone || "").trim();
   const storeEmail = (store?.legal_email || store?.branding?.legal_email || store?.email || store?.branding?.email || (Array.isArray(store?.emails) && store.emails[0]) || "").trim();
+  const allPhones: string[] = Array.from(new Set([
+    storePhone,
+    ...(Array.isArray(store?.phones) ? store.phones : []),
+    ...(Array.isArray(store?.branding?.phones) ? store.branding.phones : []),
+  ].map((p: any) => String(p || "").trim()).filter(Boolean)));
+  const allEmails: string[] = Array.from(new Set([
+    storeEmail,
+    ...(Array.isArray(store?.emails) ? store.emails : []),
+    ...(Array.isArray(store?.branding?.emails) ? store.branding.emails : []),
+  ].map((e: any) => String(e || "").trim()).filter(Boolean)));
   const rawWhatsapp = (store?.whatsapp_number || store?.branding?.whatsapp_number || storePhone || "").trim();
   const whatsappSanitized = rawWhatsapp.replace(/\D/g, '');
   const whatsappUrl = !isDemo && whatsappSanitized ? `https://wa.me/${whatsappSanitized.startsWith('90') ? whatsappSanitized : `90${whatsappSanitized}`}` : "";
 
   // Social media links
   const social = store?.branding?.social_media || {};
-  const instagramUrl = social.instagram || store?.instagram_url || "https://instagram.com";
-  const facebookUrl = social.facebook || store?.facebook_url || "https://facebook.com";
-  const twitterUrl = social.twitter || social.x || store?.twitter_url || "https://x.com";
-  const youtubeUrl = social.youtube || "https://youtube.com";
-  const linkedinUrl = social.linkedin || "https://linkedin.com";
+  const instagramUrl = social.instagram || store?.instagram_url || store?.branding?.instagram_url || "https://instagram.com";
+  const facebookUrl = social.facebook || store?.facebook_url || store?.branding?.facebook_url || "https://facebook.com";
+  const twitterUrl = social.twitter || social.x || store?.twitter_url || store?.branding?.twitter_url || "https://x.com";
+  const youtubeUrl = social.youtube || store?.youtube_url || store?.branding?.youtube_url || "https://youtube.com";
+  const tiktokUrl = social.tiktok || store?.tiktok_url || store?.branding?.tiktok_url || "";
+  const linkedinUrl = social.linkedin || store?.linkedin_url || store?.branding?.linkedin_url || "https://linkedin.com";
 
   return (
     <footer id="store-footer" className="bg-slate-950 text-slate-300 border-t border-slate-800/80 pt-8 pb-6 select-none scroll-mt-10">
@@ -271,6 +282,20 @@ export const StoreFooter: React.FC<StoreFooterProps> = ({
                 >
                   <Youtube className="w-4 h-4" />
                 </a>
+                {tiktokUrl && (
+                  <a
+                    href={tiktokUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="TikTok"
+                    className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-300 hover:text-white hover:bg-pink-600 hover:border-pink-600 transition-all shadow-sm"
+                    title="TikTok"
+                  >
+                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/>
+                    </svg>
+                  </a>
+                )}
                 <a
                   href={linkedinUrl}
                   target="_blank"
@@ -353,6 +378,40 @@ export const StoreFooter: React.FC<StoreFooterProps> = ({
                     </button>
                   </li>
                 )}
+                {Array.isArray(store?.blog_posts) && store.blog_posts.length > 0 && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "blog" }))}
+                      className="text-slate-300 hover:text-white transition-colors text-left cursor-pointer flex items-center gap-1.5"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                      <span>{isTr ? "Blog & Duyurular" : "Blog & News"}</span>
+                    </button>
+                  </li>
+                )}
+                {Array.isArray(store?.faq) && store.faq.length > 0 && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "faq" }))}
+                      className="text-slate-300 hover:text-white transition-colors text-left cursor-pointer flex items-center gap-1.5"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      <span>{isTr ? "Sıkça Sorulan Sorular (SSS)" : "FAQ"}</span>
+                    </button>
+                  </li>
+                )}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "track-order" }))}
+                    className="text-amber-300 hover:text-amber-200 transition-colors text-left cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Truck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>{isTr ? "Sipariş & Kargo Takibi" : "Track My Order"}</span>
+                  </button>
+                </li>
                 <li>
                   <button
                     type="button"
@@ -403,29 +462,29 @@ export const StoreFooter: React.FC<StoreFooterProps> = ({
                   {isTr ? "İletişim" : "Contact"}
                 </h4>
                 <ul className="space-y-1.5 text-xs">
-                  {storePhone ? (
-                    <li>
+                  {allPhones.slice(0, 3).map((ph, idx) => (
+                    <li key={`phone-${idx}`}>
                       <a 
-                        href={`tel:${storePhone}`} 
+                        href={`tel:${ph}`} 
                         className="text-slate-300 hover:text-white font-medium flex items-center gap-1.5 transition-colors"
                       >
                         <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        <span>{storePhone}</span>
+                        <span>{ph}</span>
                       </a>
                     </li>
-                  ) : null}
-                  {storeEmail ? (
-                    <li>
+                  ))}
+                  {allEmails.slice(0, 3).map((em, idx) => (
+                    <li key={`email-${idx}`}>
                       <a 
-                        href={`mailto:${storeEmail}`} 
-                        className="text-slate-300 hover:text-white font-medium flex items-center gap-1.5 transition-colors truncate max-w-[200px]"
-                        title={storeEmail}
+                        href={`mailto:${em}`} 
+                        className="text-slate-300 hover:text-white font-medium flex items-center gap-1.5 transition-colors truncate max-w-[210px]"
+                        title={em}
                       >
                         <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        <span className="truncate">{storeEmail}</span>
+                        <span className="truncate">{em}</span>
                       </a>
                     </li>
-                  ) : null}
+                  ))}
                   {whatsappUrl && (
                     <li>
                       <a 

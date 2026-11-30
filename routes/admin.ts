@@ -2159,7 +2159,29 @@ router.get("/enrakipsiz/videos", async (req: any, res) => {
   try {
     await ensureEnrakipsizTables();
     const result = await pool.query("SELECT * FROM enrakipsiz_videos ORDER BY page_type ASC, order_index ASC, id ASC");
-    res.json(result.rows);
+    const extractYtId = (raw: any): string | null => {
+      const str = String(raw || "").trim();
+      if (!str) return null;
+      if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
+      const m = str.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/))([a-zA-Z0-9_-]{11})/i);
+      return m ? m[1] : str;
+    };
+    const rows = (result.rows || []).map((row: any) => {
+      const cleanYtId = extractYtId(row.youtube_id);
+      let cleanCover = String(row.cover_img || "").trim();
+      if (cleanCover && /(?:youtu\.be\/|youtube\.com\/)/i.test(cleanCover) && !/img\.youtube\.com|i\.ytimg\.com/i.test(cleanCover)) {
+        const coverYtId = extractYtId(cleanCover) || cleanYtId;
+        cleanCover = coverYtId && /^[a-zA-Z0-9_-]{11}$/.test(coverYtId)
+          ? `https://img.youtube.com/vi/${coverYtId}/hqdefault.jpg`
+          : "";
+      }
+      return {
+        ...row,
+        youtube_id: cleanYtId,
+        cover_img: cleanCover || row.cover_img
+      };
+    });
+    res.json(rows);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -2169,17 +2191,35 @@ router.post("/enrakipsiz/videos", async (req: any, res) => {
   const { id, product_key, page_type, title, description, youtube_id, duration, cover_img, is_live, order_index } = req.body;
   try {
     await ensureEnrakipsizTables();
+    const extractYtId = (raw: any): string | null => {
+      const str = String(raw || "").trim();
+      if (!str) return null;
+      if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str;
+      const m = str.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/))([a-zA-Z0-9_-]{11})/i);
+      return m ? m[1] : str;
+    };
+    const cleanYtId = extractYtId(youtube_id);
+    let cleanCover = String(cover_img || "").trim();
+    if (cleanCover && /(?:youtu\.be\/|youtube\.com\/)/i.test(cleanCover) && !/img\.youtube\.com|i\.ytimg\.com/i.test(cleanCover)) {
+      const coverYtId = extractYtId(cleanCover) || cleanYtId;
+      cleanCover = coverYtId && /^[a-zA-Z0-9_-]{11}$/.test(coverYtId)
+        ? `https://img.youtube.com/vi/${coverYtId}/hqdefault.jpg`
+        : "";
+    }
+    if (!cleanCover && cleanYtId && /^[a-zA-Z0-9_-]{11}$/.test(cleanYtId)) {
+      cleanCover = `https://img.youtube.com/vi/${cleanYtId}/hqdefault.jpg`;
+    }
     if (id) {
       await pool.query(`
         UPDATE enrakipsiz_videos
         SET product_key = $1, page_type = $2, title = $3, description = $4, youtube_id = $5, duration = $6, cover_img = $7, is_live = $8, order_index = $9
         WHERE id = $10
-      `, [product_key, page_type, title, description, youtube_id, duration, cover_img, is_live, order_index, id]);
+      `, [product_key, page_type, title, description, cleanYtId, duration, cleanCover, is_live, order_index, id]);
     } else {
       await pool.query(`
         INSERT INTO enrakipsiz_videos (product_key, page_type, title, description, youtube_id, duration, cover_img, is_live, order_index)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      `, [product_key, page_type, title, description, youtube_id, duration, cover_img, is_live, order_index]);
+      `, [product_key, page_type, title, description, cleanYtId, duration, cleanCover, is_live, order_index]);
     }
     res.json({ success: true });
   } catch (e: any) {

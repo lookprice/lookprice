@@ -37,6 +37,7 @@ import { Product, Store as StoreInfo } from "../types";
 import { StoreFooter } from "./showcase/StoreFooter";
 import { getLabels } from "../utils/showcase";
 import { matchProductSearch } from "../lib/searchUtils";
+import { useVisitorCurrency } from "../services/currencyService";
 
 export const getProductImageUrl = (p: Product): string => {
   let url = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80";
@@ -123,6 +124,10 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   onToggleTheme
 }) => {
   const isTr = lang === "tr";
+  const { formatConvertedPrice } = useVisitorCurrency(
+    store?.default_currency || store?.currency || "TRY",
+    (store as any)?.currency_rates || store?.branding?.currency_rates
+  );
 
   // Load initial states from URL search params to preserve operator workflow on refresh (Rule 7)
   const [searchQuery, setSearchQuery] = useState(() => {
@@ -443,6 +448,14 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
     return (raw && typeof raw === "object") ? raw : {};
   }, [store?.branding?.netflix_config, (store as any)?.netflix_config, store?.branding?.page_layout_settings?.netflix_config, (store as any)?.page_layout_settings?.netflix_config]);
 
+  const themeConfig = useMemo(() => {
+    const raw = store?.branding?.theme_config || (store as any)?.theme_config || {};
+    if (typeof raw === "string") {
+      try { return JSON.parse(raw); } catch { return {}; }
+    }
+    return (raw && typeof raw === "object") ? raw : {};
+  }, [store?.branding?.theme_config, (store as any)?.theme_config]);
+
   const showHero = netflixConfig.hero_enabled !== false;
   const showHeroBadges = netflixConfig.show_hero_badges !== false;
   const heroGlowEffect = netflixConfig.hero_glow_effect !== false;
@@ -461,8 +474,18 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   const showStockBadge = netflixConfig.show_stock_badge !== false;
   const showOldPrice = netflixConfig.show_old_price !== false;
   const showThemeToggle = netflixConfig.show_theme_toggle !== false;
-  const showAnnouncementBar = netflixConfig.show_announcement_bar !== false && !!(netflixConfig.announcement_text || store?.branding?.announcement_text);
-  const announcementText = netflixConfig.announcement_text || store?.branding?.announcement_text || "";
+  const abFromTheme = themeConfig?.announcement_bar || {};
+  const announcementText = netflixConfig.announcement_text || abFromTheme.text || store?.branding?.announcement_text || "";
+  const showAnnouncementBar =
+    netflixConfig.show_announcement_bar !== false &&
+    abFromTheme.enabled !== false &&
+    !!announcementText;
+  const storyItems = (themeConfig?.stories?.enabled && Array.isArray(themeConfig?.stories?.items))
+    ? themeConfig.stories.items.filter((s: any) => s && (s.title || s.image_url))
+    : [];
+  const bentoItems = (themeConfig?.bento_items?.enabled && Array.isArray(themeConfig?.bento_items?.items))
+    ? themeConfig.bento_items.items.filter((b: any) => b && (b.title || b.image_url))
+    : [];
   const accentColor = netflixConfig.accent_color || store?.branding?.accent_color || (store as any)?.accent_color || "#3b82f6";
   const primaryColor = netflixConfig.primary_color || store?.branding?.primary_color || store?.primary_color || "#0f172a";
   const cartButtonColor = netflixConfig.cart_button_color || (store?.branding as any)?.cart_button_color || accentColor;
@@ -822,6 +845,56 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
       {/* MAIN VIEW CONTENT */}
       {activeTab === 'home' && !searchQuery ? (
         <div className="space-y-6 sm:space-y-9 pb-24 md:pb-12">
+          {/* INSTAGRAM STORY STRIP (FROM PANEL THEME_CONFIG) */}
+          {storyItems.length > 0 && (
+            <div className="max-w-7xl mx-auto px-3 sm:px-8 pt-3 sm:pt-5">
+              <div className="flex items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar pb-1">
+                {storyItems.map((story: any, sIdx: number) => (
+                  <button
+                    key={story.id || sIdx}
+                    type="button"
+                    onClick={() => {
+                      const targetCat = categories.find(
+                        (c) => c.toLowerCase() === String(story.title || "").trim().toLowerCase()
+                      );
+                      if (targetCat) {
+                        openCatalogWithReset({ category: targetCat });
+                      } else if (story.link && story.link !== "#") {
+                        window.location.href = story.link;
+                      } else {
+                        openCatalogWithReset({});
+                      }
+                    }}
+                    className="flex flex-col items-center gap-1.5 shrink-0 group cursor-pointer"
+                  >
+                    <div
+                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full p-0.5 transition-transform group-hover:scale-105 shadow-sm"
+                      style={{ background: `linear-gradient(135deg, ${accentColor}, #ec4899, #f59e0b)` }}
+                    >
+                      <div className="w-full h-full rounded-full overflow-hidden bg-slate-900 border-2 border-white dark:border-slate-950">
+                        {story.image_url ? (
+                          <img
+                            src={normalizeImageUrl(story.image_url) || story.image_url}
+                            alt={story.title || ""}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-white font-black text-xs">
+                            {(story.title || "S").charAt(0)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 max-w-[74px] truncate">
+                      {story.title}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* MINIMALIST ILLUMINATED HERO SHOWCASE BANNER */}
           {showHero && currentHero && (
             <div className="max-w-7xl mx-auto px-3 sm:px-8 pt-3 sm:pt-6">
@@ -913,11 +986,11 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                         className="text-base sm:text-2xl font-black tabular-nums"
                         style={{ color: accentColor }}
                       >
-                        ₺{(currentHero.price || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {formatConvertedPrice(currentHero.price || 0, currentHero.currency || store?.currency || "TRY")}
                       </span>
                       {currentHero.old_price && currentHero.old_price > currentHero.price && (
                         <span className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 line-through tabular-nums">
-                          ₺{currentHero.old_price.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {formatConvertedPrice(currentHero.old_price, currentHero.currency || store?.currency || "TRY")}
                         </span>
                       )}
                     </div>
@@ -997,6 +1070,51 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                     ))}
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* BENTO CAMPAIGN GRID (FROM PANEL THEME_CONFIG) */}
+          {bentoItems.length > 0 && (
+            <div className="max-w-7xl mx-auto px-3 sm:px-8">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+                {bentoItems.map((bento: any, bIdx: number) => (
+                  <div
+                    key={bento.id || bIdx}
+                    onClick={() => openCatalogWithReset({})}
+                    className={`relative rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 group cursor-pointer min-h-[150px] sm:min-h-[185px] flex flex-col justify-end p-4 sm:p-5 shadow-md ${
+                      bento.size === "large" ? "md:col-span-2" : "md:col-span-1"
+                    }`}
+                  >
+                    {bento.image_url && (
+                      <img
+                        src={normalizeImageUrl(bento.image_url) || bento.image_url}
+                        alt={bento.title || ""}
+                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        referrerPolicy="no-referrer"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent" />
+                    <div className="relative z-10 space-y-1">
+                      {bento.badge && (
+                        <span
+                          className="inline-block px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider text-white"
+                          style={{ backgroundColor: accentColor }}
+                        >
+                          {bento.badge}
+                        </span>
+                      )}
+                      <h3 className="text-sm sm:text-lg font-black text-white leading-tight">
+                        {bento.title}
+                      </h3>
+                      {bento.subtitle && (
+                        <p className="text-xs text-slate-300 line-clamp-1">
+                          {bento.subtitle}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -1901,6 +2019,7 @@ const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
   const isOutOfStock = stockCount <= 0 && (product as any).is_sellable !== true && (product as any).allow_backorder !== true;
   const labels = getLabels(product.labels || (product as any).tags || (product as any).badges || []).map(l => l.toLowerCase());
   const isFeaturedProduct = labels.some(l => l.includes("one cikan") || l.includes("öne çıkan") || l.includes("featured"));
+  const { formatConvertedPrice } = useVisitorCurrency(product.currency || "TRY");
 
   return (
     <motion.div
@@ -1988,11 +2107,11 @@ const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-1.5 min-w-0">
               <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white tabular-nums truncate">
-                ₺{(product.price || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatConvertedPrice(product.price || 0, product.currency || "TRY")}
               </span>
               {showOldPrice && product.old_price && product.old_price > product.price && (
                 <span className="text-[9px] sm:text-[10px] text-slate-400 dark:text-slate-500 line-through tabular-nums">
-                  ₺{product.old_price.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatConvertedPrice(product.old_price, product.currency || "TRY")}
                 </span>
               )}
             </div>

@@ -54,6 +54,9 @@ import { StoreBlogPosts } from '../components/showcase/StoreBlogPosts';
 import { StoreSections } from '../components/showcase/StoreSections';
 import { Pagination } from '../components/showcase/Pagination';
 import { ProductCard } from "../components/ProductCard";
+import { StorefrontGlobalWidgets } from "../components/showcase/StorefrontGlobalWidgets";
+import { OrderTrackingModal } from "../components/showcase/OrderTrackingModal";
+import { bookstoreInteraction } from "../services/bookstoreInteractionService";
 
 // Utilities
 import { getStoreType, isBookstoreStore } from "../utils/storeType";
@@ -167,6 +170,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
 
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showStoreLocatorModal, setShowStoreLocatorModal] = useState(false);
+  const [showOrderTrackingModal, setShowOrderTrackingModal] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const isGapUrl = typeof slug === 'string' && slug.toLowerCase().includes('gap');
     const localSaved = slug ? localStorage.getItem(`store_theme_${slug}`) : null;
@@ -450,7 +454,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
     }
   }, [modalParam, store?.blog_posts]);
 
-  // Listen for global 'open-store-legal-modal' events from StoreFooter, CheckoutModal, ShopNetflixLayout, etc.
+  // Listen for global 'open-store-legal-modal' and 'open-store-overlay-modal' events from any sectoral layout or footer
   useEffect(() => {
     const handleOpenLegal = (e: Event) => {
       const customEvent = e as CustomEvent<LegalDocType>;
@@ -458,9 +462,44 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         setShowLegal(customEvent.detail);
       }
     };
+    const handleOpenOverlay = (e: Event) => {
+      const customEvent = e as CustomEvent<string>;
+      const target = customEvent.detail;
+      if (target === "faq") setShowFaq(true);
+      else if (target === "blog") setShowBlog(true);
+      else if (target === "about") setShowAboutModal(true);
+      else if (target === "track-order") setShowOrderTrackingModal(true);
+      else if (target === "auth") {
+        setAuthMode("login");
+        setShowAuthModal(true);
+      } else if (target === "register") {
+        setAuthMode("register");
+        setShowAuthModal(true);
+      } else if (target === "profile" || target === "favorites") {
+        if (customer || localStorage.getItem("customer")) {
+          setProfileModalTab("profile");
+          setShowProfileModal(true);
+        } else {
+          setAuthMode("login");
+          setShowAuthModal(true);
+        }
+      } else if (target === "orders") {
+        if (customer || localStorage.getItem("customer")) {
+          setProfileModalTab("orders");
+          setShowProfileModal(true);
+        } else {
+          setAuthMode("login");
+          setShowAuthModal(true);
+        }
+      }
+    };
     window.addEventListener("open-store-legal-modal", handleOpenLegal);
-    return () => window.removeEventListener("open-store-legal-modal", handleOpenLegal);
-  }, []);
+    window.addEventListener("open-store-overlay-modal", handleOpenOverlay);
+    return () => {
+      window.removeEventListener("open-store-legal-modal", handleOpenLegal);
+      window.removeEventListener("open-store-overlay-modal", handleOpenOverlay);
+    };
+  }, [customer]);
 
   // Sync cart with DB on change
   useEffect(() => {
@@ -473,18 +512,57 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
     }
   }, [basket, customer, store]);
 
-  // Fetch cart on login
+  // Fetch cart & sync favorites on login
   useEffect(() => {
-    const fetchCart = async () => {
+    const fetchCartAndFavorites = async () => {
       if (customer && store) {
+        bookstoreInteraction.syncFavoritesWithAccount(store.id).catch(() => {});
         const res = await api.getCustomerCart(customer.id);
         if (res.items && res.items.length > 0) {
           setBasket(res.items);
         }
       }
     };
-    fetchCart();
+    fetchCartAndFavorites();
   }, [customer, store]);
+
+  const applyAuthenticatedCustomer = useCallback(async (token: string, customerObj: any) => {
+    localStorage.setItem("customerToken", token);
+    localStorage.setItem("customer", JSON.stringify(customerObj));
+    setCustomerToken(token);
+    setCustomer(customerObj);
+    setShowAuthModal(false);
+
+    if (store?.id) {
+      bookstoreInteraction.syncFavoritesWithAccount(store.id).catch(() => {});
+    }
+
+    try {
+      const cartRes = await api.getCustomerCart(customerObj.id);
+      if (cartRes.items && cartRes.items.length > 0) {
+        setBasket(cartRes.items);
+      }
+    } catch {}
+
+    setCustomerInfo(prev => ({
+      ...prev,
+      name: customerObj.name || customerObj.full_name || '',
+      surname: customerObj.surname || '',
+      email: customerObj.email || '',
+      phone: customerObj.phone || '',
+      address: customerObj.address || '',
+      city: customerObj.city || '',
+      country: customerObj.country || '',
+      tc_id: customerObj.tc_id || '',
+      is_corporate: customerObj.is_corporate || false,
+    }));
+  }, [store?.id]);
+
+  const handleSocialLoginSuccess = useCallback((data: { token: string; customer: any }) => {
+    if (data?.token && data?.customer) {
+      applyAuthenticatedCustomer(data.token, data.customer);
+    }
+  }, [applyAuthenticatedCustomer]);
 
   const handleCustomerLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -497,30 +575,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       });
       if (res.error) throw new Error(res.error);
       if (res.token) {
-        localStorage.setItem("customerToken", res.token);
-        localStorage.setItem("customer", JSON.stringify(res.customer));
-        setCustomerToken(res.token);
-        setCustomer(res.customer);
-        setShowAuthModal(false);
-        
-        // Fetch cart after successful login
-        const cartRes = await api.getCustomerCart(res.customer.id);
-        if (cartRes.items && cartRes.items.length > 0) {
-          setBasket(cartRes.items);
-        }
-
-        setCustomerInfo(prev => ({
-          ...prev,
-          name: res.customer.name || res.customer.full_name || '',
-          surname: res.customer.surname || '',
-          email: res.customer.email || '',
-          phone: res.customer.phone || '',
-          address: res.customer.address || '',
-          city: res.customer.city || '',
-          country: res.customer.country || '',
-          tc_id: res.customer.tc_id || '',
-          is_corporate: res.customer.is_corporate || false,
-        }));
+        await applyAuthenticatedCustomer(res.token, res.customer);
       }
     } catch (err: any) {
       alert(err.message || "Giriş başarısız.");
@@ -547,8 +602,12 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         marketing_sms: customerInfo.marketing_sms,
       });
       if (res.error) throw new Error(res.error);
-      alert(lang === "tr" ? "Kayıt başarılı! Şimdi giriş yapabilirsiniz." : "Registration successful! You can now log in.");
-      setAuthMode("login");
+      if (res.token && res.customer) {
+        await applyAuthenticatedCustomer(res.token, res.customer);
+      } else {
+        alert(lang === "tr" ? "Kayıt başarılı! Şimdi giriş yapabilirsiniz." : "Registration successful! You can now log in.");
+        setAuthMode("login");
+      }
     } catch (err: any) {
       alert(err.message || "Kayıt başarısız.");
     }
@@ -1083,9 +1142,35 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
 
   const originUrl = typeof window !== "undefined" ? window.location.origin : "https://lookprice.net";
   const baseStoreHref = customSlug ? originUrl : `${originUrl}/s/${store.slug || slug}`;
+  const rawMetaSettings = store.meta_settings || store.branding?.meta_settings || {};
+  const resolvedMetaSettings = (() => {
+    if (typeof rawMetaSettings === "string") {
+      try { return JSON.parse(rawMetaSettings); } catch { return {}; }
+    }
+    return rawMetaSettings && typeof rawMetaSettings === "object" ? rawMetaSettings : {};
+  })();
+
+  const customMetaTitle = String(resolvedMetaSettings.meta_title || store.branding?.meta_title || "").trim();
+  const customMetaDescription = String(
+    resolvedMetaSettings.meta_description ||
+    store.branding?.meta_description ||
+    store.about_text ||
+    store.hero_subtitle ||
+    `${store.name} resmi web sitesi ve dijital vitrini.`
+  ).trim();
+  const customMetaKeywords = String(resolvedMetaSettings.meta_keywords || store.branding?.meta_keywords || "").trim();
+  const gaMeasurementId = String(resolvedMetaSettings.ga_measurement_id || "").trim();
+  const gtmId = String(resolvedMetaSettings.gtm_id || "").trim();
+  const gscVerificationId = String(resolvedMetaSettings.gsc_id || "").trim();
+  const fbPixelId = String(resolvedMetaSettings.pixel_id || store.branding?.pixel_id || "").trim();
+
   const activeSeoTitle = selectedProduct
     ? `${selectedProduct.name} | ${store.name}`
-    : `${store.name} | ${store.hero_title || (storeType === "real_estate" ? "Seçkin Gayrimenkul & Yatırım Portföyü" : storeType === "automotive" ? "Güvenilir Otomotiv & Araç Portföyü" : isCafeRestaurant ? "Dijital Menü & Konaklama" : "Resmi Online Mağaza & Ürün Kataloğu")}`;
+    : customMetaTitle || `${store.name} | ${store.hero_title || (storeType === "real_estate" ? "Seçkin Gayrimenkul & Yatırım Portföyü" : storeType === "automotive" ? "Güvenilir Otomotiv & Araç Portföyü" : isCafeRestaurant ? "Dijital Menü & Konaklama" : "Resmi Online Mağaza & Ürün Kataloğu")}`;
+  const activeSeoDescription = selectedProduct
+    ? String(selectedProduct.description || `${selectedProduct.name} - ${store.name}`).slice(0, 160)
+    : customMetaDescription.slice(0, 160);
+  const activeSeoImage = selectedProduct?.image_url || store.logo_url || store.hero_image_url || undefined;
   const activeSeoCanonical = selectedProduct
     ? `${baseStoreHref}/p/${encodeURIComponent(selectedProduct.barcode || selectedProduct.id)}`
     : baseStoreHref;
@@ -1124,10 +1209,194 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
     <Helmet>
       <title>{activeSeoTitle}</title>
       <link rel="canonical" href={activeSeoCanonical} />
+      <meta name="description" content={activeSeoDescription} />
+      {customMetaKeywords && <meta name="keywords" content={customMetaKeywords} />}
+      {gscVerificationId && <meta name="google-site-verification" content={gscVerificationId} />}
       <meta property="og:title" content={activeSeoTitle} />
+      <meta property="og:description" content={activeSeoDescription} />
       <meta property="og:url" content={activeSeoCanonical} />
+      {activeSeoImage && <meta property="og:image" content={activeSeoImage} />}
+      <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:title" content={activeSeoTitle} />
+      <meta name="twitter:description" content={activeSeoDescription} />
       <script type="application/ld+json">{JSON.stringify(clientSchemaData)}</script>
+      {gaMeasurementId && (
+        <script async src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaMeasurementId)}`} />
+      )}
+      {gaMeasurementId && (
+        <script>{`
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){dataLayer.push(arguments);}
+          gtag('js', new Date());
+          gtag('config', '${gaMeasurementId.replace(/[^a-zA-Z0-9_-]/g, "")}');
+        `}</script>
+      )}
+      {gtmId && (
+        <script>{`
+          (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+          new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+          j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+          'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+          })(window,document,'script','dataLayer','${gtmId.replace(/[^a-zA-Z0-9_-]/g, "")}');
+        `}</script>
+      )}
+      {fbPixelId && (
+        <script>{`
+          !function(f,b,e,v,n,t,s)
+          {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+          n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+          if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+          n.queue=[];t=b.createElement(e);t.async=!0;
+          t.src=v;s=b.getElementsByTagName(e)[0];
+          s.parentNode.insertBefore(t,s)}(window, document,'script',
+          'https://connect.facebook.net/en_US/fbevents.js');
+          fbq('init', '${fbPixelId.replace(/[^0-9]/g, "")}');
+          fbq('track', 'PageView');
+        `}</script>
+      )}
     </Helmet>
+  );
+
+  const sharedStorefrontModals = (
+    <>
+      <CustomerProfileModal
+        isOpen={showProfileModal}
+        onClose={() => {
+          if (searchParams.get("modal") === "profile") {
+            window.history.back();
+          } else {
+            setShowProfileModal(false);
+          }
+        }}
+        customer={customer}
+        lang={lang}
+        initialTab={profileModalTab}
+        products={products}
+        storeId={store?.id}
+        addToBasket={addToBasket}
+        onViewProduct={(p) => setSelectedProduct(p)}
+        onLogout={() => {
+          setCustomer(null);
+          localStorage.removeItem("customer");
+          localStorage.removeItem("customerToken");
+          setShowProfileModal(false);
+        }}
+      />
+
+      <FAQModal
+        isOpen={showFaq}
+        onClose={() => {
+          if (searchParams.get("modal") === "faq") {
+            window.history.back();
+          } else {
+            setShowFaq(false);
+          }
+        }}
+        faq={store?.faq || store?.branding?.faq || []}
+        lang={lang}
+      />
+
+      <BlogModal
+        isOpen={showBlog}
+        onClose={() => {
+          if (searchParams.get("modal") === "blog") {
+            window.history.back();
+          } else {
+            setShowBlog(false);
+          }
+        }}
+        lang={lang}
+        isTr={isTr}
+        selectedBlogPost={selectedBlogPost}
+        setSelectedBlogPost={setSelectedBlogPost}
+        blogPosts={store?.blog_posts || store?.branding?.blog_posts}
+      />
+
+      <LegalModal
+        isOpen={showLegal}
+        onClose={() => setShowLegal(null)}
+        onSwitchTab={(tab) => setShowLegal(tab)}
+        lang={lang}
+        store={store}
+        legalPages={store?.legal_pages || store?.branding?.legal_pages}
+        buyerContext={{
+          buyerName: [customerInfo.name, customerInfo.surname].filter(Boolean).join(" ").trim() || undefined,
+          buyerEmail: customerInfo.email || undefined,
+          buyerPhone: customerInfo.phone || undefined,
+          buyerAddress: [customerInfo.address, customerInfo.city, customerInfo.country].filter(Boolean).join(" / ").trim() || undefined,
+          items: basket.map((item) => ({
+            name: item.name || (item as any).title || "Ürün",
+            quantity: item.quantity || 1,
+            price: Number(basketItemPrices[item.id] ?? item.price ?? 0),
+            currency: store?.default_currency || store?.currency || "TRY",
+          })),
+          subtotal: basketSubtotal,
+          shipping: basketShippingTotal,
+          total: basketTotal,
+          currency: store?.default_currency || store?.currency || "TRY",
+          paymentMethod:
+            paymentMethod === "credit_card" || paymentMethod === "iyzico"
+              ? "Kredi / Banka Kartı (iyzico Güvenli Ödeme)"
+              : paymentMethod === "bank_transfer"
+              ? "Banka Havalesi / EFT"
+              : paymentMethod === "cash_on_delivery"
+              ? "Kapıda Ödeme"
+              : "Online Ödeme",
+        }}
+      />
+
+      <AnimatePresence>
+        {showAuthModal && (
+          <AuthModal
+            isOpen={showAuthModal}
+            onClose={() => {
+              if (searchParams.get("modal") === "auth") {
+                window.history.back();
+              } else {
+                setShowAuthModal(false);
+              }
+            }}
+            authMode={authMode}
+            setAuthMode={setAuthMode}
+            lang={lang}
+            customerInfo={customerInfo}
+            setCustomerInfo={setCustomerInfo}
+            onLogin={handleCustomerLogin}
+            onRegister={handleCustomerRegister}
+            onSocialLoginSuccess={handleSocialLoginSuccess}
+            store={store}
+            theme={{}}
+          />
+        )}
+      </AnimatePresence>
+
+      <AboutModal
+        isOpen={showAboutModal}
+        onClose={() => {
+          if (searchParams.get("modal") === "about") {
+            window.history.back();
+          } else {
+            setShowAboutModal(false);
+          }
+        }}
+        lang={lang}
+        store={store}
+      />
+
+      <OrderTrackingModal
+        isOpen={showOrderTrackingModal}
+        onClose={() => setShowOrderTrackingModal(false)}
+        store={store}
+        lang={lang}
+      />
+
+      <StorefrontGlobalWidgets
+        store={store}
+        lang={lang}
+        onOpenPrivacy={() => setShowLegal("privacy")}
+        onOpenOrderTracking={() => setShowOrderTrackingModal(true)}
+      />
+    </>
   );
 
   if (isDeveloperProject) {
@@ -1135,6 +1404,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       <ErrorBoundary lang={lang}>
         {seoHelmetNode}
         <ModernDeveloperProjectLayout store={store} products={products} lang={lang} />
+        {sharedStorefrontModals}
       </ErrorBoundary>
     );
   }
@@ -1144,6 +1414,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       <ErrorBoundary lang={lang}>
         {seoHelmetNode}
         <ModernCorporateWebsiteLayout store={store} lang={lang} />
+        {sharedStorefrontModals}
       </ErrorBoundary>
     );
   }
@@ -1171,6 +1442,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
               />
             )}
           </AnimatePresence>
+          {sharedStorefrontModals}
         </div>
       </ErrorBoundary>
     );
@@ -1197,6 +1469,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
               />
             )}
           </AnimatePresence>
+          {sharedStorefrontModals}
         </div>
       </ErrorBoundary>
     );
@@ -1322,29 +1595,6 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
           </>
         )}
 
-        <CustomerProfileModal
-          isOpen={showProfileModal}
-          onClose={() => {
-            if (searchParams.get("modal") === "profile") {
-              window.history.back();
-            } else {
-              setShowProfileModal(false);
-            }
-          }}
-          customer={customer}
-          lang={lang}
-          initialTab={profileModalTab}
-          products={products}
-          storeId={store?.id}
-          addToBasket={addToBasket}
-          onViewProduct={(p) => setSelectedProduct(p)}
-          onLogout={() => {
-            setCustomer(null);
-            localStorage.removeItem("customer");
-            setShowProfileModal(false);
-          }}
-        />
-
         <AnimatePresence>
           {isBasketOpen && (
             <BasketSidebar
@@ -1353,72 +1603,6 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
               basketSubtotal={basketSubtotal} basketShippingTotal={basketShippingTotal}
               basketTotal={basketTotal} store={store} t={t} theme={{}}
               onCheckout={() => { setIsBasketOpen(false); setIsCheckoutModalOpen(true); }}
-            />
-          )}
-        </AnimatePresence>
-
-        <FAQModal isOpen={showFaq} onClose={() => {
-          if (searchParams.get("modal") === "faq") {
-            window.history.back();
-          } else {
-            setShowFaq(false);
-          }
-        }} faq={store?.faq || []} lang={lang} />
-        <BlogModal
-          isOpen={showBlog} onClose={() => {
-            if (searchParams.get("modal") === "blog") {
-              window.history.back();
-            } else {
-              setShowBlog(false);
-            }
-          }} lang={lang} isTr={isTr}
-          selectedBlogPost={selectedBlogPost} setSelectedBlogPost={setSelectedBlogPost} blogPosts={store?.blog_posts}
-        />
-        <LegalModal
-          isOpen={showLegal}
-          onClose={() => setShowLegal(null)}
-          onSwitchTab={(tab) => setShowLegal(tab)}
-          lang={lang}
-          store={store}
-          legalPages={store?.legal_pages}
-          buyerContext={{
-            buyerName: [customerInfo.name, customerInfo.surname].filter(Boolean).join(" ").trim() || undefined,
-            buyerEmail: customerInfo.email || undefined,
-            buyerPhone: customerInfo.phone || undefined,
-            buyerAddress: [customerInfo.address, customerInfo.city, customerInfo.country].filter(Boolean).join(" / ").trim() || undefined,
-            items: basket.map((item) => ({
-              name: item.name || (item as any).title || "Ürün",
-              quantity: item.quantity || 1,
-              price: Number(basketItemPrices[item.id] ?? item.price ?? 0),
-              currency: store?.default_currency || store?.currency || "TRY",
-            })),
-            subtotal: basketSubtotal,
-            shipping: basketShippingTotal,
-            total: basketTotal,
-            currency: store?.default_currency || store?.currency || "TRY",
-            paymentMethod:
-              paymentMethod === "credit_card" || paymentMethod === "iyzico"
-                ? "Kredi / Banka Kartı (iyzico Güvenli Ödeme)"
-                : paymentMethod === "bank_transfer"
-                ? "Banka Havalesi / EFT"
-                : paymentMethod === "cash_on_delivery"
-                ? "Kapıda Ödeme"
-                : "Online Ödeme",
-          }}
-        />
-
-        <AnimatePresence>
-          {showAuthModal && (
-            <AuthModal
-              isOpen={showAuthModal} onClose={() => {
-                if (searchParams.get("modal") === "auth") {
-                  window.history.back();
-                } else {
-                  setShowAuthModal(false);
-                }
-              }} authMode={authMode}
-              setAuthMode={setAuthMode} lang={lang} customerInfo={customerInfo} setCustomerInfo={setCustomerInfo}
-              onLogin={handleCustomerLogin} onRegister={handleCustomerRegister} theme={{}}
             />
           )}
         </AnimatePresence>
@@ -1466,13 +1650,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
           </div>
         )}
 
-        <AboutModal isOpen={showAboutModal} onClose={() => {
-          if (searchParams.get("modal") === "about") {
-            window.history.back();
-          } else {
-            setShowAboutModal(false);
-          }
-        }} lang={lang} store={store} />
+        {sharedStorefrontModals}
       </div>
     </ErrorBoundary>
   );

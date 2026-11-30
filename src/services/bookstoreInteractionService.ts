@@ -62,9 +62,54 @@ export const bookstoreInteraction = {
       }
       localStorage.setItem(getFavoritesKey(storeId), JSON.stringify(updated));
       dispatchFavChange();
+
+      // Background sync with customer database account if logged in
+      const token = localStorage.getItem('customerToken');
+      if (token) {
+        fetch('/api/public/customers/favorites/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ favorites: updated })
+        }).catch(() => {});
+      }
+
       return isNowFav;
     } catch (e) {
       return false;
+    }
+  },
+
+  syncFavoritesWithAccount: async (storeId?: number | string): Promise<string[]> => {
+    if (typeof window === 'undefined') return [];
+    const token = localStorage.getItem('customerToken');
+    const localFavs = bookstoreInteraction.getFavorites(storeId);
+    if (!token) return localFavs;
+    try {
+      const res = await fetch('/api/public/customers/favorites', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) return localFavs;
+      const data = await res.json();
+      const serverFavs = Array.isArray(data?.favorites) ? data.favorites.map((x: any) => String(x)) : [];
+      const merged = Array.from(new Set([...localFavs, ...serverFavs]));
+      localStorage.setItem(getFavoritesKey(storeId), JSON.stringify(merged));
+      dispatchFavChange();
+      if (merged.length !== serverFavs.length) {
+        await fetch('/api/public/customers/favorites/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ favorites: merged })
+        });
+      }
+      return merged;
+    } catch {
+      return localFavs;
     }
   },
 

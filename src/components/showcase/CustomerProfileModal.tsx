@@ -118,6 +118,9 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
     if (isOpen) {
       fetchProfile();
       refreshFavorites();
+      bookstoreInteraction.syncFavoritesWithAccount(storeId).then((merged) => {
+        if (Array.isArray(merged)) setFavoriteIds(merged);
+      });
       if (activeTab === 'orders') {
         fetchOrders();
       }

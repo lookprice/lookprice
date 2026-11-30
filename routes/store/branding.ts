@@ -19,7 +19,7 @@ router.post("/", async (req: any, res) => {
     const existingRes = await pool.query(`
       SELECT 
         name, parent_id, logo_url, favicon_url, primary_color, background_image_url, about_text, description,
-        phone, address, email, page_layout, menu_links, footer_links, store_type, sub_sector,
+        phone, address, email, emails, phones, hotel_module_enabled, page_layout, menu_links, footer_links, store_type, sub_sector,
         hero_title, hero_subtitle, hero_image_url, instagram_url, facebook_url, twitter_url, whatsapp_number,
         fiscal_brand, fiscal_terminal_id, fiscal_active, fiscal_ip, fiscal_port, fiscal_departments, pos_bridge_token, pos_bridge_settings,
         branding, payment_settings, meta_settings, einvoice_settings,
@@ -269,14 +269,53 @@ router.post("/", async (req: any, res) => {
     const twitter_url = cleanedBody.twitter_url !== undefined ? cleanedBody.twitter_url : existingStore.twitter_url;
     const whatsapp_number = cleanedBody.whatsapp_number !== undefined ? cleanedBody.whatsapp_number : existingStore.whatsapp_number;
 
+    const youtube_url = cleanedBody.youtube_url !== undefined ? cleanedBody.youtube_url : (existingBranding.youtube_url || existingBranding.social_media?.youtube || '');
+    const tiktok_url = cleanedBody.tiktok_url !== undefined ? cleanedBody.tiktok_url : (existingBranding.tiktok_url || existingBranding.social_media?.tiktok || '');
+    const linkedin_url = cleanedBody.linkedin_url !== undefined ? cleanedBody.linkedin_url : (existingBranding.linkedin_url || existingBranding.social_media?.linkedin || '');
+
+    let existingEmails = existingStore.emails || existingBranding.emails || [];
+    if (typeof existingEmails === 'string') {
+      try { existingEmails = JSON.parse(existingEmails); } catch { existingEmails = []; }
+    }
+    const resolvedEmails = Array.isArray(cleanedBody.emails)
+      ? cleanedBody.emails.filter((e: any) => typeof e === 'string' && e.trim())
+      : (Array.isArray(existingEmails) ? existingEmails : []);
+    if (email && !resolvedEmails.includes(email)) {
+      resolvedEmails.unshift(email);
+    }
+
+    let existingPhones = existingStore.phones || existingBranding.phones || [];
+    if (typeof existingPhones === 'string') {
+      try { existingPhones = JSON.parse(existingPhones); } catch { existingPhones = []; }
+    }
+    const resolvedPhones = Array.isArray(cleanedBody.phones)
+      ? cleanedBody.phones.filter((p: any) => typeof p === 'string' && p.trim())
+      : (Array.isArray(existingPhones) ? existingPhones : []);
+    if (phone && !resolvedPhones.includes(phone)) {
+      resolvedPhones.unshift(phone);
+    }
+
+    // Merge social_login_settings (Google & Facebook Customer Auth) safely
+    const mergedSocialLoginSettings = mergeProtectedSettings(
+      existingBranding.social_login_settings || {},
+      existingBranding.social_login_settings || {},
+      cleanedBody.social_login_settings || updatedBranding.social_login_settings,
+      ['google_client_id', 'google_client_secret', 'facebook_app_id', 'facebook_app_secret']
+    );
+    if (mergedSocialLoginSettings.google_enabled === undefined) mergedSocialLoginSettings.google_enabled = true;
+    if (mergedSocialLoginSettings.facebook_enabled === undefined) mergedSocialLoginSettings.facebook_enabled = true;
+    updatedBranding.social_login_settings = mergedSocialLoginSettings;
+
     // Sync all resolved values onto updatedBranding
     updatedBranding.parent_id = existingStore.parent_id ? Number(existingStore.parent_id) : null;
     updatedBranding.store_name = name;
     updatedBranding.name = name;
     updatedBranding.contact_person = contact_person || '';
-    updatedBranding.phone = phone || '';
+    updatedBranding.phone = phone || (resolvedPhones[0] || '');
+    updatedBranding.phones = resolvedPhones;
     updatedBranding.address = address || '';
-    updatedBranding.email = email || '';
+    updatedBranding.email = email || (resolvedEmails[0] || '');
+    updatedBranding.emails = resolvedEmails;
     updatedBranding.country = country;
     updatedBranding.default_currency = default_currency;
     updatedBranding.language = language;
@@ -284,6 +323,61 @@ router.post("/", async (req: any, res) => {
     updatedBranding.sub_sector = sub_sector;
     updatedBranding.hotel_license_enabled = storeHotelLicense;
     updatedBranding.hotel_module_enabled = hotel_module_enabled;
+    updatedBranding.hero_title = hero_title;
+    updatedBranding.hero_subtitle = hero_subtitle;
+    updatedBranding.hero_image_url = hero_image_url;
+    updatedBranding.logo_url = logo_url;
+    updatedBranding.favicon_url = favicon_url;
+    updatedBranding.background_image_url = background_image_url;
+    updatedBranding.about_text = about_text;
+    updatedBranding.description = description;
+    updatedBranding.instagram_url = instagram_url;
+    updatedBranding.facebook_url = facebook_url;
+    updatedBranding.twitter_url = twitter_url;
+    updatedBranding.whatsapp_number = whatsapp_number;
+    updatedBranding.youtube_url = youtube_url;
+    updatedBranding.tiktok_url = tiktok_url;
+    updatedBranding.linkedin_url = linkedin_url;
+    updatedBranding.social_media = {
+      ...(existingBranding.social_media || {}),
+      ...(cleanedBody.social_media || {}),
+      instagram: instagram_url || cleanedBody.social_media?.instagram || existingBranding.social_media?.instagram || '',
+      facebook: facebook_url || cleanedBody.social_media?.facebook || existingBranding.social_media?.facebook || '',
+      twitter: twitter_url || cleanedBody.social_media?.twitter || existingBranding.social_media?.twitter || '',
+      youtube: youtube_url || cleanedBody.social_media?.youtube || existingBranding.social_media?.youtube || '',
+      tiktok: tiktok_url || cleanedBody.social_media?.tiktok || existingBranding.social_media?.tiktok || '',
+      linkedin: linkedin_url || cleanedBody.social_media?.linkedin || existingBranding.social_media?.linkedin || '',
+    };
+    if (cleanedBody.whatsapp_widget_enabled !== undefined) {
+      updatedBranding.whatsapp_widget_enabled = Boolean(cleanedBody.whatsapp_widget_enabled);
+    } else if (updatedBranding.whatsapp_widget_enabled === undefined) {
+      updatedBranding.whatsapp_widget_enabled = true;
+    }
+    if (cleanedBody.whatsapp_welcome_message !== undefined) {
+      updatedBranding.whatsapp_welcome_message = cleanedBody.whatsapp_welcome_message;
+    }
+    if (cleanedBody.cookie_banner_enabled !== undefined) {
+      updatedBranding.cookie_banner_enabled = Boolean(cleanedBody.cookie_banner_enabled);
+    }
+
+    // Bridge theme_config and netflix_config announcement bar so both studio tabs stay in sync
+    if (cleanedBody.theme_config?.announcement_bar) {
+      const ab = cleanedBody.theme_config.announcement_bar;
+      updatedBranding.announcement_text = ab.text || updatedBranding.announcement_text || '';
+      if (updatedBranding.netflix_config && typeof updatedBranding.netflix_config === 'object') {
+        updatedBranding.netflix_config.show_announcement_bar = ab.enabled !== false;
+        if (ab.text) updatedBranding.netflix_config.announcement_text = ab.text;
+      }
+    } else if (cleanedBody.netflix_config?.announcement_text !== undefined) {
+      updatedBranding.announcement_text = cleanedBody.netflix_config.announcement_text;
+      if (updatedBranding.theme_config && typeof updatedBranding.theme_config === 'object') {
+        updatedBranding.theme_config.announcement_bar = {
+          ...(updatedBranding.theme_config.announcement_bar || {}),
+          enabled: cleanedBody.netflix_config.show_announcement_bar !== false,
+          text: cleanedBody.netflix_config.announcement_text,
+        };
+      }
+    }
 
     const resolvedPageLayoutSettings =
       cleanedBody.page_layout_settings !== undefined
@@ -400,7 +494,9 @@ router.post("/", async (req: any, res) => {
         fiscal_ip = $44,
         fiscal_port = $45,
         fiscal_departments = $46,
-        pos_bridge_settings = $47
+        pos_bridge_settings = $47,
+        emails = $48,
+        phones = $49
       WHERE id = $24
     `, [
       name,
@@ -449,7 +545,9 @@ router.post("/", async (req: any, res) => {
       fiscal_ip,
       fiscal_port,
       JSON.stringify(fiscal_departments),
-      JSON.stringify(pos_bridge_settings)
+      JSON.stringify(pos_bridge_settings),
+      JSON.stringify(resolvedEmails),
+      JSON.stringify(resolvedPhones)
     ]);
 
     // Audit Log: Record that a user updated store settings/API keys
@@ -615,6 +713,118 @@ router.post("/sync-tcmb", async (req: any, res) => {
   } catch (error: any) {
     console.error("Error in POST /api/store/sync-tcmb:", error);
     res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/store/reviews - Operator Product Reviews Management
+router.get("/reviews", async (req: any, res) => {
+  try {
+    const { ensureStorefrontGlobalTables } = await import("../public.js");
+    await ensureStorefrontGlobalTables();
+    const reqStoreId = req.query.storeId ? parseInt(req.query.storeId as string) : undefined;
+    const targetStoreId = await getAuthorizedStoreId(req, reqStoreId);
+    const result = await pool.query(
+      "SELECT * FROM store_product_reviews WHERE store_id = $1 ORDER BY created_at DESC LIMIT 200",
+      [targetStoreId]
+    );
+    return res.json({ reviews: result.rows });
+  } catch (error: any) {
+    console.error("Error in GET /api/store/reviews:", error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+// PUT /api/store/reviews/:id - Operator Reply & Approval Toggle
+router.put("/reviews/:id", async (req: any, res) => {
+  try {
+    const { ensureStorefrontGlobalTables } = await import("../public.js");
+    await ensureStorefrontGlobalTables();
+    const reqStoreId = req.query.storeId ? parseInt(req.query.storeId as string) : undefined;
+    const targetStoreId = await getAuthorizedStoreId(req, reqStoreId);
+    const reviewId = parseInt(req.params.id, 10);
+    const { operator_reply, is_approved } = req.body || {};
+
+    const result = await pool.query(
+      `UPDATE store_product_reviews
+       SET operator_reply = COALESCE($1, operator_reply),
+           is_approved = COALESCE($2, is_approved)
+       WHERE id = $3 AND store_id = $4
+       RETURNING *`,
+      [
+        operator_reply !== undefined ? String(operator_reply).trim() : null,
+        typeof is_approved === "boolean" ? is_approved : null,
+        reviewId,
+        targetStoreId
+      ]
+    );
+    return res.json({ success: true, review: result.rows[0] });
+  } catch (error: any) {
+    console.error("Error in PUT /api/store/reviews/:id:", error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+// DELETE /api/store/reviews/:id
+router.delete("/reviews/:id", async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId ? parseInt(req.query.storeId as string) : undefined;
+    const targetStoreId = await getAuthorizedStoreId(req, reqStoreId);
+    const reviewId = parseInt(req.params.id, 10);
+    await pool.query("DELETE FROM store_product_reviews WHERE id = $1 AND store_id = $2", [reviewId, targetStoreId]);
+    return res.json({ success: true });
+  } catch (error: any) {
+    console.error("Error in DELETE /api/store/reviews/:id:", error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/store/product-alerts - Operator Stock & Price Drop Alerts List
+router.get("/product-alerts", async (req: any, res) => {
+  try {
+    const { ensureStorefrontGlobalTables } = await import("../public.js");
+    await ensureStorefrontGlobalTables();
+    const reqStoreId = req.query.storeId ? parseInt(req.query.storeId as string) : undefined;
+    const targetStoreId = await getAuthorizedStoreId(req, reqStoreId);
+    const result = await pool.query(
+      "SELECT * FROM store_product_alerts WHERE store_id = $1 ORDER BY created_at DESC LIMIT 200",
+      [targetStoreId]
+    );
+    return res.json({ alerts: result.rows });
+  } catch (error: any) {
+    console.error("Error in GET /api/store/product-alerts:", error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+// PUT /api/store/product-alerts/:id - Update Alert Status
+router.put("/product-alerts/:id", async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId ? parseInt(req.query.storeId as string) : undefined;
+    const targetStoreId = await getAuthorizedStoreId(req, reqStoreId);
+    const alertId = parseInt(req.params.id, 10);
+    const { status } = req.body || {};
+    const result = await pool.query(
+      "UPDATE store_product_alerts SET status = $1 WHERE id = $2 AND store_id = $3 RETURNING *",
+      [String(status || "notified"), alertId, targetStoreId]
+    );
+    return res.json({ success: true, alert: result.rows[0] });
+  } catch (error: any) {
+    console.error("Error in PUT /api/store/product-alerts/:id:", error);
+    return res.status(500).json({ error: error.message });
+  }
+});
+
+// DELETE /api/store/product-alerts/:id
+router.delete("/product-alerts/:id", async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId ? parseInt(req.query.storeId as string) : undefined;
+    const targetStoreId = await getAuthorizedStoreId(req, reqStoreId);
+    const alertId = parseInt(req.params.id, 10);
+    await pool.query("DELETE FROM store_product_alerts WHERE id = $1 AND store_id = $2", [alertId, targetStoreId]);
+    return res.json({ success: true });
+  } catch (error: any) {
+    console.error("Error in DELETE /api/store/product-alerts/:id:", error);
+    return res.status(500).json({ error: error.message });
   }
 });
 

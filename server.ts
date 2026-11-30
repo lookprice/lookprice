@@ -208,12 +208,14 @@ async function startServer() {
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
       frameguard: false,
-      crossOriginResourcePolicy: false
+      crossOriginResourcePolicy: false,
+      referrerPolicy: { policy: "strict-origin-when-cross-origin" }
     })
   );
   app.use((req, res, next) => {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     // Allow embedding in AI Studio / Google Cloud Run preview iframes
     if (process.env.NODE_ENV === "production" && !req.headers.host?.includes("run.app")) {
       res.setHeader("X-Frame-Options", "SAMEORIGIN");
@@ -1193,9 +1195,9 @@ function sanitizeFilename(originalName: string): string {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://*.iyzipay.com https://*.iyzico.com; " +
       "img-src 'self' data: blob: https: http: https://maps.googleapis.com https://*.google-analytics.com https://*.analytics.google.com https://stats.g.doubleclick.net https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://sanalpos.halkbank.com.tr https://*.insales-cdn.com; " +
       "font-src 'self' data: https://fonts.gstatic.com https://*.iyzipay.com https://*.iyzico.com; " +
-      "media-src 'self' https://assets.mixkit.co; " +
-      "connect-src 'self' wss://*.run.app:* https://maps.googleapis.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://stats.g.doubleclick.net https://*.doubleclick.net https://*.run.app https://*.onrender.com https://generativelanguage.googleapis.com https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://*.bkm.com.tr https://*.halkbank.com.tr https://*.garanti.com.tr https://*.isbank.com.tr; " +
-      "frame-src 'self' https://*.google.com https://www.google.com https://maps.google.com https://*.googletagmanager.com https://www.googletagmanager.com https://*.youtube.com https://*.youtube-nocookie.com https://youtube.com https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://*.bkm.com.tr https://*.halkbank.com.tr https://*.garanti.com.tr https://*.isbank.com.tr https://cdn.pannellum.org; " +
+      "media-src 'self' blob: data: https://assets.mixkit.co https://*.googlevideo.com https://*.youtube.com; " +
+      "connect-src 'self' wss://*.run.app:* https://maps.googleapis.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://stats.g.doubleclick.net https://*.doubleclick.net https://*.run.app https://*.onrender.com https://generativelanguage.googleapis.com https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://*.bkm.com.tr https://*.halkbank.com.tr https://*.garanti.com.tr https://*.isbank.com.tr https://*.youtube.com https://*.youtube-nocookie.com https://*.googlevideo.com; " +
+      "frame-src 'self' https://*.google.com https://www.google.com https://maps.google.com https://drive.google.com https://*.googletagmanager.com https://www.googletagmanager.com https://*.youtube.com https://www.youtube.com https://*.youtube-nocookie.com https://www.youtube-nocookie.com https://youtube.com https://youtube-nocookie.com https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://*.bkm.com.tr https://*.halkbank.com.tr https://*.garanti.com.tr https://*.isbank.com.tr https://cdn.pannellum.org; " +
       "form-action 'self' https: http:; " +
       "frame-ancestors 'self' https://*.google.com https://*.google.internal https://ai.studio https://*.run.app;"
     );

@@ -1,0 +1,572 @@
+import React, { useState, useEffect } from "react";
+import {
+  Bell,
+  Star,
+  CreditCard,
+  History,
+  Send,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  MessageSquare,
+  Store,
+  TrendingDown,
+} from "lucide-react";
+import { api } from "../../services/api";
+import {
+  useVisitorCurrency,
+  recordRecentlyViewedProduct,
+  getRecentlyViewedProducts,
+} from "../../services/currencyService";
+import { Product } from "../../types";
+
+interface ProductConversionExtrasProps {
+  product: Product;
+  store: any;
+  lang: string;
+  isOutOfStock?: boolean;
+  isPortfolio?: boolean;
+  isHoreca?: boolean;
+  effectivePrice: number;
+  sourceCurrency: string;
+  allProducts?: Product[];
+  onNavigateProduct?: (p: Product) => void;
+}
+
+export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = ({
+  product,
+  store,
+  lang,
+  isOutOfStock = false,
+  isPortfolio = false,
+  isHoreca = false,
+  effectivePrice,
+  sourceCurrency,
+  allProducts = [],
+  onNavigateProduct,
+}) => {
+  const isTr = lang === "tr";
+  const storeId = store?.id;
+
+  const { formatConvertedPrice } = useVisitorCurrency(
+    store?.default_currency || store?.currency || "TRY",
+    store?.currency_rates || store?.branding?.currency_rates
+  );
+
+  // 1. Recently Viewed Tracking
+  const [recentlyViewed, setRecentlyViewed] = useState<any[]>([]);
+  useEffect(() => {
+    if (!storeId || !product?.id) return;
+    recordRecentlyViewedProduct(storeId, product);
+    setRecentlyViewed(getRecentlyViewedProducts(storeId, product.id));
+  }, [storeId, product?.id]);
+
+  // 2. Stock & Price Drop Alert State
+  const [showAlertForm, setShowAlertForm] = useState(false);
+  const [alertType, setAlertType] = useState<"back_in_stock" | "price_drop">(
+    isOutOfStock ? "back_in_stock" : "price_drop"
+  );
+  const [alertName, setAlertName] = useState("");
+  const [alertEmail, setAlertEmail] = useState("");
+  const [alertPhone, setAlertPhone] = useState("");
+  const [alertSubmitting, setAlertSubmitting] = useState(false);
+  const [alertSuccessMsg, setAlertSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAlertType(isOutOfStock ? "back_in_stock" : "price_drop");
+    setShowAlertForm(isOutOfStock);
+    setAlertSuccessMsg(null);
+    try {
+      const savedCust = localStorage.getItem("customer");
+      if (savedCust) {
+        const parsed = JSON.parse(savedCust);
+        setAlertName(parsed.name || parsed.full_name || "");
+        setAlertEmail(parsed.email || "");
+        setAlertPhone(parsed.phone || "");
+      }
+    } catch {}
+  }, [product?.id, isOutOfStock]);
+
+  const handleAlertSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!storeId || !product?.id || (!alertEmail.trim() && !alertPhone.trim())) return;
+    setAlertSubmitting(true);
+    try {
+      const res = await api.createPublicStockAlert({
+        storeId: Number(storeId),
+        productId: product.id,
+        productName: product.name,
+        alertType,
+        customerName: alertName.trim(),
+        customerEmail: alertEmail.trim(),
+        customerPhone: alertPhone.trim(),
+        currentPrice: Number(effectivePrice) || 0,
+        currency: sourceCurrency || "TRY",
+      });
+      if (!res.error) {
+        setAlertSuccessMsg(
+          res.message ||
+            (isTr
+              ? "Bildirim talebiniz başarıyla kaydedildi!"
+              : "Your alert request has been saved!")
+        );
+      }
+    } finally {
+      setAlertSubmitting(false);
+    }
+  };
+
+  // 3. Installments Accordion State (Retail / Bookstore)
+  const [showInstallments, setShowInstallments] = useState(false);
+  const installmentOptions = [
+    { count: 1, rate: 0, label: isTr ? "Tek Çekim" : "Single Payment" },
+    { count: 2, rate: 0, label: isTr ? "2 Taksit (Peşin Fiyatına)" : "2 Installments (0%)" },
+    { count: 3, rate: 0, label: isTr ? "3 Taksit (Peşin Fiyatına)" : "3 Installments (0%)" },
+    { count: 6, rate: 0.045, label: isTr ? "6 Taksit" : "6 Installments" },
+    { count: 9, rate: 0.085, label: isTr ? "9 Taksit" : "9 Installments" },
+    { count: 12, rate: 0.125, label: isTr ? "12 Taksit" : "12 Installments" },
+  ];
+
+  // 4. Persistent Product Reviews State
+  const [reviews, setReviews] = useState<any[]>([]);
+  const [showReviewForm, setShowReviewForm] = useState(false);
+  const [reviewName, setReviewName] = useState("");
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedCust = localStorage.getItem("customer");
+      if (savedCust) {
+        const parsed = JSON.parse(savedCust);
+        setReviewName(parsed.name || parsed.full_name || "");
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!storeId || !product?.id) return;
+    let active = true;
+    api
+      .getPublicProductReviews(Number(storeId), product.id)
+      .then((res) => {
+        if (!active) return;
+        if (Array.isArray(res?.reviews)) {
+          setReviews(res.reviews);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [storeId, product?.id]);
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!storeId || !product?.id || !reviewName.trim() || !reviewComment.trim()) return;
+    setReviewSubmitting(true);
+    try {
+      const res = await api.createPublicProductReview(Number(storeId), {
+        productId: product.id,
+        productName: product.name,
+        customerName: reviewName.trim(),
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
+      if (res?.review) {
+        setReviews((prev) => [res.review, ...prev]);
+        setReviewComment("");
+        setShowReviewForm(false);
+      }
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
+  const avgRating =
+    reviews.length > 0
+      ? (
+          reviews.reduce((acc, r) => acc + (Number(r.rating) || 5), 0) /
+          reviews.length
+        ).toFixed(1)
+      : null;
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-slate-100">
+      {/* A. Back-in-Stock & Price Drop Alert Section (Item 5) */}
+      <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div
+              className={`p-1.5 rounded-lg shrink-0 ${
+                isOutOfStock
+                  ? "bg-rose-100 text-rose-600"
+                  : "bg-amber-100 text-amber-700"
+              }`}
+            >
+              {isOutOfStock ? (
+                <Bell className="w-3.5 h-3.5" />
+              ) : (
+                <TrendingDown className="w-3.5 h-3.5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h4 className="text-xs font-extrabold text-slate-900 truncate">
+                {isOutOfStock
+                  ? isTr
+                    ? "Stok Gelince Haber Ver"
+                    : "Notify When Back in Stock"
+                  : isTr
+                  ? "Fiyat Düşünce Haber Ver"
+                  : "Price Drop Alert"}
+              </h4>
+              <p className="text-[10px] text-slate-500 truncate">
+                {isOutOfStock
+                  ? isTr
+                    ? "Ürün stoğa girdiğinde ilk size bildirelim"
+                    : "Get notified as soon as this item is back"
+                  : isTr
+                  ? "Bu ürün veya ilanda indirim olduğunda bildirim alın"
+                  : "Receive an alert when the price drops"}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAlertForm((prev) => !prev)}
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider shrink-0 transition-colors cursor-pointer ${
+              isOutOfStock
+                ? "bg-rose-600 hover:bg-rose-700 text-white"
+                : "bg-white hover:bg-slate-100 text-slate-800 border border-slate-200"
+            }`}
+          >
+            {showAlertForm
+              ? isTr
+                ? "Kapat"
+                : "Close"
+              : isOutOfStock
+              ? isTr
+                ? "Bana Haber Ver"
+                : "Notify Me"
+              : isTr
+              ? "Alarm Kur"
+              : "Set Alert"}
+          </button>
+        </div>
+
+        {showAlertForm && (
+          <div className="mt-2.5 pt-2.5 border-t border-slate-200/70">
+            {alertSuccessMsg ? (
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{alertSuccessMsg}</span>
+              </div>
+            ) : (
+              <form onSubmit={handleAlertSubmit} className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={alertName}
+                    onChange={(e) => setAlertName(e.target.value)}
+                    placeholder={isTr ? "Adınız Soyadınız" : "Your Name"}
+                    className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    type="email"
+                    value={alertEmail}
+                    onChange={(e) => setAlertEmail(e.target.value)}
+                    placeholder={isTr ? "E-Posta Adresiniz" : "Email Address"}
+                    className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                  />
+                  <input
+                    type="tel"
+                    value={alertPhone}
+                    onChange={(e) => setAlertPhone(e.target.value)}
+                    placeholder={isTr ? "WhatsApp / Telefon" : "Phone / WhatsApp"}
+                    className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={alertSubmitting || (!alertEmail.trim() && !alertPhone.trim())}
+                  className="w-full py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>
+                    {alertSubmitting
+                      ? isTr
+                        ? "Kaydediliyor..."
+                        : "Saving..."
+                      : isOutOfStock
+                      ? isTr
+                        ? "Stok Bildirimi Oluştur"
+                        : "Subscribe to Stock Alert"
+                      : isTr
+                      ? "Fiyat Düşüş Alarmını Başlat"
+                      : "Activate Price Drop Alert"}
+                  </span>
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* B. Installment Options Table (Item 7 - Retail & Bookstore) */}
+      {!isPortfolio && !isHoreca && Number(effectivePrice) > 0 && (
+        <div className="rounded-xl border border-slate-200/80 bg-white overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowInstallments((prev) => !prev)}
+            className="w-full px-3 py-2.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-indigo-600 shrink-0" />
+              <div>
+                <span className="text-xs font-extrabold text-slate-900">
+                  {isTr ? "Taksit & Ödeme Seçenekleri" : "Installment & Payment Options"}
+                </span>
+                <span className="ml-2 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                  {isTr ? "12 Taksite Varan" : "Up to 12x"}
+                </span>
+              </div>
+            </div>
+            {showInstallments ? (
+              <ChevronUp className="w-4 h-4 text-slate-400" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-400" />
+            )}
+          </button>
+
+          {showInstallments && (
+            <div className="px-3 pb-3 pt-1 border-t border-slate-100">
+              <table className="w-full text-[11px]">
+                <thead>
+                  <tr className="text-slate-400 font-bold uppercase border-b border-slate-100">
+                    <th className="py-1.5 text-left">{isTr ? "Taksit" : "Plan"}</th>
+                    <th className="py-1.5 text-right">{isTr ? "Aylık Tutar" : "Monthly"}</th>
+                    <th className="py-1.5 text-right">{isTr ? "Toplam" : "Total"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {installmentOptions.map((opt) => {
+                    const totalWithRate = Number(effectivePrice) * (1 + opt.rate);
+                    const monthly = totalWithRate / opt.count;
+                    return (
+                      <tr key={opt.count} className="text-slate-700">
+                        <td className="py-1.5 font-semibold">{opt.label}</td>
+                        <td className="py-1.5 text-right font-bold text-slate-900">
+                          {opt.count} x {formatConvertedPrice(monthly, sourceCurrency)}
+                        </td>
+                        <td className="py-1.5 text-right font-extrabold text-indigo-700">
+                          {formatConvertedPrice(totalWithRate, sourceCurrency)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* C. Persistent Product Reviews & Q/A Section (Item 6) */}
+      <div className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="w-4 h-4 text-amber-500 shrink-0" />
+            <h4 className="text-xs font-extrabold text-slate-900">
+              {isTr ? "Müşteri Değerlendirmeleri" : "Customer Reviews"}
+            </h4>
+            {avgRating && (
+              <span className="flex items-center gap-1 text-[11px] font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                {avgRating} ({reviews.length})
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowReviewForm((prev) => !prev)}
+            className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+          >
+            {showReviewForm
+              ? isTr
+                ? "Vazgeç"
+                : "Cancel"
+              : isTr
+              ? "+ Değerlendirme Yaz"
+              : "+ Write a Review"}
+          </button>
+        </div>
+
+        {showReviewForm && (
+          <form
+            onSubmit={handleReviewSubmit}
+            className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold text-slate-500 uppercase">
+                {isTr ? "Puanınız:" : "Your Rating:"}
+              </span>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setReviewRating(star)}
+                    className="p-0.5 cursor-pointer"
+                  >
+                    <Star
+                      className={`w-4 h-4 ${
+                        star <= reviewRating
+                          ? "fill-amber-400 text-amber-400"
+                          : "text-slate-300"
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <input
+              type="text"
+              required
+              value={reviewName}
+              onChange={(e) => setReviewName(e.target.value)}
+              placeholder={isTr ? "Adınız Soyadınız" : "Your Name"}
+              className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+            />
+
+            <textarea
+              required
+              rows={2}
+              value={reviewComment}
+              onChange={(e) => setReviewComment(e.target.value)}
+              placeholder={
+                isTr
+                  ? "Ürün veya hizmet hakkındaki deneyiminizi paylaşın..."
+                  : "Share your experience with this item..."
+              }
+              className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500 resize-none"
+            />
+
+            <button
+              type="submit"
+              disabled={reviewSubmitting}
+              className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                {reviewSubmitting
+                  ? isTr
+                    ? "Gönderiliyor..."
+                    : "Submitting..."
+                  : isTr
+                  ? "Yorumu Yayınla"
+                  : "Post Review"}
+              </span>
+            </button>
+          </form>
+        )}
+
+        {reviews.length === 0 ? (
+          <p className="text-[11px] text-slate-400 italic">
+            {isTr
+              ? "Henüz yorum yapılmamış. İlk değerlendirmeyi siz yapın!"
+              : "No reviews yet. Be the first to review!"}
+          </p>
+        ) : (
+          <div className="max-h-44 overflow-y-auto space-y-2 pr-1">
+            {reviews.map((rev) => (
+              <div
+                key={rev.id}
+                className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/60 space-y-1.5 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-900">{rev.customer_name}</span>
+                  <div className="flex items-center gap-0.5">
+                    {Array.from({ length: Number(rev.rating) || 5 }).map((_, i) => (
+                      <Star
+                        key={i}
+                        className="w-3 h-3 fill-amber-400 text-amber-400"
+                      />
+                    ))}
+                  </div>
+                </div>
+                <p className="text-slate-700 text-[11px] leading-relaxed">
+                  {rev.comment}
+                </p>
+                {rev.operator_reply && (
+                  <div className="mt-1.5 pl-2.5 py-1.5 border-l-2 border-indigo-500 bg-indigo-50/60 rounded-r-lg text-[11px] text-slate-800">
+                    <div className="flex items-center gap-1 font-bold text-indigo-700 text-[10px] uppercase">
+                      <Store className="w-3 h-3" />
+                      <span>{isTr ? "Mağaza Yanıtı" : "Store Reply"}</span>
+                    </div>
+                    <p className="mt-0.5">{rev.operator_reply}</p>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* D. Recently Viewed Products Strip (Item 7) */}
+      {recentlyViewed.length > 0 && (
+        <div className="pt-1 space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[10px] font-black text-slate-400 uppercase tracking-wider">
+            <History className="w-3.5 h-3.5 text-indigo-500" />
+            <span>
+              {isTr ? "Son İnceledikleriniz" : "Recently Viewed"}
+            </span>
+          </div>
+          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+            {recentlyViewed.slice(0, 6).map((item) => {
+              const matchedFull = allProducts.find(
+                (p) => String(p.id) === String(item.id)
+              );
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (onNavigateProduct && matchedFull) {
+                      onNavigateProduct(matchedFull);
+                    }
+                  }}
+                  className="flex items-center gap-2 p-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 shrink-0 max-w-[190px] text-left transition-colors cursor-pointer"
+                >
+                  {item.image_url ? (
+                    <img
+                      src={item.image_url}
+                      alt={item.name}
+                      className="w-9 h-9 rounded-lg object-cover shrink-0 bg-white border border-slate-200"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-lg bg-slate-200 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-slate-800 truncate">
+                      {item.name}
+                    </div>
+                    <div className="text-[10px] font-extrabold text-indigo-600">
+                      {formatConvertedPrice(
+                        item.price,
+                        item.currency,
+                        isPortfolio
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
