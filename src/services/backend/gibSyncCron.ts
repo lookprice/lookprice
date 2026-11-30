@@ -32,21 +32,39 @@ export async function runGibSyncCron(): Promise<void> {
       WHERE einvoice_settings IS NOT NULL 
         AND (einvoice_settings->>'is_active')::boolean = true
         AND COALESCE(branding->>'is_demo', 'false') != 'true'
-        AND COALESCE(NULLIF(TRIM(einvoice_settings->>'username'), ''), NULLIF(TRIM(einvoice_settings->>'earchive_username'), '')) IS NOT NULL
-        AND COALESCE(NULLIF(TRIM(einvoice_settings->>'password'), ''), NULLIF(TRIM(einvoice_settings->>'api_token'), '')) IS NOT NULL
-      ORDER BY id ASC LIMIT 1
+        AND (
+          (NULLIF(TRIM(einvoice_settings->>'client_id'), '') IS NOT NULL AND NULLIF(TRIM(einvoice_settings->>'client_secret'), '') IS NOT NULL)
+          OR (
+            COALESCE(NULLIF(TRIM(einvoice_settings->>'username'), ''), NULLIF(TRIM(einvoice_settings->>'earchive_username'), '')) IS NOT NULL
+            AND COALESCE(NULLIF(TRIM(einvoice_settings->>'password'), ''), NULLIF(TRIM(einvoice_settings->>'api_token'), '')) IS NOT NULL
+          )
+        )
+      ORDER BY id ASC LIMIT 10
     `;
 
+    const resolveReadyService = async () => {
+      const activeStores = await pool.query(validActiveStoreQuery);
+      for (const st of activeStores.rows) {
+        try {
+          const svc = await getEInvoiceService(st.id);
+          if (!(svc as any).isAuthBackedOff?.()) {
+            return svc;
+          }
+        } catch {
+          // try next active store
+        }
+      }
+      return null;
+    };
+
     if (invalidCache.rows.length > 0) {
-      const activeStore = await pool.query(validActiveStoreQuery);
-      
-      if (activeStore.rows.length > 0) {
-        const storeId = activeStore.rows[0].id;
-        const service = await getEInvoiceService(storeId);
-        
+      const service = await resolveReadyService();
+      if (service) {
         for (const row of invalidCache.rows) {
+          if ((service as any).isAuthBackedOff?.()) break;
           try {
             const check = await service.checkTaxpayer(row.vkn);
+            if ((service as any).isAuthBackedOff?.()) break;
             if (check && check.alias && check.alias.trim() !== '') {
               await pool.query(
                 "UPDATE official_taxpayer_cache SET taxpayer_title = $1, alias = $2, last_updated = NOW() WHERE vkn = $3",
@@ -56,6 +74,7 @@ export async function runGibSyncCron(): Promise<void> {
               await pool.query("DELETE FROM official_taxpayer_cache WHERE vkn = $1", [row.vkn]);
             }
           } catch (err: any) {
+            if ((service as any).isAuthBackedOff?.()) break;
             // ignore background cache refresh error
           }
         }
@@ -67,12 +86,13 @@ export async function runGibSyncCron(): Promise<void> {
       "SELECT vkn FROM official_taxpayer_cache WHERE last_updated < NOW() - INTERVAL '15 days' LIMIT 10"
     );
     if (staleCache.rows.length > 0) {
-      const activeStore = await pool.query(validActiveStoreQuery);
-      if (activeStore.rows.length > 0) {
-        const service = await getEInvoiceService(activeStore.rows[0].id);
+      const service = await resolveReadyService();
+      if (service) {
         for (const row of staleCache.rows) {
+          if ((service as any).isAuthBackedOff?.()) break;
           try {
             const check = await service.checkTaxpayer(row.vkn);
+            if ((service as any).isAuthBackedOff?.()) break;
             if (check && check.alias) {
               await pool.query(
                 "UPDATE official_taxpayer_cache SET taxpayer_title = $1, alias = $2, last_updated = NOW() WHERE vkn = $3",
@@ -80,6 +100,7 @@ export async function runGibSyncCron(): Promise<void> {
               );
             }
           } catch (e) {
+            if ((service as any).isAuthBackedOff?.()) break;
             // sessiz geç
           }
         }
@@ -101,6 +122,7 @@ export async function runGibSyncCron(): Promise<void> {
       for (const inv of pendingInvoices.rows) {
         try {
           const service = await getEInvoiceService(inv.store_id);
+          if ((service as any).isAuthBackedOff?.()) continue;
           const statusResult = await service.getInvoiceStatus(inv.ettn);
           if (statusResult && statusResult.status && statusResult.status !== 'UNKNOWN') {
             await pool.query(
@@ -123,8 +145,13 @@ export async function runGibSyncCron(): Promise<void> {
          WHERE einvoice_settings IS NOT NULL 
            AND (einvoice_settings->>'is_active')::boolean = true
            AND COALESCE(branding->>'is_demo', 'false') != 'true'
-           AND COALESCE(NULLIF(TRIM(einvoice_settings->>'username'), ''), NULLIF(TRIM(einvoice_settings->>'earchive_username'), '')) IS NOT NULL
-           AND COALESCE(NULLIF(TRIM(einvoice_settings->>'password'), ''), NULLIF(TRIM(einvoice_settings->>'api_token'), '')) IS NOT NULL`
+           AND (
+             (NULLIF(TRIM(einvoice_settings->>'client_id'), '') IS NOT NULL AND NULLIF(TRIM(einvoice_settings->>'client_secret'), '') IS NOT NULL)
+             OR (
+               COALESCE(NULLIF(TRIM(einvoice_settings->>'username'), ''), NULLIF(TRIM(einvoice_settings->>'earchive_username'), '')) IS NOT NULL
+               AND COALESCE(NULLIF(TRIM(einvoice_settings->>'password'), ''), NULLIF(TRIM(einvoice_settings->>'api_token'), '')) IS NOT NULL
+             )
+           )`
       );
       if (activeStoresForInbox.rows.length > 0) {
         const endDateStr = new Date().toISOString().split('T')[0];
@@ -136,6 +163,7 @@ export async function runGibSyncCron(): Promise<void> {
           try {
             const storeId = st.id;
             const service = await getEInvoiceService(storeId);
+            if ((service as any).isAuthBackedOff?.()) continue;
             const incoming = await service.getIncomingInvoices(startDateStr, endDateStr);
             if (Array.isArray(incoming) && incoming.length > 0) {
               const { importedCount, updatedCount } = await importIncomingInvoicesForStore(

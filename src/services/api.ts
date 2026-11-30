@@ -785,7 +785,7 @@ export const api = {
   cancelEInvoice: (invoiceId: number, reason: string) => api.post(`/api/einvoice/cancel/${invoiceId}`, { reason }),
   checkEInvoiceStatus: (invoiceId: number) => api.get(`/api/einvoice/status/${invoiceId}`),
   syncIncomingEInvoices: (startDate: string, endDate: string, storeId?: number) => api.post(`/api/einvoice/sync-inbox${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { startDate, endDate }),
-  testEInvoiceConnection: () => api.post("/api/einvoice/test-connection", {}),
+  testEInvoiceConnection: (einvoice_settings?: any) => api.post("/api/einvoice/test-connection", einvoice_settings ? { einvoice_settings } : {}),
 
   // Restaurant Tables
   getRestaurantTables: (storeId?: number) => api.get(`/api/store/restaurant-tables${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),

@@ -203,6 +203,8 @@ export const getEWaybillService = async (storeId: number) => {
           ...settings,
           is_ewaybill_test_mode: true,
           ewaybill_test_api_url: settings.ewaybill_test_api_url || "https://test-edocumentapi.mysoft.com.tr/api",
+          client_id: settings.ewaybill_test_client_id || settings.client_id,
+          client_secret: settings.ewaybill_test_client_secret || settings.client_secret,
           username: settings.ewaybill_test_username || settings.username,
           password: settings.ewaybill_test_password || settings.password,
           vkn: settings.ewaybill_test_vkn || settings.vkn,
@@ -2258,20 +2260,48 @@ router.post("/einvoice/test-connection", authenticate, async (req: any, res) => 
   try {
     const storeId = req.user.role === 'superadmin' ? (req.query.storeId || req.body.storeId || req.user.store_id) : req.user.store_id;
     console.log(`[test-connection] Starting for storeId: ${storeId}`);
-    const service = await getEInvoiceService(storeId);
-    
-    // We can test connection by attempting a trivial check taxpayer call on a known VKN (like MySoft itself or a static one)
-    // or just checking if authenticate() works.
-    const result = await service.checkTaxpayer("4840843430"); // MySoft VKN for testing
-    
+
+    let service: MySoftService;
+    const draftSettings = req.body?.einvoice_settings;
+    if (draftSettings && typeof draftSettings === 'object') {
+      const storeRes = await pool.query("SELECT einvoice_settings, branding FROM stores WHERE id = $1", [storeId]);
+      let savedSettings = storeRes.rows[0]?.einvoice_settings || {};
+      if (typeof savedSettings === 'string') {
+        try { savedSettings = JSON.parse(savedSettings); } catch { savedSettings = {}; }
+      }
+      let branding = storeRes.rows[0]?.branding || {};
+      if (typeof branding === 'string') {
+        try { branding = JSON.parse(branding); } catch { branding = {}; }
+      }
+      const merged: any = { ...(branding.einvoice_settings || {}), ...savedSettings };
+      for (const [k, v] of Object.entries(draftSettings)) {
+        if (v !== undefined && v !== null && String(v).trim() !== '') {
+          merged[k] = v;
+        }
+      }
+      if (merged.provider && merged.provider !== 'mysoft') {
+        throw new Error(`Desteklenmeyen entegratör: ${merged.provider}`);
+      }
+      service = new MySoftService({ ...merged, is_ewaybill_test_mode: false });
+    } else {
+      service = await getEInvoiceService(storeId);
+    }
+
+    const testResult = await service.testConnection();
+    const authLabel = testResult.authMode === 'client_credentials'
+      ? 'OAuth 2.0 Erişim Anahtarı (Client ID / Client Secret)'
+      : 'Eski Kullanıcı Adı / Şifre (1 Aralık 2026 öncesi geçici yöntem)';
+
     res.json({ 
-      success: true, 
-      message: "Bağlantı başarılı. Entegratör sistemi ile iletişim sağlandı.",
-      data: result 
+      success: true,
+      authMode: testResult.authMode,
+      expiresIn: testResult.expiresIn,
+      message: `Bağlantı başarılı! Kimlik doğrulama: ${authLabel} (Token süresi: ${Math.round(testResult.expiresIn / 60)} dk).`,
+      data: testResult.taxpayerCheck 
     });
   } catch (error: any) {
-    console.error("Test Connection endpoint error:", error);
-    res.status(500).json({ error: `Bağlantı Hatası: ${error.message}` });
+    console.warn("Test Connection failed:", error.message);
+    res.status(400).json({ error: `Bağlantı Hatası: ${error.message}` });
   }
 });
 
@@ -2949,13 +2979,19 @@ export const runGlobalEInvoiceSync = async () => {
       `SELECT id FROM stores 
        WHERE einvoice_settings->>'is_active' = 'true'
          AND COALESCE(branding->>'is_demo', 'false') != 'true'
-         AND COALESCE(NULLIF(TRIM(einvoice_settings->>'username'), ''), NULLIF(TRIM(einvoice_settings->>'earchive_username'), '')) IS NOT NULL
-         AND COALESCE(NULLIF(TRIM(einvoice_settings->>'password'), ''), NULLIF(TRIM(einvoice_settings->>'api_token'), '')) IS NOT NULL`
+         AND (
+           (NULLIF(TRIM(einvoice_settings->>'client_id'), '') IS NOT NULL AND NULLIF(TRIM(einvoice_settings->>'client_secret'), '') IS NOT NULL)
+           OR (
+             COALESCE(NULLIF(TRIM(einvoice_settings->>'username'), ''), NULLIF(TRIM(einvoice_settings->>'earchive_username'), '')) IS NOT NULL
+             AND COALESCE(NULLIF(TRIM(einvoice_settings->>'password'), ''), NULLIF(TRIM(einvoice_settings->>'api_token'), '')) IS NOT NULL
+           )
+         )`
     );
     for (const store of storesRes.rows) {
       try {
         const storeId = store.id;
         const service = await getEInvoiceService(storeId);
+        if ((service as any).isAuthBackedOff?.()) continue;
         
         // Look back 60 days to catch any delayed or back-dated invoices
         const endDate = new Date().toISOString().split('T')[0];

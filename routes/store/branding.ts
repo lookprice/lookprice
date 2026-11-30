@@ -201,7 +201,7 @@ router.post("/", async (req: any, res) => {
       existingEinvoiceSettings,
       existingBranding.einvoice_settings,
       cleanedBody.einvoice_settings || updatedBranding.einvoice_settings,
-      ['vkn', 'username', 'password', 'api_token', 'tenant_id', 'sender_alias', 'receiver_alias', 'earchive_uuid']
+      ['vkn', 'client_id', 'client_secret', 'ewaybill_test_client_id', 'ewaybill_test_client_secret', 'username', 'password', 'api_token', 'tenant_id', 'sender_alias', 'receiver_alias', 'earchive_uuid']
     );
     updatedBranding.einvoice_settings = mergedEinvoiceSettings;
 

@@ -257,8 +257,12 @@ export interface Store {
 export interface EInvoiceSettings {
   is_active: boolean;
   provider: 'mysoft' | 'diyalogo' | 'none';
-  username?: string;            // User ID / Tax URN prefix
-  password?: string;            // Password
+  client_id?: string;           // MySoft OAuth 2.0 Client ID (Erişim Anahtarı)
+  client_secret?: string;       // MySoft OAuth 2.0 Client Secret (Gizli Anahtar)
+  ewaybill_test_client_id?: string;
+  ewaybill_test_client_secret?: string;
+  username?: string;            // Legacy User ID / Tax URN prefix (deprecated Dec 1, 2026)
+  password?: string;            // Legacy Password (deprecated Dec 1, 2026)
   api_token?: string;           // E-Fatura Token / API Key
   tenant_id?: string;           // VKN / Tenant
   connector_guid?: string;      // Mysoft Connector GUID

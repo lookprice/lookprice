@@ -8,6 +8,10 @@ export class MySoftService {
   private token: string | null = null;
   private tokenExpiry: Date | null = null;
   private credentials: {
+    client_id?: string;
+    client_secret?: string;
+    ewaybill_test_client_id?: string;
+    ewaybill_test_client_secret?: string;
     username?: string;
     password?: string;
     api_token?: string;
@@ -19,6 +23,7 @@ export class MySoftService {
     earchive_uuid?: string;
     connector_guid?: string;
   };
+  private lastTokenExpiresIn: number = 300;
 
   constructor(credentials: any) {
     let url = credentials.api_url || "https://edocumentapi.mysoft.com.tr/api";
@@ -32,32 +37,93 @@ export class MySoftService {
 
   private static authBackoffMap = new Map<string, number>();
 
-  // 1. Token Handling - Phase 1 Implementation
-  private async authenticate(): Promise<string> {
-    if (this.token && this.tokenExpiry && this.tokenExpiry > new Date()) {
-      return this.token;
-    }
+  public getAuthMode(): 'client_credentials' | 'password' | 'none' {
+    const clientId = (this.credentials.client_id || '').trim();
+    const clientSecret = (this.credentials.client_secret || '').trim();
+    if (clientId && clientSecret) return 'client_credentials';
 
     const userKey = (this.credentials.username || this.credentials.earchive_username || '').trim();
     const passKey = (this.credentials.password || (this.credentials as any).api_token || '').trim();
-    if (!userKey || !passKey) {
-      throw new Error("MySoft API kullanıcı adı veya şifresi tanımlanmamış.");
+    if (userKey && passKey) return 'password';
+
+    return 'none';
+  }
+
+  private getAuthCacheKey(): string {
+    if (this.getAuthMode() === 'client_credentials') {
+      const clientId = (this.credentials.client_id || '').trim();
+      const clientSecret = (this.credentials.client_secret || '').trim();
+      return `${this.baseUrl}:cc:${clientId}:${clientSecret.slice(0, 4)}`;
+    }
+    const userKey = (this.credentials.username || this.credentials.earchive_username || '').trim();
+    const passKey = (this.credentials.password || (this.credentials as any).api_token || '').trim();
+    return `${this.baseUrl}:pw:${userKey}:${passKey.slice(0, 3)}`;
+  }
+
+  public isAuthBackedOff(): boolean {
+    if (this.getAuthMode() === 'none') return true;
+    const backoffUntil = MySoftService.authBackoffMap.get(this.getAuthCacheKey());
+    return Boolean(backoffUntil && Date.now() < backoffUntil);
+  }
+
+  private isAuthConfigError(error: any): boolean {
+    const raw = error?.response?.data
+      ? (typeof error.response.data === 'string' ? error.response.data : JSON.stringify(error.response.data))
+      : String(error?.message || error || '');
+    return (
+      raw.includes('Kullanıcı tanımsızdır') ||
+      raw.includes('Authentication Error') ||
+      raw.includes('invalid_grant') ||
+      raw.includes('invalid_client') ||
+      raw.includes('unauthorized_client') ||
+      raw.includes('kimlik doğrulaması başarısız') ||
+      raw.includes('kimlik bilgileri geçersiz') ||
+      raw.includes('tanımlanmamış')
+    );
+  }
+
+  // 1. Token Handling - Supports OAuth 2.0 client_credentials (Client ID / Client Secret) + legacy password fallback
+  private async authenticate(forceFresh = false): Promise<string> {
+    if (!forceFresh && this.token && this.tokenExpiry && this.tokenExpiry > new Date()) {
+      return this.token;
     }
 
-    const cacheKey = `${this.baseUrl}:${userKey}:${passKey.slice(0, 3)}`;
-    const backoffUntil = MySoftService.authBackoffMap.get(cacheKey);
-    if (backoffUntil && Date.now() < backoffUntil) {
-      throw new Error("MySoft API kimlik bilgileri geçersiz (Kullanıcı tanımsızdır).");
+    const authMode = this.getAuthMode();
+    if (authMode === 'none') {
+      throw new Error("MySoft API erişim anahtarı (Client ID / Client Secret) veya kullanıcı bilgileri tanımlanmamış.");
+    }
+
+    const clientId = (this.credentials.client_id || '').trim();
+    const clientSecret = (this.credentials.client_secret || '').trim();
+    const userKey = (this.credentials.username || this.credentials.earchive_username || '').trim();
+    const passKey = (this.credentials.password || (this.credentials as any).api_token || '').trim();
+
+    const cacheKey = this.getAuthCacheKey();
+    if (forceFresh) {
+      this.token = null;
+      this.tokenExpiry = null;
+      MySoftService.authBackoffMap.delete(cacheKey);
+    } else {
+      const backoffUntil = MySoftService.authBackoffMap.get(cacheKey);
+      if (backoffUntil && Date.now() < backoffUntil) {
+        throw new Error("MySoft API kimlik bilgileri geçersiz (Kullanıcı tanımsızdır).");
+      }
     }
 
     try {
       // Use URLSearchParams for x-www-form-urlencoded format
       const params = new URLSearchParams();
-      params.append('username', userKey);
-      params.append('password', passKey);
-      params.append('grant_type', 'password');
-      if (this.credentials.connector_guid) {
-        params.append('connector_guid', this.credentials.connector_guid);
+      if (authMode === 'client_credentials') {
+        params.append('client_id', clientId);
+        params.append('client_secret', clientSecret);
+        params.append('grant_type', 'client_credentials');
+      } else {
+        params.append('username', userKey);
+        params.append('password', passKey);
+        params.append('grant_type', 'password');
+        if (this.credentials.connector_guid) {
+          params.append('connector_guid', this.credentials.connector_guid);
+        }
       }
 
       // Robust auth URL resolution
@@ -77,19 +143,53 @@ export class MySoftService {
 
       if (response.data.access_token) {
         this.token = response.data.access_token;
-        this.tokenExpiry = new Date(Date.now() + (response.data.expires_in - 300) * 1000);
+        // MySoft OAuth 2.0 client_credentials tokens expire in 300 seconds (5 minutes).
+        // Refresh proactively (20% buffer, capped at 60s) so 300s tokens never expire immediately.
+        const expiresInSec = Number(response.data.expires_in) || 300;
+        this.lastTokenExpiresIn = expiresInSec;
+        const safetyBufferSec = Math.min(60, Math.max(10, Math.floor(expiresInSec * 0.2)));
+        const effectiveTtlSec = Math.max(10, expiresInSec - safetyBufferSec);
+        this.tokenExpiry = new Date(Date.now() + effectiveTtlSec * 1000);
         MySoftService.authBackoffMap.delete(cacheKey);
         return this.token;
       }
       throw new Error("Authentication response failed: No access_token returned");
     } catch (error: any) {
       const details = error.response?.data ? JSON.stringify(error.response.data) : error.message;
-      if (String(details).includes("Kullanıcı tanımsızdır") || String(details).includes("Authentication Error") || String(details).includes("invalid_grant")) {
+      const detailsStr = String(details);
+      if (
+        detailsStr.includes("Kullanıcı tanımsızdır") ||
+        detailsStr.includes("Authentication Error") ||
+        detailsStr.includes("invalid_grant") ||
+        detailsStr.includes("invalid_client") ||
+        detailsStr.includes("unauthorized_client")
+      ) {
         // Back off for 60 minutes for invalid credentials to prevent background cron noise
         MySoftService.authBackoffMap.set(cacheKey, Date.now() + 60 * 60 * 1000);
+        const identLabel = authMode === 'client_credentials' ? `client_id:${clientId.slice(0, 8)}...` : userKey;
+        console.warn(`[MySoft] Kimlik doğrulama geçersiz (${identLabel}) — 60 dk bekleme moduna alındı.`);
       }
       throw new Error(`MySoft API kimlik doğrulaması başarısız: ${details}`);
     }
+  }
+
+  // 1b. Explicit Connection Test (bypasses backoff & throws real auth errors)
+  public async testConnection(): Promise<{
+    authMode: 'client_credentials' | 'password';
+    expiresIn: number;
+    taxpayerCheck: { isTaxpayer: boolean; title?: string; documentType: 'E-FATURA' | 'E-ARSIV' | 'UNKNOWN'; alias?: string; waybillAlias?: string };
+  }> {
+    await this.authenticate(true);
+    const authMode = this.getAuthMode();
+    if (authMode === 'none') {
+      throw new Error("MySoft API erişim bilgileri eksik.");
+    }
+    const taxpayerCheck = await this.checkTaxpayer("4840843430");
+    return {
+      authMode,
+      expiresIn: this.lastTokenExpiresIn,
+      taxpayerCheck
+    };
   }
 
   // 2. Taxpayer Query (Mükellef Sorgulama)
@@ -151,7 +251,9 @@ export class MySoftService {
       };
 
     } catch (error: any) {
-      console.error("MySoft Taxpayer Check Error:", error.response?.data || error.message);
+      if (!this.isAuthConfigError(error)) {
+        console.error("MySoft Taxpayer Check Error:", error.response?.data || error.message);
+      }
       return { isTaxpayer: false, documentType: 'UNKNOWN' };
     }
   }
@@ -240,7 +342,9 @@ export class MySoftService {
         gibStatusCode: data.GibStatusCode
       };
     } catch (error: any) {
-      console.error("MySoft Invoice Status Error:", error.response?.data || error.message);
+      if (!this.isAuthConfigError(error)) {
+        console.error("MySoft Invoice Status Error:", error.response?.data || error.message);
+      }
       throw new Error("Fatura durumu sorgulanamadı.");
     }
   }
