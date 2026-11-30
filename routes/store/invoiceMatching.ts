@@ -763,6 +763,30 @@ export function extractModelTokens(text: string | null | undefined): string[] {
 const storeProductsCache = new Map<number, { timestamp: number; rows: any[] }>();
 const storeMappingsCache = new Map<number, { timestamp: number; rows: any[] }>();
 const CACHE_TTL_MS = 15000;
+const MAX_CACHED_STORES = 6;
+
+function sweepExpiredInvoiceCaches() {
+  const now = Date.now();
+  for (const [k, v] of storeProductsCache.entries()) {
+    if (now - v.timestamp >= CACHE_TTL_MS) storeProductsCache.delete(k);
+  }
+  for (const [k, v] of storeMappingsCache.entries()) {
+    if (now - v.timestamp >= CACHE_TTL_MS) storeMappingsCache.delete(k);
+  }
+  while (storeProductsCache.size > MAX_CACHED_STORES) {
+    const oldestKey = storeProductsCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    storeProductsCache.delete(oldestKey);
+  }
+  while (storeMappingsCache.size > MAX_CACHED_STORES) {
+    const oldestKey = storeMappingsCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    storeMappingsCache.delete(oldestKey);
+  }
+}
+
+const invoiceCacheSweepTimer = setInterval(sweepExpiredInvoiceCaches, 30000);
+if (typeof invoiceCacheSweepTimer.unref === "function") invoiceCacheSweepTimer.unref();
 
 export function invalidateStoreProductsCache(storeId?: number) {
   if (storeId !== undefined) {

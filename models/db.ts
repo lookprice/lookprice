@@ -2257,6 +2257,12 @@ export async function initDb() {
       CREATE INDEX IF NOT EXISTS idx_store_analytics_store_created ON store_analytics_events (store_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_ai_jobs_status_updated ON ai_jobs (status, updated_at);
       CREATE INDEX IF NOT EXISTS idx_users_store_role ON users (store_id, role);
+      CREATE INDEX IF NOT EXISTS idx_purchase_invoices_store_ettn ON purchase_invoices (store_id, ettn);
+      CREATE INDEX IF NOT EXISTS idx_sales_invoices_store_ettn ON sales_invoices (store_id, ettn);
+      CREATE INDEX IF NOT EXISTS idx_cat_purchase_invoice_id ON current_account_transactions (purchase_invoice_id);
+      CREATE INDEX IF NOT EXISTS idx_cat_sales_invoice_id ON current_account_transactions (sales_invoice_id);
+      CREATE INDEX IF NOT EXISTS idx_cat_sale_id ON current_account_transactions (sale_id);
+      CREATE INDEX IF NOT EXISTS idx_portfolio_tx_store_date ON portfolio_transactions (store_id, date DESC);
 
       CREATE TABLE IF NOT EXISTS company_reconciliations (
         id BIGINT PRIMARY KEY,

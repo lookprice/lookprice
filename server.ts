@@ -10,9 +10,10 @@ import { initDb } from "./models/db";
 import { startCronJobs } from "./src/services/cronJobs";
 import { aiWorkerService } from "./src/services/ai_worker.js";
 import authRoutes from "./routes/auth";
-import publicRoutes from "./routes/public";
+import publicRoutes, { publicApiCache } from "./routes/public";
 import adminRoutes, { ensureEnrakipsizTables } from "./routes/admin";
 import storeRoutes from "./routes/store";
+import { invalidateStoreProductsCache } from "./routes/store/invoiceMatching";
 import fleetRoutes, { initFleetSchema } from "./routes/fleet";
 import paymentRoutes from "./routes/payment";
 import integrationRoutes from "./routes/integrations";
@@ -817,10 +818,10 @@ function sanitizeFilename(originalName: string): string {
   class BoundedStorageCache {
     private cache = new Map<string, StorageCacheEntry>();
     private totalBytes = 0;
-    private readonly maxEntries = 250;
-    private readonly maxTotalBytes = 48 * 1024 * 1024; // 48 MB hard cap prevents OOM
-    private readonly maxItemBytes = 2 * 1024 * 1024;   // Skip RAM caching blobs > 2 MB (disk serves them)
-    private readonly ttlMs = 6 * 60 * 60 * 1000;       // 6 hours TTL
+    private readonly maxEntries = 80;
+    private readonly maxTotalBytes = 12 * 1024 * 1024; // 12 MB hard cap (files are already persisted on local disk)
+    private readonly maxItemBytes = 512 * 1024;        // Skip RAM caching blobs > 512 KB (disk serves them directly)
+    private readonly ttlMs = 30 * 60 * 1000;           // 30 minutes TTL
 
     get(key: string): StorageCacheEntry | undefined {
       const entry = this.cache.get(key);
@@ -836,6 +837,21 @@ function sanitizeFilename(originalName: string): string {
       return entry;
     }
 
+    sweepExpired(): void {
+      const now = Date.now();
+      for (const [k, v] of this.cache.entries()) {
+        if (now - v.timestamp > this.ttlMs) {
+          this.totalBytes = Math.max(0, this.totalBytes - v.buffer.length);
+          this.cache.delete(k);
+        }
+      }
+    }
+
+    clear(): void {
+      this.cache.clear();
+      this.totalBytes = 0;
+    }
+
     set(key: string, entry: StorageCacheEntry): void {
       const itemSize = entry.buffer.length;
       if (itemSize > this.maxItemBytes) return;
@@ -848,13 +864,7 @@ function sanitizeFilename(originalName: string): string {
 
       // Lazy sweep expired entries first if approaching limits
       if (this.cache.size >= this.maxEntries || this.totalBytes + itemSize > this.maxTotalBytes) {
-        const now = Date.now();
-        for (const [k, v] of this.cache.entries()) {
-          if (now - v.timestamp > this.ttlMs) {
-            this.totalBytes = Math.max(0, this.totalBytes - v.buffer.length);
-            this.cache.delete(k);
-          }
-        }
+        this.sweepExpired();
       }
 
       while (
@@ -877,14 +887,40 @@ function sanitizeFilename(originalName: string): string {
 
   const storageRamCache = new BoundedStorageCache();
   const failedSupabaseStorageSet = new Map<string, number>();
+  let supabaseStorageCircuitOpenUntil = 0;
+
+  // Bounded 3-minute SEO meta/snapshot cache for HTML storefront pages (slashes Supabase Disk IO & slow queries by 90%+)
+  const seoHtmlCache = new Map<string, { meta: string; body: string; expiry: number }>();
+  const SEO_HTML_CACHE_MAX = 80;
+  const SEO_HTML_CACHE_TTL_MS = 3 * 60 * 1000;
+
+  // Proactive RSS Memory Pressure Watchdog for 512MB Render Containers
+  const memoryWatchdogTimer = setInterval(() => {
+    storageRamCache.sweepExpired();
+    const now = Date.now();
+    for (const [k, v] of seoHtmlCache.entries()) {
+      if (now >= v.expiry) seoHtmlCache.delete(k);
+    }
+    const mem = process.memoryUsage();
+    const rssMb = Math.round(mem.rss / (1024 * 1024));
+    if (rssMb >= 360) {
+      storageRamCache.clear();
+      publicApiCache.clear();
+      seoHtmlCache.clear();
+      failedSupabaseStorageSet.clear();
+      invalidateStoreProductsCache();
+      console.warn(`[MEMORY-GUARD] High RSS (${rssMb}MB, heapUsed=${Math.round(mem.heapUsed / (1024 * 1024))}MB) — purged RAM caches proactively to prevent OOM.`);
+    }
+  }, 60 * 1000);
+  if (typeof memoryWatchdogTimer.unref === "function") memoryWatchdogTimer.unref();
 
   const markStorageNegativeMiss = (key: string) => {
     const now = Date.now();
-    if (failedSupabaseStorageSet.size > 2000) {
+    if (failedSupabaseStorageSet.size > 1000) {
       for (const [k, expiry] of failedSupabaseStorageSet.entries()) {
         if (now >= expiry) failedSupabaseStorageSet.delete(k);
       }
-      while (failedSupabaseStorageSet.size >= 2000) {
+      while (failedSupabaseStorageSet.size >= 1000) {
         const firstKey = failedSupabaseStorageSet.keys().next().value;
         if (!firstKey) break;
         failedSupabaseStorageSet.delete(firstKey);
@@ -1013,9 +1049,10 @@ function sanitizeFilename(originalName: string): string {
       // Continue to Supabase / store fallback
     }
 
-    // 3. Fetch from Supabase as remote fallback ONLY if not already marked missing in negative cache
+    // 3. Fetch from Supabase as remote fallback ONLY if circuit-breaker is closed and file is not in negative cache
     const sbMissUntil = failedSupabaseStorageSet.get(filePath);
-    if (!sbMissUntil || Date.now() >= sbMissUntil) {
+    const sbCircuitOpen = Date.now() < supabaseStorageCircuitOpenUntil;
+    if (!sbCircuitOpen && process.env.DISABLE_SUPABASE_STORAGE !== "true" && (!sbMissUntil || Date.now() >= sbMissUntil)) {
       try {
         const supabaseUrl = process.env.SUPABASE_URL || process.env.project_url;
         if (supabaseUrl) {
@@ -1051,6 +1088,11 @@ function sanitizeFilename(originalName: string): string {
             res.setHeader("Content-Length", buffer.length);
             return res.send(buffer);
           } else {
+            if (response.status === 402 || response.status === 429) {
+              // Global 6-hour circuit breaker: stop hammering Supabase Storage when quota/402 is hit
+              supabaseStorageCircuitOpenUntil = Date.now() + 6 * 60 * 60 * 1000;
+              console.warn(`[STORAGE-SHIELD] Supabase Storage returned HTTP ${response.status} — pausing remote Supabase Storage fallback for 6 hours.`);
+            }
             markStorageNegativeMiss(filePath); // Cache 400/402/404 for 1 hour
           }
         }
@@ -1751,6 +1793,19 @@ function sanitizeFilename(originalName: string): string {
   let viteInstance: any = null;
   let viteReadyPromise: Promise<any> | null = null;
 
+  // Short-circuit missing static asset/image/scanner paths BEFORE SPA catch-all
+  // Prevents broken relative thumbnail URLs (e.g. /images/thumbnails/.../*.png) or bot probes
+  // from triggering expensive DB queries, SEO snapshots, and index.html generation.
+  const STATIC_ASSET_EXT_REGEX = /\.(png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|css|js|mjs|cjs|map|woff2?|ttf|eot|otf|mp4|webm|mp3|wav|ogg|pdf|zip|rar|gz|tar|xml|json|php|asp|aspx|env|sql|bak|log)$/i;
+  const isMissingStaticAssetRequest = (reqUrl: string): boolean => {
+    const pathname = (reqUrl || "").split("?")[0].split("#")[0];
+    if (!pathname || pathname === "/") return false;
+    if (pathname.startsWith("/images/") || pathname.startsWith("/assets/") || pathname.startsWith("/wp-") || pathname.startsWith("/.well-known/")) {
+      return true;
+    }
+    return STATIC_ASSET_EXT_REGEX.test(pathname);
+  };
+
   if (process.env.NODE_ENV !== "production") {
     console.log("Running in DEVELOPMENT mode");
     viteReadyPromise = createViteServer({
@@ -1780,6 +1835,10 @@ function sanitizeFilename(originalName: string): string {
     // Serve index.html with transformed Vite tags and injected metadata
     app.use("*", async (req, res, next) => {
       if (req.originalUrl.startsWith("/api") || req.originalUrl.startsWith("/uploads")) return next();
+      if (isMissingStaticAssetRequest(req.originalUrl)) {
+        res.setHeader("Cache-Control", "public, max-age=300");
+        return res.status(404).end();
+      }
       try {
         const vite = viteInstance || (await viteReadyPromise);
         const url = req.originalUrl;
@@ -1835,24 +1894,57 @@ function sanitizeFilename(originalName: string): string {
   } else {
     console.log("Running in PRODUCTION mode (HTML Handler)");
     const distPath = path.join(process.cwd(), "dist");
+    const indexPath = path.join(distPath, "index.html");
+    let cachedProdIndexHtml: string | null = null;
+    try {
+      if (fs.existsSync(indexPath)) {
+        cachedProdIndexHtml = fs.readFileSync(indexPath, "utf-8");
+      }
+    } catch {}
     
     // For all other routes, serve index.html with injected process.env
     app.get("*", async (req, res, next) => {
       if (req.originalUrl.startsWith("/api") || req.originalUrl.startsWith("/uploads")) return next();
+      if (isMissingStaticAssetRequest(req.originalUrl)) {
+        res.setHeader("Cache-Control", "public, max-age=300");
+        return res.status(404).end();
+      }
       
       try {
-        console.log(`Serving index.html for path: ${req.originalUrl}`);
-        const indexPath = path.join(distPath, "index.html");
-        if (!fs.existsSync(indexPath)) {
-          console.error(`CRITICAL ERROR: index.html not found at ${indexPath}`);
-          return res.status(404).send("index.html not found");
+        let template = cachedProdIndexHtml;
+        if (!template) {
+          if (!fs.existsSync(indexPath)) {
+            console.error(`CRITICAL ERROR: index.html not found at ${indexPath}`);
+            return res.status(404).send("index.html not found");
+          }
+          template = fs.readFileSync(indexPath, "utf-8");
+          cachedProdIndexHtml = template;
         }
-        let template = fs.readFileSync(indexPath, "utf-8");
 
-        const [customMetaTags, seoBodySnapshot] = await Promise.all([
-          generateMetaTags(req.originalUrl, req),
-          generateSeoBodySnapshot(req.originalUrl, req)
-        ]);
+        const seoCacheKey = `${(req.get("host") || "").toLowerCase()}::${req.originalUrl}`;
+        const cachedSeo = seoHtmlCache.get(seoCacheKey);
+        let customMetaTags = "";
+        let seoBodySnapshot = "";
+        if (cachedSeo && Date.now() < cachedSeo.expiry) {
+          customMetaTags = cachedSeo.meta;
+          seoBodySnapshot = cachedSeo.body;
+        } else {
+          const [metaRes, bodyRes] = await Promise.all([
+            generateMetaTags(req.originalUrl, req),
+            generateSeoBodySnapshot(req.originalUrl, req)
+          ]);
+          customMetaTags = metaRes;
+          seoBodySnapshot = bodyRes;
+          if (seoHtmlCache.size >= SEO_HTML_CACHE_MAX) {
+            const oldestKey = seoHtmlCache.keys().next().value;
+            if (oldestKey) seoHtmlCache.delete(oldestKey);
+          }
+          seoHtmlCache.set(seoCacheKey, {
+            meta: customMetaTags,
+            body: seoBodySnapshot,
+            expiry: Date.now() + SEO_HTML_CACHE_TTL_MS,
+          });
+        }
 
         if (customMetaTags && customMetaTags.includes("<title>")) {
           template = template.replace(/<title>[\s\S]*?<\/title>/i, "");

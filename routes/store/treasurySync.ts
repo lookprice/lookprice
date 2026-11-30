@@ -291,7 +291,7 @@ export function mapTreasuryMethod(
 }
 
 export async function ensureTreasurySchema(db: DbConn = pool) {
-  if (treasurySchemaReady && db === pool) return;
+  if (treasurySchemaReady) return;
   try {
     await db.query(`
       CREATE TABLE IF NOT EXISTS portfolio_transactions (
@@ -408,7 +408,7 @@ export async function ensureTreasurySchema(db: DbConn = pool) {
     await db.query(`ALTER TABLE current_account_transactions ADD COLUMN IF NOT EXISTS cross_amount DECIMAL(12,2);`);
     await db.query(`ALTER TABLE current_account_transactions ADD COLUMN IF NOT EXISTS is_manual BOOLEAN DEFAULT FALSE;`);
 
-    if (db === pool) treasurySchemaReady = true;
+    treasurySchemaReady = true;
   } catch (err) {
     console.warn("ensureTreasurySchema warning:", err);
   }

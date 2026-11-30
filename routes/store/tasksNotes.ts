@@ -293,7 +293,7 @@ router.get("/bootstrap", async (req: any, res) => {
       users = uRes.rows;
     } catch (_) {}
     try {
-      const bRes = await pool.query("SELECT id, name FROM branches WHERE store_id = $1 ORDER BY id ASC", [storeId]);
+      const bRes = await pool.query("SELECT id, name FROM stores WHERE parent_id = $1 ORDER BY id ASC", [storeId]);
       branches = bRes.rows;
     } catch (_) {}
 

@@ -1280,7 +1280,7 @@ export async function generateMetaTags(url: string, req: any): Promise<string> {
       });
     } else {
       const prodRes = await pool.query(
-        "SELECT id, name, barcode, price, currency, stock_quantity, image_url, brand FROM products WHERE store_id = $1 AND (is_web_sale = true OR is_web_sale IS NULL) AND COALESCE(type, '') <> 'service' ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 24",
+        "SELECT id, name, barcode, price, currency, stock_quantity, image_url, brand FROM products WHERE store_id = $1 AND (is_web_sale = true OR is_web_sale IS NULL) ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 24",
         [store.id]
       ).catch(() => ({ rows: [] }));
       prodRes.rows.forEach((p: any, idx: number) => {
@@ -1630,7 +1630,7 @@ export async function generateSeoBodySnapshot(url: string, req: any): Promise<st
         ).join("");
       } else {
         const prodRes = await pool.query(
-          "SELECT id, name, barcode, price, currency, category, brand FROM products WHERE store_id = $1 AND (is_web_sale = true OR is_web_sale IS NULL) AND COALESCE(type, '') <> 'service' ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 100",
+          "SELECT id, name, barcode, price, currency, category, brand FROM products WHERE store_id = $1 AND (is_web_sale = true OR is_web_sale IS NULL) ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 100",
           [store.id]
         ).catch(() => ({ rows: [] }));
         itemsHtml = prodRes.rows.map((p: any) => {
@@ -1731,7 +1731,7 @@ export async function generateDynamicLlmsTxt(req: any, storeSlugParam?: string):
         });
       } else {
         const prodRes = await pool.query(
-          "SELECT id, name, barcode, price, currency, category, brand, stock_quantity FROM products WHERE store_id = $1 AND (is_web_sale = true OR is_web_sale IS NULL) AND COALESCE(type, '') <> 'service' ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 200",
+          "SELECT id, name, barcode, price, currency, category, brand, stock_quantity FROM products WHERE store_id = $1 AND (is_web_sale = true OR is_web_sale IS NULL) ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 200",
           [store.id]
         ).catch(() => ({ rows: [] }));
         prodRes.rows.forEach((p: any) => {
@@ -1844,7 +1844,7 @@ export async function generateGoogleMerchantFeed(req: any, storeSlugParam?: stri
   }
 
   const prodRes = await pool.query(
-    "SELECT * FROM products WHERE store_id = $1 AND (is_web_sale = true OR is_web_sale IS NULL) AND COALESCE(type, '') <> 'service' ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 2000",
+    "SELECT * FROM products WHERE store_id = $1 AND (is_web_sale = true OR is_web_sale IS NULL) ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 2000",
     [store.id]
   );
 

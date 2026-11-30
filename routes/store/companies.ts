@@ -467,10 +467,10 @@ router.get("/:id/transactions", async (req: any, res) => {
     let defaultCurrency = 'TRY';
     if (storeId) {
       try {
-        const storeRes = await pool.query("SELECT currency, default_currency, currency_rates, branding FROM stores WHERE id = $1", [storeId]);
+        const storeRes = await pool.query("SELECT default_currency, currency_rates, branding FROM stores WHERE id = $1", [storeId]);
         if (storeRes.rows.length > 0) {
           const row = storeRes.rows[0];
-          defaultCurrency = (row.default_currency || row.branding?.default_currency || row.branding?.currency || row.currency || 'TRY').toUpperCase();
+          defaultCurrency = (row.default_currency || row.branding?.default_currency || row.branding?.currency || 'TRY').toUpperCase();
           const rates = { ...(row.branding?.currency_rates || {}), ...(row.currency_rates || {}) };
           if (typeof rates === 'object' && rates !== null) {
             Object.keys(rates).forEach(k => {
@@ -1268,8 +1268,10 @@ function formatReconciliationRow(row: any) {
   };
 }
 
-// Ensure company_reconciliations table exists (defensive self-heal)
+// Ensure company_reconciliations table exists (memoized once per process to avoid repeated DDL catalog locks & Disk IO)
+let reconciliationsTableEnsured = false;
 async function ensureReconciliationsTable() {
+  if (reconciliationsTableEnsured) return;
   await pool.query(`
     CREATE TABLE IF NOT EXISTS company_reconciliations (
       id BIGINT PRIMARY KEY,
@@ -1306,6 +1308,7 @@ async function ensureReconciliationsTable() {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  reconciliationsTableEnsured = true;
 }
 
 // List all Reconciliations for a store (including active & archived)

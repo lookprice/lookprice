@@ -6,16 +6,56 @@ import { resolveLegalDocumentContent, resolveStoreLegalProfile } from "../src/ut
 
 const router = express.Router();
 
-// High-Performance In-Memory RAM Cache for Read-Heavy Public Endpoints
-// Prevents redundant Supabase PostgreSQL queries and reduces Database Egress by 90%+
+// High-Performance Byte-Bounded In-Memory RAM Cache for Read-Heavy Public Endpoints
+// Prevents redundant PostgreSQL queries while strictly capping heap memory on 512MB containers
 class MemoryCache {
-  private cache = new Map<string, { data: any; expiry: number }>();
-  private readonly maxEntries = 1000;
+  private cache = new Map<string, { data: any; expiry: number; sizeBytes: number }>();
+  private totalBytes = 0;
+  private readonly maxEntries = 120;
+  private readonly maxTotalBytes = 24 * 1024 * 1024; // 24 MB hard cap prevents Render 512MB OOM
+  private readonly maxItemBytes = 4 * 1024 * 1024;   // Skip caching single payloads > 4 MB
+
+  constructor() {
+    const sweepTimer = setInterval(() => this.sweepExpired(), 60 * 1000);
+    if (typeof sweepTimer.unref === "function") sweepTimer.unref();
+  }
+
+  private estimateBytes(data: any): number {
+    try {
+      if (data === null || data === undefined) return 64;
+      if (typeof data === "string") return data.length * 2;
+      if (Buffer.isBuffer(data)) return data.length;
+      if (Array.isArray(data)) {
+        if (data.length === 0) return 64;
+        // Fast O(1) sampling estimate for large arrays to avoid expensive JSON.stringify on every cache write
+        const sampleCount = Math.min(data.length, 5);
+        let sampleLen = 0;
+        for (let i = 0; i < sampleCount; i++) {
+          sampleLen += JSON.stringify(data[Math.floor((i * data.length) / sampleCount)] ?? "").length;
+        }
+        return Math.ceil((sampleLen / sampleCount) * data.length * 2.2);
+      }
+      return JSON.stringify(data).length * 2;
+    } catch {
+      return 64 * 1024;
+    }
+  }
+
+  sweepExpired(): void {
+    const now = Date.now();
+    for (const [k, v] of this.cache.entries()) {
+      if (now > v.expiry) {
+        this.totalBytes = Math.max(0, this.totalBytes - v.sizeBytes);
+        this.cache.delete(k);
+      }
+    }
+  }
 
   get(key: string): any | null {
     const item = this.cache.get(key);
     if (!item) return null;
     if (Date.now() > item.expiry) {
+      this.totalBytes = Math.max(0, this.totalBytes - item.sizeBytes);
       this.cache.delete(key);
       return null;
     }
@@ -27,34 +67,58 @@ class MemoryCache {
 
   set(key: string, data: any, ttlSeconds: number = 60): void {
     const now = Date.now();
-    if (this.cache.has(key)) {
+    const sizeBytes = this.estimateBytes(data);
+    if (sizeBytes > this.maxItemBytes) {
+      return;
+    }
+    const existing = this.cache.get(key);
+    if (existing) {
+      this.totalBytes = Math.max(0, this.totalBytes - existing.sizeBytes);
       this.cache.delete(key);
     }
-    if (this.cache.size >= this.maxEntries) {
-      for (const [k, v] of this.cache.entries()) {
-        if (now > v.expiry) this.cache.delete(k);
-      }
-      while (this.cache.size >= this.maxEntries) {
+    if (this.cache.size >= this.maxEntries || this.totalBytes + sizeBytes > this.maxTotalBytes) {
+      this.sweepExpired();
+      while (
+        (this.cache.size >= this.maxEntries || this.totalBytes + sizeBytes > this.maxTotalBytes) &&
+        this.cache.size > 0
+      ) {
         const oldestKey = this.cache.keys().next().value;
         if (!oldestKey) break;
+        const oldest = this.cache.get(oldestKey);
+        if (oldest) {
+          this.totalBytes = Math.max(0, this.totalBytes - oldest.sizeBytes);
+        }
         this.cache.delete(oldestKey);
       }
     }
-    this.cache.set(key, { data, expiry: now + ttlSeconds * 1000 });
+    this.cache.set(key, { data, expiry: now + ttlSeconds * 1000, sizeBytes });
+    this.totalBytes += sizeBytes;
   }
 
   del(key: string): void {
-    this.cache.delete(key);
+    const existing = this.cache.get(key);
+    if (existing) {
+      this.totalBytes = Math.max(0, this.totalBytes - existing.sizeBytes);
+      this.cache.delete(key);
+    }
   }
 
   delPrefix(prefix: string): void {
-    for (const k of this.cache.keys()) {
-      if (k.startsWith(prefix)) this.cache.delete(k);
+    for (const [k, v] of this.cache.entries()) {
+      if (k.startsWith(prefix)) {
+        this.totalBytes = Math.max(0, this.totalBytes - v.sizeBytes);
+        this.cache.delete(k);
+      }
     }
   }
 
   clear(): void {
     this.cache.clear();
+    this.totalBytes = 0;
+  }
+
+  getStats(): { entries: number; totalBytes: number } {
+    return { entries: this.cache.size, totalBytes: this.totalBytes };
   }
 }
 

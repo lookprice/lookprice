@@ -156,7 +156,7 @@ router.get("/supabase-status", async (req: any, res) => {
     const dbLimitMB = 500; // Supabase Free Tier DB Limit (500 MB)
     const dbPercentage = parseFloat(((dbSizeMB / dbLimitMB) * 100).toFixed(1));
 
-    // 2. Query Supabase Storage lookdocu Bucket Status
+    // 2. Query Supabase Storage lookdocu Bucket Status (cached 10m; 6h cooldown on 402/quota)
     const supabaseUrl = process.env.SUPABASE_URL || process.env.project_url || "";
     const supabaseKey = process.env.SUPABASE_KEY || process.env.anon_key || process.env.service_role_key || "";
 
@@ -165,23 +165,53 @@ router.get("/supabase-status", async (req: any, res) => {
     let storageStatus: "active" | "restricted" | "error" | "not_configured" = "not_configured";
     let storageErrorMessage: string | null = null;
 
-    if (supabaseUrl && supabaseKey) {
+    const nowTs = Date.now();
+    const cachedSbCheck = (globalThis as any).__adminSupabaseStorageCheck;
+    if (cachedSbCheck && nowTs < cachedSbCheck.expiry) {
+      storageFileCount = cachedSbCheck.storageFileCount;
+      storageSizeBytes = cachedSbCheck.storageSizeBytes;
+      storageStatus = cachedSbCheck.storageStatus;
+      storageErrorMessage = cachedSbCheck.storageErrorMessage;
+    } else if (supabaseUrl && supabaseKey && process.env.DISABLE_SUPABASE_STORAGE !== "true") {
       try {
         const supabase = createClient(supabaseUrl, supabaseKey);
         const { data, error } = await supabase.storage.from("lookdocu").list("", { limit: 1000 });
         if (error) {
-          storageStatus = error.message.includes("restricted") || error.message.includes("quota") ? "restricted" : "error";
-          storageErrorMessage = error.message;
+          const errMsg = String(error.message || "");
+          const isQuotaOr402 = errMsg.includes("restricted") || errMsg.includes("quota") || errMsg.includes("402") || (error as any).statusCode === "402";
+          storageStatus = isQuotaOr402 ? "restricted" : "error";
+          storageErrorMessage = errMsg;
+          (globalThis as any).__adminSupabaseStorageCheck = {
+            storageFileCount: 0,
+            storageSizeBytes: 0,
+            storageStatus,
+            storageErrorMessage,
+            expiry: nowTs + (isQuotaOr402 ? 6 * 60 * 60 * 1000 : 10 * 60 * 1000),
+          };
         } else {
           storageStatus = "active";
           if (data && Array.isArray(data)) {
             storageFileCount = data.length;
             storageSizeBytes = data.reduce((acc, f) => acc + (f.metadata?.size || 0), 0);
           }
+          (globalThis as any).__adminSupabaseStorageCheck = {
+            storageFileCount,
+            storageSizeBytes,
+            storageStatus,
+            storageErrorMessage: null,
+            expiry: nowTs + 10 * 60 * 1000,
+          };
         }
       } catch (err: any) {
         storageStatus = "error";
         storageErrorMessage = err.message;
+        (globalThis as any).__adminSupabaseStorageCheck = {
+          storageFileCount: 0,
+          storageSizeBytes: 0,
+          storageStatus,
+          storageErrorMessage,
+          expiry: nowTs + 10 * 60 * 1000,
+        };
       }
     }
 
