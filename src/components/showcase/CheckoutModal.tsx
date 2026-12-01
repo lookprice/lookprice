@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { IyzicoPaymentBadges } from './IyzicoPaymentBadges';
 import { LegalDocType } from '../../utils/shopLegalGenerator';
+import { getLocalizedProductName } from '../../utils/storefrontTranslation';
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -146,7 +147,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                    <div className="space-y-1.5 max-h-[160px] overflow-y-auto">
                      {orderSummary?.items?.map((item: any, idx: number) => (
                        <div key={`order-sum-${item.id || idx}-${idx}`} className="flex justify-between items-center text-xs font-semibold text-slate-700">
-                         <span className="truncate pr-4">{item.quantity}x {item.title || item.name}</span>
+                         <span className="truncate pr-4">{item.quantity}x {getLocalizedProductName(item, lang)}</span>
                          <span className="whitespace-nowrap font-bold">{currency} {(item.price * item.quantity).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
                        </div>
                      ))}
@@ -505,7 +506,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                     <div key={`checkout-item-${branchName}-${item.id || idx}-${idx}`} className="flex items-center gap-2.5 p-2 rounded-lg bg-slate-50/80 border border-slate-100 hover:border-slate-200 transition-all">
                                       <div className="w-11 h-11 bg-white rounded-md overflow-hidden shrink-0 border border-slate-200 flex items-center justify-center">
                                         {item.images?.[0] || item.image_url ? (
-                                          <img src={item.images?.[0] || item.image_url} alt={item.title || item.name} className="w-full h-full object-cover" />
+                                          <img src={item.images?.[0] || item.image_url} alt={getLocalizedProductName(item, lang)} className="w-full h-full object-cover" />
                                         ) : (
                                           <div className="w-full h-full flex items-center justify-center text-slate-300">
                                             <ShieldCheck className="w-4 h-4" />
@@ -514,7 +515,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                       </div>
                                       <div className="flex-1 min-w-0 flex flex-col justify-center">
                                         <div className="flex items-start justify-between gap-1">
-                                          <span className="text-xs font-bold text-slate-900 truncate block">{item.title || item.name}</span>
+                                          <span className="text-xs font-bold text-slate-900 truncate block">{getLocalizedProductName(item, lang)}</span>
                                           <button
                                             type="button"
                                             onClick={() => removeItem(item.cart_key, item.id)}

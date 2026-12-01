@@ -29,6 +29,13 @@ import { api } from "../../services/api";
 import { getBookCoverFallbackSvg } from "../../utils/imageFallback";
 import { bookstoreInteraction } from "../../services/bookstoreInteractionService";
 import { BOOKSTORE_BADGES, getProductBookstoreBadges } from "../../data/bookstoreBadges";
+import { useVisitorCurrency } from "../../services/currencyService";
+import {
+  isStoreCurrencyConverterEnabled,
+  getLocalizedProductName,
+  getLocalizedProductDescription,
+  translateStoreBadge,
+} from "../../utils/storefrontTranslation";
 
 interface BookCardNetflixProps {
   product: Product;
@@ -111,19 +118,29 @@ export const BookCardNetflix: React.FC<BookCardNetflixProps> = ({
     }
   }, [isFlipped, hasLoadedStocks, product.barcode, store?.slug]);
 
-  const authorName = product.author || sectorData.author || "Seçkin Yazar";
-  const publisherName = product.brand || sectorData.publisher || "Seçkin Yayıncılık";
+  const authorName = product.author || sectorData.author || (isTr ? "Seçkin Yazar" : "Featured Author");
+  const publisherName = product.brand || sectorData.publisher || (isTr ? "Seçkin Yayıncılık" : "Featured Publisher");
   const ratingScore = sectorData.rating || "4.8";
   const featuredQuote = sectorData.quote || sectorData.featured_quote || (product as any).quote || (product as any).spot || (product as any).highlight;
-  const synopsis = sectorData.synopsis || product.description || (isTr 
+  const localizedTitle = getLocalizedProductName(product, lang);
+  const localizedDesc = getLocalizedProductDescription(product, lang);
+  const synopsis = (!isTr && localizedDesc) ? localizedDesc : (sectorData.synopsis || localizedDesc || (isTr 
     ? "Bu değerli eser; güçlü kurgusu, akıcı üslubu ve derin karakter tahlilleriyle okurlarına unutulmaz bir edebi deneyim sunuyor." 
-    : "An extraordinary masterpiece that provides an unforgettable literary experience.");
+    : "An extraordinary masterpiece that provides an unforgettable literary experience."));
   
   const totalProductStock = Number((product as any).stock_quantity ?? (product as any).stock ?? (product as any).quantity ?? 0);
   const coverImage = product.image_url || "";
   const price = Number(product.price) || 0;
   const currency = product.currency || store?.currency || "TRY";
   const currencySymbol = currency === "TRY" ? "₺" : currency === "USD" ? "$" : currency === "EUR" ? "€" : "£";
+  const converterEnabled = isStoreCurrencyConverterEnabled(store);
+  const { formatConvertedPrice } = useVisitorCurrency(
+    store?.default_currency || store?.currency || "TRY",
+    (store as any)?.currency_rates || (store as any)?.branding?.currency_rates
+  );
+  const displayPriceText = converterEnabled
+    ? formatConvertedPrice(price, currency, false)
+    : `${price.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currencySymbol}`;
 
   // Extract bookstore badges
   const bookBadges = React.useMemo(() => {
@@ -172,7 +189,7 @@ export const BookCardNetflix: React.FC<BookCardNetflixProps> = ({
             {coverImage ? (
               <img
                 src={coverImage}
-                alt={product.name}
+                alt={localizedTitle}
                 className="w-full h-full object-cover object-center transition-transform duration-700 ease-out hover:scale-105"
                 referrerPolicy="no-referrer"
                 loading="lazy"
@@ -182,14 +199,14 @@ export const BookCardNetflix: React.FC<BookCardNetflixProps> = ({
                     target.dataset.fallback = 'proxy';
                     target.src = `/api/proxy-image?url=${encodeURIComponent(coverImage)}`;
                   } else {
-                    target.src = getBookCoverFallbackSvg(product.name, authorName);
+                    target.src = getBookCoverFallbackSvg(localizedTitle, authorName);
                   }
                 }}
               />
             ) : (
               <img
-                src={getBookCoverFallbackSvg(product.name, authorName)}
-                alt={product.name}
+                src={getBookCoverFallbackSvg(localizedTitle, authorName)}
+                alt={localizedTitle}
                 className="w-full h-full object-cover"
               />
             )}
@@ -239,7 +256,7 @@ export const BookCardNetflix: React.FC<BookCardNetflixProps> = ({
                     })
                   ) : product.is_bestseller ? (
                     <span className="bg-red-600/90 backdrop-blur-md text-white px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shadow-sm">
-                      {isTr ? "Çok Satan" : "Top"}
+                      {translateStoreBadge("Çok Satan", lang)}
                     </span>
                   ) : null}
                 </div>
@@ -275,7 +292,7 @@ export const BookCardNetflix: React.FC<BookCardNetflixProps> = ({
           {/* Front Info Bottom Bar */}
           <div className="p-3 bg-slate-900 flex flex-col justify-between shrink-0 border-t border-slate-800/80">
             <div>
-              <h3 className="text-xs sm:text-sm font-black text-white line-clamp-1 group-hover:text-red-400 transition-colors" title={product.name}>
+              <h3 className="text-xs sm:text-sm font-black text-white line-clamp-1 group-hover:text-red-400 transition-colors" title={localizedTitle}>
                 <a
                   href={`${typeof window !== 'undefined' && window.location.pathname.startsWith('/s/') ? `/s/${window.location.pathname.split('/')[2]}` : ''}/p/${encodeURIComponent(product.barcode || product.id)}`}
                   onClick={(e) => {
@@ -285,7 +302,7 @@ export const BookCardNetflix: React.FC<BookCardNetflixProps> = ({
                   }}
                   className="inherit"
                 >
-                  {product.name}
+                  {localizedTitle}
                 </a>
               </h3>
               {onSelectAuthor && (product.author || sectorData.author) ? (
@@ -310,7 +327,7 @@ export const BookCardNetflix: React.FC<BookCardNetflixProps> = ({
             <div className="mt-2.5 pt-2 border-t border-slate-800 flex items-center justify-between">
               <div>
                 <span className="text-xs sm:text-sm font-black text-emerald-400 tracking-tight">
-                  {price.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currencySymbol}
+                  {displayPriceText}
                 </span>
               </div>
 

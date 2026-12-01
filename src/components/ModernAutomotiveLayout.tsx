@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { sanitizeHtml } from "../utils/sanitizeHtml";
 import { useVisitorCurrency } from "../services/currencyService";
+import { isStoreCurrencyConverterEnabled, getLocalizedProductName } from "../utils/storefrontTranslation";
 import {
   Map,
   Layout,
@@ -419,9 +420,11 @@ export const ModernAutomotiveLayout: React.FC<ModernAutomotiveLayoutProps> = ({
     (store as any)?.currency_rates || (store as any)?.branding?.currency_rates
   );
 
+  const converterEnabled = isStoreCurrencyConverterEnabled(store);
+
   const formatPrice = (value: number, curr?: string) => {
     const hasVisitorOverride =
-      typeof window !== "undefined" && Boolean(localStorage.getItem("visitor_display_currency"));
+      converterEnabled && typeof window !== "undefined" && Boolean(localStorage.getItem("visitor_display_currency"));
     if (hasVisitorOverride) {
       return formatConvertedPrice(Number(value) || 0, curr || store?.currency || "GBP", true);
     }
@@ -796,7 +799,7 @@ export const ModernAutomotiveLayout: React.FC<ModernAutomotiveLayoutProps> = ({
                               }}
                               className="inherit"
                             >
-                              {p.name}
+                              {getLocalizedProductName(p, lang)}
                             </a>
                           </h4>
 

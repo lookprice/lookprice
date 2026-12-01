@@ -60,7 +60,6 @@ import { SettingsStoreOpsTab } from "./settings/SettingsStoreOpsTab";
 import { SettingsEInvoiceTab } from "./settings/SettingsEInvoiceTab";
 import { SettingsPosTab } from "./settings/SettingsPosTab";
 import { SettingsEStoresTab } from "./settings/SettingsEStoresTab";
-import { SettingsLayoutTab } from "./settings/SettingsLayoutTab";
 import { SettingsMenuTab } from "./settings/SettingsMenuTab";
 import { SettingsDomainTab } from "./settings/SettingsDomainTab";
 import { SettingsWebTab } from "./settings/SettingsWebTab";
@@ -615,14 +614,6 @@ const SettingsTab = ({
           lang={lang}
           currentStoreId={currentStoreId}
           products={products}
-        />
-      )}
-
-      {activeSubTab === 'layout' && !isCorporateWebsite && !isDeveloperProject && (
-        <SettingsLayoutTab 
-          branding={branding} 
-          onBrandingChange={onBrandingChange} 
-          storeSlug={branding?.slug}
         />
       )}
 

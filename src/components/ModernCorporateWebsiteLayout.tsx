@@ -39,6 +39,7 @@ import {
   Compass
 } from "lucide-react";
 import { Store as StoreInfo, BlogPost } from "../types";
+import { getLocalizedStoreText, getLocalizedFaqItems, getLocalizedBlogPost } from "../utils/storefrontTranslation";
 
 const StoreMapSection = React.lazy(() =>
   import("./StoreMapSection").then((m) => ({ default: m.StoreMapSection }))
@@ -152,7 +153,8 @@ export interface CorporateWebsiteConfig {
   };
 }
 
-export const getDefaultCorporateConfig = (store?: Partial<StoreInfo> | any): CorporateWebsiteConfig => {
+export const getDefaultCorporateConfig = (store?: Partial<StoreInfo> | any, lang: string = "tr"): CorporateWebsiteConfig => {
+  const isEn = lang !== "tr";
   const storeName =
     (store?.branding?.store_name && !/^lookprice$/i.test(store.branding.store_name))
       ? store.branding.store_name
@@ -254,9 +256,10 @@ export const getDefaultCorporateConfig = (store?: Partial<StoreInfo> | any): Cor
   ];
 
   const aboutContent =
-    store?.about_text ||
-    store?.branding?.about_text ||
-    `${storeName} olarak kurulduğumuz ilk günden bu yana temel önceliğimiz; müşterilerimize güvene dayalı, şeffaf, sağlıklı ve kusursuz bir hizmet sunmaktır.\n\nModern tesislerimizde uzman kadromuz ile tüm süreçleri titizlikle yürütüyor, hijyen ve kalite standartlarından ödün vermeden beklentilerinizin ötesinde bir deneyim sağlıyoruz. Bizi tercih eden binlerce ailemizin memnuniyeti ve referansı en büyük motivasyon kaynağımızdır.`;
+    getLocalizedStoreText(store, "about_text", lang) ||
+    (isEn
+      ? `Since day one at ${storeName}, our top priority has been delivering transparent, reliable, and high-standard service to every client.\n\nIn our modern facilities, our experienced team manages every stage with care and strict quality standards to exceed your expectations.`
+      : `${storeName} olarak kurulduğumuz ilk günden bu yana temel önceliğimiz; müşterilerimize güvene dayalı, şeffaf, sağlıklı ve kusursuz bir hizmet sunmaktır.\n\nModern tesislerimizde uzman kadromuz ile tüm süreçleri titizlikle yürütüyor, hijyen ve kalite standartlarından ödün vermeden beklentilerinizin ötesinde bir deneyim sağlıyoruz. Bizi tercih eden binlerce ailemizin memnuniyeti ve referansı en büyük motivasyon kaynağımızdır.`);
 
   const aboutHighlights = [
     {
@@ -534,7 +537,7 @@ export const ModernCorporateWebsiteLayout: React.FC<ModernCorporateWebsiteLayout
 }) => {
   // Merge saved corporate_config with defaults safely
   const config: CorporateWebsiteConfig = useMemo(() => {
-    const defaults = getDefaultCorporateConfig(store);
+    const defaults = getDefaultCorporateConfig(store, lang);
     const rawCorp = store?.corporate_config || store?.branding?.corporate_config || {};
     const parsedCorp = typeof rawCorp === "string" ? (() => { try { return JSON.parse(rawCorp); } catch { return {}; } })() : rawCorp;
 
@@ -629,10 +632,10 @@ export const ModernCorporateWebsiteLayout: React.FC<ModernCorporateWebsiteLayout
         title: parsedCorp?.about?.title || parsedCorp?.about_section?.title || defaults.about_section?.title,
         subtitle: parsedCorp?.about?.subtitle || parsedCorp?.about_section?.subtitle || defaults.about_section?.subtitle,
         content:
+          (lang !== "tr" ? parsedCorp?.about?.content_en || parsedCorp?.about_section?.content_en : undefined) ||
+          getLocalizedStoreText(store, "about_text", lang) ||
           parsedCorp?.about?.content ||
           parsedCorp?.about_section?.content ||
-          store?.about_text ||
-          store?.branding?.about_text ||
           defaults.about_section?.content,
         mission_text:
           parsedCorp?.about?.mission ||
@@ -714,7 +717,7 @@ export const ModernCorporateWebsiteLayout: React.FC<ModernCorporateWebsiteLayout
         ...(parsedCorp?.seo_marketing || {}),
       },
     };
-  }, [store]);
+  }, [store, lang]);
 
   const palette = THEME_PALETTES[config.theme_preset || (config as any).theme_palette || "emerald_gold"] || THEME_PALETTES.emerald_gold;
 
@@ -924,7 +927,26 @@ export const ModernCorporateWebsiteLayout: React.FC<ModernCorporateWebsiteLayout
   // FAQ & Blog items from store
   const faqList: Array<{ q?: string; question?: string; a?: string; answer?: string }> = useMemo(() => {
     const raw = store?.faq || store?.branding?.faq;
-    if (Array.isArray(raw) && raw.length > 0) return raw;
+    if (Array.isArray(raw) && raw.length > 0) return getLocalizedFaqItems(raw, lang);
+    if (lang !== "tr") {
+      return [
+        {
+          question: "How can I book an appointment or use your services?",
+          answer:
+            "You can reach us 24/7 via our phone numbers or WhatsApp line on our website to receive detailed information and schedule an appointment immediately.",
+        },
+        {
+          question: "Can we visit your facility in person?",
+          answer:
+            "Of course. You are welcome to visit us during working hours 7 days a week and inspect our operations on-site. You can get one-click directions from Google Maps in our contact section.",
+        },
+        {
+          question: "Can we request service from outside the city or abroad?",
+          answer:
+            "Yes, we provide transparent remote coordination via video calls and video updates for guests outside the city or abroad, keeping you informed step by step.",
+        },
+      ];
+    }
     return [
       {
         question: "Hizmetlerinizden nasıl yararlanabilirim ve randevu alabilir miyim?",
@@ -942,12 +964,12 @@ export const ModernCorporateWebsiteLayout: React.FC<ModernCorporateWebsiteLayout
           "Evet, şehir dışında veya yurt dışında bulunan misafirlerimiz için görüntülü görüşme ve video kaydı ile tam şeffaf şekilde hizmet veriyor, tüm süreci adım adım paylaşıyoruz.",
       },
     ];
-  }, [store]);
+  }, [store, lang]);
 
   const blogPosts: BlogPost[] = useMemo(() => {
     const raw = store?.blog_posts || store?.branding?.blog_posts;
-    return Array.isArray(raw) ? raw : [];
-  }, [store]);
+    return Array.isArray(raw) ? raw.map((post) => getLocalizedBlogPost(post, lang)) : [];
+  }, [store, lang]);
 
   // Gallery categories
   const galleryCategories = useMemo(() => {
@@ -2302,10 +2324,10 @@ export const ModernCorporateWebsiteLayout: React.FC<ModernCorporateWebsiteLayout
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-black uppercase tracking-widest border ${palette.badgeBg}`}
                   >
                     <BookOpen className="w-3.5 h-3.5" />
-                    <span>GÜNCEL BİLGİLER & DUYURULAR</span>
+                    <span>{lang === "tr" ? "GÜNCEL BİLGİLER & DUYURULAR" : "NEWS & ANNOUNCEMENTS"}</span>
                   </span>
                   <h2 className="text-3xl sm:text-4xl font-black tracking-tight">
-                    Blog & Bilgilendirme Yazılarımız
+                    {lang === "tr" ? "Blog & Bilgilendirme Yazılarımız" : "Blog & Insights"}
                   </h2>
                 </div>
 
@@ -2335,7 +2357,7 @@ export const ModernCorporateWebsiteLayout: React.FC<ModernCorporateWebsiteLayout
                           {post.summary || post.content}
                         </p>
                         <div className="pt-2 text-xs font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                          <span>Devamını Oku</span>
+                          <span>{lang === "tr" ? "Devamını Oku" : "Read More"}</span>
                           <ChevronRight className="w-4 h-4" />
                         </div>
                       </div>
@@ -2360,10 +2382,10 @@ export const ModernCorporateWebsiteLayout: React.FC<ModernCorporateWebsiteLayout
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-black uppercase tracking-widest border ${palette.badgeBg}`}
                   >
                     <HelpCircle className="w-3.5 h-3.5" />
-                    <span>MERAK EDİLENLER</span>
+                    <span>{lang === "tr" ? "MERAK EDİLENLER" : "FAQ"}</span>
                   </span>
                   <h2 className="text-3xl sm:text-4xl font-black tracking-tight">
-                    Sıkça Sorulan Sorular
+                    {lang === "tr" ? "Sıkça Sorulan Sorular" : "Frequently Asked Questions"}
                   </h2>
                 </div>
 

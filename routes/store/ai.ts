@@ -1,7 +1,8 @@
 import express from "express";
 import { pool, logAction } from "../../models/db";
 import { GoogleGenAI } from "@google/genai";
-import { getGeminiApiKey } from "./utils";
+import { getAuthorizedStoreId, getGeminiApiKey } from "./utils";
+import { invalidateStorePublicCache } from "../public";
 
 const router = express.Router();
 
@@ -17,7 +18,7 @@ function createAiClient(apiKey: string) {
 }
 
 /**
- * Helper: Try generating content across available Gemini flash models
+ * Helper: Try generating content across available Gemini models
  */
 async function generateWithGeminiFallback(
   apiKey: string,
@@ -26,7 +27,7 @@ async function generateWithGeminiFallback(
 ): Promise<string | null> {
   if (!apiKey) return null;
   const ai = createAiClient(apiKey);
-  const modelsToTry = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.0-flash"];
+  const modelsToTry = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
 
   for (const modelName of modelsToTry) {
     try {
@@ -776,7 +777,7 @@ router.post("/parse-menu-image", async (req: any, res) => {
       : `Extract restaurant menu categories and products in JSON format: { "categories": [{ "name": "...", "products": [{ "name": "...", "price": 0, "description": "..." }] }] }`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       contents: [
         {
           inlineData: {
@@ -804,4 +805,496 @@ router.post("/parse-menu-image", async (req: any, res) => {
   }
 });
 
+// Fallback phrase translator when Gemini key is unavailable or rate-limited
+const FALLBACK_TERM_PAIRS: Array<[RegExp, string]> = [
+  [/\bKadın\b/gi, "Women's"],
+  [/\bErkek\b/gi, "Men's"],
+  [/\bÇocuk\b/gi, "Kids'"],
+  [/\bBebek\b/gi, "Baby"],
+  [/\bSiyah\b/gi, "Black"],
+  [/\bBeyaz\b/gi, "White"],
+  [/\bKırmızı\b/gi, "Red"],
+  [/\bMavi\b/gi, "Blue"],
+  [/\bLacivert\b/gi, "Navy Blue"],
+  [/\bYeşil\b/gi, "Green"],
+  [/\bSarı\b/gi, "Yellow"],
+  [/\bGri\b/gi, "Gray"],
+  [/\bPembe\b/gi, "Pink"],
+  [/\bMor\b/gi, "Purple"],
+  [/\bKahverengi\b/gi, "Brown"],
+  [/\bBej\b/gi, "Beige"],
+  [/\bTuruncu\b/gi, "Orange"],
+  [/\bAltın\b/gi, "Gold"],
+  [/\bGümüş\b/gi, "Silver"],
+  [/\bAhşap\b/gi, "Wooden"],
+  [/\bPaslanmaz Çelik\b/gi, "Stainless Steel"],
+  [/\bÇelik\b/gi, "Steel"],
+  [/\bCam\b/gi, "Glass"],
+  [/\bHakiki Deri\b/gi, "Genuine Leather"],
+  [/\bDeri\b/gi, "Leather"],
+  [/\bPamuklu\b/gi, "Cotton"],
+  [/\b%100 Pamuk\b/gi, "100% Cotton"],
+  [/\bOrganik\b/gi, "Organic"],
+  [/\bDoğal\b/gi, "Natural"],
+  [/\bEl Yapımı\b/gi, "Handmade"],
+  [/\bSu Geçirmez\b/gi, "Waterproof"],
+  [/\bKablosuz\b/gi, "Wireless"],
+  [/\bŞarjlı\b/gi, "Rechargeable"],
+  [/\bTaşınabilir\b/gi, "Portable"],
+  [/\bKatlanabilir\b/gi, "Foldable"],
+  [/\bSırt Çantası\b/gi, "Backpack"],
+  [/\bOmuz Çantası\b/gi, "Shoulder Bag"],
+  [/\bEl Çantası\b/gi, "Handbag"],
+  [/\bÇanta\b/gi, "Bag"],
+  [/\bSpor Ayakkabı\b/gi, "Sneakers"],
+  [/\bAyakkabı\b/gi, "Shoes"],
+  [/\bGömlek\b/gi, "Shirt"],
+  [/\bTişört\b/gi, "T-Shirt"],
+  [/\bPantolon\b/gi, "Trousers"],
+  [/\bElbise\b/gi, "Dress"],
+  [/\bCeket\b/gi, "Jacket"],
+  [/\bMont\b/gi, "Coat"],
+  [/\bKazak\b/gi, "Sweater"],
+  [/\bSaat\b/gi, "Watch"],
+  [/\bGüneş Gözlüğü\b/gi, "Sunglasses"],
+  [/\bGözlük\b/gi, "Glasses"],
+  [/\bKulaklık\b/gi, "Headphones"],
+  [/\bHoparlör\b/gi, "Speaker"],
+  [/\bŞarj Aleti\b/gi, "Charger"],
+  [/\bKılıf\b/gi, "Case"],
+  [/\bMasa\b/gi, "Table"],
+  [/\bSandalye\b/gi, "Chair"],
+  [/\bKoltuk\b/gi, "Armchair"],
+  [/\bLamba\b/gi, "Lamp"],
+  [/\bKahve Makinesi\b/gi, "Coffee Maker"],
+  [/\bKahve\b/gi, "Coffee"],
+  [/\bÇay\b/gi, "Tea"],
+  [/\bTatlı\b/gi, "Dessert"],
+  [/\bSalata\b/gi, "Salad"],
+  [/\bÇorba\b/gi, "Soup"],
+  [/\bIzgara\b/gi, "Grilled"],
+  [/\bTavuk\b/gi, "Chicken"],
+  [/\bEt\b/gi, "Beef / Meat"],
+  [/\bBalık\b/gi, "Fish"],
+  [/\bSatılık\b/gi, "For Sale"],
+  [/\bKiralık\b/gi, "For Rent"],
+  [/\bLüks\b/gi, "Luxury"],
+  [/\bDeniz Manzaralı\b/gi, "Sea View"],
+  [/\bHavuzlu\b/gi, "With Pool"],
+  [/\bBahçeli\b/gi, "With Garden"],
+  [/\bMüstakil\b/gi, "Detached"],
+  [/\bDaire\b/gi, "Apartment"],
+  [/\bOda\b/gi, "Room"],
+  [/\bSeti\b/gi, "Set"],
+  [/\bTakımı\b/gi, "Set"],
+  [/\bÜrün\b/gi, "Product"],
+  [/\bÖzel\b/gi, "Special"],
+  [/\bYeni\b/gi, "New"],
+  [/\bKaliteli\b/gi, "High-Quality"],
+  [/\bGarantili\b/gi, "Guaranteed"],
+];
+
+function fallbackTranslateToEn(text: string): string {
+  let out = String(text || "").trim();
+  if (!out) return "";
+  for (const [regex, rep] of FALLBACK_TERM_PAIRS) {
+    out = out.replace(regex, rep);
+  }
+  return out;
+}
+
+function parseSectorDataSafely(raw: any): Record<string, any> {
+  if (!raw) return {};
+  if (typeof raw === "object" && !Array.isArray(raw)) return { ...raw };
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+/**
+ * POST /api/store/ai/translate-products
+ * Translates either a single product payload or a batch of store products into English
+ * and saves them cleanly into products.sector_data.translations.en (Zero runtime API cost later).
+ */
+router.post("/translate-products", async (req: any, res) => {
+  try {
+    const storeId = await getAuthorizedStoreId(req, req.body?.storeId || req.query?.storeId);
+    if (!storeId) {
+      return res.status(400).json({ error: "Store ID is required" });
+    }
+
+    const {
+      productId,
+      name,
+      description,
+      category,
+      sub_category,
+      saveToDb = true,
+      onlyUntranslated = true,
+      limit = 40,
+      productIds,
+    } = req.body || {};
+
+    const apiKey = getGeminiApiKey();
+
+    // MODE A: Single-product translation (from ProductModal 1-Click button or single product ID)
+    if (name !== undefined || (productId && !Array.isArray(productIds))) {
+      let srcName = String(name || "").trim();
+      let srcDesc = String(description || "").trim();
+      let srcCat = String(category || "").trim();
+      let srcSubCat = String(sub_category || "").trim();
+      let existingSectorData: Record<string, any> = {};
+
+      if (productId) {
+        const pRes = await pool.query(
+          "SELECT id, name, description, category, sub_category, sector_data FROM products WHERE id = $1 AND store_id = $2",
+          [Number(productId), storeId]
+        );
+        if (pRes.rows.length > 0) {
+          const row = pRes.rows[0];
+          if (!srcName) srcName = String(row.name || "").trim();
+          if (!srcDesc) srcDesc = String(row.description || "").trim();
+          if (!srcCat) srcCat = String(row.category || "").trim();
+          if (!srcSubCat) srcSubCat = String(row.sub_category || "").trim();
+          existingSectorData = parseSectorDataSafely(row.sector_data);
+        }
+      }
+
+      if (!srcName) {
+        return res.status(400).json({ error: "Ürün adı gereklidir (Product name is required)" });
+      }
+
+      let enResult = {
+        name: fallbackTranslateToEn(srcName),
+        description: fallbackTranslateToEn(srcDesc),
+        category: fallbackTranslateToEn(srcCat),
+        sub_category: fallbackTranslateToEn(srcSubCat),
+      };
+      let usedAi = false;
+
+      if (apiKey) {
+        const prompt = `Translate the following e-commerce/catalog product fields from Turkish (or source language) to natural, professional English. Keep brand names, model codes, measurements, and numbers accurate. Return ONLY valid JSON matching this schema:
+{
+  "name": "English product title",
+  "description": "English product description (preserve structure/bullets)",
+  "category": "English category name",
+  "sub_category": "English subcategory name"
+}
+
+Input:
+${JSON.stringify({ name: srcName, description: srcDesc, category: srcCat, sub_category: srcSubCat })}`;
+
+        const aiText = await generateWithGeminiFallback(apiKey, prompt, true);
+        if (aiText) {
+          try {
+            const clean = aiText.replace(/```[a-z]*\n?/g, "").replace(/```/g, "").trim();
+            const parsed = JSON.parse(clean);
+            if (parsed && typeof parsed === "object") {
+              enResult = {
+                name: String(parsed.name || enResult.name).trim(),
+                description: String(parsed.description ?? enResult.description).trim(),
+                category: String(parsed.category ?? enResult.category).trim(),
+                sub_category: String(parsed.sub_category ?? enResult.sub_category).trim(),
+              };
+              usedAi = true;
+            }
+          } catch {}
+        }
+      }
+
+      if (productId && saveToDb !== false) {
+        const nextSectorData = {
+          ...existingSectorData,
+          translations: {
+            ...(existingSectorData.translations || {}),
+            en: {
+              ...enResult,
+              updated_at: new Date().toISOString(),
+            },
+          },
+        };
+        await pool.query(
+          "UPDATE products SET sector_data = $1::jsonb WHERE id = $2 AND store_id = $3",
+          [JSON.stringify(nextSectorData), Number(productId), storeId]
+        );
+        await invalidateStorePublicCache(storeId);
+      }
+
+      return res.json({
+        success: true,
+        usedAi,
+        translation: enResult,
+      });
+    }
+
+    // MODE B: Batch store catalog translation
+    const maxBatch = Math.min(Math.max(Number(limit) || 40, 1), 100);
+    const params: any[] = [storeId];
+    let filterSql = "store_id = $1 AND (is_active IS NULL OR is_active = true)";
+
+    if (Array.isArray(productIds) && productIds.length > 0) {
+      const cleanIds = productIds.map((x: any) => Number(x)).filter((n: number) => Number.isFinite(n) && n > 0);
+      if (cleanIds.length > 0) {
+        params.push(cleanIds);
+        filterSql += ` AND id = ANY($${params.length}::int[])`;
+      }
+    } else if (onlyUntranslated !== false) {
+      filterSql += ` AND (
+        sector_data IS NULL
+        OR sector_data::jsonb->'translations'->'en'->>'name' IS NULL
+        OR BTRIM(sector_data::jsonb->'translations'->'en'->>'name') = ''
+      )`;
+    }
+
+    const countRes = await pool.query(`SELECT COUNT(*)::INT AS cnt FROM products WHERE ${filterSql}`, params);
+    const totalCandidates = Number(countRes.rows[0]?.cnt || 0);
+
+    const rowsRes = await pool.query(
+      `SELECT id, name, description, category, sub_category, sector_data
+       FROM products
+       WHERE ${filterSql}
+       ORDER BY id DESC
+       LIMIT $${params.length + 1}`,
+      [...params, maxBatch]
+    );
+
+    const items = rowsRes.rows || [];
+    if (items.length === 0) {
+      return res.json({
+        success: true,
+        translatedCount: 0,
+        totalCandidates: 0,
+        remainingCount: 0,
+        usedAi: false,
+        message: "Çevrilmesi gereken yeni ürün bulunamadı.",
+      });
+    }
+
+    let translatedCount = 0;
+    let usedAi = false;
+    const chunkSize = 10;
+
+    for (let i = 0; i < items.length; i += chunkSize) {
+      const chunk = items.slice(i, i + chunkSize);
+      const translationsById = new Map<number, { name: string; description: string; category: string; sub_category: string }>();
+
+      if (apiKey) {
+        const compactInput = chunk.map((p: any) => ({
+          id: p.id,
+          name: String(p.name || "").trim(),
+          description: String(p.description || "").trim().slice(0, 600),
+          category: String(p.category || "").trim(),
+          sub_category: String(p.sub_category || "").trim(),
+        }));
+
+        const prompt = `You are a professional e-commerce & catalog translator. Translate these products from Turkish into clear, natural, high-converting English. Preserve brand names, SKUs, numbers, and unit symbols.
+Return ONLY a valid JSON object mapping each numeric product "id" (as string key) to its English fields:
+{
+  "123": { "name": "...", "description": "...", "category": "...", "sub_category": "..." }
+}
+
+Products:
+${JSON.stringify(compactInput)}`;
+
+        const aiText = await generateWithGeminiFallback(apiKey, prompt, true);
+        if (aiText) {
+          try {
+            const clean = aiText.replace(/```[a-z]*\n?/g, "").replace(/```/g, "").trim();
+            const parsed = JSON.parse(clean);
+            if (parsed && typeof parsed === "object") {
+              usedAi = true;
+              for (const p of chunk) {
+                const entry = parsed[String(p.id)] || parsed[p.id];
+                if (entry && typeof entry === "object" && entry.name) {
+                  translationsById.set(Number(p.id), {
+                    name: String(entry.name).trim(),
+                    description: String(entry.description ?? "").trim(),
+                    category: String(entry.category ?? "").trim(),
+                    sub_category: String(entry.sub_category ?? "").trim(),
+                  });
+                }
+              }
+            }
+          } catch {}
+        }
+      }
+
+      for (const p of chunk) {
+        const pid = Number(p.id);
+        const enObj = translationsById.get(pid) || {
+          name: fallbackTranslateToEn(p.name || ""),
+          description: fallbackTranslateToEn(p.description || ""),
+          category: fallbackTranslateToEn(p.category || ""),
+          sub_category: fallbackTranslateToEn(p.sub_category || ""),
+        };
+        const existingSd = parseSectorDataSafely(p.sector_data);
+        const nextSd = {
+          ...existingSd,
+          translations: {
+            ...(existingSd.translations || {}),
+            en: {
+              ...enObj,
+              updated_at: new Date().toISOString(),
+            },
+          },
+        };
+        await pool.query(
+          "UPDATE products SET sector_data = $1::jsonb WHERE id = $2 AND store_id = $3",
+          [JSON.stringify(nextSd), pid, storeId]
+        );
+        translatedCount++;
+      }
+    }
+
+    await invalidateStorePublicCache(storeId);
+    if (req.user?.id) {
+      await logAction(
+        req.user.id,
+        storeId,
+        "AI_TRANSLATE_PRODUCTS",
+        `Translated ${translatedCount} products to English (${usedAi ? "Gemini AI" : "Fallback"}).`
+      ).catch(() => {});
+    }
+
+    return res.json({
+      success: true,
+      translatedCount,
+      totalCandidates,
+      remainingCount: Math.max(0, totalCandidates - translatedCount),
+      usedAi,
+    });
+  } catch (error: any) {
+    console.error("AI translate-products error:", error);
+    return res.status(500).json({ error: error.message || "Translation failed" });
+  }
+});
+
+/**
+ * Translate Storefront Corporate Content (About Us, Description, Slogan, Hero, WhatsApp Welcome,
+ * Custom Legal / Delivery / Sales Policies, SEO Meta, FAQ) from Turkish to English.
+ * Preserves brand names, tax IDs, phone numbers, emails, addresses, and URLs.
+ */
+router.post("/translate-store-content", async (req: any, res) => {
+  try {
+    const storeId = getAuthorizedStoreId(req);
+    const { fields } = req.body || {};
+    if (!fields || typeof fields !== "object") {
+      return res.status(400).json({ error: "Çevrilecek içerik alanları bulunamadı." });
+    }
+
+    const inputPayload: Record<string, any> = {};
+    const textKeys = [
+      "about_text",
+      "description",
+      "slogan",
+      "whatsapp_welcome_message",
+      "hero_title",
+      "hero_subtitle",
+      "meta_title",
+      "meta_description",
+      "privacy_policy",
+      "delivery_return",
+      "sales_agreement",
+      "pre_info",
+    ];
+
+    for (const k of textKeys) {
+      const val = typeof fields[k] === "string" ? fields[k].trim() : "";
+      if (val) inputPayload[k] = val;
+    }
+
+    if (Array.isArray(fields.faq) && fields.faq.length > 0) {
+      inputPayload.faq = fields.faq
+        .filter((f: any) => f && (f.question || f.answer))
+        .map((f: any) => ({
+          question: String(f.question || "").trim(),
+          answer: String(f.answer || "").trim(),
+        }));
+    }
+
+    if (Object.keys(inputPayload).length === 0) {
+      return res.json({
+        success: true,
+        usedAi: false,
+        translations: {},
+      });
+    }
+
+    const apiKey = getGeminiApiKey();
+    let translated: Record<string, any> = {};
+    let usedAi = false;
+
+    if (apiKey) {
+      const prompt = `You are a professional legal, e-commerce, and corporate website translator (Turkish -> English).
+Translate every field in the JSON below into natural, accurate, high-trust English suitable for an international online storefront.
+CRITICAL RULES:
+- Preserve exact company names, legal titles, tax office names, tax IDs (VKN/TCKN), MERSIS numbers, street addresses, phone numbers, e-mail addresses, and URLs verbatim.
+- For legal documents (privacy_policy, delivery_return, sales_agreement, pre_info), preserve paragraph structure, numbered articles/clauses, and statutory rights (e.g., 14-day right of withdrawal, iyzico 256-Bit SSL).
+- Return ONLY valid JSON matching the exact input keys (plus "faq" array of {"question": "...", "answer": "..."} if "faq" is in input).
+
+Input JSON:
+${JSON.stringify(inputPayload)}`;
+
+      const aiText = await generateWithGeminiFallback(apiKey, prompt, true);
+      if (aiText) {
+        try {
+          const clean = aiText.replace(/```[a-z]*\n?/g, "").replace(/```/g, "").trim();
+          const parsed = JSON.parse(clean);
+          if (parsed && typeof parsed === "object") {
+            translated = parsed;
+            usedAi = true;
+          }
+        } catch (err) {
+          console.warn("AI store content translation JSON parse notice:", err);
+        }
+      }
+    }
+
+    // Build normalized output with resilient fallback for any missing key
+    const out: Record<string, any> = {};
+    for (const k of textKeys) {
+      if (inputPayload[k]) {
+        const aiVal = typeof translated[k] === "string" ? translated[k].trim() : "";
+        out[`${k}_en`] = aiVal || fallbackTranslateToEn(inputPayload[k]);
+      }
+    }
+    if (Array.isArray(inputPayload.faq)) {
+      const aiFaq = Array.isArray(translated.faq) ? translated.faq : [];
+      out.faq_en = inputPayload.faq.map((orig: any, idx: number) => ({
+        question_en:
+          (aiFaq[idx]?.question && String(aiFaq[idx].question).trim()) ||
+          fallbackTranslateToEn(orig.question),
+        answer_en:
+          (aiFaq[idx]?.answer && String(aiFaq[idx].answer).trim()) ||
+          fallbackTranslateToEn(orig.answer),
+      }));
+    }
+
+    if (req.user?.id && storeId) {
+      await logAction(
+        req.user.id,
+        storeId,
+        "AI_TRANSLATE_STORE_CONTENT",
+        `Translated store corporate & legal content to English (${usedAi ? "Gemini AI" : "Fallback"}).`
+      ).catch(() => {});
+    }
+
+    return res.json({
+      success: true,
+      usedAi,
+      translations: out,
+    });
+  } catch (error: any) {
+    console.error("AI translate-store-content error:", error);
+    return res.status(500).json({ error: error.message || "Store content translation failed" });
+  }
+});
+
 export default router;
+

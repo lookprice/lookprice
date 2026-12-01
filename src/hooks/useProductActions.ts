@@ -30,16 +30,63 @@ export const useProductActions = (
     const formData = new FormData(e.target as HTMLFormElement);
     const rawData = Object.fromEntries(formData.entries());
     
-    // Collect sector-specific data
+    // Collect sector-specific data (defensively preserve existing keys such as translations)
     let sector_data: any = {};
+    if (editingProduct?.sector_data) {
+      if (typeof editingProduct.sector_data === 'string') {
+        try {
+          sector_data = JSON.parse(editingProduct.sector_data) || {};
+        } catch {
+          sector_data = {};
+        }
+      } else if (typeof editingProduct.sector_data === 'object' && !Array.isArray(editingProduct.sector_data)) {
+        sector_data = { ...editingProduct.sector_data };
+      }
+    }
     if (rawData.sector_data) {
       try {
-        sector_data = typeof rawData.sector_data === 'string'
+        const parsedIncoming = typeof rawData.sector_data === 'string'
           ? JSON.parse(rawData.sector_data)
           : rawData.sector_data;
+        if (parsedIncoming && typeof parsedIncoming === 'object' && !Array.isArray(parsedIncoming)) {
+          sector_data = {
+            ...sector_data,
+            ...parsedIncoming,
+            translations: parsedIncoming.translations || sector_data.translations,
+          };
+        }
       } catch (err) {
         console.error("sector_data parse error:", err);
       }
+    }
+    if (
+      rawData.translation_en_name !== undefined ||
+      rawData.translation_en_description !== undefined ||
+      rawData.translation_en_category !== undefined ||
+      rawData.translation_en_sub_category !== undefined
+    ) {
+      const existingEn = sector_data?.translations?.en || {};
+      const enNameVal = String(rawData.translation_en_name ?? existingEn.name ?? '').trim();
+      const enDescVal = String(rawData.translation_en_description ?? existingEn.description ?? '').trim();
+      const enCatVal = String(rawData.translation_en_category ?? existingEn.category ?? '').trim();
+      const enSubCatVal = String(rawData.translation_en_sub_category ?? existingEn.sub_category ?? '').trim();
+      if (enNameVal || enDescVal || enCatVal || enSubCatVal) {
+        sector_data.translations = {
+          ...(sector_data.translations || {}),
+          en: {
+            ...existingEn,
+            name: enNameVal,
+            description: enDescVal,
+            category: enCatVal,
+            sub_category: enSubCatVal,
+            updated_at: new Date().toISOString(),
+          },
+        };
+      }
+      delete rawData.translation_en_name;
+      delete rawData.translation_en_description;
+      delete rawData.translation_en_category;
+      delete rawData.translation_en_sub_category;
     }
     Object.keys(rawData).forEach(key => {
       if (key.startsWith('sector_spec_')) {

@@ -1,6 +1,8 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, ShoppingBasket, MapPin, Package, Minus, Plus } from 'lucide-react';
+import { useLanguage } from '../../contexts/LanguageContext';
+import { getLocalizedProductName } from '../../utils/storefrontTranslation';
 
 interface BasketSidebarProps {
   isOpen: boolean;
@@ -35,7 +37,8 @@ export const BasketSidebar: React.FC<BasketSidebarProps> = ({
   onCheckout,
   theme
 }) => {
-  const isTr = t?.language === 'tr' || store?.language === 'tr' || !t?.language;
+  const { lang } = useLanguage();
+  const isTr = lang === 'tr' || (t?.language ? t.language === 'tr' : store?.language === 'tr');
   if (!isOpen) return null;
 
   return (
@@ -105,7 +108,7 @@ export const BasketSidebar: React.FC<BasketSidebarProps> = ({
                           {item.image_url || item.images?.[0] ? (
                             <img
                               src={item.image_url || item.images?.[0]}
-                              alt={item.title || item.name}
+                              alt={getLocalizedProductName(item, lang)}
                               className="w-full h-full object-contain"
                               referrerPolicy="no-referrer"
                             />
@@ -134,7 +137,7 @@ export const BasketSidebar: React.FC<BasketSidebarProps> = ({
                              </div>
                           )}
                           <h4 className="text-sm font-semibold text-gray-900 line-clamp-2">
-                            {item.title || item.name}
+                            {getLocalizedProductName(item, lang)}
                           </h4>
 
                           {item.selected_variant_name && (

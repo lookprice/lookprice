@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, ChevronLeft, Facebook, Twitter, MessageSquare, Link2, BookOpen } from 'lucide-react';
 import { BlogPost } from '../../types';
+import { getLocalizedBlogPost } from '../../utils/storefrontTranslation';
 
 interface BlogModalProps {
   isOpen: boolean;
@@ -22,6 +23,8 @@ export const BlogModal: React.FC<BlogModalProps> = ({
   setSelectedBlogPost,
   blogPosts
 }) => {
+  const localizedSelected = selectedBlogPost ? getLocalizedBlogPost(selectedBlogPost, lang) : null;
+  const localizedPosts = Array.isArray(blogPosts) ? blogPosts.map((p) => getLocalizedBlogPost(p, lang)) : [];
   return (
     <AnimatePresence>
       {isOpen && (
@@ -52,7 +55,7 @@ export const BlogModal: React.FC<BlogModalProps> = ({
               </button>
             </div>
             <div className="p-8 overflow-y-auto custom-scrollbar flex-1">
-              {selectedBlogPost ? (
+              {localizedSelected ? (
                 <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
                   <button
                     onClick={() => setSelectedBlogPost(null)}
@@ -62,11 +65,11 @@ export const BlogModal: React.FC<BlogModalProps> = ({
                     {lang === "tr" ? "TÜM YAZILAR" : "ALL POSTS"}
                   </button>
 
-                  {selectedBlogPost.image_url && (
+                  {localizedSelected.image_url && (
                     <div className="relative h-96 rounded-3xl overflow-hidden mb-10 shadow-xl border border-gray-100">
                       <img
-                        src={selectedBlogPost.image_url}
-                        alt={selectedBlogPost.title}
+                        src={localizedSelected.image_url}
+                        alt={localizedSelected.title}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -75,21 +78,21 @@ export const BlogModal: React.FC<BlogModalProps> = ({
                   <div className="max-w-2xl mx-auto">
                     <div className="flex items-center gap-3 mb-6">
                       <span className="px-4 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg text-[10px] font-semibold tracking-wide leading-none">
-                        {selectedBlogPost.date}
+                        {localizedSelected.date}
                       </span>
                       <span className="w-1.5 h-1.5 rounded-lg bg-gray-200" />
                       <span className="text-[10px] font-semibold text-gray-400 tracking-wide">
-                        {Math.ceil((selectedBlogPost.content?.length || 0) / 1000)}{" "}
+                        {Math.ceil((localizedSelected.content?.length || 0) / 1000)}{" "}
                         {isTr ? "DAKİKA OKUMA" : "MIN READ"}
                       </span>
                     </div>
 
                     <h3 className="text-4xl md:text-5xl font-bold text-gray-900 leading-tight mb-10 tracking-tight">
-                      {selectedBlogPost.title}
+                      {localizedSelected.title}
                     </h3>
 
                     <div className="whitespace-pre-wrap text-gray-600 text-lg leading-relaxed font-normal space-y-6">
-                      {selectedBlogPost.content}
+                      {localizedSelected.content}
                     </div>
 
                     <div className="mt-16 pt-10 border-t border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-6 pb-10">
@@ -124,12 +127,12 @@ export const BlogModal: React.FC<BlogModalProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  {blogPosts?.length ? (
-                    blogPosts.map((post) => (
+                  {localizedPosts.length ? (
+                    localizedPosts.map((post, idx) => (
                       <motion.div
                         key={post.id}
                         whileHover={{ y: -8 }}
-                        onClick={() => setSelectedBlogPost(post)}
+                        onClick={() => setSelectedBlogPost(blogPosts?.[idx] || post)}
                         className="group cursor-pointer bg-white rounded-3xl border border-gray-100 overflow-hidden shadow-sm hover:shadow-2xl transition-all duration-500"
                       >
                         <div className="relative h-64 overflow-hidden">

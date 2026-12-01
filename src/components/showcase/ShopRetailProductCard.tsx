@@ -14,6 +14,11 @@ import { getExchangeRate } from "../../services/currencyService";
 import { getLabels } from "../../utils/showcase";
 import { getProductFallbackSvg } from "../../utils/imageFallback";
 import { normalizeImageUrl } from "../../utils/imageUtils";
+import {
+  translateStoreBadge,
+  translateStoreCategory,
+  getLocalizedProductName,
+} from "../../utils/storefrontTranslation";
 
 interface ShopRetailProductCardProps {
   product: Product;
@@ -329,7 +334,7 @@ export const ShopRetailProductCard: React.FC<ShopRetailProductCardProps> = ({
                   style={{ backgroundColor: accentColor }}
                   className="px-2.5 py-1 text-white text-[10px] font-black uppercase tracking-wider rounded-md shadow-sm"
                 >
-                  {discountLabel}
+                  {translateStoreBadge(discountLabel, lang)}
                 </span>
               )}
             </>
@@ -377,18 +382,20 @@ export const ShopRetailProductCard: React.FC<ShopRetailProductCardProps> = ({
         {/* Brand or Category Tag */}
         <div className="flex items-center justify-between mb-1.5 gap-2">
           <span className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest truncate">
-            {product.brand || product.sub_category || product.category || (lang === "tr" ? "Ürün" : "Product")}
+            {product.brand ||
+              translateStoreCategory(product.sub_category || product.category, lang) ||
+              (lang === "tr" ? "Ürün" : "Product")}
           </span>
           {product.brand && (product.sub_category || product.category) && (
             <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium truncate">
-              {product.sub_category || product.category}
+              {translateStoreCategory(product.sub_category || product.category, lang)}
             </span>
           )}
         </div>
 
         {/* Title */}
         <h3 className="font-extrabold text-slate-900 dark:text-slate-100 text-sm sm:text-base leading-snug line-clamp-2 mb-1 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-          {product.name}
+          {getLocalizedProductName(product, lang)}
         </h3>
 
         {/* Color Swatches */}

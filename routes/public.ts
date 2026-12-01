@@ -2152,20 +2152,29 @@ router.get(["/store/:slug/catalog", "/store/:slug/catalog.xml"], async (req, res
 // Public: Store About Us HTML for Google Merchant Center
 router.get("/store/:slug/about-us", async (req, res) => {
   const { slug } = req.params;
+  const reqLang = String(req.query.lang || "").toLowerCase() === "en" ? "en" : "tr";
   try {
-    const storeRes = await pool.query("SELECT name, about_text FROM stores WHERE LOWER(slug) = LOWER($1)", [slug]);
+    const storeRes = await pool.query("SELECT name, about_text, branding FROM stores WHERE LOWER(slug) = LOWER($1)", [slug]);
     if (storeRes.rows.length === 0) return res.status(404).send("Store not found");
     
     const store = storeRes.rows[0];
-    const aboutContent = store.about_text || `${store.name} Hakkında Bilgi.`;
+    let br: any = store.branding || {};
+    if (typeof br === "string") {
+      try { br = JSON.parse(br); } catch { br = {}; }
+    }
+    const rawAbout = reqLang === "en"
+      ? (br?.about_text_en || store.about_text || `${store.name} - About Us`)
+      : (store.about_text || `${store.name} Hakkında Bilgi.`);
+    const safeAbout = String(rawAbout).replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const pageTitle = reqLang === "en" ? `${store.name} - About Us` : `${store.name} - Hakkımızda`;
     
     const html = `
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="${reqLang}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${store.name} - Hakkımızda</title>
+  <title>${pageTitle}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; max-width: 800px; margin: 0 auto; padding: 2rem; }
     h1 { border-bottom: 2px solid #eaeaea; padding-bottom: 0.5rem; }
@@ -2173,8 +2182,8 @@ router.get("/store/:slug/about-us", async (req, res) => {
   </style>
 </head>
 <body>
-  <h1>${store.name} - Hakkımızda</h1>
-  <div class="content">${aboutContent}</div>
+  <h1>${pageTitle}</h1>
+  <div class="content">${safeAbout}</div>
 </body>
 </html>
     `;
@@ -2236,11 +2245,12 @@ async function loadPublicStoreForLegalPage(slug: string) {
   return s;
 }
 
-function renderStandaloneLegalHtml(store: any, docTitle: string, content: string) {
-  const profile = resolveStoreLegalProfile(store);
+function renderStandaloneLegalHtml(store: any, docTitle: string, content: string, lang = "tr") {
+  const isTr = lang !== "en";
+  const profile = resolveStoreLegalProfile(store, isTr ? "tr" : "en");
   const safeContent = String(content || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return `<!DOCTYPE html>
-<html lang="tr">
+<html lang="${isTr ? "tr" : "en"}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -2264,19 +2274,19 @@ function renderStandaloneLegalHtml(store: any, docTitle: string, content: string
 <body>
   <div class="card">
     <h1>${profile.brandName} — ${docTitle}</h1>
-    <div class="sub">Resmi Satıcı Ünvanı: <strong>${profile.legalName}</strong></div>
+    <div class="sub">${isTr ? "Resmi Satıcı Ünvanı" : "Official Seller Title"}: <strong>${profile.legalName}</strong></div>
     <div class="meta">
-      <div><strong>Satıcı Resmi Ünvanı</strong>${profile.legalName}</div>
-      ${profile.taxOffice || profile.taxNumber ? `<div><strong>Vergi Dairesi / VKN</strong>${[profile.taxOffice, profile.taxNumber].filter(Boolean).join(" - ")}</div>` : ""}
-      ${profile.mersisNo ? `<div><strong>MERSİS No</strong>${profile.mersisNo}</div>` : ""}
-      <div><strong>Tebligat & İade Adresi</strong>${profile.address}</div>
-      <div><strong>Telefon & E-Posta</strong>${profile.phone} / ${profile.email}</div>
+      <div><strong>${isTr ? "Satıcı Resmi Ünvanı" : "Official Seller Title"}</strong>${profile.legalName}</div>
+      ${profile.taxOffice || profile.taxNumber ? `<div><strong>${isTr ? "Vergi Dairesi / VKN" : "Tax Office / Tax ID"}</strong>${[profile.taxOffice, profile.taxNumber].filter(Boolean).join(" - ")}</div>` : ""}
+      ${profile.mersisNo ? `<div><strong>${isTr ? "MERSİS No" : "MERSIS No"}</strong>${profile.mersisNo}</div>` : ""}
+      <div><strong>${isTr ? "Tebligat & İade Adresi" : "Registered & Return Address"}</strong>${profile.address}</div>
+      <div><strong>${isTr ? "Telefon & E-Posta" : "Phone & E-Mail"}</strong>${profile.phone} / ${profile.email}</div>
     </div>
     <div class="content">${safeContent}</div>
     <div class="badges">
-      <span>256-Bit SSL & 3D Secure Güvenli Ödeme Altyapısı</span>
+      <span>${isTr ? "256-Bit SSL & 3D Secure Güvenli Ödeme Altyapısı" : "256-Bit SSL & 3D Secure Payment Infrastructure"}</span>
       <div class="badge-row">
-        <span class="pill pill-iyzico">iyzico ile Öde</span>
+        <span class="pill pill-iyzico">${isTr ? "iyzico ile Öde" : "Pay with iyzico"}</span>
         <span class="pill pill-visa">VISA</span>
         <span class="pill pill-mc">MasterCard</span>
         <span class="pill">TROY</span>
@@ -2290,12 +2300,13 @@ function renderStandaloneLegalHtml(store: any, docTitle: string, content: string
 // Public: Store Return & Delivery Policy HTML for iyzico & Google Merchant Center
 router.get("/store/:slug/return-policy", async (req, res) => {
   const { slug } = req.params;
+  const reqLang = String(req.query.lang || "").toLowerCase() === "en" ? "en" : "tr";
   try {
     const store = await loadPublicStoreForLegalPage(slug);
     if (!store) return res.status(404).send("Store not found");
-    const doc = resolveLegalDocumentContent("delivery_return", store, "tr");
+    const doc = resolveLegalDocumentContent("delivery_return", store, reqLang);
     res.header('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content));
+    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content, reqLang));
   } catch (e: any) {
     res.status(500).send(e.message);
   }
@@ -2304,12 +2315,13 @@ router.get("/store/:slug/return-policy", async (req, res) => {
 // Public: Store Shipping & Delivery Policy HTML for iyzico & Google Merchant Center
 router.get("/store/:slug/shipping-policy", async (req, res) => {
   const { slug } = req.params;
+  const reqLang = String(req.query.lang || "").toLowerCase() === "en" ? "en" : "tr";
   try {
     const store = await loadPublicStoreForLegalPage(slug);
     if (!store) return res.status(404).send("Store not found");
-    const doc = resolveLegalDocumentContent("delivery_return", store, "tr");
+    const doc = resolveLegalDocumentContent("delivery_return", store, reqLang);
     res.header('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderStandaloneLegalHtml(store, "Teslimat ve İade Koşulları", doc.content));
+    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content, reqLang));
   } catch (e: any) {
     res.status(500).send(e.message);
   }
@@ -2318,12 +2330,13 @@ router.get("/store/:slug/shipping-policy", async (req, res) => {
 // Public: Store Delivery & Return Policy HTML (/delivery-return)
 router.get("/store/:slug/delivery-return", async (req, res) => {
   const { slug } = req.params;
+  const reqLang = String(req.query.lang || "").toLowerCase() === "en" ? "en" : "tr";
   try {
     const store = await loadPublicStoreForLegalPage(slug);
     if (!store) return res.status(404).send("Store not found");
-    const doc = resolveLegalDocumentContent("delivery_return", store, "tr");
+    const doc = resolveLegalDocumentContent("delivery_return", store, reqLang);
     res.header('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content));
+    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content, reqLang));
   } catch (e: any) {
     res.status(500).send(e.message);
   }
@@ -2332,12 +2345,13 @@ router.get("/store/:slug/delivery-return", async (req, res) => {
 // Public: Store Distance Sales Agreement HTML (/distance-sales-agreement)
 router.get("/store/:slug/distance-sales-agreement", async (req, res) => {
   const { slug } = req.params;
+  const reqLang = String(req.query.lang || "").toLowerCase() === "en" ? "en" : "tr";
   try {
     const store = await loadPublicStoreForLegalPage(slug);
     if (!store) return res.status(404).send("Store not found");
-    const doc = resolveLegalDocumentContent("sales", store, "tr");
+    const doc = resolveLegalDocumentContent("sales", store, reqLang);
     res.header('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content));
+    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content, reqLang));
   } catch (e: any) {
     res.status(500).send(e.message);
   }
@@ -2346,12 +2360,13 @@ router.get("/store/:slug/distance-sales-agreement", async (req, res) => {
 // Public: Store Privacy Policy & KVKK HTML for iyzico, Meta & Google Merchant Center
 router.get("/store/:slug/privacy", async (req, res) => {
   const { slug } = req.params;
+  const reqLang = String(req.query.lang || "").toLowerCase() === "en" ? "en" : "tr";
   try {
     const store = await loadPublicStoreForLegalPage(slug);
     if (!store) return res.status(404).send("Store not found");
-    const doc = resolveLegalDocumentContent("privacy", store, "tr");
+    const doc = resolveLegalDocumentContent("privacy", store, reqLang);
     res.header('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content));
+    res.send(renderStandaloneLegalHtml(store, doc.title, doc.content, reqLang));
   } catch (e: any) {
     res.status(500).send(e.message);
   }

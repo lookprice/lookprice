@@ -36,6 +36,7 @@ import {
 import { Product, Store } from "../types";
 import { APIProvider, Map, AdvancedMarker, InfoWindow, useMap } from "@vis.gl/react-google-maps";
 import { REAL_ESTATE_REGIONS, EMLAK_TIPI_SUB_TIPLERI } from "../data/realEstateConfig";
+import { getLocalizedProductName, translateStoreBadge } from "../utils/storefrontTranslation";
 
 const GOOGLE_MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || process.env.GOOGLE_MAPS_PLATFORM_KEY || "";
 
@@ -1286,7 +1287,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                           <div className="w-full sm:w-44 h-40 shrink-0 relative overflow-hidden bg-slate-100 dark:bg-slate-950">
                             <img
                               src={p.image_url || "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=1000"}
-                              alt={p.name}
+                              alt={getLocalizedProductName(p, lang)}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
                               onError={(e: any) => { e.target.onerror = null; e.target.src = "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=1000"; }}
@@ -1297,7 +1298,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                                 if (stBadge) {
                                   return (
                                     <span className={`px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-wider backdrop-blur-md shadow-lg border ${stBadge.bg}`}>
-                                      {stBadge.label}
+                                      {translateStoreBadge(stBadge.label, lang)}
                                     </span>
                                   );
                                 }
@@ -1306,7 +1307,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                                     <span className={`px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-wider backdrop-blur-md shadow-md ${
                                       isRent ? "bg-emerald-600/90 text-white" : "bg-indigo-600/90 text-white"
                                     }`}>
-                                      {isRent ? "KİRALIK" : "SATILIK"}
+                                      {isRent ? (isTr ? "KİRALIK" : "FOR RENT") : (isTr ? "SATILIK" : "FOR SALE")}
                                     </span>
                                     {Boolean(
                                       p.furnished === true ||
@@ -1320,7 +1321,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                                       (p.name || "").toLowerCase().includes("eşyalı")
                                     ) && (
                                       <span className="px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-wider bg-indigo-950/85 text-indigo-300 border border-indigo-400/40 backdrop-blur-md shadow-md">
-                                        🛋️ Eşyalı
+                                        🛋️ {isTr ? "Eşyalı" : "Furnished"}
                                       </span>
                                     )}
                                   </div>
@@ -1342,7 +1343,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                                 <span className="text-slate-500">{p.sector_data?.kktc_sub_region || p.sector_data?.district || 'KKTC'}</span>
                               </div>
                               <h4 className="text-sm font-black text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors line-clamp-1 uppercase">
-                                {p.name}
+                                {getLocalizedProductName(p, lang)}
                               </h4>
                               <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-1">
                                 <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
@@ -1367,9 +1368,9 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                                     (p.name || "").toLowerCase().includes("eşyalı")
                                   );
                                   if (isFurn) {
-                                    return <span className="text-indigo-600 dark:text-indigo-400 font-black">🛋️ Eşyalı</span>;
+                                    return <span className="text-indigo-600 dark:text-indigo-400 font-black">🛋️ {isTr ? "Eşyalı" : "Furnished"}</span>;
                                   } else if (isRent) {
-                                    return <span className="text-slate-500 font-medium">📦 Eşyasız</span>;
+                                    return <span className="text-slate-500 font-medium">📦 {isTr ? "Eşyasız" : "Unfurnished"}</span>;
                                   }
                                   return null;
                                 })()}
@@ -1431,7 +1432,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                     <div className="relative aspect-[16/11] overflow-hidden bg-slate-100 dark:bg-slate-950">
                       <img
                         src={p.image_url || "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=1000"}
-                        alt={p.name}
+                        alt={getLocalizedProductName(p, lang)}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
                         onError={(e: any) => { e.target.onerror = null; e.target.src = "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=1000"; }}
@@ -1442,7 +1443,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                           if (stBadge) {
                             return (
                               <span className={`px-3 py-1 rounded-xl text-[9px] font-black uppercase tracking-wider backdrop-blur-md shadow-lg border ${stBadge.bg}`}>
-                                {stBadge.label}
+                                {translateStoreBadge(stBadge.label, lang)}
                               </span>
                             );
                           }
@@ -1451,7 +1452,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                               <span className={`px-3 py-1 rounded-xl text-[9px] font-black uppercase tracking-wider backdrop-blur-md shadow-md ${
                                 isRent ? "bg-emerald-600/90 text-white" : "bg-indigo-600/90 text-white"
                               }`}>
-                                {isRent ? "KİRALIK" : "SATILIK"}
+                                {isRent ? (isTr ? "KİRALIK" : "FOR RENT") : (isTr ? "SATILIK" : "FOR SALE")}
                               </span>
                               {Boolean(
                                 p.furnished === true ||
@@ -1465,7 +1466,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                                 (p.name || "").toLowerCase().includes("eşyalı")
                               ) && (
                                 <span className="px-2.5 py-1 rounded-xl text-[9px] font-black uppercase tracking-wider bg-indigo-950/85 text-indigo-300 border border-indigo-400/40 backdrop-blur-md shadow-md">
-                                  🛋️ Eşyalı
+                                  🛋️ {isTr ? "Eşyalı" : "Furnished"}
                                 </span>
                               )}
                             </div>
@@ -1487,7 +1488,7 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                             }}
                             className="inherit"
                           >
-                            {p.name}
+                            {getLocalizedProductName(p, lang)}
                           </a>
                         </h4>
                         <p className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-1">
@@ -1513,9 +1514,9 @@ export const IDXSplitMapView: React.FC<IDXSplitMapViewProps> = ({
                               (p.name || "").toLowerCase().includes("eşyalı")
                             );
                             if (isFurn) {
-                              return <span className="text-indigo-600 dark:text-indigo-400 font-black">🛋️ Eşyalı</span>;
+                              return <span className="text-indigo-600 dark:text-indigo-400 font-black">🛋️ {isTr ? "Eşyalı" : "Furnished"}</span>;
                             } else if (isRent) {
-                              return <span className="text-slate-500 font-medium">📦 Eşyasız</span>;
+                              return <span className="text-slate-500 font-medium">📦 {isTr ? "Eşyasız" : "Unfurnished"}</span>;
                             }
                             return null;
                           })()}

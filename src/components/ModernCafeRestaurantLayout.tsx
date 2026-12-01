@@ -57,6 +57,15 @@ import { CafeRoomBookingModal } from "./horeca/cafe/CafeRoomBookingModal";
 import { CafeBookingVoucherModal } from "./horeca/cafe/CafeBookingVoucherModal";
 import { CafeInstagramFeed } from "./horeca/cafe/CafeInstagramFeed";
 import { CafeFooterSection } from "./horeca/cafe/CafeFooterSection";
+import { useVisitorCurrency } from "../services/currencyService";
+import {
+  isStoreCurrencyConverterEnabled,
+  getLocalizedProductName,
+  getLocalizedProductDescription,
+  translateStoreCategory,
+  translateStoreBadge,
+  getLocalizedStoreText,
+} from "../utils/storefrontTranslation";
 
 export { type BookingChildGuest, calculateGuestAgeInfo };
 
@@ -77,6 +86,11 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
 }) => {
   const isTr = lang === "tr";
   const isHotelModuleActive = Boolean(store.hotel_module_enabled || store.branding?.hotel_module_enabled);
+  const converterEnabled = isStoreCurrencyConverterEnabled(store);
+  const { formatConvertedPrice } = useVisitorCurrency(
+    store?.default_currency || store?.currency || "TRY",
+    (store as any)?.currency_rates || (store as any)?.branding?.currency_rates
+  );
 
   // Mode state: 'menu' (Restoran & Menü) vs 'hotel' (Otel & Konaklama)
   // Default to 'menu' so Restaurant & Menu (Seçkin Lezzetlerimiz, Günün Öne Çıkan Menüsü, etc.) is the spotlighted view
@@ -998,8 +1012,8 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
   );
   const customPrimaryColor = store.branding?.digital_menu_settings?.primary_color || store.branding?.primary_color || (store as any).primary_color;
   const customHeroImage = store.branding?.digital_menu_settings?.cover_image || (store as any).digital_menu_settings?.cover_image || store.branding?.hero_image_url || store.hero_image_url || (store as any).cover_image;
-  const customHeroTitle = store.branding?.digital_menu_settings?.menu_title || (store as any).digital_menu_settings?.menu_title || store.branding?.hero_title || store.hero_title;
-  const customHeroSubtitle = store.branding?.digital_menu_settings?.menu_subtitle || (store as any).digital_menu_settings?.menu_subtitle || store.branding?.hero_subtitle || store.hero_subtitle;
+  const customHeroTitle = (isTr ? (store.branding?.digital_menu_settings?.menu_title || (store as any).digital_menu_settings?.menu_title) : "") || getLocalizedStoreText(store, "hero_title", lang) || store.branding?.digital_menu_settings?.menu_title;
+  const customHeroSubtitle = (isTr ? (store.branding?.digital_menu_settings?.menu_subtitle || (store as any).digital_menu_settings?.menu_subtitle) : "") || getLocalizedStoreText(store, "hero_subtitle", lang) || store.branding?.digital_menu_settings?.menu_subtitle;
 
   // Helper to extract banner array
   const parseBannerList = (raw: any): Array<{ id?: string; image_url: string; title?: string; subtitle?: string }> => {
@@ -1148,7 +1162,7 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
                 }`}>
                   {isStoreCurrentlyOpen ? (isTr ? "Şu An Açık" : "Open Now") : (isTr ? "Şu An Kapalı" : "Closed")}
                   {" • "}
-                  {store.branding?.slogan || (isHotelModuleActive ? (isTr ? "Resort & Gastronomi" : "Resort & Gastronomy") : (isTr ? "Gurme Lezzetler & Kafe" : "Gourmet Flavors"))}
+                  {getLocalizedStoreText(store, "slogan", lang) || (isHotelModuleActive ? (isTr ? "Resort & Gastronomi" : "Resort & Gastronomy") : (isTr ? "Gurme Lezzetler & Kafe" : "Gourmet Flavors"))}
                 </span>
               </div>
             </div>
@@ -1778,7 +1792,7 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
                   : (isLightTheme ? "bg-white text-slate-700 hover:text-slate-950 border border-slate-200" : "bg-slate-900 text-slate-400 hover:text-slate-100 border border-slate-800")
               }`}
             >
-              {cat.toUpperCase()}
+              {translateStoreCategory(cat, lang).toUpperCase()}
             </button>
           ))}
         </div>
@@ -1787,7 +1801,8 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
           <AnimatePresence mode="popLayout">
             {filteredProducts.map((product) => {
-              const productDesc = product.description || (isTr ? "Özenle hazırlanan taze, eşsiz yerel lezzetler." : "Fresh culinary specialties prepared with premium ingredients.");
+              const localizedName = getLocalizedProductName(product, lang);
+              const productDesc = getLocalizedProductDescription(product, lang) || (isTr ? "Özenle hazırlanan taze, eşsiz yerel lezzetler." : "Fresh culinary specialties prepared with premium ingredients.");
               const ingredients = (product as any).ingredients || (product.sector_data as any)?.ingredients || (product as any).recipe;
               const allergens = product.allergens || (product.sector_data as any)?.allergens;
               const calories = product.calories || (product.sector_data as any)?.calories;
@@ -1815,7 +1830,7 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
                     {product.image_url ? (
                       <img
                         src={product.image_url}
-                        alt={product.name}
+                        alt={localizedName}
                         className="w-full h-full object-cover opacity-100 filter brightness-100"
                       />
                     ) : (
@@ -1826,7 +1841,7 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
                     {product.is_bestseller && (
                       <div className="absolute top-1 left-1 bg-slate-950/90 text-amber-400 text-[8px] font-black uppercase px-1.5 py-0.5 rounded border border-slate-800 flex items-center gap-0.5 z-10">
                         <Flame className="w-2 h-2 text-amber-400 fill-amber-400" />
-                        <span>POPÜLER</span>
+                        <span>{translateStoreBadge("Popüler", lang).toUpperCase()}</span>
                       </div>
                     )}
                   </div>
@@ -1845,13 +1860,15 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
                             }}
                             className="inherit hover:underline"
                           >
-                            {product.name}
+                            {localizedName}
                           </a>
                         </h3>
                         <span className={`font-black text-xs sm:text-sm whitespace-nowrap shrink-0 ml-1 ${
                           isLightTheme ? "text-amber-700" : "text-amber-400"
                         }`}>
                           {(() => {
+                            const srcCurr = product.currency || store?.default_currency || store?.currency || "TRY";
+                            const nativeSym = srcCurr === "USD" ? "$" : srcCurr === "EUR" ? "€" : srcCurr === "GBP" ? "£" : "₺";
                             let vars: any[] = [];
                             if (product.variants) {
                               if (typeof product.variants === "string") {
@@ -1864,13 +1881,18 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
                             if (prices.length > 0) {
                               const minPrice = Math.min(...prices);
                               const maxPrice = Math.max(...prices);
-                              if (minPrice === maxPrice) {
-                                return `${minPrice} ₺`;
-                              } else {
-                                return `${minPrice} - ${maxPrice} ₺`;
+                              if (converterEnabled) {
+                                return minPrice === maxPrice
+                                  ? formatConvertedPrice(minPrice, srcCurr, false)
+                                  : `${formatConvertedPrice(minPrice, srcCurr, false)} - ${formatConvertedPrice(maxPrice, srcCurr, false)}`;
                               }
+                              return minPrice === maxPrice
+                                ? `${minPrice} ${nativeSym}`
+                                : `${minPrice} - ${maxPrice} ${nativeSym}`;
                             }
-                            return `${product.price} ₺`;
+                            return converterEnabled
+                              ? formatConvertedPrice(Number(product.price) || 0, srcCurr, false)
+                              : `${product.price} ${nativeSym}`;
                           })()}
                         </span>
                       </div>
@@ -1930,7 +1952,7 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
                       <span className={`text-[9px] px-2 py-0.5 rounded font-bold border uppercase ${
                         isLightTheme ? "bg-slate-50 text-slate-600 border-slate-200" : "bg-slate-950 text-slate-400 border-slate-800"
                       }`}>
-                        {product.category || (isTr ? "Genel" : "General")}
+                        {translateStoreCategory(product.category, lang) || (isTr ? "Genel" : "General")}
                       </span>
                     </div>
                   </div>

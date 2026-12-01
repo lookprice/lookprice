@@ -29,7 +29,17 @@ import {
   Globe,
   ShieldCheck,
   Sparkles,
+  Languages,
+  Coins,
+  Loader2,
 } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "../../../services/api";
+import {
+  isStoreMultilangEnabled,
+  isStoreCurrencyConverterEnabled,
+  getStoreAllowedCurrencies,
+} from "../../../utils/storefrontTranslation";
 import {
   generateDefaultPrivacyPolicy,
   generateDefaultDeliveryAndReturnPolicy,
@@ -111,13 +121,207 @@ export const SettingsWebTab = ({
   );
 
   const [activeSubTab, setActiveSubTab] = useState<'brand' | 'theme' | 'labels' | 'legal' | 'contact' | 'analytics' | 'reviews_alerts'>('brand');
+  const [translatingCatalog, setTranslatingCatalog] = useState(false);
+  const [translatingContent, setTranslatingContent] = useState(false);
+  const [translateProgressText, setTranslateProgressText] = useState("");
+  const [legalLangMode, setLegalLangMode] = useState<'tr' | 'en'>('tr');
+
+  const multilangEnabled = isStoreMultilangEnabled(branding);
+  const currencyConverterEnabled = isStoreCurrencyConverterEnabled(branding);
+  const allowedCurrencies = getStoreAllowedCurrencies(branding);
+
+  const handleToggleMultilang = (enabled: boolean) => {
+    const newMeta = { ...(branding?.meta_settings && typeof branding.meta_settings === "object" ? branding.meta_settings : {}), storefront_multilang_enabled: enabled };
+    onBrandingChange("meta_settings", newMeta);
+    onBrandingChange("storefront_multilang_enabled", enabled);
+  };
+
+  const handleToggleCurrencyConverter = (enabled: boolean) => {
+    const newMeta = { ...(branding?.meta_settings && typeof branding.meta_settings === "object" ? branding.meta_settings : {}), storefront_currency_converter_enabled: enabled };
+    onBrandingChange("meta_settings", newMeta);
+    onBrandingChange("storefront_currency_converter_enabled", enabled);
+  };
+
+  const handleToggleAllowedCurrency = (code: "TRY" | "USD" | "EUR" | "GBP") => {
+    const current = new Set(allowedCurrencies);
+    if (current.has(code)) {
+      if (current.size <= 1) {
+        toast.info(txt("En az 1 para birimi seçili kalmalıdır.", "At least 1 currency must remain selected.", "Τουλάχιστον 1 νόμισμα."));
+        return;
+      }
+      current.delete(code);
+    } else {
+      current.add(code);
+    }
+    const nextList = Array.from(current);
+    const newMeta = { ...(branding?.meta_settings && typeof branding.meta_settings === "object" ? branding.meta_settings : {}), storefront_allowed_currencies: nextList };
+    onBrandingChange("meta_settings", newMeta);
+    onBrandingChange("storefront_allowed_currencies", nextList);
+  };
+
+  const handleBatchTranslateCatalog = async (forceAll: boolean = false) => {
+    const sid = branding?.id ? Number(branding.id) : undefined;
+    try {
+      setTranslatingCatalog(true);
+      let totalTranslated = 0;
+      let loops = 0;
+      let remaining = 0;
+
+      // Process up to 6 batches of 40 products cleanly
+      do {
+        setTranslateProgressText(
+          totalTranslated > 0
+            ? txt(`${totalTranslated} ürün çevrildi, devam ediliyor...`, `Translated ${totalTranslated}, continuing...`, `${totalTranslated}...`)
+            : txt("Ürünler İngilizceye çevriliyor...", "Translating catalog to English...", "Μετάφραση...")
+        );
+        const res = await api.translateStoreProducts({
+          storeId: sid,
+          onlyUntranslated: !forceAll || loops > 0,
+          limit: 40,
+        });
+        const data = res?.data || res;
+        if (!data?.success) {
+          throw new Error(data?.error || "Çeviri başarısız oldu");
+        }
+        const batchCount = Number(data.translatedCount || 0);
+        totalTranslated += batchCount;
+        remaining = Number(data.remainingCount || 0);
+        loops++;
+        if (batchCount === 0) break;
+      } while (remaining > 0 && loops < 6);
+
+      if (totalTranslated === 0) {
+        toast.info(
+          txt(
+            "Tüm ürünlerinizin İngilizce çevirisi zaten güncel.",
+            "All products already have English translations.",
+            "Όλα τα προϊόντα έχουν ήδη μεταφραστεί."
+          )
+        );
+      } else {
+        toast.success(
+          txt(
+            `${totalTranslated} ürün ve açıklaması İngilizceye çevrilerek veritabanına kaydedildi.`,
+            `${totalTranslated} products translated to English and saved.`,
+            `${totalTranslated} προϊόντα μεταφράστηκαν.`
+          )
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.message || txt("Çeviri sırasında hata oluştu.", "Translation error occurred.", "Σφάλμα."));
+    } finally {
+      setTranslatingCatalog(false);
+      setTranslateProgressText("");
+    }
+  };
+
+  const handleTranslateStoreContent = async (switchToEnTab: boolean = false) => {
+    const sid = branding?.id ? Number(branding.id) : undefined;
+    const lp = branding?.legal_pages || {};
+    const extractTxt = (v: any) => (typeof v === "string" ? v.trim() : typeof v?.content === "string" ? v.content.trim() : "");
+
+    const rawPrivacy = extractTxt(lp.privacy_policy) || extractTxt(lp.kvkk);
+    const rawDelivery = extractTxt(lp.delivery_return) || extractTxt(lp.return_policy);
+    const rawSales = extractTxt(lp.sales_agreement);
+    const rawPreInfo = extractTxt(lp.pre_info);
+
+    const fieldsToTranslate: Record<string, any> = {
+      about_text: branding?.about_text || "",
+      description: branding?.description || "",
+      slogan: branding?.slogan || "",
+      whatsapp_welcome_message: branding?.whatsapp_welcome_message || "",
+      hero_title: branding?.hero_title || "",
+      hero_subtitle: branding?.hero_subtitle || "",
+      meta_title: branding?.meta_settings?.meta_title || "",
+      meta_description: branding?.meta_settings?.meta_description || "",
+      privacy_policy: rawPrivacy,
+      delivery_return: rawDelivery,
+      sales_agreement: rawSales,
+      pre_info: rawPreInfo,
+    };
+
+    if (Array.isArray(branding?.faq) && branding.faq.length > 0) {
+      fieldsToTranslate.faq = branding.faq;
+    }
+
+    try {
+      setTranslatingContent(true);
+      const res = await api.translateStoreContent({
+        storeId: sid,
+        fields: fieldsToTranslate,
+      });
+      const data = res?.data || res;
+      if (!data?.success) {
+        throw new Error(data?.error || "Kurumsal içerik çevirisi başarısız oldu");
+      }
+
+      const tr = data.translations || {};
+      if (tr.about_text_en) onBrandingChange("about_text_en", tr.about_text_en);
+      if (tr.description_en) onBrandingChange("description_en", tr.description_en);
+      if (tr.slogan_en) onBrandingChange("slogan_en", tr.slogan_en);
+      if (tr.whatsapp_welcome_message_en) onBrandingChange("whatsapp_welcome_message_en", tr.whatsapp_welcome_message_en);
+      if (tr.hero_title_en) onBrandingChange("hero_title_en", tr.hero_title_en);
+      if (tr.hero_subtitle_en) onBrandingChange("hero_subtitle_en", tr.hero_subtitle_en);
+
+      if (tr.meta_title_en || tr.meta_description_en) {
+        const nextMeta = {
+          ...(branding?.meta_settings && typeof branding.meta_settings === "object" ? branding.meta_settings : {}),
+          ...(tr.meta_title_en ? { meta_title_en: tr.meta_title_en } : {}),
+          ...(tr.meta_description_en ? { meta_description_en: tr.meta_description_en } : {}),
+        };
+        onBrandingChange("meta_settings", nextMeta);
+      }
+
+      // Ensure all 4 legal documents have complete English versions (AI-translated custom text or official EN template)
+      const privacyEn = tr.privacy_policy_en || generateDefaultPrivacyPolicy(branding, "en");
+      const deliveryEn = tr.delivery_return_en || generateDefaultDeliveryAndReturnPolicy(branding, "en");
+      const salesEn = tr.sales_agreement_en || generateDefaultDistanceSalesAgreement(branding, "en");
+      const preInfoEn = tr.pre_info_en || generateDefaultPreInfoForm(branding, "en");
+
+      onBrandingChange("legal_pages", {
+        ...(branding?.legal_pages || {}),
+        privacy_policy_en: privacyEn,
+        kvkk_en: privacyEn,
+        delivery_return_en: deliveryEn,
+        return_policy_en: deliveryEn,
+        shipping_policy_en: deliveryEn,
+        sales_agreement_en: salesEn,
+        pre_info_en: preInfoEn,
+      });
+
+      if (Array.isArray(tr.faq_en) && Array.isArray(branding?.faq)) {
+        const mergedFaq = branding.faq.map((item: any, idx: number) => ({
+          ...item,
+          question_en: tr.faq_en[idx]?.question_en || item.question_en || item.question,
+          answer_en: tr.faq_en[idx]?.answer_en || item.answer_en || item.answer,
+        }));
+        onBrandingChange("faq", mergedFaq);
+      }
+
+      if (switchToEnTab) {
+        setLegalLangMode("en");
+      }
+
+      toast.success(
+        txt(
+          "Hakkımızda, mağaza açıklamaları ve sözleşme içerikleri İngilizceye çevrildi. Yayınlamak için 'Değişiklikleri Kaydet' butonuna basın.",
+          "About Us, store descriptions, and legal policies translated to English. Click Save Changes to publish.",
+          "Μεταφράστηκαν στα Αγγλικά."
+        )
+      );
+    } catch (err: any) {
+      toast.error(err?.message || txt("Kurumsal içerik çevirisi başarısız oldu.", "Translation error occurred.", "Σφάλμα."));
+    } finally {
+      setTranslatingContent(false);
+    }
+  };
 
   const subNavItems = [
     { id: 'brand', label: txt('Logo & Favicon', 'Logo & Favicon', 'Λογότυπο & Favicon'), icon: ImageIcon, show: true },
     { id: 'theme', label: txt('Vitrin & Görsel Tasarım Stüdyosu', 'Visual Theme Studio', 'Βιτρίνα & Στούντιο Σχεδίασης'), icon: Palette, show: !isCorporateWebsite },
     { id: 'legal', label: txt('Hakkımızda & Politikalar', 'About & Policies', 'Σχετικά & Πολιτικές'), icon: FileText, show: !isPortfolio && !isCafeRestaurant && !isCorporateWebsite },
     { id: 'contact', label: txt('İletişim & Sosyal Giriş', 'Contact & Social Auth', 'Επικοινωνία'), icon: Share2, show: true },
-    { id: 'analytics', label: txt('SEO & Analitik', 'SEO & Analytics', 'SEO & Αναλυτικά'), icon: BarChart3, show: true },
+    { id: 'analytics', label: txt('SEO, Dil, Döviz & Analitik', 'SEO, Language & Analytics', 'SEO, Γλώσσα & Αναλυτικά'), icon: BarChart3, show: true },
     { id: 'reviews_alerts', label: txt('Yorumlar & Stok/Fiyat Talepleri', 'Reviews & Stock/Price Alerts', 'Κριτικές & Ειδοποιήσεις'), icon: MessageCircle, show: !isCorporateWebsite },
   ].filter(item => item.show);
 
@@ -557,14 +761,57 @@ export const SettingsWebTab = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {multilangEnabled && (
+                <>
+                  <div className="inline-flex items-center p-0.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => setLegalLangMode('tr')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        legalLangMode === 'tr'
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      TR Türkçe
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLegalLangMode('en')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        legalLangMode === 'en'
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      EN English
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={translatingContent}
+                    onClick={() => handleTranslateStoreContent(true)}
+                    className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    {translatingContent ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Languages className="w-3.5 h-3.5" />
+                    )}
+                    <span>{txt('İngilizceye Çevir (AI)', 'Translate to EN (AI)', 'Μετάφραση EN')}</span>
+                  </button>
+                </>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
-                  const privacyText = generateDefaultPrivacyPolicy(branding, lang);
-                  const deliveryReturnText = generateDefaultDeliveryAndReturnPolicy(branding, lang);
-                  const salesAgreementText = generateDefaultDistanceSalesAgreement(branding, lang);
-                  const preInfoText = generateDefaultPreInfoForm(branding, lang);
-                  onBrandingChange("legal_pages", {
+                  const privacyText = generateDefaultPrivacyPolicy(branding, "tr");
+                  const deliveryReturnText = generateDefaultDeliveryAndReturnPolicy(branding, "tr");
+                  const salesAgreementText = generateDefaultDistanceSalesAgreement(branding, "tr");
+                  const preInfoText = generateDefaultPreInfoForm(branding, "tr");
+                  const nextLegal: Record<string, any> = {
                     ...(branding?.legal_pages || {}),
                     privacy_policy: privacyText,
                     kvkk: privacyText,
@@ -573,7 +820,26 @@ export const SettingsWebTab = ({
                     shipping_policy: deliveryReturnText,
                     sales_agreement: salesAgreementText,
                     pre_info: preInfoText,
-                  });
+                  };
+                  if (multilangEnabled) {
+                    const privacyEn = generateDefaultPrivacyPolicy(branding, "en");
+                    const deliveryEn = generateDefaultDeliveryAndReturnPolicy(branding, "en");
+                    const salesEn = generateDefaultDistanceSalesAgreement(branding, "en");
+                    const preInfoEn = generateDefaultPreInfoForm(branding, "en");
+                    nextLegal.privacy_policy_en = privacyEn;
+                    nextLegal.kvkk_en = privacyEn;
+                    nextLegal.delivery_return_en = deliveryEn;
+                    nextLegal.return_policy_en = deliveryEn;
+                    nextLegal.shipping_policy_en = deliveryEn;
+                    nextLegal.sales_agreement_en = salesEn;
+                    nextLegal.pre_info_en = preInfoEn;
+                  }
+                  onBrandingChange("legal_pages", nextLegal);
+                  toast.success(
+                    multilangEnabled
+                      ? txt("Resmi bilgilerinizle TR ve EN sözleşmeler yenilendi.", "TR & EN contracts regenerated from official info.", "Ανανεώθηκαν.")
+                      : txt("Resmi bilgilerinizle sözleşmeler yenilendi.", "Contracts regenerated from official info.", "Ανανεώθηκαν.")
+                  );
                 }}
                 className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
               >
@@ -591,8 +857,11 @@ export const SettingsWebTab = ({
             {/* 1. GİZLİLİK POLİTİKASI & KVKK */}
             <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                  {txt('Gizlilik Politikası ve KVKK Aydınlatma Metni', 'Privacy Policy & KVKK Notice', 'Πολιτική Απορρήτου')}
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <span>{txt('Gizlilik Politikası ve KVKK Aydınlatma Metni', 'Privacy Policy & KVKK Notice', 'Πολιτική Απορρήτου')}</span>
+                  {multilangEnabled && legalLangMode === 'en' && (
+                    <span className="px-1.5 py-0.5 text-[9px] font-black bg-indigo-600 text-white rounded">EN</span>
+                  )}
                 </h3>
                 <span className="text-[9px] font-bold px-2 py-0.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-md border border-blue-200 dark:border-blue-800">
                   iyzico & Yasal Zorunlu
@@ -601,20 +870,37 @@ export const SettingsWebTab = ({
               <textarea
                 className="w-full h-40 p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 resize-y"
                 value={
-                  (typeof branding?.legal_pages?.privacy_policy === 'string'
-                    ? branding?.legal_pages?.privacy_policy
-                    : branding?.legal_pages?.privacy_policy?.content) ||
-                  (typeof branding?.legal_pages?.kvkk === 'string'
-                    ? branding?.legal_pages?.kvkk
-                    : branding?.legal_pages?.kvkk?.content) ||
-                  generateDefaultPrivacyPolicy(branding, lang)
+                  multilangEnabled && legalLangMode === 'en'
+                    ? (typeof branding?.legal_pages?.privacy_policy_en === 'string'
+                        ? branding?.legal_pages?.privacy_policy_en
+                        : branding?.legal_pages?.privacy_policy_en?.content) ||
+                      (typeof branding?.legal_pages?.kvkk_en === 'string'
+                        ? branding?.legal_pages?.kvkk_en
+                        : branding?.legal_pages?.kvkk_en?.content) ||
+                      generateDefaultPrivacyPolicy(branding, "en")
+                    : (typeof branding?.legal_pages?.privacy_policy === 'string'
+                        ? branding?.legal_pages?.privacy_policy
+                        : branding?.legal_pages?.privacy_policy?.content) ||
+                      (typeof branding?.legal_pages?.kvkk === 'string'
+                        ? branding?.legal_pages?.kvkk
+                        : branding?.legal_pages?.kvkk?.content) ||
+                      generateDefaultPrivacyPolicy(branding, "tr")
                 }
                 onChange={(e) =>
-                  onBrandingChange("legal_pages", {
-                    ...branding?.legal_pages,
-                    privacy_policy: e.target.value,
-                    kvkk: e.target.value,
-                  })
+                  onBrandingChange(
+                    "legal_pages",
+                    multilangEnabled && legalLangMode === 'en'
+                      ? {
+                          ...branding?.legal_pages,
+                          privacy_policy_en: e.target.value,
+                          kvkk_en: e.target.value,
+                        }
+                      : {
+                          ...branding?.legal_pages,
+                          privacy_policy: e.target.value,
+                          kvkk: e.target.value,
+                        }
+                  )
                 }
               />
               <div className="p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
@@ -623,11 +909,11 @@ export const SettingsWebTab = ({
                     {txt('Doğrudan Yasal Sayfa URL', 'Direct Legal Page URL', 'Σύνδεσμος')}
                   </p>
                   <code className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono break-all font-bold">
-                    {window.location.origin}/api/public/store/{branding?.slug}/privacy
+                    {window.location.origin}/api/public/store/{branding?.slug}/privacy{multilangEnabled && legalLangMode === 'en' ? '?lang=en' : ''}
                   </code>
                 </div>
                 <a
-                  href={`${window.location.origin}/api/public/store/${branding?.slug}/privacy`}
+                  href={`${window.location.origin}/api/public/store/${branding?.slug}/privacy${multilangEnabled && legalLangMode === 'en' ? '?lang=en' : ''}`}
                   target="_blank"
                   rel="noreferrer"
                   className="p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 hover:text-indigo-600 transition-colors shrink-0"
@@ -640,8 +926,11 @@ export const SettingsWebTab = ({
             {/* 2. TESLİMAT VE İADE KOŞULLARI */}
             <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                  {txt('Teslimat ve İade Koşulları', 'Delivery & Return Conditions', 'Όροι Παράδοσης & Επιστροφής')}
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <span>{txt('Teslimat ve İade Koşulları', 'Delivery & Return Conditions', 'Όροι Παράδοσης & Επιστροφής')}</span>
+                  {multilangEnabled && legalLangMode === 'en' && (
+                    <span className="px-1.5 py-0.5 text-[9px] font-black bg-indigo-600 text-white rounded">EN</span>
+                  )}
                 </h3>
                 <span className="text-[9px] font-bold px-2 py-0.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-md border border-blue-200 dark:border-blue-800">
                   iyzico & Merchant Zorunlu
@@ -650,20 +939,39 @@ export const SettingsWebTab = ({
               <textarea
                 className="w-full h-40 p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 resize-y"
                 value={
-                  (typeof branding?.legal_pages?.delivery_return === 'string'
-                    ? branding?.legal_pages?.delivery_return
-                    : branding?.legal_pages?.delivery_return?.content) ||
-                  (typeof branding?.legal_pages?.return_policy === 'string'
-                    ? branding?.legal_pages?.return_policy
-                    : branding?.legal_pages?.return_policy?.content) ||
-                  generateDefaultDeliveryAndReturnPolicy(branding, lang)
+                  multilangEnabled && legalLangMode === 'en'
+                    ? (typeof branding?.legal_pages?.delivery_return_en === 'string'
+                        ? branding?.legal_pages?.delivery_return_en
+                        : branding?.legal_pages?.delivery_return_en?.content) ||
+                      (typeof branding?.legal_pages?.return_policy_en === 'string'
+                        ? branding?.legal_pages?.return_policy_en
+                        : branding?.legal_pages?.return_policy_en?.content) ||
+                      generateDefaultDeliveryAndReturnPolicy(branding, "en")
+                    : (typeof branding?.legal_pages?.delivery_return === 'string'
+                        ? branding?.legal_pages?.delivery_return
+                        : branding?.legal_pages?.delivery_return?.content) ||
+                      (typeof branding?.legal_pages?.return_policy === 'string'
+                        ? branding?.legal_pages?.return_policy
+                        : branding?.legal_pages?.return_policy?.content) ||
+                      generateDefaultDeliveryAndReturnPolicy(branding, "tr")
                 }
                 onChange={(e) =>
-                  onBrandingChange("legal_pages", {
-                    ...branding?.legal_pages,
-                    delivery_return: e.target.value,
-                    return_policy: e.target.value,
-                  })
+                  onBrandingChange(
+                    "legal_pages",
+                    multilangEnabled && legalLangMode === 'en'
+                      ? {
+                          ...branding?.legal_pages,
+                          delivery_return_en: e.target.value,
+                          return_policy_en: e.target.value,
+                          shipping_policy_en: e.target.value,
+                        }
+                      : {
+                          ...branding?.legal_pages,
+                          delivery_return: e.target.value,
+                          return_policy: e.target.value,
+                          shipping_policy: e.target.value,
+                        }
+                  )
                 }
               />
               <div className="p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
@@ -672,11 +980,11 @@ export const SettingsWebTab = ({
                     {txt('Doğrudan Yasal Sayfa URL', 'Direct Legal Page URL', 'Σύνδεσμος')}
                   </p>
                   <code className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono break-all font-bold">
-                    {window.location.origin}/api/public/store/{branding?.slug}/delivery-return
+                    {window.location.origin}/api/public/store/{branding?.slug}/delivery-return{multilangEnabled && legalLangMode === 'en' ? '?lang=en' : ''}
                   </code>
                 </div>
                 <a
-                  href={`${window.location.origin}/api/public/store/${branding?.slug}/delivery-return`}
+                  href={`${window.location.origin}/api/public/store/${branding?.slug}/delivery-return${multilangEnabled && legalLangMode === 'en' ? '?lang=en' : ''}`}
                   target="_blank"
                   rel="noreferrer"
                   className="p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 hover:text-indigo-600 transition-colors shrink-0"
@@ -689,8 +997,11 @@ export const SettingsWebTab = ({
             {/* 3. MESAFELİ SATIŞ SÖZLEŞMESİ (TARAFLAR, YASAL MEVZUAT, TESLİMAT-İADE) */}
             <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                  {txt('Mesafeli Satış Sözleşmesi (Taraflar & Yasal Mevzuat)', 'Distance Sales Agreement', 'Σύμβαση Πώλησης εξ Αποστάσεως')}
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <span>{txt('Mesafeli Satış Sözleşmesi (Taraflar & Yasal Mevzuat)', 'Distance Sales Agreement', 'Σύμβαση Πώλησης εξ Αποστάσεως')}</span>
+                  {multilangEnabled && legalLangMode === 'en' && (
+                    <span className="px-1.5 py-0.5 text-[9px] font-black bg-indigo-600 text-white rounded">EN</span>
+                  )}
                 </h3>
                 <span className="text-[9px] font-bold px-2 py-0.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-md border border-blue-200 dark:border-blue-800">
                   iyzico & 6502 Kanun Zorunlu
@@ -699,16 +1010,29 @@ export const SettingsWebTab = ({
               <textarea
                 className="w-full h-40 p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 resize-y"
                 value={
-                  (typeof branding?.legal_pages?.sales_agreement === 'string'
-                    ? branding?.legal_pages?.sales_agreement
-                    : branding?.legal_pages?.sales_agreement?.content) ||
-                  generateDefaultDistanceSalesAgreement(branding, lang)
+                  multilangEnabled && legalLangMode === 'en'
+                    ? (typeof branding?.legal_pages?.sales_agreement_en === 'string'
+                        ? branding?.legal_pages?.sales_agreement_en
+                        : branding?.legal_pages?.sales_agreement_en?.content) ||
+                      generateDefaultDistanceSalesAgreement(branding, "en")
+                    : (typeof branding?.legal_pages?.sales_agreement === 'string'
+                        ? branding?.legal_pages?.sales_agreement
+                        : branding?.legal_pages?.sales_agreement?.content) ||
+                      generateDefaultDistanceSalesAgreement(branding, "tr")
                 }
                 onChange={(e) =>
-                  onBrandingChange("legal_pages", {
-                    ...branding?.legal_pages,
-                    sales_agreement: e.target.value,
-                  })
+                  onBrandingChange(
+                    "legal_pages",
+                    multilangEnabled && legalLangMode === 'en'
+                      ? {
+                          ...branding?.legal_pages,
+                          sales_agreement_en: e.target.value,
+                        }
+                      : {
+                          ...branding?.legal_pages,
+                          sales_agreement: e.target.value,
+                        }
+                  )
                 }
               />
               <div className="p-2.5 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
@@ -717,11 +1041,11 @@ export const SettingsWebTab = ({
                     {txt('Doğrudan Yasal Sayfa URL', 'Direct Legal Page URL', 'Σύνδεσμος')}
                   </p>
                   <code className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono break-all font-bold">
-                    {window.location.origin}/api/public/store/{branding?.slug}/distance-sales-agreement
+                    {window.location.origin}/api/public/store/{branding?.slug}/distance-sales-agreement{multilangEnabled && legalLangMode === 'en' ? '?lang=en' : ''}
                   </code>
                 </div>
                 <a
-                  href={`${window.location.origin}/api/public/store/${branding?.slug}/distance-sales-agreement`}
+                  href={`${window.location.origin}/api/public/store/${branding?.slug}/distance-sales-agreement${multilangEnabled && legalLangMode === 'en' ? '?lang=en' : ''}`}
                   target="_blank"
                   rel="noreferrer"
                   className="p-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 hover:text-indigo-600 transition-colors shrink-0"
@@ -731,22 +1055,72 @@ export const SettingsWebTab = ({
               </div>
             </div>
 
-            {/* 4. HAKKIMIZDA METNİ VE LOGOLAR */}
-            <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2">
+            {/* 4. HAKKIMIZDA METNİ, MAĞAZA AÇIKLAMASI VE LOGOLAR */}
+            <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-2.5">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                  {txt('Hakkımızda Metni & Ödeme Logoları Önizleme', 'About Store & Payment Logos Preview', 'Σχετικά με Εμάς & Λογότυπα')}
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <span>{txt('Hakkımızda, Footer Açıklaması & Ödeme Logoları', 'About Store, Footer Description & Logos', 'Σχετικά με Εμάς & Λογότυπα')}</span>
+                  {multilangEnabled && legalLangMode === 'en' && (
+                    <span className="px-1.5 py-0.5 text-[9px] font-black bg-indigo-600 text-white rounded">EN</span>
+                  )}
                 </h3>
                 <span className="text-[9px] font-bold px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 rounded-md border border-emerald-200 dark:border-emerald-800">
                   Kurumsal & Logolar
                 </span>
               </div>
-              <textarea
-                className="w-full h-24 p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 resize-y"
-                value={branding?.about_text || ""}
-                onChange={(e) => onBrandingChange("about_text", e.target.value)}
-                placeholder={txt('Mağazanız hakkında kurumsal bilgi metni yazın...', 'Write company background information...', 'Γράψτε πληροφορίες σχετικά με το κατάστημά σας...')}
-              />
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  {multilangEnabled && legalLangMode === 'en'
+                    ? 'About Us Text (English)'
+                    : txt('Hakkımızda Metni (About Us)', 'About Us Text', 'Σχετικά με Εμάς')}
+                </label>
+                <textarea
+                  className="w-full h-24 p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20 resize-y"
+                  value={
+                    multilangEnabled && legalLangMode === 'en'
+                      ? (branding?.about_text_en || "")
+                      : (branding?.about_text || "")
+                  }
+                  onChange={(e) =>
+                    onBrandingChange(
+                      multilangEnabled && legalLangMode === 'en' ? "about_text_en" : "about_text",
+                      e.target.value
+                    )
+                  }
+                  placeholder={
+                    multilangEnabled && legalLangMode === 'en'
+                      ? "Write English About Us story for international visitors..."
+                      : txt('Mağazanız hakkında kurumsal bilgi metni yazın...', 'Write company background information...', 'Γράψτε πληροφορίες σχετικά με το κατάστημά σας...')
+                  }
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  {multilangEnabled && legalLangMode === 'en'
+                    ? 'Footer Store Summary / Slogan (English)'
+                    : txt('Footer Kısa Mağaza Açıklaması / Slogan', 'Footer Store Description / Slogan', 'Περιγραφή Footer')}
+                </label>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  value={
+                    multilangEnabled && legalLangMode === 'en'
+                      ? (branding?.description_en || branding?.slogan_en || "")
+                      : (branding?.description || branding?.slogan || "")
+                  }
+                  onChange={(e) =>
+                    onBrandingChange(
+                      multilangEnabled && legalLangMode === 'en' ? "description_en" : "description",
+                      e.target.value
+                    )
+                  }
+                  placeholder={
+                    multilangEnabled && legalLangMode === 'en'
+                      ? "Short English brand summary shown in website footer..."
+                      : txt('Alt bilgi (footer) alanında görünecek kısa tanıtım metni...', 'Short footer description...', 'Περιγραφή...')
+                  }
+                />
+              </div>
               <div className="pt-1">
                 <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                   {txt('Vitrinde ve Ödeme Ekranında Gösterilen Resmi Logolar', 'Official Logos Displayed on Storefront & Checkout', 'Επίσημα Λογότυπα')}
@@ -910,7 +1284,7 @@ export const SettingsWebTab = ({
                 </label>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                   {txt('WhatsApp Karşılama Mesajı', 'WhatsApp Welcome Message', 'Μήνυμα Καλωσορίσματος WhatsApp')}
                 </label>
@@ -921,6 +1295,18 @@ export const SettingsWebTab = ({
                   placeholder={txt('Merhaba! Size nasıl yardımcı olabiliriz?', 'Hello! How can we help you today?', 'Γεια σας! Πώς μπορούμε να βοηθήσουμε;')}
                   className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white"
                 />
+                {multilangEnabled && (
+                  <div className="flex items-center gap-2">
+                    <span className="px-1.5 py-0.5 text-[9px] font-black bg-indigo-600 text-white rounded shrink-0">EN</span>
+                    <input
+                      type="text"
+                      value={branding?.whatsapp_welcome_message_en || ""}
+                      onChange={(e) => onBrandingChange("whatsapp_welcome_message_en", e.target.value)}
+                      placeholder="Hello! How can we help you today?"
+                      className="flex-1 px-3 py-1.5 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-medium text-slate-900 dark:text-white"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1027,9 +1413,180 @@ export const SettingsWebTab = ({
         </div>
       )}
 
-      {/* SUB-TAB 5: SEO VE ANALİTİK */}
+      {/* SUB-TAB 5: SEO, ÇOKLU DİL, DÖVİZ VE ANALİTİK */}
       {activeSubTab === 'analytics' && (
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
+        <div className="space-y-4">
+          {/* OPT-IN ÇOKLU DİL & CANLI DÖVİZ DÖNÜŞTÜRÜCÜ KARTI */}
+          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3.5">
+            <div className="pb-2 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <Languages className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>{txt('Vitrin Çoklu Dil (TR / EN) & Canlı Döviz Dönüştürücü', 'Storefront Multi-Language (TR / EN) & Live Currency Converter', 'Πολύγλωσσο & Νόμισμα')}</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {txt(
+                    'Varsayılan olarak kapalıdır. Yalnızca uluslararası ziyaretçilere hizmet veren mağazalarda aktif edilmelidir.',
+                    'Disabled by default. Enable only for stores serving international visitors.',
+                    'Απενεργοποιημένο από προεπιλογή.'
+                  )}
+                </p>
+              </div>
+              <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                multilangEnabled || currencyConverterEnabled
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+              }`}>
+                {multilangEnabled || currencyConverterEnabled
+                  ? txt('Aktif (Değişiklikleri Kaydet butonuna basın)', 'Enabled (Click Save Changes)', 'Ενεργό')
+                  : txt('Pasif (Yalnızca Yerel Vitrin)', 'Disabled (Local Storefront Only)', 'Ανενεργό')}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {/* 1. Çoklu Dil (TR / EN) Switch */}
+              <div className={`p-3 rounded-xl border transition-all space-y-2.5 ${
+                multilangEnabled
+                  ? 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-800'
+                  : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+              }`}>
+                <label className="flex items-start justify-between gap-3 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {txt('Vitrin Çoklu Dil Desteği (TR / EN)', 'Storefront Multi-Language (TR / EN)', 'Υποστήριξη TR / EN')}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {txt(
+                        'Açıldığında web vitrininde TR / EN dil anahtarı görünür; kategori, rozetler (Çok Satan, Yeni, Fırsat vb.), ürün adları ve açıklamaları İngilizce gösterilir.',
+                        'Displays TR / EN language switcher on the storefront and translates badges, categories, product titles, and descriptions.',
+                        'Εμφανίζει επιλογέα γλώσσας TR / EN.'
+                      )}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={multilangEnabled}
+                    onChange={(e) => handleToggleMultilang(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-indigo-600 rounded cursor-pointer shrink-0"
+                  />
+                </label>
+
+                {multilangEnabled && (
+                  <div className="pt-2 border-t border-indigo-200/70 dark:border-indigo-800/60 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[10px] text-indigo-900 dark:text-indigo-200 font-medium">
+                        {translatingCatalog
+                          ? translateProgressText
+                          : txt('Ürünler, Hakkımızda & Sözleşmeleri 1 tıkla çevirin:', '1-click translate catalog & corporate pages:', 'Μετάφραση:')}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={translatingCatalog}
+                          onClick={() => handleBatchTranslateCatalog(false)}
+                          className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer disabled:opacity-60"
+                        >
+                          {translatingCatalog ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" />
+                          )}
+                          <span>{txt('Eksik Ürünleri Çevir', 'Translate Untranslated Products', 'Μετάφραση')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={translatingCatalog}
+                          onClick={() => handleBatchTranslateCatalog(true)}
+                          title={txt('Tüm ürünleri baştan yeniden çevir', 'Re-translate all products', 'Επαναμετάφραση')}
+                          className="px-2 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg text-[10px] font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          {txt('Tümünü Yenile', 'Refresh All', 'Ανανέωση')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={translatingContent}
+                          onClick={() => handleTranslateStoreContent(false)}
+                          title={txt('Hakkımızda, mağaza açıklaması, WhatsApp mesajı, sözleşmeler ve SSS içeriklerini İngilizceye çevir', 'Translate About Us, descriptions, policies & FAQ to English', 'Μετάφραση περιεχομένου')}
+                          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer disabled:opacity-60"
+                        >
+                          {translatingContent ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Languages className="w-3.5 h-3.5" />
+                          )}
+                          <span>{txt('Hakkımızda & Sözleşmeleri Çevir', 'Translate About & Policies', 'Μετάφραση Πολιτικών')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Canlı Döviz Dönüştürücü Switch */}
+              <div className={`p-3 rounded-xl border transition-all space-y-2.5 ${
+                currencyConverterEnabled
+                  ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+              }`}>
+                <label className="flex items-start justify-between gap-3 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <Coins className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {txt('Vitrin Canlı Döviz Dönüştürücü (₺ / $ / € / £)', 'Storefront Live Currency Converter', 'Μετατροπέας Νομίσματος')}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {txt(
+                        'Açıldığında ziyaretçiler vitrin fiyatlarını anlık TCMB kurları üzerinden seçtiğiniz para birimlerinde görüntüleyebilir. Ödeme tutarı mağaza para biriminde korunur.',
+                        'Allows storefront visitors to preview prices in selected currencies using live FX rates.',
+                        'Επιτρέπει τη μετατροπή τιμών στη βιτρίνα.'
+                      )}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={currencyConverterEnabled}
+                    onChange={(e) => handleToggleCurrencyConverter(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                  />
+                </label>
+
+                {currencyConverterEnabled && (
+                  <div className="pt-2 border-t border-emerald-200/70 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-emerald-900 dark:text-emerald-200">
+                      {txt('Vitrinde Sunulacak Birimler:', 'Allowed Currencies:', 'Ενεργά Νομίσματα:')}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(["TRY", "USD", "EUR", "GBP"] as const).map((code) => {
+                        const active = allowedCurrencies.includes(code);
+                        const symbol = code === "TRY" ? "₺" : code === "USD" ? "$" : code === "EUR" ? "€" : "£";
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => handleToggleAllowedCurrency(code)}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                              active
+                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {symbol} {code}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-4">
           <div className="pb-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
               <BarChart3 className="w-3.5 h-3.5 text-emerald-500" />
@@ -1060,6 +1617,20 @@ export const SettingsWebTab = ({
                   onBrandingChange("meta_settings", newSettings);
                 }}
               />
+              {multilangEnabled && (
+                <div className="flex items-center gap-1.5 pt-1">
+                  <span className="px-1.5 py-0.5 text-[9px] font-black bg-indigo-600 text-white rounded shrink-0">EN</span>
+                  <input
+                    className="flex-1 px-2.5 py-1 bg-slate-50 dark:bg-slate-800/50 border border-indigo-200 dark:border-indigo-800 rounded-lg text-[11px] font-semibold text-slate-900 dark:text-white"
+                    placeholder="English SEO Title..."
+                    value={branding?.meta_settings?.meta_title_en || ""}
+                    onChange={(e) => {
+                      const newSettings = { ...(branding?.meta_settings || {}), meta_title_en: e.target.value };
+                      onBrandingChange("meta_settings", newSettings);
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -1080,6 +1651,20 @@ export const SettingsWebTab = ({
                   onBrandingChange("meta_settings", newSettings);
                 }}
               />
+              {multilangEnabled && (
+                <div className="flex items-center gap-1.5 pt-1">
+                  <span className="px-1.5 py-0.5 text-[9px] font-black bg-indigo-600 text-white rounded shrink-0">EN</span>
+                  <input
+                    className="flex-1 px-2.5 py-1 bg-slate-50 dark:bg-slate-800/50 border border-indigo-200 dark:border-indigo-800 rounded-lg text-[11px] font-medium text-slate-900 dark:text-white"
+                    placeholder="English SEO Meta Description..."
+                    value={branding?.meta_settings?.meta_description_en || ""}
+                    onChange={(e) => {
+                      const newSettings = { ...(branding?.meta_settings || {}), meta_description_en: e.target.value };
+                      onBrandingChange("meta_settings", newSettings);
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -1196,6 +1781,7 @@ export const SettingsWebTab = ({
               <p className="text-[9px] text-slate-400">{txt("Meta Reklam Dönüşüm Pixel Kodu", "Meta Ads Pixel ID", "Meta Pixel ID")}</p>
             </div>
           </div>
+        </div>
         </div>
       )}
 

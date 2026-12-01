@@ -422,6 +422,22 @@ export const api = {
     
   // AI Endpoints
   parseMenuImage: (imageBase64: string, lang: string) => api.post("/api/store/ai/parse-menu-image", { imageBase64, lang }),
+  translateStoreProducts: (payload: {
+    storeId?: number;
+    productId?: number;
+    name?: string;
+    description?: string;
+    category?: string;
+    sub_category?: string;
+    saveToDb?: boolean;
+    onlyUntranslated?: boolean;
+    limit?: number;
+    productIds?: number[];
+  }) => api.post("/api/store/ai/translate-products", payload),
+  translateStoreContent: (payload: {
+    storeId?: number;
+    fields: Record<string, any>;
+  }) => api.post("/api/store/ai/translate-store-content", payload),
   
   generateProductDescription: (name: string, category: string, lang: string) => api.post("/api/store/generate-description", { name, category, lang }),
   generateBlog: (topic: string, storeName: string, lang: string) => api.post("/api/store/generate-blog", { topic, storeName, lang }),

@@ -38,6 +38,14 @@ import { StoreFooter } from "./showcase/StoreFooter";
 import { getLabels } from "../utils/showcase";
 import { matchProductSearch } from "../lib/searchUtils";
 import { useVisitorCurrency } from "../services/currencyService";
+import {
+  translateStoreBadge,
+  translateStoreSectionTitle,
+  translateStoreCategory,
+  getLocalizedProductName,
+  getLocalizedProductDescription,
+  getLocalizedProductCategory,
+} from "../utils/storefrontTranslation";
 
 export const getProductImageUrl = (p: Product): string => {
   let url = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80";
@@ -461,13 +469,25 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   const heroGlowEffect = netflixConfig.hero_glow_effect !== false;
   const heroIntervalSec = Number(netflixConfig.hero_autoplay_interval) || 6;
   const showBestsellers = netflixConfig.show_bestsellers_row !== false;
-  const bestsellersTitle = (netflixConfig.bestsellers_title || (isTr ? "Çok Satanlar & Popüler Ürünler" : "Bestsellers & Popular")).replace(/^[🔥⭐🏷️✨📦]+\s*/, '');
+  const bestsellersTitle = translateStoreSectionTitle(
+    (netflixConfig.bestsellers_title || (isTr ? "Çok Satanlar & Popüler Ürünler" : "Bestsellers & Popular")).replace(/^[🔥⭐🏷️✨📦]+\s*/, ''),
+    lang
+  );
   const showFeatured = netflixConfig.show_featured_row !== false;
-  const featuredTitle = (netflixConfig.featured_title || (isTr ? "Öne Çıkan Koleksiyon" : "Featured Collection")).replace(/^[🔥⭐🏷️✨📦]+\s*/, '');
+  const featuredTitle = translateStoreSectionTitle(
+    (netflixConfig.featured_title || (isTr ? "Öne Çıkan Koleksiyon" : "Featured Collection")).replace(/^[🔥⭐🏷️✨📦]+\s*/, ''),
+    lang
+  );
   const showDiscounted = netflixConfig.show_discounted_row !== false;
-  const discountedTitle = (netflixConfig.discounted_title || (isTr ? "Fırsatlar & Kampanyalı Ürünler" : "Special Offers & Discounts")).replace(/^[🔥⭐🏷️✨📦]+\s*/, '');
+  const discountedTitle = translateStoreSectionTitle(
+    (netflixConfig.discounted_title || (isTr ? "Fırsatlar & Kampanyalı Ürünler" : "Special Offers & Discounts")).replace(/^[🔥⭐🏷️✨📦]+\s*/, ''),
+    lang
+  );
   const showNewArrivals = netflixConfig.show_new_arrivals_row !== false;
-  const newArrivalsTitle = (netflixConfig.new_arrivals_title || (isTr ? "Yeni Gelen Ürünler" : "New Arrivals")).replace(/^[🔥⭐🏷️✨📦]+\s*/, '');
+  const newArrivalsTitle = translateStoreSectionTitle(
+    (netflixConfig.new_arrivals_title || (isTr ? "Yeni Gelen Ürünler" : "New Arrivals")).replace(/^[🔥⭐🏷️✨📦]+\s*/, ''),
+    lang
+  );
   const showCategoryRows = netflixConfig.show_category_rows !== false;
   const enableHoverZoom = netflixConfig.enable_hover_zoom !== false;
   const showQuickAddCart = netflixConfig.show_quick_add_cart !== false;
@@ -640,7 +660,9 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
             )}
             <div className="flex flex-col">
               <span className="font-black text-sm tracking-tight text-slate-900 dark:text-white">{storeName}</span>
-              <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: accentColor }}>Premium Mağaza</span>
+              <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: accentColor }}>
+                {isTr ? "Premium Mağaza" : "Premium Store"}
+              </span>
             </div>
           </div>
 
@@ -836,7 +858,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
               onClick={() => openCatalogWithReset({ category: cat })} 
               className="px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors cursor-pointer bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300"
             >
-              {cat}
+              {translateStoreCategory(cat, lang)}
             </button>
           ))}
         </div>
@@ -943,7 +965,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                       )}
                       {currentHero.category && (
                         <span className="hidden sm:inline-block px-2 py-0.5 bg-white/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 rounded-md font-bold text-[9px] border border-slate-200 dark:border-slate-700">
-                          {currentHero.category}
+                          {getLocalizedProductCategory(currentHero, lang)}
                         </span>
                       )}
                     </div>
@@ -953,12 +975,12 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                     onClick={() => onViewProduct(currentHero, products)}
                     className="text-sm sm:text-2xl md:text-3xl font-black tracking-tight text-slate-900 dark:text-white line-clamp-2 cursor-pointer hover:opacity-85 transition-opacity leading-snug"
                   >
-                    {currentHero.name}
+                    {getLocalizedProductName(currentHero, lang)}
                   </h1>
 
                   {(() => {
                     const customFallback = (netflixConfig?.hero_default_description || "").trim();
-                    const desc = (currentHero.description || "").trim();
+                    const desc = getLocalizedProductDescription(currentHero, lang);
                     const displayDesc = desc || customFallback;
                     
                     if (displayDesc) {
@@ -972,7 +994,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                     if (currentHero.brand || currentHero.category) {
                       return (
                         <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400 line-clamp-1 max-w-xl font-medium">
-                          {[currentHero.brand, currentHero.category, (currentHero as any).sub_category].filter(Boolean).join(' · ')}
+                          {[currentHero.brand, getLocalizedProductCategory(currentHero, lang), translateStoreCategory((currentHero as any).sub_category, lang)].filter(Boolean).join(' · ')}
                         </p>
                       );
                     }
@@ -1136,6 +1158,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                 accentColor={accentColor}
                 cartButtonColor={cartButtonColor}
                 featuredBadgeColor={featuredBadgeColor}
+                lang={lang}
               />
             )}
 
@@ -1154,6 +1177,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                 accentColor={accentColor}
                 cartButtonColor={cartButtonColor}
                 featuredBadgeColor={featuredBadgeColor}
+                lang={lang}
               />
             )}
 
@@ -1172,6 +1196,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                 accentColor={accentColor}
                 cartButtonColor={cartButtonColor}
                 featuredBadgeColor={featuredBadgeColor}
+                lang={lang}
               />
             )}
 
@@ -1190,6 +1215,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                 accentColor={accentColor}
                 cartButtonColor={cartButtonColor}
                 featuredBadgeColor={featuredBadgeColor}
+                lang={lang}
               />
             )}
 
@@ -1200,7 +1226,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
               return (
                 <NetflixRow
                   key={catName}
-                  title={catName}
+                  title={translateStoreCategory(catName, lang)}
                   products={catItems}
                   onViewProduct={onViewProduct}
                   addToBasket={addToBasket}
@@ -1212,6 +1238,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                   accentColor={accentColor}
                   cartButtonColor={cartButtonColor}
                   featuredBadgeColor={featuredBadgeColor}
+                  lang={lang}
                 />
               );
             })}
@@ -1255,7 +1282,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                         : selectedBadge === "new"
                         ? (isTr ? "Yeni Gelenler" : "New Arrivals")
                         : selectedCategory !== "all"
-                        ? selectedCategory
+                        ? translateStoreCategory(selectedCategory, lang)
                         : searchQuery.trim()
                         ? `"${searchQuery.trim()}"`
                         : (isTr ? "Tüm Ürünler" : "All Products")}
@@ -1319,7 +1346,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                         : "bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                     }`}
                   >
-                    {isTr ? `Tümü (${selectedCategory})` : `All ${selectedCategory}`}
+                    {isTr ? `Tümü (${selectedCategory})` : `All ${translateStoreCategory(selectedCategory, lang)}`}
                   </button>
                   {subCategories.map((sub) => (
                     <button
@@ -1333,7 +1360,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                           : "bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
                       }`}
                     >
-                      {sub}
+                      {translateStoreCategory(sub, lang)}
                     </button>
                   ))}
                 </div>
@@ -1370,7 +1397,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                           : "bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
                       }`}
                     >
-                      {cat}
+                      {translateStoreCategory(cat, lang)}
                     </button>
                   ))}
                 </div>
@@ -1491,6 +1518,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                       accentColor={accentColor}
                       cartButtonColor={cartButtonColor}
                       featuredBadgeColor={featuredBadgeColor}
+                      lang={lang}
                     />
                   ))}
                 </div>
@@ -1662,7 +1690,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                                 : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"
                             }`}
                           >
-                            <span className="truncate pr-2">{node.category}</span>
+                            <span className="truncate pr-2">{translateStoreCategory(node.category, lang)}</span>
                             <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0 tabular-nums">
                               {node.count}
                             </span>
@@ -1686,7 +1714,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                                         : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900"
                                     }`}
                                   >
-                                    <span className="truncate pr-2">{sub.name}</span>
+                                    <span className="truncate pr-2">{translateStoreCategory(sub.name, lang)}</span>
                                     <span className={`text-[10px] tabular-nums ${isSubSelected ? "text-white/90" : "text-slate-400"}`}>
                                       {sub.count}
                                     </span>
@@ -1873,6 +1901,7 @@ interface NetflixRowProps {
   accentColor?: string;
   cartButtonColor?: string;
   featuredBadgeColor?: string;
+  lang?: string;
 }
 
 const NetflixRow: React.FC<NetflixRowProps> = ({ 
@@ -1887,9 +1916,11 @@ const NetflixRow: React.FC<NetflixRowProps> = ({
   showOldPrice = true,
   accentColor = "#3b82f6",
   cartButtonColor = "#3b82f6",
-  featuredBadgeColor = "#3b82f6"
+  featuredBadgeColor = "#3b82f6",
+  lang = "tr"
 }) => {
   const rowRef = useRef<HTMLDivElement>(null);
+  const isTr = lang === "tr";
 
   const cleanTitle = title.replace(/^[🔥⭐🏷️✨📦]+\s*/, '').trim();
 
@@ -1938,7 +1969,7 @@ const NetflixRow: React.FC<NetflixRowProps> = ({
             style={{ color: accentColor }}
             className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 text-[11px] sm:text-xs font-bold flex items-center gap-0.5 cursor-pointer transition-colors shrink-0 active:scale-95"
           >
-            <span>Tümünü Gör</span>
+            <span>{isTr ? "Tümünü Gör" : "See All"}</span>
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         )}
@@ -1971,6 +2002,7 @@ const NetflixRow: React.FC<NetflixRowProps> = ({
                 accentColor={accentColor}
                 cartButtonColor={cartButtonColor}
                 featuredBadgeColor={featuredBadgeColor}
+                lang={lang}
               />
             </div>
           ))}
@@ -1999,6 +2031,7 @@ interface NetflixProductCardProps {
   accentColor?: string;
   cartButtonColor?: string;
   featuredBadgeColor?: string;
+  lang?: string;
 }
 
 const NetflixProductCard: React.FC<NetflixProductCardProps> = ({ 
@@ -2012,14 +2045,19 @@ const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
   showOldPrice = true,
   accentColor = "#3b82f6",
   cartButtonColor = "#3b82f6",
-  featuredBadgeColor = "#3b82f6"
+  featuredBadgeColor = "#3b82f6",
+  lang = "tr"
 }) => {
+  const isTr = lang === "tr";
   const coverImg = getProductImageUrl(product);
   const stockCount = getProductStockCount(product);
   const isOutOfStock = stockCount <= 0 && (product as any).is_sellable !== true && (product as any).allow_backorder !== true;
-  const labels = getLabels(product.labels || (product as any).tags || (product as any).badges || []).map(l => l.toLowerCase());
+  const rawLabels = getLabels(product.labels || (product as any).tags || (product as any).badges || []);
+  const labels = rawLabels.map(l => l.toLowerCase());
   const isFeaturedProduct = labels.some(l => l.includes("one cikan") || l.includes("öne çıkan") || l.includes("featured"));
+  const isBestsellerProduct = product.is_bestseller || labels.some(l => l.includes("cok satan") || l.includes("çoksatan") || l.includes("bestseller"));
   const { formatConvertedPrice } = useVisitorCurrency(product.currency || "TRY");
+  const localizedName = getLocalizedProductName(product, lang);
 
   return (
     <motion.div
@@ -2031,7 +2069,7 @@ const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
       <div className="relative aspect-square overflow-hidden bg-white dark:bg-slate-950 flex items-center justify-center p-2 sm:p-2.5">
         <img
           src={coverImg}
-          alt={product.name}
+          alt={localizedName}
           className="max-w-full max-h-full object-contain filter group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
           referrerPolicy="no-referrer"
@@ -2055,23 +2093,27 @@ const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
           }}
         />
 
-        {/* STOCK & FEATURED BADGES */}
+        {/* STOCK, BESTSELLER & FEATURED BADGES */}
         {showStockBadge && (
           <div className="absolute top-2 left-2 z-10 flex flex-col gap-1 pointer-events-none">
             {isOutOfStock ? (
               <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-black text-[8px] sm:text-[9px] uppercase tracking-wider shadow-xs">
-                Tükendi
+                {translateStoreBadge("Tükendi", lang)}
               </span>
             ) : stockCount > 0 && stockCount <= 3 ? (
               <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white font-black text-[8px] sm:text-[9px] uppercase tracking-wider shadow-xs">
-                Son {stockCount}
+                {translateStoreBadge(`Son ${stockCount}`, lang)}
+              </span>
+            ) : isBestsellerProduct ? (
+              <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[8px] sm:text-[9px] uppercase tracking-wider shadow-xs">
+                {translateStoreBadge("Çok Satan", lang)}
               </span>
             ) : isFeaturedProduct ? (
               <span
                 className="px-1.5 py-0.5 rounded text-white font-black text-[8px] sm:text-[9px] uppercase tracking-wider shadow-xs"
                 style={{ backgroundColor: featuredBadgeColor }}
               >
-                Öne Çıkan
+                {translateStoreBadge("Öne Çıkan", lang)}
               </span>
             ) : null}
           </div>
@@ -2098,7 +2140,7 @@ const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
               }}
               className="inherit"
             >
-              {product.name}
+              {localizedName}
             </a>
           </h3>
         </div>
@@ -2126,7 +2168,7 @@ const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
                 }}
                 style={{ backgroundColor: cartButtonColor }}
                 className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 text-white hover:brightness-110 rounded-lg transition-all active:scale-90 cursor-pointer flex items-center justify-center shadow-xs"
-                title="Sepete Ekle"
+                title={isTr ? "Sepete Ekle" : "Add to Cart"}
               >
                 <ShoppingBag className="h-3.5 w-3.5" />
               </button>

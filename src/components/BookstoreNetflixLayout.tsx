@@ -35,6 +35,14 @@ import { bookstoreInteraction } from "../services/bookstoreInteractionService";
 import { BOOKSTORE_BADGES, hasBookstoreBadge } from "../data/bookstoreBadges";
 import { getBookstoreThemeConfig, BookstoreThemeConfig } from "../data/bookstoreThemePresets";
 import { matchProductSearch, normalizeSearch } from "../lib/searchUtils";
+import { useVisitorCurrency } from "../services/currencyService";
+import {
+  isStoreCurrencyConverterEnabled,
+  getLocalizedProductName,
+  getLocalizedProductDescription,
+  translateStoreCategory,
+  translateStoreSectionTitle,
+} from "../utils/storefrontTranslation";
 
 const getBookSectorData = (p: any): Record<string, any> => {
   const raw = p?.sector_data;
@@ -86,6 +94,11 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
   setShowAuthModal
 }) => {
   const isTr = lang === "tr";
+  const converterEnabled = isStoreCurrencyConverterEnabled(store);
+  const { formatConvertedPrice } = useVisitorCurrency(
+    store?.default_currency || store?.currency || "TRY",
+    (store as any)?.currency_rates || (store as any)?.branding?.currency_rates
+  );
 
   // Deduplicate products across main store & branch stores by ISBN/barcode or normalized name
   const products = useMemo(() => {
@@ -705,7 +718,7 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
                         className="space-y-1.5 sm:space-y-2"
                       >
                         <h1 className="text-xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight line-clamp-2">
-                          {heroBook.name}
+                          {getLocalizedProductName(heroBook, lang)}
                         </h1>
 
                         <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm font-bold text-slate-300">
@@ -731,7 +744,9 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
                           <span className="text-slate-300">{heroBook.brand || (heroBook as any).sector_data?.publisher || (isTr ? "Seçkin Yayıncılık" : "Publisher")}</span>
                           <span className="text-slate-600">•</span>
                           <span className="text-emerald-400 font-black text-sm sm:text-base">
-                            {Number(heroBook.price).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} {heroBook.currency || "TRY"}
+                            {converterEnabled
+                              ? formatConvertedPrice(Number(heroBook.price) || 0, heroBook.currency || store?.currency || "TRY", false)
+                              : `${Number(heroBook.price).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ${heroBook.currency || "TRY"}`}
                           </span>
                         </div>
 
@@ -751,7 +766,7 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
 
                         {/* Short Description */}
                         <p className="text-[11px] sm:text-sm text-slate-300 line-clamp-2 sm:line-clamp-3 leading-relaxed max-w-2xl font-normal">
-                          {heroBook.description || (isTr 
+                          {getLocalizedProductDescription(heroBook, lang) || (isTr 
                             ? "Sayfaları çevirdikçe sizi içine çeken, kurgusu ve güçlü anlatımıyla edebiyat dünyasında derin yankı uyandıran eşsiz bir başyapıt." 
                             : "An extraordinary novel with captivating storytelling and profound character development.")}
                         </p>
@@ -904,8 +919,8 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
             {/* Row 1: Çok Satanlar (Bestsellers) */}
             {themeConfig.show_row_bestsellers !== false && (
               <NetflixBookRow
-                title={themeConfig.title_bestsellers || (isTr ? "Çok Satan Eserler" : "Top Bestsellers")}
-                subtitle={themeConfig.subtitle_bestsellers || (isTr ? "Okurlarımız tarafından en çok tercih edilen ve okunan başyapıtlar" : "Most popular books chosen by readers")}
+                title={translateStoreSectionTitle(themeConfig.title_bestsellers || (isTr ? "Çok Satan Eserler" : "Top Bestsellers"), lang)}
+                subtitle={isTr ? (themeConfig.subtitle_bestsellers || "Okurlarımız tarafından en çok tercih edilen ve okunan başyapıtlar") : "Most popular books chosen by readers"}
                 badge="TOP 10"
                 products={bestsellerBooks.length > 0 ? bestsellerBooks : products.slice(0, 10)}
                 store={store}
@@ -926,8 +941,8 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
             {/* Row 2: Haftanın Öne Çıkan Eserleri (Weekly Featured) */}
             {featuredWeekBooks.length > 0 && (
               <NetflixBookRow
-                title={themeConfig.title_weekly_picks || (isTr ? "Haftanın Öne Çıkan Eserleri" : "Books of the Week")}
-                subtitle={themeConfig.subtitle_weekly_picks || (isTr ? "Bu haftanın vitrin manşetinde yer alan özel edebi seçki" : "Handpicked weekly spotlight on our hero showcase")}
+                title={translateStoreSectionTitle(themeConfig.title_weekly_picks || (isTr ? "Haftanın Öne Çıkan Eserleri" : "Books of the Week"), lang)}
+                subtitle={isTr ? (themeConfig.subtitle_weekly_picks || "Bu haftanın vitrin manşetinde yer alan özel edebi seçki") : "Handpicked weekly spotlight on our hero showcase"}
                 badge={isTr ? "HAFTANIN ESERİ" : "WEEKLY PICK"}
                 products={featuredWeekBooks}
                 store={store}
@@ -948,8 +963,8 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
             {/* Row 3: Fırsat & İndirimdekiler (Deals & Discounts) */}
             {themeConfig.show_row_discounted !== false && dealBooks.length > 0 && (
               <NetflixBookRow
-                title={themeConfig.title_discounted || (isTr ? "Haftanın Fırsat & İndirimli Eserleri" : "Special Deals & Discounts")}
-                subtitle={themeConfig.subtitle_discounted || (isTr ? "Sınırlı süreye özel avantajlı fiyatlar ve haftanın indirimli seçkin eserleri" : "Limited-time deals and advantageous prices on selected books")}
+                title={translateStoreSectionTitle(themeConfig.title_discounted || (isTr ? "Haftanın Fırsat & İndirimli Eserleri" : "Special Deals & Discounts"), lang)}
+                subtitle={isTr ? (themeConfig.subtitle_discounted || "Sınırlı süreye özel avantajlı fiyatlar ve haftanın indirimli seçkin eserleri") : "Limited-time deals and advantageous prices on selected books"}
                 badge={isTr ? "FIRSAT" : "DEAL"}
                 products={dealBooks}
                 store={store}
@@ -970,8 +985,8 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
             {/* Row 4: Ödüllü Eserler (Award Winners) */}
             {themeConfig.show_row_award_winning !== false && awardWinningBooks.length > 0 && (
               <NetflixBookRow
-                title={themeConfig.title_award_winning || (isTr ? "Ödüllü Eserler & Başyapıtlar" : "Award-Winning Masterpieces")}
-                subtitle={themeConfig.subtitle_award_winning || (isTr ? "Ulusal ve uluslararası prestijli edebiyat ödülleriyle taçlandırılmış eserler" : "Books honored with prestigious national & international literary awards")}
+                title={translateStoreSectionTitle(themeConfig.title_award_winning || (isTr ? "Ödüllü Eserler & Başyapıtlar" : "Award-Winning Masterpieces"), lang)}
+                subtitle={isTr ? (themeConfig.subtitle_award_winning || "Ulusal ve uluslararası prestijli edebiyat ödülleriyle taçlandırılmış eserler") : "Books honored with prestigious national & international literary awards"}
                 badge={isTr ? "ÖDÜLLÜ" : "AWARD"}
                 products={awardWinningBooks}
                 store={store}
@@ -992,8 +1007,8 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
             {/* Row 5: Editörün Seçimi (Editor's Pick) */}
             {themeConfig.show_row_editors_pick !== false && editorsPickBooks.length > 0 && (
               <NetflixBookRow
-                title={themeConfig.title_editors_pick || (isTr ? "Editörün Seçimi Eserler" : "Editor's Choice")}
-                subtitle={themeConfig.subtitle_editors_pick || (isTr ? "Edebiyat danışmanlarımız ve editörlerimiz tarafından özenle seçilen özel seçki" : "Carefully curated selections by our literary editors")}
+                title={translateStoreSectionTitle(themeConfig.title_editors_pick || (isTr ? "Editörün Seçimi Eserler" : "Editor's Choice"), lang)}
+                subtitle={isTr ? (themeConfig.subtitle_editors_pick || "Edebiyat danışmanlarımız ve editörlerimiz tarafından özenle seçilen özel seçki") : "Carefully curated selections by our literary editors"}
                 badge={isTr ? "EDİTÖR" : "CURATED"}
                 products={editorsPickBooks}
                 store={store}
@@ -1014,8 +1029,8 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
             {/* Row 6: Yeni Gelenler (New Arrivals) */}
             {themeConfig.show_row_new_arrivals !== false && (
               <NetflixBookRow
-                title={themeConfig.title_new_arrivals || (isTr ? "Yeni Çıkanlar & Raflarda" : "New Releases & Just In")}
-                subtitle={themeConfig.subtitle_new_arrivals || (isTr ? "Bu hafta raflarımızda yerini alan en taze edebi yayınlar" : "Fresh literary publications that arrived this week")}
+                title={translateStoreSectionTitle(themeConfig.title_new_arrivals || (isTr ? "Yeni Çıkanlar & Raflarda" : "New Releases & Just In"), lang)}
+                subtitle={isTr ? (themeConfig.subtitle_new_arrivals || "Bu hafta raflarımızda yerini alan en taze edebi yayınlar") : "Fresh literary publications that arrived this week"}
                 badge={isTr ? "YENİ" : "NEW"}
                 products={newArrivalBooks}
                 store={store}
@@ -1036,8 +1051,8 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
             {/* Row 7: Yakında Gelecekler & Ön Sipariş (Coming Soon) */}
             {themeConfig.show_row_coming_soon !== false && comingSoonBooks.length > 0 && (
               <NetflixBookRow
-                title={themeConfig.title_coming_soon || (isTr ? "Yakında Raflarda & Ön Sipariş" : "Coming Soon & Pre-Order")}
-                subtitle={themeConfig.subtitle_coming_soon || (isTr ? "Baskı aşamasında olan ve merakla beklenen yeni yayınlar" : "Upcoming anticipated releases and pre-orders")}
+                title={translateStoreSectionTitle(themeConfig.title_coming_soon || (isTr ? "Yakında Raflarda & Ön Sipariş" : "Coming Soon & Pre-Order"), lang)}
+                subtitle={isTr ? (themeConfig.subtitle_coming_soon || "Baskı aşamasında olan ve merakla beklenen yeni yayınlar") : "Upcoming anticipated releases and pre-orders"}
                 badge={isTr ? "YAKINDA" : "COMING SOON"}
                 products={comingSoonBooks}
                 store={store}
@@ -1059,11 +1074,12 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
             {themeConfig.show_row_categories !== false && categories.map((catName) => {
               const catProducts = products.filter((p) => p.category === catName);
               if (catProducts.length === 0) return null;
+              const displayCat = translateStoreCategory(catName, lang);
               return (
                 <NetflixBookRow
                   key={`cat-row-${catName}`}
-                  title={catName}
-                  subtitle={isTr ? `${catName} kategorisindeki seçkin kitaplar` : `Curated books in ${catName}`}
+                  title={displayCat}
+                  subtitle={isTr ? `${displayCat} kategorisindeki seçkin kitaplar` : `Curated books in ${displayCat}`}
                   products={catProducts}
                   store={store}
                   lang={lang}
@@ -1197,7 +1213,7 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
                 >
                   <option value="all">{isTr ? "Tüm Kategoriler" : "All Categories"}</option>
                   {categories.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                    <option key={c} value={c}>{translateStoreCategory(c, lang)}</option>
                   ))}
                 </select>
               </div>
@@ -1218,7 +1234,7 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
                 >
                   <option value="all">{isTr ? "Tüm Alt Kategoriler" : "All Sub-Categories"}</option>
                   {subCategories.map((sub) => (
-                    <option key={sub} value={sub}>{sub}</option>
+                    <option key={sub} value={sub}>{translateStoreCategory(sub, lang)}</option>
                   ))}
                 </select>
               </div>

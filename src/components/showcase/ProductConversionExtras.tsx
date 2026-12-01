@@ -19,6 +19,7 @@ import {
   getRecentlyViewedProducts,
 } from "../../services/currencyService";
 import { Product } from "../../types";
+import { getLocalizedProductName, isStoreCurrencyConverterEnabled } from "../../utils/storefrontTranslation";
 
 interface ProductConversionExtrasProps {
   product: Product;
@@ -529,6 +530,13 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
               const matchedFull = allProducts.find(
                 (p) => String(p.id) === String(item.id)
               );
+              const displayName = getLocalizedProductName(matchedFull || item, lang);
+              const converterEnabled = isStoreCurrencyConverterEnabled(store);
+              const itemCurr = item.currency || store?.default_currency || store?.currency || "TRY";
+              const itemSym = itemCurr === "USD" ? "$" : itemCurr === "EUR" ? "€" : itemCurr === "GBP" ? "£" : "₺";
+              const displayPrice = converterEnabled
+                ? formatConvertedPrice(item.price, itemCurr, isPortfolio)
+                : `${itemSym}${Number(item.price || 0).toLocaleString(isTr ? "tr-TR" : "en-US", { minimumFractionDigits: isPortfolio ? 0 : 2, maximumFractionDigits: isPortfolio ? 0 : 2 })}`;
               return (
                 <button
                   key={item.id}
@@ -543,7 +551,7 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
                   {item.image_url ? (
                     <img
                       src={item.image_url}
-                      alt={item.name}
+                      alt={displayName}
                       className="w-9 h-9 rounded-lg object-cover shrink-0 bg-white border border-slate-200"
                     />
                   ) : (
@@ -551,14 +559,10 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
                   )}
                   <div className="min-w-0">
                     <div className="text-[11px] font-bold text-slate-800 truncate">
-                      {item.name}
+                      {displayName}
                     </div>
                     <div className="text-[10px] font-extrabold text-indigo-600">
-                      {formatConvertedPrice(
-                        item.price,
-                        item.currency,
-                        isPortfolio
-                      )}
+                      {displayPrice}
                     </div>
                   </div>
                 </button>

@@ -1,11 +1,12 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
+import { getLocalizedFaqItems } from '../../utils/storefrontTranslation';
 
 interface FAQModalProps {
   isOpen: boolean;
   onClose: () => void;
-  faq: { question: string; answer: string }[];
+  faq: { question: string; answer: string; question_en?: string; answer_en?: string }[];
   lang: string;
 }
 
@@ -45,26 +46,29 @@ export const FAQModal: React.FC<FAQModalProps> = ({
               </button>
             </div>
             <div className="p-8 overflow-y-auto space-y-4">
-              {faq?.length ? (
-                faq.map((item, i) => (
-                  <div key={i} className="p-6 bg-gray-50 rounded-2xl border border-gray-100 transition-all hover:bg-white hover:shadow-md group">
-                    <h4 className="font-semibold text-gray-900 mb-2 group-hover:text-indigo-600 transition-colors">
-                      {item.question}
-                    </h4>
-                    <p className="text-gray-600 text-sm leading-relaxed">
-                      {item.answer}
+              {(() => {
+                const localizedFaq = getLocalizedFaqItems(faq, lang);
+                return localizedFaq.length ? (
+                  localizedFaq.map((item, i) => (
+                    <div key={i} className="p-6 bg-gray-50 rounded-2xl border border-gray-100 transition-all hover:bg-white hover:shadow-md group">
+                      <h4 className="font-semibold text-gray-900 mb-2 group-hover:text-indigo-600 transition-colors">
+                        {item.question}
+                      </h4>
+                      <p className="text-gray-600 text-sm leading-relaxed">
+                        {item.answer}
+                      </p>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-center py-20 bg-gray-50 rounded-3xl border border-dashed border-gray-200">
+                     <p className="text-gray-400 font-medium">
+                      {lang === "tr"
+                        ? "Henüz soru eklenmemiş."
+                        : "No questions added yet."}
                     </p>
                   </div>
-                ))
-              ) : (
-                <div className="text-center py-20 bg-gray-50 rounded-3xl border border-dashed border-gray-200">
-                   <p className="text-gray-400 font-medium">
-                    {lang === "tr"
-                      ? "Henüz soru eklenmemiş."
-                      : "No questions added yet."}
-                  </p>
-                </div>
-              )}
+                );
+              })()}
             </div>
           </motion.div>
         </div>

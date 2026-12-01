@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, CheckCircle2 } from 'lucide-react';
+import { getLocalizedStoreText } from '../../utils/storefrontTranslation';
 
 interface AboutModalProps {
   isOpen: boolean;
@@ -77,7 +78,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
             <div className="p-6 md:p-8 overflow-y-auto flex-1">
               <div className="prose prose-slate max-w-none">
                 <p className="text-slate-600 text-base md:text-lg leading-relaxed font-semibold whitespace-pre-wrap">
-                  {store?.about_text ||
+                  {getLocalizedStoreText(store, "about_text", lang) ||
                     (lang === "tr"
                       ? "Henüz hakkımızda yazısı eklenmedi."
                       : "No about text added yet.")}

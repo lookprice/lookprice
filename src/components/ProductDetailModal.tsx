@@ -3,9 +3,16 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   getExchangeRate,
   useVisitorCurrency,
-  SupportedCurrency,
   CURRENCY_SYMBOLS,
 } from "../services/currencyService";
+import {
+  isStoreCurrencyConverterEnabled,
+  getStoreAllowedCurrencies,
+  translateStoreBadge,
+  getLocalizedProductName,
+  getLocalizedProductDescription,
+  getLocalizedProductCategory,
+} from "../utils/storefrontTranslation";
 import { ProductConversionExtras } from "./showcase/ProductConversionExtras";
 import { sanitizeHtml } from "../utils/sanitizeHtml";
 import {
@@ -1008,7 +1015,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                       className="text-[9px] font-bold px-2 py-0.5 rounded-md text-white shadow-2xs"
                       style={{ backgroundColor: primaryColor }}
                     >
-                      {label}
+                      {translateStoreBadge(label, lang)}
                     </span>
                   ))}
 
@@ -1022,7 +1029,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   >
                     {product.type === "real_estate" && lang === "tr"
                       ? (product.category === "residence" ? "Konut" : product.category === "commercial" ? "Ticari" : product.category === "land" ? "Arsa" : (product.category || t.dashboard.uncategorized))
-                      : (product.category || t.dashboard.uncategorized)}
+                      : (getLocalizedProductCategory(product, lang) || t.dashboard.uncategorized)}
                   </span>
 
                   {/* Author Badge (ONLY for Bookstore) */}
@@ -1101,7 +1108,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               <h2
                 className={`text-lg sm:text-xl text-slate-900 leading-snug tracking-tight mb-1 ${isLuxury ? "!font-sans !font-medium" : "font-extrabold"}`}
               >
-                {product.name}
+                {getLocalizedProductName(product, lang)}
               </h2>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1125,23 +1132,25 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   )}
                 </div>
 
-                {/* Inline Live Currency Switcher Pills */}
-                <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
-                  {(["TRY", "USD", "EUR", "GBP"] as SupportedCurrency[]).map((curr) => (
-                    <button
-                      key={curr}
-                      type="button"
-                      onClick={() => setDisplayCurrency(curr)}
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-black transition-all cursor-pointer ${
-                        displayCurrency === curr
-                          ? "bg-slate-900 text-white shadow-2xs"
-                          : "text-slate-500 hover:text-slate-900"
-                      }`}
-                    >
-                      {CURRENCY_SYMBOLS[curr]} {curr}
-                    </button>
-                  ))}
-                </div>
+                {/* Inline Live Currency Switcher Pills (Only shown if store enabled currency converter) */}
+                {isStoreCurrencyConverterEnabled(store) && (
+                  <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
+                    {getStoreAllowedCurrencies(store).map((curr) => (
+                      <button
+                        key={curr}
+                        type="button"
+                        onClick={() => setDisplayCurrency(curr)}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black transition-all cursor-pointer ${
+                          displayCurrency === curr
+                            ? "bg-slate-900 text-white shadow-2xs"
+                            : "text-slate-500 hover:text-slate-900"
+                        }`}
+                      >
+                        {CURRENCY_SYMBOLS[curr]} {curr}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1157,7 +1166,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
             {/* Description / Synopsis Section */}
             {(() => {
-              const rawDesc = (product.description && !product.description.startsWith("Şasi:")) ? product.description : "";
+              const localizedDesc = getLocalizedProductDescription(product, lang);
+              const rawDesc = (localizedDesc && !localizedDesc.startsWith("Şasi:")) ? localizedDesc : "";
               const rawSynopsis = ((product.sector_data as any)?.synopsis || (product as any).synopsis || "").trim();
               const effectiveDesc = rawDesc || rawSynopsis;
               if (!effectiveDesc) return null;

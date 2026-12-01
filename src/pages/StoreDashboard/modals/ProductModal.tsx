@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
-import { X, Plus, Trash2, Search, Flame, Sparkles, Camera, Upload, Palette, History, BookOpen, Check, Star, Award, Crown, Clock, Tag, Loader2, TrendingUp, ExternalLink, Layers, Unlink, MapPin, ArrowRightLeft } from "lucide-react";
+import { X, Plus, Trash2, Search, Flame, Sparkles, Camera, Upload, Palette, History, BookOpen, Check, Star, Award, Crown, Clock, Tag, Loader2, TrendingUp, ExternalLink, Layers, Unlink, MapPin, ArrowRightLeft, Languages, ChevronDown, ChevronUp } from "lucide-react";
 import { toast } from "sonner";
 import { MultiImageUploader } from "../../../components/MultiImageUploader";
 import { api } from "../../../services/api";
@@ -14,6 +14,7 @@ import { resolveDomainId } from "../../../utils/sectorCapability";
 import { getSectorBadges, extractProductLabels } from "../../../data/bookstoreBadges";
 import { matchProductSearch } from "../../../lib/searchUtils";
 import { ProductPlacementSection } from "../warehouse/ProductPlacementSection";
+import { isStoreMultilangEnabled } from "../../../utils/storefrontTranslation";
 
 interface ProductModalProps {
   showProductModal: boolean;
@@ -96,8 +97,17 @@ export const ProductModal = ({
   const isPortfolio = domainId === 'REAL_ESTATE' || domainId === 'AUTOMOTIVE';
   const isBookstore = domainId === 'BOOKSTORE';
   const isShopLp = domainId === 'RETAIL' || domainId === 'BOOKSTORE';
+  const isMultilangEnabled = isStoreMultilangEnabled(branding);
   const connectedMarketplaces = useMemo(() => getConnectedMarketplaces(branding), [branding]);
   const isMarketplaceEnabled = isShopLp && connectedMarketplaces.hasAnyConnected;
+
+  // Opt-in Storefront English Translation States
+  const [showEnTranslationPanel, setShowEnTranslationPanel] = useState(false);
+  const [enName, setEnName] = useState("");
+  const [enDescription, setEnDescription] = useState("");
+  const [enCategory, setEnCategory] = useState("");
+  const [enSubCategory, setEnSubCategory] = useState("");
+  const [translatingSingleProduct, setTranslatingSingleProduct] = useState(false);
 
   useEffect(() => {
     if (showProductModal && isMarketplaceEnabled && connectedMarketplaces.hepsiburada) {
@@ -204,6 +214,47 @@ export const ProductModal = ({
       alert(isTr ? "Yapay zeka açıklaması oluşturulurken hata oluştu." : "Failed to generate AI description.");
     } finally {
       setGeneratingAiDesc(false);
+    }
+  };
+
+  const handleTranslateSingleProduct = async () => {
+    const formEl = formRef.current;
+    const nameInput = formEl?.querySelector('input[name="name"]') as HTMLInputElement | null;
+    const descArea = formEl?.querySelector('textarea[name="description"]') as HTMLTextAreaElement | null;
+    const srcName = nameInput?.value?.trim() || editingProduct?.name || "";
+    const srcDesc = descArea?.value?.trim() || editingProduct?.description || "";
+
+    if (!srcName) {
+      toast.error(isTr ? "Önce ürün adını giriniz." : "Please enter product name first.");
+      return;
+    }
+
+    try {
+      setTranslatingSingleProduct(true);
+      const res = await api.translateStoreProducts({
+        storeId: branding?.id ? Number(branding.id) : undefined,
+        productId: editingProduct?.id ? Number(editingProduct.id) : undefined,
+        name: srcName,
+        description: srcDesc,
+        category: selectedCategory || editingProduct?.category || "",
+        sub_category: selectedSubCategory || editingProduct?.sub_category || "",
+        saveToDb: false,
+      });
+      const data = res?.data || res;
+      if (data?.success && data?.translation) {
+        setEnName(data.translation.name || "");
+        setEnDescription(data.translation.description || "");
+        setEnCategory(data.translation.category || "");
+        setEnSubCategory(data.translation.sub_category || "");
+        setShowEnTranslationPanel(true);
+        toast.success(isTr ? "İngilizce çeviri hazırlandı. Kaydettiğinizde vitrine yansıyacaktır." : "English translation ready.");
+      } else {
+        throw new Error(data?.error || "Translation failed");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || (isTr ? "Çeviri oluşturulamadı." : "Could not translate product."));
+    } finally {
+      setTranslatingSingleProduct(false);
     }
   };
 
@@ -537,6 +588,20 @@ export const ProductModal = ({
       const availableSubs = cat ? Array.from(subCategoriesMap.get(cat) || []) : [];
       const warrantsNewSub = sub ? !availableSubs.includes(sub) : availableSubs.length === 0;
       setIsNewSubCategoryMode(warrantsNewSub);
+
+      // Load English translation from sector_data if present
+      let parsedSd: any = editingProduct?.sector_data || {};
+      if (typeof parsedSd === "string") {
+        try { parsedSd = JSON.parse(parsedSd); } catch { parsedSd = {}; }
+      }
+      const enTr = parsedSd?.translations?.en || {};
+      const initEnName = enTr.name || enTr.name_en || editingProduct?.name_en || "";
+      const initEnDesc = enTr.description || enTr.description_en || editingProduct?.description_en || "";
+      setEnName(initEnName);
+      setEnDescription(initEnDesc);
+      setEnCategory(enTr.category || enTr.category_en || "");
+      setEnSubCategory(enTr.sub_category || enTr.sub_category_en || "");
+      setShowEnTranslationPanel(Boolean(initEnName || initEnDesc));
     } else {
       setProductImageUrl("");
       setProductExtraImages([]);
@@ -557,6 +622,11 @@ export const ProductModal = ({
       setIsNewSubCategoryMode(false);
       setRecipeItems([]);
       setQuickPlacementBranches(null);
+      setEnName("");
+      setEnDescription("");
+      setEnCategory("");
+      setEnSubCategory("");
+      setShowEnTranslationPanel(false);
     }
   }, [showProductModal, editingProduct?.id, isBookstore, initialTab, isShopLp]);
 
@@ -1247,6 +1317,72 @@ export const ProductModal = ({
                     defaultValue={editingProduct?.description || ""}
                   />
                 </div>
+
+                {/* 3b. [EN] İNGİLİZCE VİTRİN ÇEVİRİSİ (Sadece çoklu dil aktif mağazalarda görünür) */}
+                {isMultilangEnabled && (
+                  <div className="order-7 lg:order-none p-2.5 bg-indigo-50/40 rounded-xl border border-indigo-200/80 space-y-2">
+                    <input type="hidden" name="translation_en_name" value={enName} />
+                    <input type="hidden" name="translation_en_description" value={enDescription} />
+                    <input type="hidden" name="translation_en_category" value={enCategory} />
+                    <input type="hidden" name="translation_en_sub_category" value={enSubCategory} />
+
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setShowEnTranslationPanel(!showEnTranslationPanel)}
+                        className="text-[10px] font-bold text-indigo-950 uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Languages className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>{isTr ? "[EN] İngilizce Vitrin Çevirisi (Opsiyonel)" : "[EN] English Storefront Translation"}</span>
+                        {(enName || enDescription) && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold normal-case">
+                            {isTr ? "Hazır" : "Ready"}
+                          </span>
+                        )}
+                        {showEnTranslationPanel ? <ChevronUp className="w-3 h-3 text-slate-500" /> : <ChevronDown className="w-3 h-3 text-slate-500" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={translatingSingleProduct}
+                        onClick={handleTranslateSingleProduct}
+                        className="text-[10px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1 px-2 py-0.5 rounded-md shadow-2xs transition-all cursor-pointer disabled:opacity-60"
+                      >
+                        {translatingSingleProduct ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                        <span>{translatingSingleProduct ? (isTr ? "Çevriliyor..." : "Translating...") : (isTr ? "✨ 1 Tıkla İngilizceye Çevir" : "✨ Translate to English")}</span>
+                      </button>
+                    </div>
+
+                    {showEnTranslationPanel && (
+                      <div className="space-y-2 pt-1.5 border-t border-indigo-200/70">
+                        <div className="space-y-0.5">
+                          <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider">
+                            {isTr ? "İngilizce Ürün Adı (Name EN)" : "English Product Name"}
+                          </label>
+                          <input
+                            type="text"
+                            value={enName}
+                            onChange={(e) => setEnName(e.target.value)}
+                            placeholder={isTr ? "örn: Handmade Genuine Leather Shoulder Bag" : "English product title..."}
+                            className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded-lg focus:border-indigo-600 font-medium text-slate-900 text-xs h-7.5 shadow-2xs outline-none"
+                          />
+                        </div>
+                        <div className="space-y-0.5">
+                          <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider">
+                            {isTr ? "İngilizce Açıklama (Description EN)" : "English Description"}
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={enDescription}
+                            onChange={(e) => setEnDescription(e.target.value)}
+                            placeholder={isTr ? "İngilizce vitrinde gösterilecek ürün açıklaması..." : "English product description..."}
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg focus:border-indigo-600 font-normal text-slate-900 text-xs shadow-2xs resize-y outline-none leading-relaxed"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* PAZARYERİ ENTEGRASYONU VE ZORUNLU ALANLAR (MERGED IN TAB 1 FOR CONVENIENCE - HIDDEN FOR SERVICE/HİZMET ITEMS) */}
                 {isMarketplaceEnabled && productType !== 'service' && (

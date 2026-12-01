@@ -37,7 +37,8 @@ export interface BuyerCheckoutContext {
  * Resolves the store's official company credentials from store & branding objects.
  * Never returns raw slugs or technical platform identifiers (Rule 1).
  */
-export function resolveStoreLegalProfile(store: any): StoreLegalProfile {
+export function resolveStoreLegalProfile(store: any, lang = "tr"): StoreLegalProfile {
+  const isTr = lang === "tr";
   const br = store?.branding && typeof store.branding === "object" ? store.branding : {};
   const einv =
     (store?.einvoice_settings && typeof store.einvoice_settings === "object" ? store.einvoice_settings : null) ||
@@ -168,9 +169,9 @@ export function resolveStoreLegalProfile(store: any): StoreLegalProfile {
     taxOffice,
     taxNumber,
     mersisNo,
-    address: fullAddress || "Türkiye",
-    phone: phone || "İletişim kanallarımız üzerinden ulaşabilirsiniz",
-    email: email || "Mağaza iletişim formu üzerinden ulaşabilirsiniz",
+    address: fullAddress || (isTr ? "Türkiye" : "Turkey"),
+    phone: phone || (isTr ? "İletişim kanallarımız üzerinden ulaşabilirsiniz" : "Contact us via our communication channels"),
+    email: email || (isTr ? "Mağaza iletişim formu üzerinden ulaşabilirsiniz" : "Contact us via our website contact form"),
     kepAddress,
     websiteUrl,
   };
@@ -217,7 +218,7 @@ function formatSellerIdentityBlock(p: StoreLegalProfile, isTr = true): string {
  * 1. GİZLİLİK POLİTİKASI VE KVKK AYDINLATMA METNİ
  */
 export function generateDefaultPrivacyPolicy(store: any, lang = "tr"): string {
-  const p = resolveStoreLegalProfile(store);
+  const p = resolveStoreLegalProfile(store, lang);
   const isTr = lang === "tr";
   const sellerBlock = formatSellerIdentityBlock(p, isTr);
 
@@ -290,7 +291,7 @@ Taleplerinizi yazılı olarak "${p.address}" adresimize veya "${p.email}" e-post
  * 2. TESLİMAT VE İADE KOŞULLARI
  */
 export function generateDefaultDeliveryAndReturnPolicy(store: any, lang = "tr"): string {
-  const p = resolveStoreLegalProfile(store);
+  const p = resolveStoreLegalProfile(store, lang);
   const isTr = lang === "tr";
   const sellerBlock = formatSellerIdentityBlock(p, isTr);
 
@@ -366,7 +367,7 @@ export function generateDefaultDistanceSalesAgreement(
   lang = "tr",
   buyer?: BuyerCheckoutContext
 ): string {
-  const p = resolveStoreLegalProfile(store);
+  const p = resolveStoreLegalProfile(store, lang);
   const isTr = lang === "tr";
   const todayStr = new Date().toLocaleDateString(isTr ? "tr-TR" : "en-US");
 
@@ -377,21 +378,22 @@ export function generateDefaultDistanceSalesAgreement(
 
   const curr = buyer?.currency || store?.currency || store?.default_currency || "TRY";
   const hasBasketItems = Array.isArray(buyer?.items) && buyer!.items!.length > 0;
+  const numLocale = isTr ? "tr-TR" : "en-US";
 
   let itemsTableText = "";
   if (hasBasketItems) {
     const lines = buyer!.items!.map(
       (it, idx) =>
-        `${idx + 1}. ${it.name} — Adet: ${it.quantity} x ${Number(it.price || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ${curr} = ${(Number(it.price || 0) * Number(it.quantity || 1)).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ${curr}`
+        `${idx + 1}. ${it.name} — ${isTr ? "Adet" : "Qty"}: ${it.quantity} x ${Number(it.price || 0).toLocaleString(numLocale, { minimumFractionDigits: 2 })} ${curr} = ${(Number(it.price || 0) * Number(it.quantity || 1)).toLocaleString(numLocale, { minimumFractionDigits: 2 })} ${curr}`
     );
     if (buyer?.shippingTotal !== undefined) {
       lines.push(
-        `Kargo / Teslimat Bedeli: ${Number(buyer.shippingTotal) > 0 ? `${Number(buyer.shippingTotal).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ${curr}` : "Ücretsiz (0,00 " + curr + ")"}`
+        `${isTr ? "Kargo / Teslimat Bedeli" : "Shipping / Delivery Fee"}: ${Number(buyer.shippingTotal) > 0 ? `${Number(buyer.shippingTotal).toLocaleString(numLocale, { minimumFractionDigits: 2 })} ${curr}` : (isTr ? `Ücretsiz (0,00 ${curr})` : `Free (0.00 ${curr})`)}`
       );
     }
     if (buyer?.grandTotal !== undefined) {
       lines.push(
-        `Vergiler (KDV) Dahil Genel Toplam: ${Number(buyer.grandTotal).toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ${curr}`
+        `${isTr ? "Vergiler (KDV) Dahil Genel Toplam" : "Grand Total (VAT Included)"}: ${Number(buyer.grandTotal).toLocaleString(numLocale, { minimumFractionDigits: 2 })} ${curr}`
       );
     }
     itemsTableText = lines.join("\n");
@@ -512,7 +514,7 @@ export function generateDefaultPreInfoForm(
   lang = "tr",
   buyer?: BuyerCheckoutContext
 ): string {
-  const p = resolveStoreLegalProfile(store);
+  const p = resolveStoreLegalProfile(store, lang);
   const isTr = lang === "tr";
   const sellerBlock = formatSellerIdentityBlock(p, isTr);
 
@@ -592,7 +594,7 @@ export function resolveLegalDocumentContent(
   buyer?: BuyerCheckoutContext
 ): { title: string; content: string; profile: StoreLegalProfile } {
   const isTr = lang === "tr";
-  const profile = resolveStoreLegalProfile(store);
+  const profile = resolveStoreLegalProfile(store, lang);
   const lp =
     (store?.legal_pages && typeof store.legal_pages === "object" ? store.legal_pages : null) ||
     (store?.branding?.legal_pages && typeof store.branding.legal_pages === "object" ? store.branding.legal_pages : {}) ||
@@ -600,7 +602,9 @@ export function resolveLegalDocumentContent(
 
   if (type === "privacy" || type === "kvkk") {
     const title = isTr ? "Gizlilik Politikası ve KVKK Aydınlatma Metni" : "Privacy Policy & KVKK Notice";
-    const custom = extractRawLegalText(lp.privacy_policy) || extractRawLegalText(lp.kvkk);
+    const custom = isTr
+      ? extractRawLegalText(lp.privacy_policy) || extractRawLegalText(lp.kvkk)
+      : extractRawLegalText(lp.privacy_policy_en) || extractRawLegalText(lp.kvkk_en);
     const content = !isPlaceholderLegalText(custom)
       ? custom
       : generateDefaultPrivacyPolicy(store, lang);
@@ -609,18 +613,28 @@ export function resolveLegalDocumentContent(
 
   if (type === "delivery_return") {
     const title = isTr ? "Teslimat ve İade Koşulları" : "Delivery & Return Policy";
-    const customCombined = extractRawLegalText(lp.delivery_return);
-    const customShipping = extractRawLegalText(lp.shipping_policy);
-    const customReturn = extractRawLegalText(lp.return_policy);
+    const customCombined = isTr
+      ? extractRawLegalText(lp.delivery_return)
+      : extractRawLegalText(lp.delivery_return_en);
+    const customShipping = isTr
+      ? extractRawLegalText(lp.shipping_policy)
+      : extractRawLegalText(lp.shipping_policy_en);
+    const customReturn = isTr
+      ? extractRawLegalText(lp.return_policy)
+      : extractRawLegalText(lp.return_policy_en);
 
     let content = "";
     if (!isPlaceholderLegalText(customCombined)) {
       content = customCombined;
     } else if (!isPlaceholderLegalText(customShipping) || !isPlaceholderLegalText(customReturn)) {
-      const sellerHeader = `SATICI VE İADE ADRESİ BİLGİLERİ\n${formatSellerIdentityBlock(profile, isTr)}\n\n`;
+      const sellerHeader = `${isTr ? "SATICI VE İADE ADRESİ BİLGİLERİ" : "SELLER & RETURN ADDRESS DETAILS"}\n${formatSellerIdentityBlock(profile, isTr)}\n\n`;
       const parts = [
-        !isPlaceholderLegalText(customShipping) ? `TESLİMAT VE KARGO KOŞULLARI\n${customShipping}` : "",
-        !isPlaceholderLegalText(customReturn) ? `İPTAL VE İADE KOŞULLARI\n${customReturn}` : "",
+        !isPlaceholderLegalText(customShipping)
+          ? `${isTr ? "TESLİMAT VE KARGO KOŞULLARI" : "DELIVERY & SHIPPING TERMS"}\n${customShipping}`
+          : "",
+        !isPlaceholderLegalText(customReturn)
+          ? `${isTr ? "İPTAL VE İADE KOŞULLARI" : "CANCELLATION & RETURN CONDITIONS"}\n${customReturn}`
+          : "",
       ].filter(Boolean);
       content = sellerHeader + parts.join("\n\n") + "\n\n" + generateDefaultDeliveryAndReturnPolicy(store, lang);
     } else {
@@ -631,7 +645,9 @@ export function resolveLegalDocumentContent(
 
   if (type === "sales") {
     const title = isTr ? "Mesafeli Satış Sözleşmesi" : "Distance Sales Agreement";
-    const custom = extractRawLegalText(lp.sales_agreement);
+    const custom = isTr
+      ? extractRawLegalText(lp.sales_agreement)
+      : extractRawLegalText(lp.sales_agreement_en);
     const content = !isPlaceholderLegalText(custom) && !buyer?.items?.length
       ? custom
       : generateDefaultDistanceSalesAgreement(store, lang, buyer);
@@ -640,7 +656,9 @@ export function resolveLegalDocumentContent(
 
   // pre_info
   const title = isTr ? "Ön Bilgilendirme Formu" : "Pre-Information Form";
-  const custom = extractRawLegalText(lp.pre_info);
+  const custom = isTr
+    ? extractRawLegalText(lp.pre_info)
+    : extractRawLegalText(lp.pre_info_en);
   const content = !isPlaceholderLegalText(custom)
     ? custom
     : generateDefaultPreInfoForm(store, lang, buyer);

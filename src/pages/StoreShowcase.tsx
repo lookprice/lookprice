@@ -17,7 +17,6 @@ import { translations } from "@/translations";
 import { ModernRealEstateLayout } from "../components/ModernRealEstateLayout";
 import { ModernAutomotiveLayout } from "../components/ModernAutomotiveLayout";
 import { ModernCafeRestaurantLayout } from "../components/ModernCafeRestaurantLayout";
-import { ModernShopRetailLayout } from "../components/ModernShopRetailLayout";
 import { BookstoreNetflixLayout } from "../components/BookstoreNetflixLayout";
 import { ShopNetflixLayout } from "../components/ShopNetflixLayout";
 import { ModernCorporateWebsiteLayout } from "../components/ModernCorporateWebsiteLayout";
@@ -61,10 +60,16 @@ import { bookstoreInteraction } from "../services/bookstoreInteractionService";
 // Utilities
 import { getStoreType, isBookstoreStore } from "../utils/storeType";
 import { matchProductSearch } from "../lib/searchUtils";
+import { getLocalizedProductName, getLocalizedProductDescription, getLocalizedStoreText } from "../utils/storefrontTranslation";
+import { getStorefrontArchitecture } from "../utils/shopFacetEngine";
 
 const StoreMapSection = React.lazy(() => import("../components/StoreMapSection").then(m => ({ default: m.StoreMapSection })));
 const ProductDetailModal = React.lazy(() => import("../components/ProductDetailModal").then(m => ({ default: m.ProductDetailModal })));
 const StoreLocatorModal = React.lazy(() => import("../components/StoreLocatorModal").then(m => ({ default: m.StoreLocatorModal })));
+const ShopSuperAppLayout = React.lazy(() => import("../components/themes/ShopSuperAppLayout").then(m => ({ default: m.ShopSuperAppLayout })));
+const ShopLookbookFeedLayout = React.lazy(() => import("../components/themes/ShopLookbookFeedLayout").then(m => ({ default: m.ShopLookbookFeedLayout })));
+const ShopProTechLayout = React.lazy(() => import("../components/themes/ShopProTechLayout").then(m => ({ default: m.ShopProTechLayout })));
+const ShopMinimalCapsuleLayout = React.lazy(() => import("../components/themes/ShopMinimalCapsuleLayout").then(m => ({ default: m.ShopMinimalCapsuleLayout })));
 
 interface BasketItem extends Product {
   quantity: number;
@@ -1150,13 +1155,16 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
     return rawMetaSettings && typeof rawMetaSettings === "object" ? rawMetaSettings : {};
   })();
 
-  const customMetaTitle = String(resolvedMetaSettings.meta_title || store.branding?.meta_title || "").trim();
+  const customMetaTitle = getLocalizedStoreText(store, "meta_title", lang) || String(resolvedMetaSettings.meta_title || store.branding?.meta_title || "").trim();
   const customMetaDescription = String(
+    getLocalizedStoreText(store, "meta_description", lang) ||
     resolvedMetaSettings.meta_description ||
     store.branding?.meta_description ||
-    store.about_text ||
-    store.hero_subtitle ||
-    `${store.name} resmi web sitesi ve dijital vitrini.`
+    getLocalizedStoreText(store, "about_text", lang) ||
+    getLocalizedStoreText(store, "hero_subtitle", lang) ||
+    (isTr
+      ? `${store.name} resmi web sitesi ve dijital vitrini.`
+      : `${store.name} official website and online store.`)
   ).trim();
   const customMetaKeywords = String(resolvedMetaSettings.meta_keywords || store.branding?.meta_keywords || "").trim();
   const gaMeasurementId = String(resolvedMetaSettings.ga_measurement_id || "").trim();
@@ -1164,11 +1172,23 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
   const gscVerificationId = String(resolvedMetaSettings.gsc_id || "").trim();
   const fbPixelId = String(resolvedMetaSettings.pixel_id || store.branding?.pixel_id || "").trim();
 
+  const localizedSelectedName = selectedProduct ? getLocalizedProductName(selectedProduct, lang) : "";
+  const localizedSelectedDesc = selectedProduct ? getLocalizedProductDescription(selectedProduct, lang) : "";
+  const localizedHeroTitle = getLocalizedStoreText(store, "hero_title", lang);
+
   const activeSeoTitle = selectedProduct
-    ? `${selectedProduct.name} | ${store.name}`
-    : customMetaTitle || `${store.name} | ${store.hero_title || (storeType === "real_estate" ? "Seçkin Gayrimenkul & Yatırım Portföyü" : storeType === "automotive" ? "Güvenilir Otomotiv & Araç Portföyü" : isCafeRestaurant ? "Dijital Menü & Konaklama" : "Resmi Online Mağaza & Ürün Kataloğu")}`;
+    ? `${localizedSelectedName} | ${store.name}`
+    : customMetaTitle || `${store.name} | ${localizedHeroTitle || (
+        storeType === "real_estate"
+          ? (isTr ? "Seçkin Gayrimenkul & Yatırım Portföyü" : "Exclusive Real Estate & Investment Portfolio")
+          : storeType === "automotive"
+            ? (isTr ? "Güvenilir Otomotiv & Araç Portföyü" : "Trusted Automotive & Vehicle Portfolio")
+            : isCafeRestaurant
+              ? (isTr ? "Dijital Menü & Konaklama" : "Digital Menu & Hospitality")
+              : (isTr ? "Resmi Online Mağaza & Ürün Kataloğu" : "Official Online Store & Product Catalog")
+      )}`;
   const activeSeoDescription = selectedProduct
-    ? String(selectedProduct.description || `${selectedProduct.name} - ${store.name}`).slice(0, 160)
+    ? String(localizedSelectedDesc || `${localizedSelectedName} - ${store.name}`).slice(0, 160)
     : customMetaDescription.slice(0, 160);
   const activeSeoImage = selectedProduct?.image_url || store.logo_url || store.hero_image_url || undefined;
   const activeSeoCanonical = selectedProduct
@@ -1179,9 +1199,9 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
     ? {
         "@context": "https://schema.org",
         "@type": "Product",
-        "name": selectedProduct.name,
+        "name": localizedSelectedName,
         "sku": String(selectedProduct.barcode || selectedProduct.id),
-        "description": selectedProduct.description || selectedProduct.name,
+        "description": localizedSelectedDesc || localizedSelectedName,
         "image": selectedProduct.image_url || store.logo_url || undefined,
         "url": activeSeoCanonical,
         "brand": { "@type": "Brand", "name": selectedProduct.brand || store.name },
@@ -1395,6 +1415,14 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         lang={lang}
         onOpenPrivacy={() => setShowLegal("privacy")}
         onOpenOrderTracking={() => setShowOrderTrackingModal(true)}
+        hasMobileBottomNav={
+          !isDeveloperProject &&
+          !isCorporateWebsite &&
+          !isCafeRestaurant &&
+          !isPortfolio &&
+          !isBookstoreStore(store) &&
+          getStorefrontArchitecture(store) !== "netflix"
+        }
       />
     </>
   );
@@ -1512,13 +1540,14 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
               setShowStoreLocatorModal={setShowStoreLocatorModal}
               setShowAuthModal={setShowAuthModal}
             />
-          ) : (
-            <ShopNetflixLayout
-              store={store}
-              products={products}
-              theme={theme}
-              setTheme={setTheme}
-              onToggleTheme={() => {
+          ) : (() => {
+            const storefrontArch = getStorefrontArchitecture(store);
+            const commonShopProps = {
+              store,
+              products,
+              theme,
+              setTheme,
+              onToggleTheme: () => {
                 const next = theme === 'dark' ? 'light' : 'dark';
                 setTheme(next);
                 const configuredModeKey =
@@ -1528,34 +1557,70 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
                   'default';
                 const storeKey = `store_theme_${slug || store?.slug || store?.id || 'default'}_${configuredModeKey}`;
                 localStorage.setItem(storeKey, next);
-              }}
-              onViewProduct={(p, rowProds) => {
+              },
+              onViewProduct: (p: Product, rowProds?: Product[]) => {
                 setActiveModalProducts(rowProds && rowProds.length > 0 ? rowProds : products);
                 setSelectedProduct(p);
-              }}
-              addToBasket={addToBasket}
-              basket={basket}
-              setBasket={setBasket}
-              basketTotal={basketTotal}
-              basketSubtotal={basketSubtotal}
-              basketShippingTotal={basketShippingTotal}
-              onCheckout={() => setIsCheckoutModalOpen(true)}
-              lang={lang}
-              t={t}
-              customer={customer}
-              onOpenProfile={(tab) => {
+              },
+              addToBasket,
+              basket,
+              setBasket,
+              basketTotal,
+              basketSubtotal,
+              basketShippingTotal,
+              onCheckout: () => setIsCheckoutModalOpen(true),
+              lang,
+              t,
+              customer,
+              onOpenProfile: (tab?: string) => {
                 setProfileModalTab(tab === 'orders' ? 'orders' : 'profile');
                 setShowProfileModal(true);
-              }}
-              onLogout={() => {
+              },
+              onLogout: () => {
                 setCustomer(null);
                 localStorage.removeItem("customer");
-              }}
-              setShowAboutModal={setShowAboutModal}
-              setShowStoreLocatorModal={setShowStoreLocatorModal}
-              setShowAuthModal={setShowAuthModal}
-            />
-          )
+              },
+              setShowAboutModal,
+              setShowStoreLocatorModal,
+              setShowAuthModal,
+            };
+
+            const fallbackSpinner = (
+              <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+                <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+              </div>
+            );
+
+            if (storefrontArch === "super_app") {
+              return (
+                <Suspense fallback={fallbackSpinner}>
+                  <ShopSuperAppLayout {...commonShopProps} />
+                </Suspense>
+              );
+            }
+            if (storefrontArch === "lookbook_feed") {
+              return (
+                <Suspense fallback={fallbackSpinner}>
+                  <ShopLookbookFeedLayout {...commonShopProps} />
+                </Suspense>
+              );
+            }
+            if (storefrontArch === "pro_tech") {
+              return (
+                <Suspense fallback={fallbackSpinner}>
+                  <ShopProTechLayout {...commonShopProps} />
+                </Suspense>
+              );
+            }
+            if (storefrontArch === "minimal_capsule") {
+              return (
+                <Suspense fallback={fallbackSpinner}>
+                  <ShopMinimalCapsuleLayout {...commonShopProps} />
+                </Suspense>
+              );
+            }
+            return <ShopNetflixLayout {...commonShopProps} />;
+          })()
         ) : (
           <>
             <StoreHeader

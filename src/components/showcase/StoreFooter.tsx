@@ -20,6 +20,7 @@ import {
 import { LookPriceFooterBadge } from '../common/LookPriceFooterBadge';
 import { IyzicoPaymentBadges } from './IyzicoPaymentBadges';
 import { LegalDocType, resolveStoreLegalProfile } from '../../utils/shopLegalGenerator';
+import { getLocalizedStoreText } from '../../utils/storefrontTranslation';
 
 interface StoreFooterProps {
   store: any;
@@ -56,7 +57,7 @@ export const StoreFooter: React.FC<StoreFooterProps> = ({
 }) => {
   const isTr = lang === "tr";
   const displayName = getDisplayStoreName(store);
-  const legalProfile = resolveStoreLegalProfile(store);
+  const legalProfile = resolveStoreLegalProfile(store, lang);
 
   const triggerLegalModal = (type: LegalDocType) => {
     if (onOpenLegal) {
@@ -194,7 +195,8 @@ export const StoreFooter: React.FC<StoreFooterProps> = ({
             </div>
 
             <p className="text-slate-400 text-xs leading-relaxed max-w-sm">
-              {store?.description || store?.branding?.description || store?.branding?.slogan || (
+              {getLocalizedStoreText(store, "description", lang) ||
+                getLocalizedStoreText(store, "slogan", lang) || (
                 (store?.store_type === 'bookstore' || store?.branding?.store_type === 'bookstore')
                   ? (isTr ? "Edebiyat, bilim, araştırma ve sanat dünyasının en seçkin eserleri, güvenli ödeme ve hızlı teslimatla kapınızda." : "Curated collection of masterworks in literature, arts, and sciences with fast and secure delivery.")
                   : (isTr ? "En kaliteli teknoloji, bilişim ve perakende ürünleri, güvenli ödeme ve hızlı teslimat güvencesiyle kapınızda." : "Premium quality technology, electronics, and retail products with secure payment and fast delivery.")

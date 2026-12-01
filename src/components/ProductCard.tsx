@@ -7,6 +7,12 @@ import { Product, Store as StoreInfo } from "../types";
 import { formatTransmission, formatFuelType } from "../utils/formatUtils";
 import { getLabels } from "../utils/showcase";
 import { normalizeImageUrl } from "../utils/imageUtils";
+import {
+  getLocalizedProductName,
+  getLocalizedProductDescription,
+  getLocalizedProductCategory,
+  getLocalizedProductSubCategory,
+} from "../utils/storefrontTranslation";
 
 interface ProductCardProps {
   product: Product;
@@ -241,7 +247,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {product.image_url ? (
               <img
                 src={getAnnotatedImageUrl(product.image_url)}
-                alt={product.name}
+                alt={getLocalizedProductName(product, lang)}
                 className={`w-full h-full ${
                   isRealEstate || isAutomotive
                     ? "object-cover group-hover:scale-105"
@@ -292,7 +298,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               >
                 {isRealEstate && lang === "tr"
                   ? (product.category === "residence" ? "Konut" : product.category === "commercial" ? "Ticari" : product.category === "land" ? "Arsa" : (product.sub_category || product.category || t.dashboard.uncategorized))
-                  : (product.sub_category || product.category || t.dashboard.uncategorized)}
+                  : (getLocalizedProductSubCategory(product, lang) || getLocalizedProductCategory(product, lang) || t.dashboard.uncategorized)}
               </span>
             </div>
 
@@ -300,14 +306,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               className={`font-semibold text-slate-950 line-clamp-2 h-12 mb-3 cursor-pointer hover:text-sky-600 text-base leading-snug tracking-tight ${isLuxury ? "!font-display !font-medium" : ""}`}
               onClick={() => onView(product)}
             >
-              {product.name}
+              {getLocalizedProductName(product, lang)}
             </h3>
             
             {/* Bento Grid Specs */}
             <div className="mt-auto">
                 {isRealEstate ? renderBentoRealEstate() : isAutomotive ? renderBentoAutomotive() : (
                    <div className="mb-4">
-                      <p className="text-sm text-slate-500 line-clamp-2">{product.description || t.dashboard.noDescription}</p>
+                      <p className="text-sm text-slate-500 line-clamp-2">{getLocalizedProductDescription(product, lang) || t.dashboard.noDescription}</p>
                    </div>
                 )}
             </div>
@@ -415,11 +421,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </div>
 
             <h3 className="font-extrabold text-white text-base leading-tight tracking-tight line-clamp-1">
-              {product.name}
+              {getLocalizedProductName(product, lang)}
             </h3>
             
             <p className="text-[11px] text-slate-400 leading-relaxed italic line-clamp-2">
-              {product.description || (lang === "tr" ? "Bu premium ürün için özel olarak belirlenmiş karışım oranları ve hammadde listesi." : "Special blend ratios and raw ingredient checklist carefully calibrated for this premium tier.")}
+              {getLocalizedProductDescription(product, lang) || (lang === "tr" ? "Bu premium ürün için özel olarak belirlenmiş karışım oranları ve hammadde listesi." : "Special blend ratios and raw ingredient checklist carefully calibrated for this premium tier.")}
             </p>
           </div>
 

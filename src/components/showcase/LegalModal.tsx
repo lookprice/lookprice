@@ -98,7 +98,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
         .replace(/>/g, "&gt;");
     doc.open();
     doc.write(`<!DOCTYPE html>
-<html lang="tr">
+<html lang="${isTr ? "tr" : "en"}">
 <head>
   <meta charset="UTF-8" />
   <title>${escapeHtml(title)} - ${escapeHtml(profile.legalName)}</title>
@@ -113,10 +113,10 @@ export const LegalModal: React.FC<LegalModalProps> = ({
   <h1>${escapeHtml(title)}</h1>
   <div class="meta">
     <strong>${escapeHtml(profile.legalName)}</strong><br/>
-    Adres: ${escapeHtml(profile.address)}<br/>
-    Tel: ${escapeHtml(profile.phone)} | E-Posta: ${escapeHtml(profile.email)}
-    ${profile.taxOffice || profile.taxNumber ? `<br/>Vergi Dairesi / No: ${escapeHtml([profile.taxOffice, profile.taxNumber].filter(Boolean).join(" / "))}` : ""}
-    ${profile.mersisNo ? ` | MERSİS: ${escapeHtml(profile.mersisNo)}` : ""}
+    ${isTr ? "Adres" : "Address"}: ${escapeHtml(profile.address)}<br/>
+    ${isTr ? "Tel" : "Phone"}: ${escapeHtml(profile.phone)} | ${isTr ? "E-Posta" : "E-Mail"}: ${escapeHtml(profile.email)}
+    ${profile.taxOffice || profile.taxNumber ? `<br/>${isTr ? "Vergi Dairesi / No" : "Tax Office / ID"}: ${escapeHtml([profile.taxOffice, profile.taxNumber].filter(Boolean).join(" / "))}` : ""}
+    ${profile.mersisNo ? ` | ${isTr ? "MERSİS" : "MERSIS"}: ${escapeHtml(profile.mersisNo)}` : ""}
   </div>
   <div class="body">${escapeHtml(content)}</div>
 </body>
