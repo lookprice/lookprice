@@ -1966,7 +1966,7 @@ export async function importIncomingInvoicesForStore(
       let companyId = null;
       if (senderVkn) {
         const cleanVkn = senderVkn.replace(/\D/g, '');
-        let compRes = await pool.query("SELECT id FROM companies WHERE store_id = $1 AND clean_tax_number(tax_number) = $2 LIMIT 1", [storeId, cleanVkn]);
+        let compRes = await pool.query("SELECT id FROM companies WHERE store_id = $1 AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2 LIMIT 1", [storeId, cleanVkn]);
         if (compRes.rows.length === 0 && senderTitle !== 'Bilinmeyen Tedarikçi') {
           compRes = await pool.query("SELECT id FROM companies WHERE store_id = $1 AND LOWER(TRIM(title)) = LOWER(TRIM($2)) LIMIT 1", [storeId, senderTitle]);
         }

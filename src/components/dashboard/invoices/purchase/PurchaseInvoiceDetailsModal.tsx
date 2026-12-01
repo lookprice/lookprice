@@ -354,7 +354,14 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
                                       <button 
                                         type="button"
                                         onClick={() => {
-                                          if (onEditProduct) onEditProduct(item);
+                                          if (onEditProduct) {
+                                            onEditProduct({
+                                              ...item,
+                                              inv_currency: invoice.currency || 'TRY',
+                                              currency: item.currency || invoice.currency || 'TRY',
+                                              cost_currency: item.cost_currency || invoice.currency || 'TRY'
+                                            });
+                                          }
                                         }}
                                         className={`text-left text-sm font-medium text-slate-900 tracking-tight hover:text-indigo-600 transition-colors ${onEditProduct ? 'cursor-pointer underline decoration-indigo-200 decoration-dashed underline-offset-4' : ''}`}
                                       >
@@ -363,7 +370,12 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
                                       {onEditProduct && (
                                         <button
                                           type="button"
-                                          onClick={() => onEditProduct(item)}
+                                          onClick={() => onEditProduct({
+                                            ...item,
+                                            inv_currency: invoice.currency || 'TRY',
+                                            currency: item.currency || invoice.currency || 'TRY',
+                                            cost_currency: item.cost_currency || invoice.currency || 'TRY'
+                                          })}
                                           className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded hover:bg-indigo-100 transition-colors"
                                           title={isTr ? "Ürün kartını düzenle, yeni kart aç veya eşleştirmeyi revize et" : "Edit product or revise matching"}
                                         >

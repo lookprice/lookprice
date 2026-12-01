@@ -9,6 +9,36 @@ import {
 
 const router = express.Router();
 
+let companiesSchemaEnsured = false;
+async function ensureCompaniesSchema() {
+  if (companiesSchemaEnsured) return;
+  try {
+    await pool.query(`
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS notes TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS currency TEXT DEFAULT 'TRY';
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS delivery_address TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS contact_person TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS representative TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS is_expense BOOLEAN DEFAULT FALSE;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS expense_category TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS expense_center TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS due_days INTEGER DEFAULT 0;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS late_interest_rate DECIMAL(5,2) DEFAULT 0;
+    `);
+    await pool.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='companies' AND column_name='name' AND is_nullable='NO') THEN
+          ALTER TABLE companies ALTER COLUMN name DROP NOT NULL;
+        END IF;
+      END $$;
+    `);
+    companiesSchemaEnsured = true;
+  } catch (e: any) {
+    console.warn("[ensureCompaniesSchema] warning:", e?.message);
+  }
+}
+
 /**
  * Merges source duplicate company into target company.
  * Reassigns all purchase invoices, sales invoices, current account transactions, sales, e-waybills, and quotations.
@@ -348,8 +378,18 @@ router.post("/merge-duplicates", async (req: any, res) => {
 router.post("/", async (req: any, res) => {
   const { tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes } = req.body;
   const title = String(req.body.title || "").trim();
-  const storeId = req.user.role === "superadmin" ? (req.query.storeId || req.body.storeId || req.user.store_id) : req.user.store_id;
+  let storeId = req.user.role === "superadmin" ? (req.query.storeId || req.body.storeId || req.user.store_id) : req.user.store_id;
+  if (storeId === "undefined" || storeId === "null") storeId = req.user.store_id;
   try {
+    if (!storeId) {
+      return res.status(400).json({ error: "Mağaza kimliği bulunamadı." });
+    }
+    if (!title) {
+      return res.status(400).json({ error: "Cari hesap ünvanı zorunludur." });
+    }
+
+    await ensureCompaniesSchema();
+
     // Check limit
     const limitRes = await pool.query("SELECT max_customers FROM stores WHERE id = $1", [storeId]);
     const maxVal = limitRes.rows[0]?.max_customers;
@@ -364,7 +404,7 @@ router.post("/", async (req: any, res) => {
     const cleanVkn = tax_number ? String(tax_number).replace(/\D/g, '').trim() : '';
     if (cleanVkn && (cleanVkn.length === 10 || cleanVkn.length === 11) && cleanVkn !== '11111111111') {
       const existingVkn = await pool.query(
-        "SELECT id, title, tax_number FROM companies WHERE store_id = $1 AND clean_tax_number(tax_number) = $2 LIMIT 1",
+        "SELECT id, title, tax_number FROM companies WHERE store_id = $1 AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2 LIMIT 1",
         [storeId, cleanVkn]
       );
       if (existingVkn.rows.length > 0) {
@@ -375,7 +415,7 @@ router.post("/", async (req: any, res) => {
     }
 
     // 2. Title uniqueness check
-    const existingTitle = await pool.query("SELECT id, title FROM companies WHERE store_id = $1 AND LOWER(TRIM(title)) = LOWER($2) LIMIT 1", [storeId, title]);
+    const existingTitle = await pool.query("SELECT id, title FROM companies WHERE store_id = $1 AND LOWER(TRIM(title)) = LOWER(TRIM($2)) LIMIT 1", [storeId, title]);
     if (existingTitle.rows.length > 0) {
       return res.status(400).json({ error: "Bu isimde bir cari hesap zaten mevcut." });
     }
@@ -385,24 +425,33 @@ router.post("/", async (req: any, res) => {
     const parsedLateRate = Math.max(0, parseFloat(late_interest_rate) || 0);
     const result = await pool.query(
       "INSERT INTO companies (store_id, title, tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *",
-      [storeId, title, tax_office, cleanVkn || tax_number, address, delivery_address || null, phone, email, contact_person, representative, finalIsExpense, expense_category || null, expense_center || null, parsedDueDays, parsedLateRate, notes || null]
+      [storeId, title, tax_office || null, cleanVkn || tax_number || null, address || null, delivery_address || null, phone || null, email || null, contact_person || null, representative || null, finalIsExpense, expense_category || null, expense_center || null, parsedDueDays, parsedLateRate, notes || null]
     );
     res.json(result.rows[0]);
   } catch (err: any) {
+    console.error("[POST /api/store/companies] Error:", err);
     res.status(500).json({ error: err.message });
   }
 });
 
 // Update Company
 router.put("/:id", async (req: any, res) => {
-  const { title, tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes } = req.body;
-  const storeId = req.user.role === "superadmin" ? (req.query.storeId || req.body.storeId || req.user.store_id) : req.user.store_id;
+  const { tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes } = req.body;
+  const title = String(req.body.title || "").trim();
+  let storeId = req.user.role === "superadmin" ? (req.query.storeId || req.body.storeId || req.user.store_id) : req.user.store_id;
+  if (storeId === "undefined" || storeId === "null") storeId = req.user.store_id;
   try {
+    if (!title) {
+      return res.status(400).json({ error: "Cari hesap ünvanı zorunludur." });
+    }
+
+    await ensureCompaniesSchema();
+
     // 1. Strict VKN/TCKN deduplication check for other companies
     const cleanVkn = tax_number ? String(tax_number).replace(/\D/g, '').trim() : '';
     if (cleanVkn && (cleanVkn.length === 10 || cleanVkn.length === 11) && cleanVkn !== '11111111111') {
       const existingVkn = await pool.query(
-        "SELECT id, title FROM companies WHERE store_id = $1 AND clean_tax_number(tax_number) = $2 AND id != $3 LIMIT 1",
+        "SELECT id, title FROM companies WHERE store_id = $1 AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2 AND id != $3 LIMIT 1",
         [storeId, cleanVkn, req.params.id]
       );
       if (existingVkn.rows.length > 0) {
@@ -423,10 +472,11 @@ router.put("/:id", async (req: any, res) => {
     const parsedLateRate = late_interest_rate !== undefined ? Math.max(0, parseFloat(late_interest_rate) || 0) : 0;
     const result = await pool.query(
       "UPDATE companies SET title = $1, tax_office = $2, tax_number = $3, address = $4, delivery_address = $5, phone = $6, email = $7, contact_person = $8, representative = $9, is_expense = $10, expense_category = $11, expense_center = $12, due_days = $13, late_interest_rate = $14, notes = $15 WHERE id = $16 AND store_id = $17 RETURNING *",
-      [title, tax_office, cleanVkn || tax_number, address, delivery_address || null, phone, email, contact_person, representative, finalIsExpense, expense_category || null, expense_center || null, parsedDueDays, parsedLateRate, notes || null, req.params.id, storeId]
+      [title, tax_office || null, cleanVkn || tax_number || null, address || null, delivery_address || null, phone || null, email || null, contact_person || null, representative || null, finalIsExpense, expense_category || null, expense_center || null, parsedDueDays, parsedLateRate, notes || null, req.params.id, storeId]
     );
     res.json(result.rows[0]);
   } catch (err: any) {
+    console.error("[PUT /api/store/companies/:id] Error:", err);
     res.status(500).json({ error: err.message });
   }
 });

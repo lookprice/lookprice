@@ -3888,7 +3888,7 @@ router.post("/purchase/:invoiceId/items/:itemId/match-product", async (req: any,
 
     if (!inv.is_expense && qty > 0) {
       // Remove any redundant 'initial_stock' movement that was created for this exact invoice item quantity/cost
-      await deduplicateInitialStockOnInvoiceMatch(pool, storeId, targetProd.id, qty, Number(item.unit_price || 0));
+      await deduplicateInitialStockOnInvoiceMatch(pool, storeId, targetProd.id, qty, Number(item.unit_price || 0), Number(item.tax_rate ?? 20));
 
       const movCheck = await pool.query(
         `SELECT 1 FROM stock_movements
@@ -4359,10 +4359,10 @@ router.post("/purchase/items/:itemId/create-product", async (req: any, res) => {
     // Create new product
     const newProdRes = await client.query(
       `INSERT INTO products 
-       (store_id, name, barcode, product_code, sku, price, cost_price, tax_rate, stock_quantity, currency, product_type, labels) 
-       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, 'product', JSON.stringify(["fatura_kalem_revizyon"])) 
+       (store_id, name, barcode, product_code, sku, price, cost_price, cost_currency, tax_rate, stock_quantity, currency, product_type, labels) 
+       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $7, 'product', JSON.stringify(["fatura_kalem_revizyon"])) 
        RETURNING id`,
-      [storeId, prodName, finalBarcode, finalCode, sellingPrice, unitPrice, taxRate, itemQty, currentItem.currency || 'TRY']
+      [storeId, prodName, finalBarcode, finalCode, sellingPrice, unitPrice, currentItem.currency || 'TRY', taxRate, itemQty]
     );
 
     const newProductId = newProdRes.rows[0].id;
@@ -4812,6 +4812,9 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
           }
 
           if (qtyToStock > 0) {
+            if (action !== 'create') {
+              await deduplicateInitialStockOnInvoiceMatch(client, storeId, targetProdId, qtyToStock, rawUnitPrice, taxRate);
+            }
             const movCheck = await client.query(
               `SELECT 1 FROM stock_movements
                WHERE store_id = $1 AND product_id = $2

@@ -1927,10 +1927,20 @@ export async function deduplicateInitialStockOnInvoiceMatch(
   storeId: number,
   targetProductId: number,
   itemQty: number,
-  unitPrice: number
+  unitPrice: number,
+  taxRate?: number
 ): Promise<boolean> {
   if (!targetProductId || itemQty <= 0) return false;
   try {
+    const prodRes = await clientOrPool.query(
+      "SELECT tax_rate FROM products WHERE id = $1 AND store_id = $2 LIMIT 1",
+      [targetProductId, storeId]
+    );
+    const effectiveTax = taxRate !== undefined && !isNaN(Number(taxRate))
+      ? Number(taxRate)
+      : Number(prodRes.rows[0]?.tax_rate ?? 20);
+    const taxMultiplier = 1 + Math.max(0, effectiveTax) / 100;
+
     const initRes = await clientOrPool.query(
       `SELECT id, quantity, unit_price, created_at
        FROM stock_movements
@@ -1941,14 +1951,39 @@ export async function deduplicateInitialStockOnInvoiceMatch(
     for (const row of initRes.rows) {
       const initQty = Number(row.quantity) || 0;
       const initPrice = Number(row.unit_price) || 0;
-      const priceMatches = unitPrice > 0 && initPrice > 0 && Math.abs(initPrice - unitPrice) < 0.05;
+      const tol = Math.max(0.05, unitPrice * 0.01);
+      const priceMatchesExcl = unitPrice > 0 && initPrice > 0 && Math.abs(initPrice - unitPrice) <= tol;
+      const priceMatchesIncl = unitPrice > 0 && initPrice > 0 && Math.abs(initPrice - unitPrice * taxMultiplier) <= Math.max(0.05, unitPrice * taxMultiplier * 0.01);
+      const priceMatchesRev = unitPrice > 0 && initPrice > 0 && taxMultiplier > 1 && Math.abs(initPrice - unitPrice / taxMultiplier) <= tol;
+      const priceMatches = priceMatchesExcl || priceMatchesIncl || priceMatchesRev;
       const qtyMatches = Math.abs(initQty - itemQty) < 0.001;
       if (qtyMatches && (priceMatches || initPrice === 0)) {
         await clientOrPool.query("DELETE FROM stock_movements WHERE id = $1", [row.id]);
         await clientOrPool.query(
-          "UPDATE products SET stock_quantity = stock_quantity - $1::numeric WHERE id = $2 AND store_id = $3",
+          "UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1::numeric) WHERE id = $2 AND store_id = $3",
           [initQty, targetProductId, storeId]
         );
+        // Also deduct from product_location_stocks if bin location rows exist so syncProductTotalFromLocations won't restore double-counted stock
+        const locRows = await clientOrPool.query(
+          `SELECT pls.id, pls.quantity
+           FROM product_location_stocks pls
+           JOIN storage_locations sl ON sl.id = pls.location_id
+           WHERE pls.store_id = $1 AND pls.product_id = $2 AND sl.system_role != 'DAMAGED' AND pls.quantity > 0
+           ORDER BY (sl.system_role = 'DEFAULT') DESC, pls.is_primary DESC, pls.quantity DESC`,
+          [storeId, targetProductId]
+        );
+        let rem = initQty;
+        for (const lr of locRows.rows) {
+          if (rem <= 0) break;
+          const take = Math.min(Number(lr.quantity) || 0, rem);
+          if (take > 0) {
+            await clientOrPool.query(
+              "UPDATE product_location_stocks SET quantity = GREATEST(0, quantity - $1), last_moved_at = CURRENT_TIMESTAMP WHERE id = $2",
+              [take, lr.id]
+            );
+            rem -= take;
+          }
+        }
         return true;
       }
     }

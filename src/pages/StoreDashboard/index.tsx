@@ -1973,6 +1973,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
                       const resolvedCost = Number(item.cost_price ?? item.unit_price ?? 0) || 0;
                       const resolvedPrice = Number(item.price ?? (resolvedCost * 1.25)) || 0;
                       const resolvedStock = Number(item.stock_quantity ?? item.system_quantity ?? item.quantity ?? 1) || 1;
+                      const resolvedCostCurrency = item.cost_currency || item.inv_currency || item.currency || branding?.default_currency || 'TRY';
                       setEditingProduct({
                         id: explicitProdId ? Number(explicitProdId) : undefined,
                         _purchaseInvoiceItemId: invoiceItemId,
@@ -1981,10 +1982,11 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
                         barcode: item.barcode || '',
                         product_code: item.product_code || '',
                         cost_price: resolvedCost,
+                        cost_currency: resolvedCostCurrency,
                         price: resolvedPrice,
                         tax_rate: Number(item.tax_rate ?? 20) || 20,
                         stock_quantity: resolvedStock,
-                        currency: item.currency || 'TRY'
+                        currency: item.currency || branding?.default_currency || 'TRY'
                       } as any);
                     }
                     setShowProductModal(true);

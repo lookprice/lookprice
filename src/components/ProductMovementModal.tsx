@@ -283,12 +283,12 @@ export const ProductMovementModal = ({ product, onClose, branding, storeId, isOp
     }
   };
 
-  // Calculations for summary stats
+  // Calculations for summary stats (currency-safe: never sum TRY + USD raw amounts together)
   const stats = useMemo(() => {
     let totalInQty = 0;
-    let totalInAmount = 0;
     let totalOutQty = 0;
-    let totalOutAmount = 0;
+    const inByCurrency: Record<string, number> = {};
+    const outByCurrency: Record<string, number> = {};
     let purchaseCount = 0;
     let salesCount = 0;
     let posCount = 0;
@@ -298,13 +298,18 @@ export const ProductMovementModal = ({ product, onClose, branding, storeId, isOp
       const qty = Number(m.quantity) || 0;
       const price = Number(m.unit_price) || 0;
       const amount = qty * price;
+      const movCurrency = String(m.currency || product?.cost_currency || product?.currency || branding?.default_currency || 'TRY').toUpperCase();
 
       if (m.type === 'in') {
         totalInQty += qty;
-        totalInAmount += amount;
+        if (amount > 0) {
+          inByCurrency[movCurrency] = (inByCurrency[movCurrency] || 0) + amount;
+        }
       } else {
         totalOutQty += qty;
-        totalOutAmount += amount;
+        if (amount > 0) {
+          outByCurrency[movCurrency] = (outByCurrency[movCurrency] || 0) + amount;
+        }
       }
 
       const srcLower = (m.source || '').toLowerCase();
@@ -325,15 +330,45 @@ export const ProductMovementModal = ({ product, onClose, branding, storeId, isOp
     });
 
     const netStock = totalInQty - totalOutQty;
+    const storeDefCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+    const rawRates = (branding?.currency_rates && typeof branding.currency_rates === 'object') ? branding.currency_rates : {};
 
-    const inCurrency = movements.find(m => m.type === 'in' && m.currency)?.currency || product?.cost_currency || product?.currency || 'TRY';
-    const outCurrency = movements.find(m => m.type === 'out' && m.currency)?.currency || inCurrency || product?.currency || 'TRY';
+    const convertMapToTarget = (byCur: Record<string, number>, targetCur: string): number | null => {
+      const entries = Object.entries(byCur);
+      if (entries.length === 0) return 0;
+      let total = 0;
+      const targetTry = targetCur === 'TRY' ? 1 : Number(rawRates[targetCur]);
+      if (!(targetTry > 0)) return null;
+      for (const [cur, val] of entries) {
+        if (cur === targetCur) {
+          total += val;
+        } else {
+          const srcTry = cur === 'TRY' ? 1 : Number(rawRates[cur]);
+          if (!(srcTry > 0)) return null;
+          total += val * (srcTry / targetTry);
+        }
+      }
+      return total;
+    };
+
+    const inCurrencies = Object.keys(inByCurrency);
+    const outCurrencies = Object.keys(outByCurrency);
+    const inCurrency = inCurrencies.length === 1 ? inCurrencies[0] : (product?.cost_currency || product?.currency || storeDefCurr);
+    const outCurrency = outCurrencies.length === 1 ? outCurrencies[0] : (product?.currency || storeDefCurr);
+
+    const totalInAmount = inCurrencies.length === 1 ? inByCurrency[inCurrencies[0]] : (convertMapToTarget(inByCurrency, storeDefCurr) ?? 0);
+    const totalOutAmount = outCurrencies.length === 1 ? outByCurrency[outCurrencies[0]] : (convertMapToTarget(outByCurrency, storeDefCurr) ?? 0);
 
     return {
       totalInQty,
       totalInAmount,
       totalOutQty,
       totalOutAmount,
+      inByCurrency,
+      outByCurrency,
+      inConvertedDefault: inCurrencies.length > 1 ? convertMapToTarget(inByCurrency, storeDefCurr) : null,
+      outConvertedDefault: outCurrencies.length > 1 ? convertMapToTarget(outByCurrency, storeDefCurr) : null,
+      storeDefCurr,
       inCurrency,
       outCurrency,
       netStock,
@@ -343,7 +378,7 @@ export const ProductMovementModal = ({ product, onClose, branding, storeId, isOp
       otherCount,
       totalCount: movements.length
     };
-  }, [movements, product]);
+  }, [movements, product, branding]);
 
   // Filtered movements
   const filteredMovements = useMemo(() => {
@@ -499,8 +534,23 @@ export const ProductMovementModal = ({ product, onClose, branding, storeId, isOp
                 <div className="text-sm font-medium font-mono text-emerald-700">
                   +{stats.totalInQty} <span className="text-[11px] font-normal text-slate-500">{product.unit || 'Adet'}</span>
                 </div>
-                <div className="text-[10px] font-mono text-slate-500">
-                  {formatCurrency(stats.totalInAmount, stats.inCurrency)}
+                <div className="text-[10px] font-mono text-slate-500 flex flex-wrap items-center gap-x-1.5">
+                  {Object.keys(stats.inByCurrency).length <= 1 ? (
+                    <span>{formatCurrency(stats.totalInAmount, stats.inCurrency)}</span>
+                  ) : (
+                    <>
+                      <span>
+                        {Object.entries(stats.inByCurrency)
+                          .map(([cur, amt]) => formatCurrency(amt, cur))
+                          .join(' + ')}
+                      </span>
+                      {stats.inConvertedDefault !== null && (
+                        <span className="text-emerald-700 font-medium">
+                          (≈ {formatCurrency(stats.inConvertedDefault, stats.storeDefCurr)})
+                        </span>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
               <div className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-mono font-medium text-[11px]">
@@ -518,8 +568,23 @@ export const ProductMovementModal = ({ product, onClose, branding, storeId, isOp
                 <div className="text-sm font-medium font-mono text-rose-700">
                   -{stats.totalOutQty} <span className="text-[11px] font-normal text-slate-500">{product.unit || 'Adet'}</span>
                 </div>
-                <div className="text-[10px] font-mono text-slate-500">
-                  {formatCurrency(stats.totalOutAmount, stats.outCurrency)}
+                <div className="text-[10px] font-mono text-slate-500 flex flex-wrap items-center gap-x-1.5">
+                  {Object.keys(stats.outByCurrency).length <= 1 ? (
+                    <span>{formatCurrency(stats.totalOutAmount, stats.outCurrency)}</span>
+                  ) : (
+                    <>
+                      <span>
+                        {Object.entries(stats.outByCurrency)
+                          .map(([cur, amt]) => formatCurrency(amt, cur))
+                          .join(' + ')}
+                      </span>
+                      {stats.outConvertedDefault !== null && (
+                        <span className="text-rose-700 font-medium">
+                          (≈ {formatCurrency(stats.outConvertedDefault, stats.storeDefCurr)})
+                        </span>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
               <div className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/60 font-mono font-medium text-[11px]">

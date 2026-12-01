@@ -775,7 +775,14 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                                   type="button"
                                                   onClick={(e) => {
                                                     e.stopPropagation();
-                                                    if(onEditProduct) onEditProduct(item);
+                                                    if (onEditProduct) {
+                                                      onEditProduct({
+                                                        ...item,
+                                                        inv_currency: invoice.currency || 'TRY',
+                                                        currency: item.currency || invoice.currency || 'TRY',
+                                                        cost_currency: item.cost_currency || invoice.currency || 'TRY'
+                                                      });
+                                                    }
                                                   }}
                                                   className={`text-left hover:text-indigo-600 transition-colors ${onEditProduct ? 'cursor-pointer underline decoration-indigo-200 decoration-dashed underline-offset-4' : ''}`}
                                                 >

@@ -667,6 +667,26 @@ export async function initDb() {
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='companies' AND column_name='late_interest_rate') THEN
           ALTER TABLE companies ADD COLUMN late_interest_rate DECIMAL(5,2) DEFAULT 0;
         END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='companies' AND column_name='notes') THEN
+          ALTER TABLE companies ADD COLUMN notes TEXT;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='companies' AND column_name='currency') THEN
+          ALTER TABLE companies ADD COLUMN currency TEXT DEFAULT 'TRY';
+        END IF;
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='companies' AND column_name='name' AND is_nullable='NO') THEN
+          ALTER TABLE companies ALTER COLUMN name DROP NOT NULL;
+        END IF;
+      END $$;
+
+      DO $$
+      BEGIN
+        CREATE OR REPLACE FUNCTION clean_tax_number(val TEXT) RETURNS TEXT AS $func$
+        BEGIN
+          RETURN regexp_replace(COALESCE(val, ''), '\D', '', 'g');
+        END;
+        $func$ LANGUAGE plpgsql IMMUTABLE;
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
       END $$;
 
       CREATE TABLE IF NOT EXISTS current_account_transactions (

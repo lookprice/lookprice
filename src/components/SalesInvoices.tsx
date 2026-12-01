@@ -597,7 +597,23 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       }
       setNotes(initialNotes);
       setItems(initialData.items || []);
-      setCurrency(initialData.currency || branding?.default_currency || 'TRY');
+      const defaultCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+      const initCurr = String(initialData.currency || defaultCurr).toUpperCase();
+      setCurrency(initCurr);
+      if (initCurr === defaultCurr) {
+        setExchangeRate("1");
+      } else {
+        const passedRate = Number(initialData.exchange_rate);
+        if (passedRate > 0 && (defaultCurr !== 'TRY' || passedRate > 1)) {
+          setExchangeRate(String(passedRate));
+        } else {
+          const rates = branding?.currency_rates || {};
+          const targetTry = initCurr === 'TRY' ? 1 : Number(rates[initCurr]);
+          const defTry = defaultCurr === 'TRY' ? 1 : Number(rates[defaultCurr]);
+          const autoRate = targetTry > 0 && defTry > 0 ? Number((targetTry / defTry).toFixed(4)) : 0;
+          setExchangeRate(autoRate > 0 ? String(autoRate) : "");
+        }
+      }
       setPaymentMethod(initialData.payment_method || 'term');
       setEDocumentType(initialData.e_document_type || null);
       setGiInvoiceType(initialData.gi_invoice_type || 'SATIS');
@@ -742,11 +758,20 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
 
   // Form Handlers
   const handleAddProduct = (product: any) => {
-    const productCurrency = product.currency || branding?.default_currency || 'TRY';
+    const defaultCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+    const productCurrency = String(product.currency || defaultCurr).toUpperCase();
     const targetCurrency = items.length === 0 ? productCurrency : currency;
     if (items.length === 0 && productCurrency !== currency) {
       setCurrency(productCurrency);
-      setExchangeRate("1");
+      if (productCurrency === defaultCurr) {
+        setExchangeRate("1");
+      } else {
+        const rates = branding?.currency_rates || {};
+        const targetTry = productCurrency === 'TRY' ? 1 : Number(rates[productCurrency]);
+        const defTry = defaultCurr === 'TRY' ? 1 : Number(rates[defaultCurr]);
+        const autoRate = targetTry > 0 && defTry > 0 ? Number((targetTry / defTry).toFixed(4)) : 0;
+        setExchangeRate(autoRate > 0 ? String(autoRate) : "");
+      }
     }
     setItems((prevItems) => {
       const existingItem = prevItems.find(item => item.product_id === product.id);
@@ -851,9 +876,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       return;
     }
 
-    if (currency !== (branding?.default_currency || 'TRY')) {
-      const rateNum = Number(exchangeRate);
-      if (!rateNum || rateNum <= 1) {
+    const defaultCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+    if (String(currency || defaultCurr).toUpperCase() !== defaultCurr) {
+      const rateNum = Number(String(exchangeRate || '').replace(',', '.'));
+      if (!rateNum || rateNum <= 0 || (defaultCurr === 'TRY' && rateNum <= 1)) {
         toast.error(isTr ? "Lütfen geçerli bir döviz kuru girin. Kur 1.0000 olamaz." : "Please enter a valid exchange rate. Rate cannot be 1.0000.");
         return;
       }
@@ -923,7 +949,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       check_due_date: paymentMethod === 'check_promissory' ? (checkDueDate || null) : null,
       check_bank_name: paymentMethod === 'check_promissory' ? (checkBankName.trim() || null) : null,
       currency,
-      exchange_rate: Number(exchangeRate) || 1,
+      exchange_rate: Number(String(exchangeRate || '').replace(',', '.')) || 1,
       status,
       e_document_type: eDocumentType,
       invoice_profile: invoiceProfile,

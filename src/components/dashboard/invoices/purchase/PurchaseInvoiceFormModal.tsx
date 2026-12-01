@@ -570,7 +570,14 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                                type="button"
                                onClick={(e) => {
                                  e.preventDefault();
-                                 if (onEditProduct) onEditProduct(item);
+                                 if (onEditProduct) {
+                                   onEditProduct({
+                                     ...item,
+                                     inv_currency: currency || 'TRY',
+                                     currency: item.currency || currency || 'TRY',
+                                     cost_currency: item.cost_currency || currency || 'TRY'
+                                   });
+                                 }
                                }}
                                className={`text-left text-sm font-medium text-slate-900 tracking-tight hover:text-indigo-600 transition-colors ${onEditProduct ? 'cursor-pointer underline decoration-indigo-200 decoration-dashed underline-offset-4' : ''}`}
                              >

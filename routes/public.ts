@@ -3285,7 +3285,7 @@ router.post("/sales", async (req, res) => {
       `SELECT id FROM companies 
        WHERE store_id = $1 
          AND (
-           ($2 != '' AND $2 != '11111111111' AND clean_tax_number(tax_number) = $2)
+           ($2 != '' AND $2 != '11111111111' AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2)
            OR (LOWER(TRIM(title)) = LOWER(TRIM($3)) AND $3 != 'Bireysel Web Müşterisi')
          ) 
        LIMIT 1`,

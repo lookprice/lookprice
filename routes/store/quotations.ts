@@ -87,7 +87,7 @@ router.post("/", async (req: any, res) => {
 
     if (!finalCompanyId && cleanVkn && cleanVkn.length >= 10 && cleanVkn !== '11111111111') {
       const vknCheck = await client.query(
-        "SELECT id FROM companies WHERE store_id = $1 AND clean_tax_number(tax_number) = $2 LIMIT 1",
+        "SELECT id FROM companies WHERE store_id = $1 AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2 LIMIT 1",
         [storeId, cleanVkn]
       );
       if (vknCheck.rows.length > 0) {
@@ -104,7 +104,7 @@ router.post("/", async (req: any, res) => {
       if (existingCompany.rows.length > 0) {
         finalCompanyId = existingCompany.rows[0].id;
         if (cleanVkn && cleanVkn.length >= 10 && cleanVkn !== '11111111111') {
-          await client.query("UPDATE companies SET tax_number = $1 WHERE id = $2 AND (tax_number IS NULL OR clean_tax_number(tax_number) != $1)", [cleanVkn, finalCompanyId]);
+          await client.query("UPDATE companies SET tax_number = $1 WHERE id = $2 AND (tax_number IS NULL OR regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') != $1)", [cleanVkn, finalCompanyId]);
         }
       } else {
         const newCompany = await client.query(

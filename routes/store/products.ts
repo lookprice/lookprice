@@ -9,7 +9,7 @@ import { masterBookLookup, generateHighResBookCoverSvg } from "./bookLookupServi
 import { getPredefinedSectorPackages, seedStoreSectorTaxonomy, autoBridgeStoreCategories, populateMarketplaceMasterTaxonomies } from "./hepsiburadaTaxonomyService";
 import { computeSellableStock, recalculateProductReservedStock, syncProductStockToMarketplaces } from "../../src/services/marketplaceSync";
 import { matchProductSearch, expandAuthorQueryTerms } from "../../src/lib/searchUtils";
-import { isWarehouseEligibleStore } from "../../src/services/backend/warehouseService";
+import { isWarehouseEligibleStore, reconcileProductDefaultLocation } from "../../src/services/backend/warehouseService";
 
 export function cleanMpString(val: any): string | null {
   if (val === undefined || val === null) return null;
@@ -2272,10 +2272,16 @@ router.post("/", async (req: any, res) => {
       if (linkedInvoiceItemId) {
         try {
           const piiRes = await pool.query(
-            `SELECT pii.*, pi.invoice_number, pi.document_number, pi.invoice_date, pi.is_expense, pi.tax_number as supplier_vkn, pi.currency as inv_currency, pi.supplier_name
+            `SELECT pii.*, pi.invoice_number, pi.document_number, pi.invoice_date, pi.is_expense, pi.tax_number as supplier_vkn, pi.currency as inv_currency, pi.supplier_name, pi.store_id as inv_store_id
              FROM purchase_invoice_items pii
              JOIN purchase_invoices pi ON pii.purchase_invoice_id = pi.id
-             WHERE pii.id = $1 AND pi.store_id = $2`,
+             WHERE pii.id = $1
+               AND (
+                 pi.store_id = $2
+                 OR pi.store_id IN (
+                   SELECT id FROM stores WHERE id = $2 OR parent_id = $2 OR id = (SELECT parent_id FROM stores WHERE id = $2)
+                 )
+               )`,
             [linkedInvoiceItemId, storeId]
           );
           if (piiRes.rows.length > 0) {
@@ -2310,23 +2316,31 @@ router.post("/", async (req: any, res) => {
 
             if (!pii.is_expense && (parseFloat(stock_quantity) > 0 || itemQty > 0)) {
               const movQty = parseFloat(stock_quantity) > 0 ? parseFloat(stock_quantity) : itemQty;
-              await pool.query(
-                `INSERT INTO stock_movements
-                 (store_id, product_id, type, quantity, source, description, unit_price, customer_info, currency, created_at, invoice_id, invoice_type, invoice_number)
-                 VALUES ($1, $2, 'in', $3, 'purchase_invoice', $4, $5, $6, $7, COALESCE($8::timestamp, CURRENT_TIMESTAMP), $9, 'purchase', $10)`,
-                [
-                  storeId,
-                  createdProdId,
-                  movQty,
-                  `Alış Faturası: ${invNum}`,
-                  itemUnitPrice,
-                  pii.supplier_name || 'Tedarikçi',
-                  pii.inv_currency || currency || 'TRY',
-                  pii.invoice_date || null,
-                  pii.purchase_invoice_id,
-                  invNum
-                ]
+              const existingInvMov = await pool.query(
+                `SELECT 1 FROM stock_movements
+                 WHERE product_id = $1 AND invoice_id = $2 AND (source = 'purchase_invoice' OR invoice_type = 'purchase')
+                 LIMIT 1`,
+                [createdProdId, pii.purchase_invoice_id]
               );
+              if (existingInvMov.rows.length === 0) {
+                await pool.query(
+                  `INSERT INTO stock_movements
+                   (store_id, product_id, type, quantity, source, description, unit_price, customer_info, currency, created_at, invoice_id, invoice_type, invoice_number)
+                   VALUES ($1, $2, 'in', $3, 'purchase_invoice', $4, $5, $6, $7, COALESCE($8::timestamp, CURRENT_TIMESTAMP), $9, 'purchase', $10)`,
+                  [
+                    storeId,
+                    createdProdId,
+                    movQty,
+                    `Alış Faturası: ${invNum}`,
+                    itemUnitPrice,
+                    pii.supplier_name || 'Tedarikçi',
+                    pii.inv_currency || cost_currency || currency || 'TRY',
+                    pii.invoice_date || null,
+                    pii.purchase_invoice_id,
+                    invNum
+                  ]
+                );
+              }
               handledAsInvoiceMovement = true;
             }
 
@@ -2341,10 +2355,13 @@ router.post("/", async (req: any, res) => {
 
       if (!handledAsInvoiceMovement && parseFloat(stock_quantity) > 0) {
         try {
+          const parsedCostVal = parseFloat(cost_price) || 0;
+          const initUnitPrice = parsedCostVal > 0 ? parsedCostVal : (finalPrice || 0);
+          const initCurrency = parsedCostVal > 0 ? (cost_currency || currency || 'TRY') : (currency || 'TRY');
           await pool.query(`
             INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, currency, created_at)
             VALUES ($1, $2, 'in', $3, 'initial_stock', 'Dönem Başı Mal Mevcudu (Açılış Stok)', $4, $5, CURRENT_TIMESTAMP)
-          `, [storeId, createdProdId, parseFloat(stock_quantity), parseFloat(cost_price) || finalPrice || 0, currency || 'TRY']);
+          `, [storeId, createdProdId, parseFloat(stock_quantity), initUnitPrice, initCurrency]);
         } catch (smErr) {
           console.error("Failed to log initial stock movement:", smErr);
         }
@@ -3912,6 +3929,115 @@ export async function ensureProductMovements(
             AND sm2.id < sm1.id
         )
     `, [productId]);
+
+    // c) Safe Cost-Currency Repair on initial_stock (if unit_price matches prod.cost_price in prod.cost_currency, never leave selling currency stamped on it)
+    if (
+      Number(prod.cost_price) > 0 &&
+      prod.cost_currency &&
+      prod.currency &&
+      String(prod.cost_currency).toUpperCase() !== String(prod.currency).toUpperCase() &&
+      Math.abs(Number(prod.cost_price) - Number(prod.price || 0)) > 0.05
+    ) {
+      await pool.query(
+        `UPDATE stock_movements
+         SET currency = $1
+         WHERE product_id = $2
+           AND source = 'initial_stock'
+           AND UPPER(COALESCE(currency, '')) = UPPER($3)
+           AND ABS(COALESCE(unit_price, 0) - $4::numeric) < 0.05`,
+        [String(prod.cost_currency).toUpperCase(), productId, String(prod.currency).toUpperCase(), Number(prod.cost_price)]
+      );
+    }
+
+    // d) Strict Self-Heal for Phantom Invoice-Duplicated initial_stock:
+    // Only triggers when a single initial_stock mirrors an authoritative purchase_invoice_item (exact qty + exact excl/incl VAT unit price + overlapping creation/temp invoice barcode) AND stock_quantity currently double-counts both!
+    try {
+      const initCheckRes = await pool.query(
+        `SELECT id, quantity, unit_price, created_at
+         FROM stock_movements
+         WHERE product_id = $1 AND source = 'initial_stock' AND type = 'in'`,
+        [productId]
+      );
+      if (initCheckRes.rows.length === 1) {
+        const initRow = initCheckRes.rows[0];
+        const initQty = Number(initRow.quantity) || 0;
+        const initPrice = Number(initRow.unit_price) || 0;
+        const prodFullRes = await pool.query(
+          "SELECT barcode, labels, tax_rate, stock_quantity, created_at FROM products WHERE id = $1 LIMIT 1",
+          [productId]
+        );
+        const pf = prodFullRes.rows[0];
+        const piiMatchRes = await pool.query(
+          `SELECT pii.id, COALESCE(pii.system_quantity, pii.quantity, 0) AS qty, pii.unit_price, pii.tax_rate,
+                  pi.invoice_date, pi.created_at AS pi_created_at
+           FROM purchase_invoice_items pii
+           JOIN purchase_invoices pi ON pii.purchase_invoice_id = pi.id
+           WHERE pii.product_id = $1
+             AND COALESCE(pi.is_expense, FALSE) = FALSE
+             AND LOWER(COALESCE(pi.status, '')) NOT IN ('cancelled', 'iptal', 'canceled', 'rejected', 'reddedildi')
+             AND EXISTS (
+               SELECT 1 FROM stock_movements sm_pi
+               WHERE sm_pi.product_id = $1 AND sm_pi.invoice_id = pi.id
+                 AND (sm_pi.source = 'purchase_invoice' OR sm_pi.invoice_type = 'purchase')
+             )`,
+          [productId]
+        );
+        const ledgerCheckRes = await pool.query(
+          "SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0) AS ledger_net FROM stock_movements WHERE product_id = $1",
+          [productId]
+        );
+        const curLedgerNet = Number(ledgerCheckRes.rows[0]?.ledger_net || 0);
+        const curProdStock = Number(pf?.stock_quantity ?? prod.stock_quantity ?? 0);
+        const stockMatchesDoubleCount = Math.abs(curProdStock - curLedgerNet) < 0.001;
+
+        if (initQty > 0 && stockMatchesDoubleCount && piiMatchRes.rows.length > 0) {
+          const labelsStr = JSON.stringify(pf?.labels || []);
+          const isInvoiceOriginCard = Boolean(
+            (pf?.barcode && String(pf.barcode).startsWith("200")) ||
+            labelsStr.includes("yeni_fatura_urunu") ||
+            labelsStr.includes("fatura_kalem_revizyon")
+          );
+          const initTs = new Date(initRow.created_at || pf?.created_at || 0).getTime();
+
+          const matchedPhantom = piiMatchRes.rows.some((pii: any) => {
+            const pQty = Number(pii.qty) || 0;
+            if (Math.abs(initQty - pQty) >= 0.001) return false;
+            const pPrice = Number(pii.unit_price) || 0;
+            const tRate = Number(pii.tax_rate ?? pf?.tax_rate ?? 20);
+            const mult = 1 + Math.max(0, tRate) / 100;
+            const tol = Math.max(0.05, pPrice * 0.01);
+            const priceMatches =
+              initPrice === 0 ||
+              (pPrice > 0 && (
+                Math.abs(initPrice - pPrice) <= tol ||
+                Math.abs(initPrice - pPrice * mult) <= Math.max(0.05, pPrice * mult * 0.01) ||
+                (mult > 1 && Math.abs(initPrice - pPrice / mult) <= tol)
+              ));
+            if (!priceMatches) return false;
+
+            const invTs = new Date(pii.invoice_date || pii.pi_created_at || 0).getTime();
+            const prodTs = new Date(pf?.created_at || 0).getTime();
+            const within72h =
+              (invTs > 0 && initTs > 0 && Math.abs(initTs - invTs) <= 72 * 3600 * 1000) ||
+              (prodTs > 0 && initTs > 0 && Math.abs(initTs - prodTs) <= 72 * 3600 * 1000);
+            return isInvoiceOriginCard || within72h;
+          });
+
+          if (matchedPhantom) {
+            await pool.query("DELETE FROM stock_movements WHERE id = $1", [initRow.id]);
+            await pool.query(
+              "UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1::numeric), updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+              [initQty, productId]
+            );
+            prod.stock_quantity = Math.max(0, curProdStock - initQty);
+            await reconcileProductDefaultLocation(pool, prod.store_id, Number(productId)).catch(() => {});
+            invalidateStoreProductsCache(prod.store_id);
+          }
+        }
+      }
+    } catch (healInitErr) {
+      console.error("[ensureProductMovements] phantom initial_stock self-heal error:", healInitErr);
+    }
 
     // 5. Authoritative Stock & Ledger Virman Reconciliation (AGENTS.md Section 32):
     // - NEVER overwrite products.stock_quantity from ensureProductMovements!
