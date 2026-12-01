@@ -447,7 +447,7 @@ export default function SuperAdminDashboard({ token, onLogout }: SuperAdminDashb
     max_properties: 20,
     max_vehicles: 20,
     max_users: 5,
-    max_customers: 50
+    max_customers: 5000
   });
 
   const fetchDrive5TBStatus = async () => {
@@ -610,7 +610,7 @@ export default function SuperAdminDashboard({ token, onLogout }: SuperAdminDashb
         max_properties: 20,
         max_vehicles: 20,
         max_users: 5,
-        max_customers: 50
+        max_customers: 5000
       });
       await fetchData();
       alert(`"${payload.name}" mağazası başarıyla oluşturuldu ve sisteme kaydedildi!`);

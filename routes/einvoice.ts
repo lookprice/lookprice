@@ -3020,6 +3020,106 @@ export const runGlobalEInvoiceSync = async () => {
 
 // --- E-WAYBILL (E-İRSALİYE) ENDPOINTS ---
 
+// Helper to load a sales invoice with coalesced recipient & linked e_waybills metadata
+async function loadSalesInvoiceWithWaybillData(invoiceId: string | number) {
+  const invRes = await pool.query(
+    `SELECT si.*,
+            COALESCE(NULLIF(TRIM(si.tax_number), ''), NULLIF(TRIM(c.tax_number), ''), NULLIF(TRIM(cust.tax_number), ''), NULLIF(TRIM(cust.tc_id), '')) as tax_number,
+            COALESCE(NULLIF(TRIM(si.tax_office), ''), NULLIF(TRIM(c.tax_office), ''), NULLIF(TRIM(cust.tax_office), '')) as tax_office,
+            COALESCE(NULLIF(TRIM(si.address), ''), NULLIF(TRIM(c.delivery_address), ''), NULLIF(TRIM(c.address), ''), NULLIF(TRIM(cust.address), ''), NULLIF(TRIM(ew.delivery_address), '')) as address,
+            COALESCE(NULLIF(TRIM(si.company_title), ''), NULLIF(TRIM(c.title), ''), NULLIF(TRIM(si.customer_name), '')) as company_title,
+            COALESCE(NULLIF(TRIM(si.customer_name), ''), NULLIF(TRIM(CONCAT_WS(' ', cust.name, cust.surname)), ''), NULLIF(TRIM(cust.full_name), ''), NULLIF(TRIM(c.title), '')) as customer_name,
+            COALESCE(NULLIF(TRIM(si.customer_email), ''), NULLIF(TRIM(c.email), ''), NULLIF(TRIM(cust.email), '')) as customer_email,
+            COALESCE(NULLIF(TRIM(c.phone), ''), NULLIF(TRIM(cust.phone), '')) as phone,
+            COALESCE(NULLIF(TRIM(si.waybill_driver_name), ''), NULLIF(TRIM(ew.driver_name), '')) as waybill_driver_name,
+            COALESCE(NULLIF(TRIM(si.waybill_driver_surname), ''), NULLIF(TRIM(ew.driver_surname), '')) as waybill_driver_surname,
+            COALESCE(NULLIF(TRIM(si.waybill_driver_vkn), ''), NULLIF(TRIM(ew.driver_vkn), '')) as waybill_driver_vkn,
+            COALESCE(NULLIF(TRIM(si.waybill_plate_number), ''), NULLIF(TRIM(ew.plate_number), '')) as waybill_plate_number,
+            COALESCE(NULLIF(TRIM(si.waybill_trailer_plate), ''), NULLIF(TRIM(ew.trailer_plate), '')) as waybill_trailer_plate,
+            COALESCE(si.waybill_actual_date, ew.actual_date, ew.waybill_date) as waybill_actual_date,
+            COALESCE(NULLIF(TRIM(si.waybill_actual_time), ''), NULLIF(TRIM(ew.actual_time), '')) as waybill_actual_time,
+            COALESCE(NULLIF(TRIM(si.waybill_prefix), ''), NULLIF(TRIM(ew.prefix), ''), 'IRS') as waybill_prefix,
+            COALESCE(si.waybill_is_cargo_shipment, ew.is_cargo_shipment, FALSE) as waybill_is_cargo_shipment,
+            COALESCE(NULLIF(TRIM(si.waybill_carrier_name), ''), NULLIF(TRIM(ew.carrier_name), '')) as waybill_carrier_name,
+            COALESCE(NULLIF(TRIM(si.waybill_tracking_number), ''), NULLIF(TRIM(ew.tracking_number), '')) as waybill_tracking_number,
+            COALESCE(NULLIF(TRIM(si.waybill_delivery_term), ''), NULLIF(TRIM(ew.delivery_term), '')) as waybill_delivery_term,
+            COALESCE(NULLIF(TRIM(si.waybill_transport_mode), ''), NULLIF(TRIM(ew.transport_mode), '')) as waybill_transport_mode
+     FROM sales_invoices si
+     LEFT JOIN companies c ON si.company_id = c.id
+     LEFT JOIN customers cust ON si.customer_id = cust.id
+     LEFT JOIN LATERAL (
+       SELECT ew_m.*
+       FROM e_waybills ew_m
+       WHERE ew_m.store_id = si.store_id
+         AND (
+           ew_m.invoice_id = si.id
+           OR (si.waybill_number IS NOT NULL AND TRIM(si.waybill_number) != '' AND ew_m.waybill_number = si.waybill_number)
+         )
+       ORDER BY ew_m.id DESC
+       LIMIT 1
+     ) ew ON true
+     WHERE si.id = $1`,
+    [invoiceId]
+  );
+  return invRes.rows[0] || null;
+}
+
+// 0. Get E-Waybill defaults (Fleet drivers, vehicles, assignments, configured prefix, last used driver/plate)
+router.get("/einvoice/waybill/defaults", authenticate, async (req: any, res) => {
+  try {
+    const storeId = getAuthorizedStoreId(req, req.query.storeId);
+    if (!storeId || storeId <= 0) {
+      return res.json({ drivers: [], vehicles: [], assignments: [], defaultPrefix: "IRS", lastUsed: null });
+    }
+
+    const [driversRes, vehiclesRes, assignRes, storeRes, lastEwRes, lastSiRes] = await Promise.all([
+      pool.query("SELECT id, name, phone, national_id, license_number, status FROM drivers WHERE store_id = $1 ORDER BY name ASC", [storeId]).catch(() => ({ rows: [] })),
+      pool.query("SELECT id, plate, brand, model, type, status FROM vehicles WHERE store_id = $1 ORDER BY plate ASC", [storeId]).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT va.driver_id, va.vehicle_id, d.name as driver_name, d.national_id as driver_vkn, v.plate as vehicle_plate
+         FROM vehicle_assignments va
+         LEFT JOIN drivers d ON va.driver_id = d.id
+         LEFT JOIN vehicles v ON va.vehicle_id = v.id
+         WHERE (v.store_id = $1 OR d.store_id = $1) AND (va.end_date IS NULL OR va.end_date >= CURRENT_DATE)
+         ORDER BY va.start_date DESC NULLS LAST, va.id DESC`,
+        [storeId]
+      ).catch(() => ({ rows: [] })),
+      pool.query("SELECT einvoice_settings, branding FROM stores WHERE id = $1", [storeId]),
+      pool.query(
+        `SELECT driver_name, driver_surname, driver_vkn, plate_number, trailer_plate, prefix
+         FROM e_waybills
+         WHERE store_id = $1 AND (COALESCE(TRIM(plate_number), '') != '' OR COALESCE(TRIM(driver_name), '') != '')
+         ORDER BY id DESC LIMIT 1`,
+        [storeId]
+      ).catch(() => ({ rows: [] })),
+      pool.query(
+        `SELECT waybill_driver_name as driver_name, waybill_driver_surname as driver_surname, waybill_driver_vkn as driver_vkn,
+                waybill_plate_number as plate_number, waybill_trailer_plate as trailer_plate, waybill_prefix as prefix
+         FROM sales_invoices
+         WHERE store_id = $1 AND (COALESCE(TRIM(waybill_plate_number), '') != '' OR COALESCE(TRIM(waybill_driver_name), '') != '')
+         ORDER BY id DESC LIMIT 1`,
+        [storeId]
+      ).catch(() => ({ rows: [] }))
+    ]);
+
+    const storeRow = storeRes.rows[0] || {};
+    const settings = { ...(storeRow.branding?.einvoice_settings || {}), ...(storeRow.einvoice_settings || {}) };
+    const defaultPrefix = (settings.ewaybill_prefix || "IRS").toUpperCase().substring(0, 3);
+    const lastUsed = lastEwRes.rows[0] || lastSiRes.rows[0] || null;
+
+    res.json({
+      drivers: driversRes.rows,
+      vehicles: vehiclesRes.rows,
+      assignments: assignRes.rows,
+      defaultPrefix,
+      lastUsed
+    });
+  } catch (err: any) {
+    console.error("Waybill Defaults Error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // 1. Save Waybill Details Draft on Invoice
 router.post("/einvoice/waybill/save/:invoiceId", authenticate, async (req: any, res) => {
   const { invoiceId } = req.params;
@@ -3040,7 +3140,7 @@ router.post("/einvoice/waybill/save/:invoiceId", authenticate, async (req: any, 
   } = req.body;
 
   try {
-    const storeId = req.user.store_id;
+    const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body?.storeId);
     let query = "";
     let params: any[] = [];
 
@@ -3053,9 +3153,10 @@ router.post("/einvoice/waybill/save/:invoiceId", authenticate, async (req: any, 
             waybill_is_cargo_shipment = $9, waybill_carrier_name = $10, waybill_tracking_number = $11,
             waybill_delivery_term = $12, waybill_transport_mode = $13
         WHERE id = $14
+        RETURNING *
       `;
       params = [
-        driverName, driverSurname, driverVkn, plateNumber, trailerPlate, actualDate || null, actualTime || null, prefix || 'IRS',
+        driverName ?? '', driverSurname ?? '', driverVkn ?? '', plateNumber ?? '', trailerPlate ?? '', actualDate || null, actualTime || null, (prefix || 'IRS').toUpperCase().substring(0, 3),
         !!isCargoShipment, carrierName || null, trackingNumber || null, deliveryTerm || null, transportMode || null,
         invoiceId
       ];
@@ -3068,16 +3169,20 @@ router.post("/einvoice/waybill/save/:invoiceId", authenticate, async (req: any, 
             waybill_is_cargo_shipment = $9, waybill_carrier_name = $10, waybill_tracking_number = $11,
             waybill_delivery_term = $12, waybill_transport_mode = $13
         WHERE id = $14 AND store_id = $15
+        RETURNING *
       `;
       params = [
-        driverName, driverSurname, driverVkn, plateNumber, trailerPlate, actualDate || null, actualTime || null, prefix || 'IRS',
+        driverName ?? '', driverSurname ?? '', driverVkn ?? '', plateNumber ?? '', trailerPlate ?? '', actualDate || null, actualTime || null, (prefix || 'IRS').toUpperCase().substring(0, 3),
         !!isCargoShipment, carrierName || null, trackingNumber || null, deliveryTerm || null, transportMode || null,
         invoiceId, storeId
       ];
     }
 
-    await pool.query(query, params);
-    res.json({ success: true, message: "İrsaliye taslak bilgileri kaydedildi." });
+    const updatedRes = await pool.query(query, params);
+    if (updatedRes.rows.length === 0) {
+      return res.status(404).json({ error: "Fatura bulunamadı veya işlem yetkiniz yok." });
+    }
+    res.json({ success: true, message: "İrsaliye taslak bilgileri kaydedildi.", invoice: updatedRes.rows[0] });
   } catch (err: any) {
     console.error("Save Waybill Error:", err);
     res.status(500).json({ error: "İrsaliye bilgileri kaydedilemedi: " + err.message });
@@ -3349,43 +3454,131 @@ async function buildMySoftWaybillPayload(pool: any, data: any, storeSettings: an
 // 2. Send E-Waybill to Entegrator (MySoft)
 router.post("/einvoice/waybill/send/:invoiceId", authenticate, async (req: any, res) => {
   const { invoiceId } = req.params;
-  let storeId = req.user.store_id;
+  let storeId = getAuthorizedStoreId(req, req.query.storeId || req.body?.storeId);
+  let generatedNewWaybillNumber = false;
+  let previousWaybillNumber: string | null = null;
+  let previousWaybillEttn: string | null = null;
 
   try {
-    const invRes = await pool.query("SELECT * FROM sales_invoices WHERE id = $1", [invoiceId]);
-    if (invRes.rows.length === 0) return res.status(404).json({ error: "Fatura bulunamadı" });
-    const invoice = invRes.rows[0];
+    let invoice = await loadSalesInvoiceWithWaybillData(invoiceId);
+    if (!invoice) return res.status(404).json({ error: "Fatura bulunamadı" });
     
-    if (req.user.role !== 'superadmin' && invoice.store_id !== storeId) {
+    if (req.user.role !== 'superadmin' && Number(invoice.store_id) !== Number(storeId)) {
       return res.status(403).json({ error: "Bu işlem için yetkiniz bulunmamaktadır." });
     }
     storeId = invoice.store_id;
 
+    // Persist any form details submitted alongside send so direct "Resmi İrsaliye Gönder" always uses current inputs
+    const b = req.body || {};
+    if (
+      b.driverName !== undefined || b.driverSurname !== undefined || b.driverVkn !== undefined ||
+      b.plateNumber !== undefined || b.trailerPlate !== undefined || b.actualDate !== undefined ||
+      b.actualTime !== undefined || b.prefix !== undefined || b.isCargoShipment !== undefined
+    ) {
+      const nextDriverName = b.driverName !== undefined ? b.driverName : invoice.waybill_driver_name;
+      const nextDriverSurname = b.driverSurname !== undefined ? b.driverSurname : invoice.waybill_driver_surname;
+      const nextDriverVkn = b.driverVkn !== undefined ? b.driverVkn : invoice.waybill_driver_vkn;
+      const nextPlateNumber = b.plateNumber !== undefined ? b.plateNumber : invoice.waybill_plate_number;
+      const nextTrailerPlate = b.trailerPlate !== undefined ? b.trailerPlate : invoice.waybill_trailer_plate;
+      const nextActualDate = b.actualDate !== undefined ? (b.actualDate || null) : invoice.waybill_actual_date;
+      const nextActualTime = b.actualTime !== undefined ? (b.actualTime || null) : invoice.waybill_actual_time;
+      const nextPrefix = ((b.prefix !== undefined ? b.prefix : invoice.waybill_prefix) || "IRS").toUpperCase().substring(0, 3);
+      const nextIsCargo = b.isCargoShipment !== undefined ? !!b.isCargoShipment : !!invoice.waybill_is_cargo_shipment;
+      const nextCarrier = b.carrierName !== undefined ? (b.carrierName || null) : invoice.waybill_carrier_name;
+      const nextTracking = b.trackingNumber !== undefined ? (b.trackingNumber || null) : invoice.waybill_tracking_number;
+      const nextDeliveryTerm = b.deliveryTerm !== undefined ? (b.deliveryTerm || null) : invoice.waybill_delivery_term;
+      const nextTransportMode = b.transportMode !== undefined ? (b.transportMode || null) : invoice.waybill_transport_mode;
+
+      await pool.query(
+        `UPDATE sales_invoices
+         SET waybill_driver_name = $1, waybill_driver_surname = $2, waybill_driver_vkn = $3,
+             waybill_plate_number = $4, waybill_trailer_plate = $5, waybill_actual_date = $6,
+             waybill_actual_time = $7, waybill_prefix = $8, waybill_is_cargo_shipment = $9,
+             waybill_carrier_name = $10, waybill_tracking_number = $11,
+             waybill_delivery_term = $12, waybill_transport_mode = $13
+         WHERE id = $14`,
+        [
+          nextDriverName ?? '', nextDriverSurname ?? '', nextDriverVkn ?? '',
+          nextPlateNumber ?? '', nextTrailerPlate ?? '', nextActualDate,
+          nextActualTime, nextPrefix, nextIsCargo,
+          nextCarrier, nextTracking, nextDeliveryTerm, nextTransportMode,
+          invoiceId
+        ]
+      );
+      invoice = {
+        ...invoice,
+        waybill_driver_name: nextDriverName,
+        waybill_driver_surname: nextDriverSurname,
+        waybill_driver_vkn: nextDriverVkn,
+        waybill_plate_number: nextPlateNumber,
+        waybill_trailer_plate: nextTrailerPlate,
+        waybill_actual_date: nextActualDate,
+        waybill_actual_time: nextActualTime,
+        waybill_prefix: nextPrefix,
+        waybill_is_cargo_shipment: nextIsCargo,
+        waybill_carrier_name: nextCarrier,
+        waybill_tracking_number: nextTracking,
+        waybill_delivery_term: nextDeliveryTerm,
+        waybill_transport_mode: nextTransportMode
+      };
+    }
+
+    const isCargo = !!invoice.waybill_is_cargo_shipment;
+    const effectivePlate = String(invoice.waybill_plate_number || "").replace(/\s/g, "").toUpperCase();
+    if (!isCargo && !effectivePlate) {
+      return res.status(400).json({ error: "GİB kuralları gereği araç plakası girilmesi zorunludur." });
+    }
+
     // Load store settings
     const storeRes = await pool.query("SELECT einvoice_settings, branding FROM stores WHERE id = $1", [storeId]);
-    const settings = storeRes.rows[0]?.einvoice_settings || {};
+    const rawSettings = storeRes.rows[0]?.einvoice_settings || {};
     const branding = storeRes.rows[0]?.branding || {};
+    const settings = { ...(branding?.einvoice_settings || {}), ...rawSettings };
 
     const service = await getEWaybillService(storeId);
     const taxNumber = (invoice.tax_number || "").replace(/\D/g, '');
     const taxpayerCheck = await service.checkTaxpayer(taxNumber);
     let pkAlias = taxpayerCheck.waybillAlias || "urn:mail:irsaliyepk@gib.gov.tr";
 
+    previousWaybillNumber = invoice.waybill_number || null;
+    previousWaybillEttn = invoice.waybill_ettn || null;
     let waybillNumber = invoice.waybill_number;
     let waybillEttn = invoice.waybill_ettn || crypto.randomUUID();
 
-    if (!waybillNumber || waybillNumber.startsWith("TASLAK")) {
-       const prefix = (invoice.waybill_prefix || "IRS").toUpperCase().substring(0, 3);
+    if (!waybillNumber || waybillNumber.startsWith("TASLAK") || waybillNumber.length !== 16) {
+       const prefix = (invoice.waybill_prefix || settings.ewaybill_prefix || "IRS").toUpperCase().substring(0, 3);
        const year = new Date().getFullYear();
-       const seqRes = await pool.query(
-         "SELECT waybill_number FROM sales_invoices WHERE store_id = $1 AND waybill_number LIKE $2 ORDER BY waybill_number DESC LIMIT 1",
-         [storeId, `${prefix}${year}%`]
-       );
-       let seq = 1;
-       if (seqRes.rows[0]?.waybill_number) {
-         seq = parseInt(seqRes.rows[0].waybill_number.substring(7)) + 1;
+       const prefixWithYear = `${prefix}${year}`;
+       let highestSeq = Number(settings.ewaybill_start_sequence || settings.waybill_start_sequence || settings.ewaybill_last_sequence || 0);
+       if (!highestSeq && settings.ewaybill_last_number && settings.ewaybill_last_number.startsWith(prefixWithYear)) {
+         const p = parseInt(settings.ewaybill_last_number.substring(7), 10);
+         if (!isNaN(p)) highestSeq = p;
        }
-       waybillNumber = `${prefix}${year}${seq.toString().padStart(9, '0')}`;
+       const [siSeqRes, ewSeqRes] = await Promise.all([
+         pool.query(
+           `SELECT waybill_number FROM sales_invoices
+            WHERE store_id = $1 AND waybill_number LIKE $2 AND LENGTH(waybill_number) = 16
+              AND LOWER(COALESCE(waybill_status, '')) NOT IN ('error', 'draft', 'cancelled')
+            ORDER BY waybill_number DESC LIMIT 1`,
+           [storeId, `${prefixWithYear}%`]
+         ),
+         pool.query(
+           `SELECT waybill_number FROM e_waybills
+            WHERE store_id = $1 AND waybill_number LIKE $2 AND LENGTH(waybill_number) = 16
+              AND LOWER(COALESCE(status, '')) NOT IN ('error', 'draft', 'cancelled')
+            ORDER BY waybill_number DESC LIMIT 1`,
+           [storeId, `${prefixWithYear}%`]
+         )
+       ]);
+       for (const row of [...siSeqRes.rows, ...ewSeqRes.rows]) {
+         if (row?.waybill_number) {
+           const parsed = parseInt(row.waybill_number.substring(7), 10);
+           if (!isNaN(parsed) && parsed > highestSeq) highestSeq = parsed;
+         }
+       }
+       const seq = highestSeq + 1;
+       waybillNumber = `${prefixWithYear}${seq.toString().padStart(9, '0')}`;
+       generatedNewWaybillNumber = true;
        await pool.query("UPDATE sales_invoices SET waybill_number = $1, waybill_ettn = $2 WHERE id = $3", [waybillNumber, waybillEttn, invoiceId]);
        invoice.waybill_number = waybillNumber;
        invoice.waybill_ettn = waybillEttn;
@@ -3402,7 +3595,14 @@ router.post("/einvoice/waybill/send/:invoiceId", authenticate, async (req: any, 
     }
   } catch (err: any) {
     console.error("Waybill Send Error:", err);
-    await pool.query("UPDATE sales_invoices SET waybill_status = 'ERROR', waybill_message = $1 WHERE id = $2", [err.message, invoiceId]);
+    if (generatedNewWaybillNumber) {
+      await pool.query(
+        "UPDATE sales_invoices SET waybill_status = 'ERROR', waybill_message = $1, waybill_number = $2, waybill_ettn = $3 WHERE id = $4",
+        [err.message, previousWaybillNumber, previousWaybillEttn, invoiceId]
+      ).catch(() => {});
+    } else {
+      await pool.query("UPDATE sales_invoices SET waybill_status = 'ERROR', waybill_message = $1 WHERE id = $2", [err.message, invoiceId]).catch(() => {});
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -3410,10 +3610,14 @@ router.post("/einvoice/waybill/send/:invoiceId", authenticate, async (req: any, 
 // 3. Durum Sorgulama E-Waybill status endpoint
 router.get("/einvoice/waybill/status/:invoiceId", authenticate, async (req: any, res) => {
   const { invoiceId } = req.params;
+  const authorizedStoreId = getAuthorizedStoreId(req, req.query.storeId);
   try {
     const invRes = await pool.query("SELECT store_id, waybill_ettn FROM sales_invoices WHERE id = $1", [invoiceId]);
     if (invRes.rows.length === 0) return res.status(404).json({ error: "Fatura bulunamadı." });
     const { store_id, waybill_ettn } = invRes.rows[0];
+    if (req.user.role !== 'superadmin' && Number(store_id) !== Number(authorizedStoreId)) {
+      return res.status(403).json({ error: "Bu işlem için yetkiniz bulunmamaktadır." });
+    }
 
     if (!waybill_ettn) return res.status(400).json({ error: "E-İrsaliye henüz gönderilmemiş." });
 
@@ -3430,15 +3634,19 @@ router.get("/einvoice/waybill/status/:invoiceId", authenticate, async (req: any,
 // 4. E-Waybill Preview HTML
 router.get("/einvoice/waybill/preview-html/:invoiceId", authenticate, async (req: any, res) => {
   const { invoiceId } = req.params;
+  const authorizedStoreId = getAuthorizedStoreId(req, req.query.storeId);
   try {
-    const invRes = await pool.query("SELECT * FROM sales_invoices WHERE id = $1", [invoiceId]);
-    const invoice = invRes.rows[0];
+    const invoice = await loadSalesInvoiceWithWaybillData(invoiceId);
     if (!invoice) return res.status(404).json({ error: "Fatura bulunamadı" });
+    if (req.user.role !== 'superadmin' && Number(invoice.store_id) !== Number(authorizedStoreId)) {
+      return res.status(403).json({ error: "Bu işlem için yetkiniz bulunmamaktadır." });
+    }
 
     // Load store settings & branding
     const storeRes = await pool.query("SELECT einvoice_settings, branding FROM stores WHERE id = $1", [invoice.store_id]);
-    const settings = storeRes.rows[0]?.einvoice_settings || {};
+    const rawSettings = storeRes.rows[0]?.einvoice_settings || {};
     const branding = storeRes.rows[0]?.branding || {};
+    const settings = { ...(branding?.einvoice_settings || {}), ...rawSettings };
 
     const service = await getEWaybillService(invoice.store_id);
     
@@ -3464,10 +3672,14 @@ router.get("/einvoice/waybill/preview-html/:invoiceId", authenticate, async (req
 // 5. Fetch E-Waybill representation (Sent HTML)
 router.get("/einvoice/waybill/html/:invoiceId", authenticate, async (req: any, res) => {
   const { invoiceId } = req.params;
+  const authorizedStoreId = getAuthorizedStoreId(req, req.query.storeId);
   try {
     const invRes = await pool.query("SELECT * FROM sales_invoices WHERE id = $1", [invoiceId]);
     if (invRes.rows.length === 0) return res.status(404).json({ error: "Kayıt bulunamadı" });
     const invoice = invRes.rows[0];
+    if (req.user.role !== 'superadmin' && Number(invoice.store_id) !== Number(authorizedStoreId)) {
+      return res.status(403).json({ error: "Bu işlem için yetkiniz bulunmamaktadır." });
+    }
 
     if (!invoice.waybill_ettn) return res.status(400).json({ error: "E-İrsaliye ETTN bulunamadı." });
 
@@ -4285,14 +4497,18 @@ router.get("/independent-waybills/:id/control", authenticate, async (req: any, r
 // 9. E-Waybill Control (Invoice-linked)
 router.get("/einvoice/waybill/control/:invoiceId", authenticate, async (req: any, res) => {
   const { invoiceId } = req.params;
+  const authorizedStoreId = getAuthorizedStoreId(req, req.query.storeId);
   try {
-    const invRes = await pool.query("SELECT * FROM sales_invoices WHERE id = $1", [invoiceId]);
-    const invoice = invRes.rows[0];
+    const invoice = await loadSalesInvoiceWithWaybillData(invoiceId);
     if (!invoice) return res.status(404).json({ error: "Fatura bulunamadı" });
+    if (req.user.role !== 'superadmin' && Number(invoice.store_id) !== Number(authorizedStoreId)) {
+      return res.status(403).json({ error: "Bu işlem için yetkiniz bulunmamaktadır." });
+    }
 
     const storeRes = await pool.query("SELECT einvoice_settings, branding FROM stores WHERE id = $1", [invoice.store_id]);
-    const settings = storeRes.rows[0]?.einvoice_settings || {};
+    const rawSettings = storeRes.rows[0]?.einvoice_settings || {};
     const branding = storeRes.rows[0]?.branding || {};
+    const settings = { ...(branding?.einvoice_settings || {}), ...rawSettings };
 
     const service = await getEWaybillService(invoice.store_id);
     const taxNumber = (invoice.tax_number || "").replace(/\D/g, '');
@@ -4475,14 +4691,20 @@ router.post("/independent-waybills/convert-to-invoice", authenticate, async (req
         total_amount, tax_amount, grand_total, currency, exchange_rate,
         notes, payment_method, invoice_type, status, e_document_type,
         invoice_profile, is_tax_inclusive, tax_number, tax_office, address, customer_email,
-        gi_invoice_type, waybill_number, waybill_actual_date, waybill_ettn, waybill_status
+        gi_invoice_type, waybill_number, waybill_actual_date, waybill_actual_time, waybill_prefix,
+        waybill_ettn, waybill_status, waybill_driver_name, waybill_driver_surname, waybill_driver_vkn,
+        waybill_plate_number, waybill_trailer_plate, waybill_is_cargo_shipment, waybill_carrier_name,
+        waybill_tracking_number, waybill_delivery_term, waybill_transport_mode
       ) VALUES (
         $1, $2, $3, $4, $5,
         $6, CURRENT_DATE, CURRENT_TIME,
         $7, $8, $9, $10, $11,
         $12, $13, 'manual', 'draft', $14,
         $15, FALSE, $16, $17, $18, $19,
-        $20, $21, $22, $23, $24
+        $20, $21, $22, $23, $24,
+        $25, $26, $27, $28, $29,
+        $30, $31, $32, $33,
+        $34, $35, $36
       )
       RETURNING id`,
       [
@@ -4508,8 +4730,20 @@ router.post("/independent-waybills/convert-to-invoice", authenticate, async (req
         giInvoiceType || "SATIS",
         firstWaybill.waybill_number || null,
         firstWaybill.actual_date || firstWaybill.waybill_date || null,
+        firstWaybill.actual_time || null,
+        firstWaybill.prefix || 'IRS',
         firstWaybill.ettn || null,
-        firstWaybill.status || null
+        firstWaybill.status || null,
+        firstWaybill.driver_name || null,
+        firstWaybill.driver_surname || null,
+        firstWaybill.driver_vkn || null,
+        firstWaybill.plate_number || null,
+        firstWaybill.trailer_plate || null,
+        !!firstWaybill.is_cargo_shipment,
+        firstWaybill.carrier_name || null,
+        firstWaybill.tracking_number || null,
+        firstWaybill.delivery_term || null,
+        firstWaybill.transport_mode || null
       ]
     );
 

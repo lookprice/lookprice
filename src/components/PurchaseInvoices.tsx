@@ -720,6 +720,9 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         delivery_address: data.delivery_address,
         status: 'active'
       }, storeId);
+      if (!newCompany || newCompany.error || !newCompany.id) {
+        throw new Error(newCompany?.error || (isTr ? "Cari kaydedilemedi" : "Cari register failed"));
+      }
       setCompanies((prev: any) => [...prev, newCompany]);
       setCompanyId(String(newCompany.id));
       setCompanySearch(newCompany.title || newCompany.company_title || "");

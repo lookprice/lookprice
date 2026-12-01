@@ -1183,7 +1183,8 @@ export async function initDb() {
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS max_properties INTEGER DEFAULT 20;
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS max_vehicles INTEGER DEFAULT 20;
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS max_users INTEGER DEFAULT 5;
-      ALTER TABLE stores ADD COLUMN IF NOT EXISTS max_customers INTEGER DEFAULT 50;
+      ALTER TABLE stores ADD COLUMN IF NOT EXISTS max_customers INTEGER DEFAULT 5000;
+      UPDATE stores SET max_customers = 5000 WHERE max_customers IS NULL OR max_customers <= 50;
 
       CREATE TABLE IF NOT EXISTS amazon_orders (
         id SERIAL PRIMARY KEY,

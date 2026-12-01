@@ -768,7 +768,7 @@ router.post("/stores", async (req: any, res) => {
         max_properties !== undefined ? Number(max_properties) : (isDeveloperProject ? 500 : 20),
         max_vehicles !== undefined ? Number(max_vehicles) : 20,
         max_users !== undefined ? Number(max_users) : (isDeveloperProject ? 10 : 5),
-        max_customers !== undefined ? Number(max_customers) : (isDeveloperProject ? 1000 : 50),
+        max_customers !== undefined ? Number(max_customers) : (isDeveloperProject ? 1000 : 5000),
         JSON.stringify(defaultBranding)
       ]
     );
@@ -901,7 +901,7 @@ router.put("/stores/:id", async (req: any, res) => {
       max_properties !== undefined ? Number(max_properties) : 20,
       max_vehicles !== undefined ? Number(max_vehicles) : 20,
       max_users !== undefined ? Number(max_users) : 5,
-      max_customers !== undefined ? Number(max_customers) : 50,
+      max_customers !== undefined ? Number(max_customers) : 5000,
       JSON.stringify(currentBranding),
       req.params.id
     ]);

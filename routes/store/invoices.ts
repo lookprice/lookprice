@@ -714,6 +714,19 @@ router.get("/sales", async (req: any, res) => {
              cust.email as customer_email,
              cust.tax_number as customer_tax_number,
              cust.tax_office as customer_tax_office,
+             COALESCE(NULLIF(TRIM(si.waybill_driver_name), ''), NULLIF(TRIM(ew.driver_name), '')) as waybill_driver_name,
+             COALESCE(NULLIF(TRIM(si.waybill_driver_surname), ''), NULLIF(TRIM(ew.driver_surname), '')) as waybill_driver_surname,
+             COALESCE(NULLIF(TRIM(si.waybill_driver_vkn), ''), NULLIF(TRIM(ew.driver_vkn), '')) as waybill_driver_vkn,
+             COALESCE(NULLIF(TRIM(si.waybill_plate_number), ''), NULLIF(TRIM(ew.plate_number), '')) as waybill_plate_number,
+             COALESCE(NULLIF(TRIM(si.waybill_trailer_plate), ''), NULLIF(TRIM(ew.trailer_plate), '')) as waybill_trailer_plate,
+             COALESCE(si.waybill_actual_date, ew.actual_date, ew.waybill_date) as waybill_actual_date,
+             COALESCE(NULLIF(TRIM(si.waybill_actual_time), ''), NULLIF(TRIM(ew.actual_time), '')) as waybill_actual_time,
+             COALESCE(NULLIF(TRIM(si.waybill_prefix), ''), NULLIF(TRIM(ew.prefix), ''), 'IRS') as waybill_prefix,
+             COALESCE(si.waybill_is_cargo_shipment, ew.is_cargo_shipment, FALSE) as waybill_is_cargo_shipment,
+             COALESCE(NULLIF(TRIM(si.waybill_carrier_name), ''), NULLIF(TRIM(ew.carrier_name), '')) as waybill_carrier_name,
+             COALESCE(NULLIF(TRIM(si.waybill_tracking_number), ''), NULLIF(TRIM(ew.tracking_number), '')) as waybill_tracking_number,
+             COALESCE(NULLIF(TRIM(si.waybill_delivery_term), ''), NULLIF(TRIM(ew.delivery_term), '')) as waybill_delivery_term,
+             COALESCE(NULLIF(TRIM(si.waybill_transport_mode), ''), NULLIF(TRIM(ew.transport_mode), '')) as waybill_transport_mode,
              (
                SELECT COALESCE(json_agg(json_build_object(
                  'id', sii.id,
@@ -735,6 +748,19 @@ router.get("/sales", async (req: any, res) => {
       LEFT JOIN companies c ON si.company_id = c.id 
       LEFT JOIN customers cust ON si.customer_id = cust.id
       LEFT JOIN sales s ON si.sale_id = s.id
+      LEFT JOIN LATERAL (
+        SELECT ew_m.driver_name, ew_m.driver_surname, ew_m.driver_vkn, ew_m.plate_number, ew_m.trailer_plate,
+               ew_m.actual_date, ew_m.waybill_date, ew_m.actual_time, ew_m.prefix, ew_m.is_cargo_shipment,
+               ew_m.carrier_name, ew_m.tracking_number, ew_m.delivery_term, ew_m.transport_mode
+        FROM e_waybills ew_m
+        WHERE ew_m.store_id = si.store_id
+          AND (
+            ew_m.invoice_id = si.id
+            OR (si.waybill_number IS NOT NULL AND TRIM(si.waybill_number) != '' AND ew_m.waybill_number = si.waybill_number)
+          )
+        ORDER BY ew_m.id DESC
+        LIMIT 1
+      ) ew ON true
       LEFT JOIN LATERAL (
         SELECT cm.id, cm.title, cm.tax_number
         FROM companies cm
@@ -872,11 +898,37 @@ router.get("/sales/:id", async (req: any, res) => {
               cust.email as customer_email_fallback,
               s.customer_name as sale_customer_name,
               s.status as sale_status,
-              s.cancellation_reason as sale_cancellation_reason
+              s.cancellation_reason as sale_cancellation_reason,
+              COALESCE(NULLIF(TRIM(si.waybill_driver_name), ''), NULLIF(TRIM(ew.driver_name), '')) as waybill_driver_name,
+              COALESCE(NULLIF(TRIM(si.waybill_driver_surname), ''), NULLIF(TRIM(ew.driver_surname), '')) as waybill_driver_surname,
+              COALESCE(NULLIF(TRIM(si.waybill_driver_vkn), ''), NULLIF(TRIM(ew.driver_vkn), '')) as waybill_driver_vkn,
+              COALESCE(NULLIF(TRIM(si.waybill_plate_number), ''), NULLIF(TRIM(ew.plate_number), '')) as waybill_plate_number,
+              COALESCE(NULLIF(TRIM(si.waybill_trailer_plate), ''), NULLIF(TRIM(ew.trailer_plate), '')) as waybill_trailer_plate,
+              COALESCE(si.waybill_actual_date, ew.actual_date, ew.waybill_date) as waybill_actual_date,
+              COALESCE(NULLIF(TRIM(si.waybill_actual_time), ''), NULLIF(TRIM(ew.actual_time), '')) as waybill_actual_time,
+              COALESCE(NULLIF(TRIM(si.waybill_prefix), ''), NULLIF(TRIM(ew.prefix), ''), 'IRS') as waybill_prefix,
+              COALESCE(si.waybill_is_cargo_shipment, ew.is_cargo_shipment, FALSE) as waybill_is_cargo_shipment,
+              COALESCE(NULLIF(TRIM(si.waybill_carrier_name), ''), NULLIF(TRIM(ew.carrier_name), '')) as waybill_carrier_name,
+              COALESCE(NULLIF(TRIM(si.waybill_tracking_number), ''), NULLIF(TRIM(ew.tracking_number), '')) as waybill_tracking_number,
+              COALESCE(NULLIF(TRIM(si.waybill_delivery_term), ''), NULLIF(TRIM(ew.delivery_term), '')) as waybill_delivery_term,
+              COALESCE(NULLIF(TRIM(si.waybill_transport_mode), ''), NULLIF(TRIM(ew.transport_mode), '')) as waybill_transport_mode
        FROM sales_invoices si 
        LEFT JOIN companies c ON si.company_id = c.id 
        LEFT JOIN customers cust ON si.customer_id = cust.id
        LEFT JOIN sales s ON si.sale_id = s.id
+       LEFT JOIN LATERAL (
+         SELECT ew_m.driver_name, ew_m.driver_surname, ew_m.driver_vkn, ew_m.plate_number, ew_m.trailer_plate,
+                ew_m.actual_date, ew_m.waybill_date, ew_m.actual_time, ew_m.prefix, ew_m.is_cargo_shipment,
+                ew_m.carrier_name, ew_m.tracking_number, ew_m.delivery_term, ew_m.transport_mode
+         FROM e_waybills ew_m
+         WHERE ew_m.store_id = si.store_id
+           AND (
+             ew_m.invoice_id = si.id
+             OR (si.waybill_number IS NOT NULL AND TRIM(si.waybill_number) != '' AND ew_m.waybill_number = si.waybill_number)
+           )
+         ORDER BY ew_m.id DESC
+         LIMIT 1
+       ) ew ON true
        WHERE si.id = $1 AND (si.store_id = $2 OR $3 = TRUE)`,
       [req.params.id, storeId, isSuperAdmin]
     );

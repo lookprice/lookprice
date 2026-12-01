@@ -738,7 +738,7 @@ export const EditStoreModal: React.FC<{
             <input 
               type="number" 
               className="w-full p-2 bg-gray-50 border border-gray-200 rounded-lg text-sm" 
-              value={store.max_customers !== undefined ? store.max_customers : 50} 
+              value={store.max_customers !== undefined ? store.max_customers : 5000} 
               onChange={e => setStore({...store, max_customers: parseInt(e.target.value) || 0})}
             />
           </div>

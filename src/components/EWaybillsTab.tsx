@@ -425,10 +425,12 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
     try {
       if (data.type === 'company') {
         const n = await api.addCompany({ title: data.title, phone: data.phone, email: data.email, tax_office: data.tax_office, tax_number: data.tax_number, currency: data.currency, address: data.address, status: 'active' }, storeId);
+        if (!n || n.error || !n.id) throw new Error(n?.error || (isTr ? "Cari kaydedilemedi" : "Failed to save company"));
         setCompanies(prev => [...prev, n]); setCompanyId(String(n.id)); setCustomerId(""); setCustomerSearch(n.title || "");
         if (n.address) setDeliveryAddress(n.address);
       } else {
         const n = await api.addCustomer({ name: data.title, phone: data.phone, email: data.email, currency: data.currency, address: data.address, status: 'active' }, storeId);
+        if (!n || n.error || !n.id) throw new Error(n?.error || (isTr ? "Müşteri kaydedilemedi" : "Failed to save customer"));
         setCustomers(prev => [...prev, n]); setCustomerId(String(n.id)); setCompanyId(""); setCustomerSearch(n.name || "");
         if (n.address) setDeliveryAddress(n.address);
       }

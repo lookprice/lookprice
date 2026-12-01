@@ -1,5 +1,6 @@
 import express from "express";
 import { pool } from "../../models/db";
+import { getAuthorizedStoreId } from "./utils";
 import {
   ensureTreasurySchema,
   syncCompanyTransactionTreasury,
@@ -374,40 +375,52 @@ router.post("/merge-duplicates", async (req: any, res) => {
   }
 });
 
+const PLACEHOLDER_VKNS = new Set([
+  '0000000000', '00000000000',
+  '1111111111', '11111111111',
+  '2222222222', '22222222222',
+  '3333333333', '33333333333',
+  '9999999999', '99999999999'
+]);
+
 // Create Company
 router.post("/", async (req: any, res) => {
   const { tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes } = req.body;
   const title = String(req.body.title || "").trim();
-  let storeId = req.user.role === "superadmin" ? (req.query.storeId || req.body.storeId || req.user.store_id) : req.user.store_id;
-  if (storeId === "undefined" || storeId === "null") storeId = req.user.store_id;
+  const storeId = await getAuthorizedStoreId(req, req.query.storeId || req.body.storeId);
   try {
     if (!storeId) {
+      console.warn("[POST /api/store/companies] 400 missing storeId", { user: req.user?.id });
       return res.status(400).json({ error: "Mağaza kimliği bulunamadı." });
     }
     if (!title) {
+      console.warn("[POST /api/store/companies] 400 missing title", { storeId });
       return res.status(400).json({ error: "Cari hesap ünvanı zorunludur." });
     }
 
     await ensureCompaniesSchema();
 
-    // Check limit
+    // Check limit (treat legacy 50/null default as 5000 so e-invoice auto-created suppliers don't block manual caris)
     const limitRes = await pool.query("SELECT max_customers FROM stores WHERE id = $1", [storeId]);
     const maxVal = limitRes.rows[0]?.max_customers;
-    const maxCustomers = (maxVal !== null && maxVal !== undefined) ? Number(maxVal) : 5000;
+    const rawMax = (maxVal !== null && maxVal !== undefined) ? Number(maxVal) : 5000;
+    const maxCustomers = rawMax > 50 ? rawMax : 5000;
     const currentCountRes = await pool.query("SELECT COUNT(*)::INT as count FROM companies WHERE store_id = $1", [storeId]);
     const currentCount = currentCountRes.rows[0].count;
     if (currentCount >= maxCustomers) {
+      console.warn(`[POST /api/store/companies] 400 quota exceeded for store ${storeId}: ${currentCount}/${maxCustomers}`);
       return res.status(400).json({ error: `Cari hesap limitine (${maxCustomers}) ulaşıldı. Lütfen limitlerinizi yükseltin.` });
     }
 
     // 1. Strict VKN/TCKN deduplication check (primary identifier)
     const cleanVkn = tax_number ? String(tax_number).replace(/\D/g, '').trim() : '';
-    if (cleanVkn && (cleanVkn.length === 10 || cleanVkn.length === 11) && cleanVkn !== '11111111111') {
+    if (cleanVkn && (cleanVkn.length === 10 || cleanVkn.length === 11) && !PLACEHOLDER_VKNS.has(cleanVkn)) {
       const existingVkn = await pool.query(
         "SELECT id, title, tax_number FROM companies WHERE store_id = $1 AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2 LIMIT 1",
         [storeId, cleanVkn]
       );
       if (existingVkn.rows.length > 0) {
+        console.warn(`[POST /api/store/companies] 400 duplicate VKN ${cleanVkn} for store ${storeId} -> existing #${existingVkn.rows[0].id}`);
         return res.status(400).json({ 
           error: `Bu Vergi / TC Kimlik Numarası (${cleanVkn}) ile kayıtlı '${existingVkn.rows[0].title}' adında bir cari hesap zaten mevcut. Aynı VKN/TCKN ile mükerrer cari açılamaz.` 
         });
@@ -417,6 +430,7 @@ router.post("/", async (req: any, res) => {
     // 2. Title uniqueness check
     const existingTitle = await pool.query("SELECT id, title FROM companies WHERE store_id = $1 AND LOWER(TRIM(title)) = LOWER(TRIM($2)) LIMIT 1", [storeId, title]);
     if (existingTitle.rows.length > 0) {
+      console.warn(`[POST /api/store/companies] 400 duplicate title "${title}" for store ${storeId} -> existing #${existingTitle.rows[0].id}`);
       return res.status(400).json({ error: "Bu isimde bir cari hesap zaten mevcut." });
     }
 
@@ -438,8 +452,7 @@ router.post("/", async (req: any, res) => {
 router.put("/:id", async (req: any, res) => {
   const { tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes } = req.body;
   const title = String(req.body.title || "").trim();
-  let storeId = req.user.role === "superadmin" ? (req.query.storeId || req.body.storeId || req.user.store_id) : req.user.store_id;
-  if (storeId === "undefined" || storeId === "null") storeId = req.user.store_id;
+  const storeId = await getAuthorizedStoreId(req, req.query.storeId || req.body.storeId);
   try {
     if (!title) {
       return res.status(400).json({ error: "Cari hesap ünvanı zorunludur." });
@@ -449,7 +462,7 @@ router.put("/:id", async (req: any, res) => {
 
     // 1. Strict VKN/TCKN deduplication check for other companies
     const cleanVkn = tax_number ? String(tax_number).replace(/\D/g, '').trim() : '';
-    if (cleanVkn && (cleanVkn.length === 10 || cleanVkn.length === 11) && cleanVkn !== '11111111111') {
+    if (cleanVkn && (cleanVkn.length === 10 || cleanVkn.length === 11) && !PLACEHOLDER_VKNS.has(cleanVkn)) {
       const existingVkn = await pool.query(
         "SELECT id, title FROM companies WHERE store_id = $1 AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2 AND id != $3 LIMIT 1",
         [storeId, cleanVkn, req.params.id]

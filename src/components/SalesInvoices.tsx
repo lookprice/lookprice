@@ -406,6 +406,9 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
           delivery_address: data.delivery_address,
           status: 'active'
         }, storeId);
+        if (!newCompany || newCompany.error || !newCompany.id) {
+          throw new Error(newCompany?.error || (isTr ? "Cari kaydedilemedi" : "Cari register failed"));
+        }
         setCompanies((prev: any) => [...prev, newCompany]);
         setCompanyId(String(newCompany.id));
         setCustomerId("");
@@ -419,6 +422,9 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
           address: data.address,
           status: 'active'
         }, storeId);
+        if (!newCust || newCust.error || !newCust.id) {
+          throw new Error(newCust?.error || (isTr ? "Müşteri kaydedilemedi" : "Customer register failed"));
+        }
         setCustomers((prev: any) => [...prev, newCust]);
         setCustomerId(String(newCust.id));
         setCompanyId("");
@@ -1910,7 +1916,14 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         onClose={() => setShowWaybillModal(false)}
         invoice={selectedInvoice}
         isTr={isTr}
-        onRefresh={() => fetchInvoicesData(activeSearch, startDate, endDate)}
+        storeId={storeId || branding?.id}
+        branding={branding}
+        onRefresh={(patch?: any) => {
+          if (patch && selectedInvoice) {
+            setSelectedInvoice((prev: any) => prev ? { ...prev, ...patch } : prev);
+          }
+          fetchInvoicesData(activeSearch, startDate, endDate);
+        }}
       />
 
       <SalesInvoiceHtmlModal 

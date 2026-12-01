@@ -79,7 +79,11 @@ export const useQuotationActions = (
             tax_number: data.tax_number as string,
             currency: data.currency as string || 'TRY',
           }, currentStoreId || undefined);
-          companyId = newCompany.id;
+          if (!newCompany || newCompany.error || !newCompany.id) {
+            console.warn("Auto-create company returned error:", newCompany?.error);
+          } else {
+            companyId = newCompany.id;
+          }
         } catch (err) {
           console.error("Failed to auto-create company:", err);
         }

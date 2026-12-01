@@ -13,15 +13,19 @@ import {
   FileText,
   AlertCircle,
   CheckCircle2,
-  HelpCircle
+  HelpCircle,
+  Loader2
 } from 'lucide-react';
+import { AutocompleteSelect } from '../../../AutocompleteSelect';
 
 interface SalesInvoiceWaybillModalProps {
   isOpen: boolean;
   onClose: () => void;
   invoice: any;
   isTr: boolean;
-  onRefresh: () => void;
+  storeId?: number;
+  branding?: any;
+  onRefresh: (updatedPatch?: any) => void;
 }
 
 export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> = ({
@@ -29,6 +33,8 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
   onClose,
   invoice,
   isTr,
+  storeId,
+  branding,
   onRefresh
 }) => {
   const [driverName, setDriverName] = useState('');
@@ -47,70 +53,198 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
   const [deliveryTerm, setDeliveryTerm] = useState('CFR');
   const [transportMode, setTransportMode] = useState('1');
 
+  // Fleet drivers & vehicles for selection / automatic carryover
+  const [drivers, setDrivers] = useState<any[]>([]);
+  const [vehicles, setVehicles] = useState<any[]>([]);
+  const [assignments, setAssignments] = useState<any[]>([]);
+
   const [loading, setLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'err'; text: string } | null>(null);
   const [viewHtml, setViewHtml] = useState(false);
   const [viewPreview, setViewPreview] = useState(false);
+  const [iframeHtml, setIframeHtml] = useState('');
+  const [iframeLoading, setIframeLoading] = useState(false);
+
+  const effectiveStoreId = Number(storeId || invoice?.store_id || branding?.id || 0) || undefined;
+
+  const getAuthHeaders = (withJson = false): Record<string, string> => {
+    const token = localStorage.getItem('token');
+    return {
+      ...(withJson ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    };
+  };
+
+  const buildStoreQuery = () => (effectiveStoreId ? `?storeId=${effectiveStoreId}` : '');
+
+  const splitDriverFullName = (fullName: string) => {
+    const clean = (fullName || '').trim();
+    if (!clean) return { first: '', last: '' };
+    const parts = clean.split(/\s+/);
+    if (parts.length > 1) {
+      const last = parts.pop() || '';
+      return { first: parts.join(' '), last };
+    }
+    return { first: clean, last: '' };
+  };
 
   useEffect(() => {
-    if (invoice) {
-      setDriverName(invoice.waybill_driver_name || '');
-      setDriverSurname(invoice.waybill_driver_surname || '');
-      setDriverVkn(invoice.waybill_driver_vkn || '11111111111');
-      setPlateNumber(invoice.waybill_plate_number || '');
-      setTrailerPlate(invoice.waybill_trailer_plate || '');
-      
-      setIsCargoShipment(!!invoice.waybill_is_cargo_shipment);
-      setCarrierName(invoice.waybill_carrier_name || 'Aras Kargo');
-      setTrackingNumber(invoice.waybill_tracking_number || '');
-      setDeliveryTerm(invoice.waybill_delivery_term || 'CFR');
-      setTransportMode(invoice.waybill_transport_mode || '1');
+    if (!isOpen || !invoice) return;
 
-      // Populate actual ship date
-      if (invoice.waybill_actual_date) {
+    const initialDriverName = (invoice.waybill_driver_name || '').trim();
+    const initialDriverSurname = (invoice.waybill_driver_surname || '').trim();
+    const initialDriverVkn = (invoice.waybill_driver_vkn || '').trim();
+    const initialPlate = (invoice.waybill_plate_number || '').trim();
+    const configuredPrefix = (invoice.waybill_prefix || branding?.einvoice_settings?.ewaybill_prefix || 'IRS')
+      .toUpperCase()
+      .substring(0, 3);
+
+    setDriverName(initialDriverName);
+    setDriverSurname(initialDriverSurname);
+    setDriverVkn(initialDriverVkn || '11111111111');
+    setPlateNumber(initialPlate);
+    setTrailerPlate(invoice.waybill_trailer_plate || '');
+    
+    setIsCargoShipment(!!invoice.waybill_is_cargo_shipment);
+    setCarrierName(invoice.waybill_carrier_name || 'Aras Kargo');
+    setTrackingNumber(invoice.waybill_tracking_number || '');
+    setDeliveryTerm(invoice.waybill_delivery_term || 'CFR');
+    setTransportMode(invoice.waybill_transport_mode || '1');
+
+    if (invoice.waybill_actual_date) {
+      try {
         setActualDate(new Date(invoice.waybill_actual_date).toISOString().split('T')[0]);
-      } else {
+      } catch {
         setActualDate(new Date().toISOString().split('T')[0]);
       }
-      
-      setActualTime(invoice.waybill_actual_time || new Date().toTimeString().split(' ')[0].substring(0, 5));
-      setPrefix(invoice.waybill_prefix || 'IRS');
-      setStatusMessage(null);
-      setViewHtml(false);
-      setViewPreview(false);
+    } else {
+      setActualDate(new Date().toISOString().split('T')[0]);
     }
-  }, [invoice]);
+    
+    setActualTime(invoice.waybill_actual_time || new Date().toTimeString().split(' ')[0].substring(0, 5));
+    setPrefix(configuredPrefix);
+    setStatusMessage(null);
+    setViewHtml(false);
+    setViewPreview(false);
+    setIframeHtml('');
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/einvoice/waybill/defaults${buildStoreQuery()}`, {
+          headers: getAuthHeaders(false)
+        });
+        if (!res.ok || cancelled) return;
+        const defs = await res.json();
+        if (cancelled) return;
+
+        const fetchedDrivers = Array.isArray(defs.drivers) ? defs.drivers : [];
+        const fetchedVehicles = Array.isArray(defs.vehicles) ? defs.vehicles : [];
+        const fetchedAssignments = Array.isArray(defs.assignments) ? defs.assignments : [];
+
+        setDrivers(fetchedDrivers);
+        setVehicles(fetchedVehicles);
+        setAssignments(fetchedAssignments);
+
+        if (!invoice.waybill_prefix && defs.defaultPrefix) {
+          setPrefix(String(defs.defaultPrefix).toUpperCase().substring(0, 3));
+        }
+
+        // Carry over driver info if empty on the invoice draft
+        if (!initialDriverName) {
+          const lastDriverName = (defs.lastUsed?.driver_name || '').trim();
+          const lastDriverSurname = (defs.lastUsed?.driver_surname || '').trim();
+          const lastDriverVkn = (defs.lastUsed?.driver_vkn || '').trim();
+
+          if (lastDriverName) {
+            setDriverName(lastDriverName);
+            setDriverSurname(lastDriverSurname);
+            if (lastDriverVkn) setDriverVkn(lastDriverVkn);
+          } else if (fetchedDrivers.length > 0) {
+            const activeDriver = fetchedDrivers.find((d: any) => d.status === 'active') || fetchedDrivers[0];
+            if (activeDriver) {
+              const { first, last } = splitDriverFullName(activeDriver.name || '');
+              setDriverName(first);
+              setDriverSurname(last);
+              const dId = String(activeDriver.national_id || activeDriver.vkn_tckn || activeDriver.tc_no || '').trim();
+              if (dId) setDriverVkn(dId);
+            }
+          }
+        }
+
+        // Carry over vehicle plate if empty on the invoice draft
+        if (!initialPlate) {
+          const lastPlate = (defs.lastUsed?.plate_number || '').trim();
+          const lastTrailer = (defs.lastUsed?.trailer_plate || '').trim();
+          if (lastPlate) {
+            setPlateNumber(lastPlate);
+            if (lastTrailer && !invoice.waybill_trailer_plate) setTrailerPlate(lastTrailer);
+          } else if (fetchedAssignments.length > 0 && fetchedAssignments[0]?.vehicle_plate) {
+            setPlateNumber(fetchedAssignments[0].vehicle_plate);
+          } else if (fetchedVehicles.length > 0) {
+            const activeVehicle = fetchedVehicles.find((v: any) => v.status === 'active') || fetchedVehicles[0];
+            if (activeVehicle?.plate || activeVehicle?.plate_number) {
+              setPlateNumber(activeVehicle.plate || activeVehicle.plate_number);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Could not load waybill defaults:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, invoice?.id]);
 
   if (!isOpen || !invoice) return null;
+
+  const getCurrentWaybillPayload = () => ({
+    storeId: effectiveStoreId,
+    driverName,
+    driverSurname,
+    driverVkn,
+    plateNumber,
+    trailerPlate,
+    actualDate,
+    actualTime,
+    prefix,
+    isCargoShipment,
+    carrierName,
+    trackingNumber,
+    deliveryTerm,
+    transportMode
+  });
 
   const handleSaveDraft = async () => {
     setLoading(true);
     setStatusMessage(null);
     try {
-      const response = await fetch(`/api/einvoice/waybill/save/${invoice.id}`, {
+      const response = await fetch(`/api/einvoice/waybill/save/${invoice.id}${buildStoreQuery()}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          driverName,
-          driverSurname,
-          driverVkn,
-          plateNumber,
-          trailerPlate,
-          actualDate,
-          actualTime,
-          prefix,
-          isCargoShipment,
-          carrierName,
-          trackingNumber,
-          deliveryTerm,
-          transportMode
-        })
+        headers: getAuthHeaders(true),
+        body: JSON.stringify(getCurrentWaybillPayload())
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Beklenmeyen hata.");
       
       setStatusMessage({ type: 'success', text: isTr ? "İrsaliye sevk ve taşıyıcı detayları taslak olarak kaydedildi." : "Waybill draft details saved successfully." });
-      onRefresh();
+      onRefresh({
+        waybill_driver_name: driverName,
+        waybill_driver_surname: driverSurname,
+        waybill_driver_vkn: driverVkn,
+        waybill_plate_number: plateNumber,
+        waybill_trailer_plate: trailerPlate,
+        waybill_actual_date: actualDate,
+        waybill_actual_time: actualTime,
+        waybill_prefix: prefix,
+        waybill_is_cargo_shipment: isCargoShipment,
+        waybill_carrier_name: carrierName,
+        waybill_tracking_number: trackingNumber,
+        waybill_delivery_term: deliveryTerm,
+        waybill_transport_mode: transportMode
+      });
     } catch (err: any) {
       setStatusMessage({ type: 'err', text: err.message });
     } finally {
@@ -130,9 +264,10 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
     setLoading(true);
     setStatusMessage(null);
     try {
-      const response = await fetch(`/api/einvoice/waybill/send/${invoice.id}`, {
+      const response = await fetch(`/api/einvoice/waybill/send/${invoice.id}${buildStoreQuery()}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
+        headers: getAuthHeaders(true),
+        body: JSON.stringify(getCurrentWaybillPayload())
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Gönderim başarısız.");
@@ -143,7 +278,24 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
           ? `E-İrsaliye başarıyla oluşturuldu ve MySoft üzerinden iletildi. Numara: ${data.waybillNumber}` 
           : `E-Waybill successfully issued. Number: ${data.waybillNumber}` 
       });
-      onRefresh();
+      onRefresh({
+        waybill_number: data.waybillNumber,
+        waybill_ettn: data.ettn,
+        waybill_status: 'SUCCESS',
+        waybill_driver_name: driverName,
+        waybill_driver_surname: driverSurname,
+        waybill_driver_vkn: driverVkn,
+        waybill_plate_number: plateNumber,
+        waybill_trailer_plate: trailerPlate,
+        waybill_actual_date: actualDate,
+        waybill_actual_time: actualTime,
+        waybill_prefix: prefix,
+        waybill_is_cargo_shipment: isCargoShipment,
+        waybill_carrier_name: carrierName,
+        waybill_tracking_number: trackingNumber,
+        waybill_delivery_term: deliveryTerm,
+        waybill_transport_mode: transportMode
+      });
     } catch (err: any) {
       setStatusMessage({ type: 'err', text: err.message });
     } finally {
@@ -155,7 +307,9 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
     setLoading(true);
     setStatusMessage(null);
     try {
-      const response = await fetch(`/api/einvoice/waybill/status/${invoice.id}`);
+      const response = await fetch(`/api/einvoice/waybill/status/${invoice.id}${buildStoreQuery()}`, {
+        headers: getAuthHeaders(false)
+      });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Sorgulama başarısız.");
 
@@ -165,11 +319,78 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
           ? `GİB Servis Durumu: ${data.status} - Açıklama: ${data.message}` 
           : `GİB Status: ${data.status} (${data.message})`
       });
-      onRefresh();
+      onRefresh({ waybill_status: String(data.status || '').toUpperCase() });
     } catch (err: any) {
       setStatusMessage({ type: 'err', text: err.message });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadAuthenticatedHtml = async (mode: 'preview' | 'official') => {
+    if (mode === 'preview' && viewPreview) {
+      setViewPreview(false);
+      setIframeHtml('');
+      return;
+    }
+    if (mode === 'official' && viewHtml) {
+      setViewHtml(false);
+      setIframeHtml('');
+      return;
+    }
+
+    setIframeLoading(true);
+    setStatusMessage(null);
+    try {
+      if (mode === 'preview') {
+        // Save current fields silently before previewing so preview matches screen inputs
+        await fetch(`/api/einvoice/waybill/save/${invoice.id}${buildStoreQuery()}`, {
+          method: 'POST',
+          headers: getAuthHeaders(true),
+          body: JSON.stringify(getCurrentWaybillPayload())
+        }).catch(() => {});
+      }
+
+      const url = mode === 'preview'
+        ? `/api/einvoice/waybill/preview-html/${invoice.id}${buildStoreQuery()}`
+        : `/api/einvoice/waybill/html/${invoice.id}${buildStoreQuery()}`;
+
+      const res = await fetch(url, { headers: getAuthHeaders(false) });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error || (isTr ? 'Belge görseli yüklenemedi.' : 'Failed to load document preview.'));
+      }
+      const htmlText = await res.text();
+      setIframeHtml(htmlText);
+      setViewPreview(mode === 'preview');
+      setViewHtml(mode === 'official');
+    } catch (err: any) {
+      setStatusMessage({ type: 'err', text: err.message });
+    } finally {
+      setIframeLoading(false);
+    }
+  };
+
+  const handleSelectDriver = (item: any) => {
+    if (!item) {
+      setDriverName('');
+      setDriverSurname('');
+      setDriverVkn('11111111111');
+      return;
+    }
+    const rawDriver = item.raw || item;
+    const { first, last } = splitDriverFullName(rawDriver.name || '');
+    setDriverName(first);
+    setDriverSurname(last);
+    const idVal = String(rawDriver.national_id || rawDriver.vkn_tckn || rawDriver.tc_no || '').trim();
+    if (idVal) setDriverVkn(idVal);
+
+    // If vehicle plate is empty, check assigned vehicle for this driver
+    if (!plateNumber.trim() && assignments.length > 0) {
+      const assigned = assignments.find((a: any) => Number(a.driver_id) === Number(rawDriver.id) && a.vehicle_plate);
+      if (assigned?.vehicle_plate) {
+        setPlateNumber(assigned.vehicle_plate);
+      }
     }
   };
 
@@ -188,11 +409,12 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
                 {isTr ? 'MySoft e-İrsaliye Entegrasyonu' : 'MySoft e-Waybill Module'}
               </h3>
               <h4 className="text-xs text-indigo-200/80 font-medium tracking-widest uppercase">
-                {isTr ? `Fatura No: #${invoice.invoice_number}` : `Invoice No: #${invoice.invoice_number}`}
+                {isTr ? `Fatura No: #${invoice.invoice_number || invoice.id}` : `Invoice No: #${invoice.invoice_number || invoice.id}`}
               </h4>
             </div>
           </div>
           <button 
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-full hover:bg-white/10 transition-colors text-white"
           >
@@ -222,18 +444,26 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
                 {viewPreview ? (isTr ? 'GİB e-İrsaliye CANLI ÖNİZLEME' : 'Live e-Waybill Preview') : (isTr ? 'GİB e-İrsaliye RESMİ BELGE' : 'Official e-Waybill Document')}
               </span>
               <button 
-                onClick={() => { setViewHtml(false); setViewPreview(false); }}
+                type="button"
+                onClick={() => { setViewHtml(false); setViewPreview(false); setIframeHtml(''); }}
                 className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
               >
                 {isTr ? 'Detaylara / Form Girişine Dön' : 'Return to Inputs Form'}
               </button>
             </div>
-            <div className="border border-slate-200 rounded-xl overflow-hidden bg-white h-[78vh] shadow-inner">
-              <iframe 
-                src={viewPreview ? `/api/einvoice/waybill/preview-html/${invoice.id}` : `/api/einvoice/waybill/html/${invoice.id}`} 
-                className="w-full h-full border-0" 
-                title="Waybill HTML representation"
-              />
+            <div className="border border-slate-200 rounded-xl overflow-hidden bg-white h-[78vh] shadow-inner flex items-center justify-center">
+              {iframeLoading ? (
+                <div className="flex flex-col items-center gap-2 text-slate-600">
+                  <Loader2 className="h-7 w-7 animate-spin text-indigo-600" />
+                  <span className="text-xs font-medium">{isTr ? 'Belge yükleniyor...' : 'Loading document...'}</span>
+                </div>
+              ) : (
+                <iframe 
+                  srcDoc={iframeHtml} 
+                  className="w-full h-full border-0" 
+                  title="Waybill HTML representation"
+                />
+              )}
             </div>
           </div>
         ) : (
@@ -250,13 +480,13 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
               <div>
                 <span className="block text-[10px] font-medium text-slate-400 uppercase tracking-wider">{isTr ? 'Vergi / TCKN' : 'Tax Registration'}</span>
                 <span className="text-xs font-mono font-medium text-indigo-600">
-                  {invoice.tax_number || 'Tanımsız / Girilmemiş'}
+                  {invoice.resolved_tax_number || invoice.tax_number || 'Tanımsız / Girilmemiş'}
                 </span>
               </div>
               <div>
                 <span className="block text-[10px] font-medium text-slate-400 uppercase tracking-wider">{isTr ? 'Fatura Toplamı' : 'Grand Total'}</span>
                 <span className="text-xs font-medium text-slate-900">
-                  {Number(invoice.grand_total).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {invoice.currency}
+                  {Number(invoice.grand_total || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {invoice.currency}
                 </span>
               </div>
               <div>
@@ -368,19 +598,39 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
                   </>
                 ) : (
                   <>
-                    {/* Driver Name */}
+                    {/* Driver Name (with Fleet Autocomplete) */}
                     <div>
                       <label className="block text-xs font-medium text-slate-600 mb-1.5 flex items-center gap-1.5">
                         <User className="h-3.5 w-3.5 text-slate-400" />
-                        {isTr ? 'Sürücü Adı' : 'Driver Name'}
+                        {isTr ? 'Sürücü Adı (Seçin / Yazın)' : 'Driver Name'}
                       </label>
-                      <input 
-                        type="text"
-                        value={driverName}
-                        onChange={(e) => setDriverName(e.target.value)}
-                        placeholder="Örn: Ahmet"
-                        className="w-full text-xs font-medium bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 transition-all outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
+                      {drivers.length > 0 ? (
+                        <AutocompleteSelect
+                          items={drivers.map(d => ({
+                            id: `drv_${d.id}`,
+                            value: `drv_${d.id}`,
+                            label: d.name || '',
+                            secondary_info: d.national_id || d.phone || '',
+                            raw: d
+                          }))}
+                          value={driverName}
+                          onSearchChange={setDriverName}
+                          onSelect={handleSelectDriver}
+                          displayField="label"
+                          secondaryField="secondary_info"
+                          type="customer"
+                          placeholder="Örn: Ahmet"
+                          lang={isTr ? 'tr' : 'en'}
+                        />
+                      ) : (
+                        <input 
+                          type="text"
+                          value={driverName}
+                          onChange={(e) => setDriverName(e.target.value)}
+                          placeholder="Örn: Ahmet"
+                          className="w-full text-xs font-medium bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 transition-all outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      )}
                     </div>
 
                     {/* Driver Surname */}
@@ -414,20 +664,46 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
                       />
                     </div>
 
-                    {/* Vehicle Plate Number */}
+                    {/* Vehicle Plate Number (with Fleet Autocomplete) */}
                     <div>
                       <label className="block text-xs font-medium text-slate-600 mb-1.5 flex items-center gap-1.5">
                         <Truck className="h-3.5 w-3.5 text-slate-400" />
                         {isTr ? 'Çekici Araç Plakası *' : 'Vehicle Plate Number *'}
                         <span className="text-red-500 font-medium">*</span>
                       </label>
-                      <input 
-                        type="text"
-                        value={plateNumber}
-                        onChange={(e) => setPlateNumber(e.target.value)}
-                        placeholder="Örn: 34ABC123"
-                        className="w-full text-xs font-mono font-medium uppercase tracking-wider bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 transition-all outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
+                      {vehicles.length > 0 ? (
+                        <AutocompleteSelect
+                          items={vehicles.map(v => ({
+                            id: `veh_${v.id}`,
+                            value: `veh_${v.id}`,
+                            label: v.plate || v.plate_number || '',
+                            secondary_info: [v.brand, v.model].filter(Boolean).join(' '),
+                            raw: v
+                          }))}
+                          value={plateNumber}
+                          onSearchChange={(val) => setPlateNumber(val.toUpperCase())}
+                          onSelect={(item) => {
+                            if (item) {
+                              setPlateNumber((item.raw?.plate || item.raw?.plate_number || item.label || '').toUpperCase());
+                            } else {
+                              setPlateNumber('');
+                            }
+                          }}
+                          displayField="label"
+                          secondaryField="secondary_info"
+                          type="company"
+                          placeholder="Örn: 34ABC123"
+                          lang={isTr ? 'tr' : 'en'}
+                        />
+                      ) : (
+                        <input 
+                          type="text"
+                          value={plateNumber}
+                          onChange={(e) => setPlateNumber(e.target.value.toUpperCase())}
+                          placeholder="Örn: 34ABC123"
+                          className="w-full text-xs font-mono font-medium uppercase tracking-wider bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 transition-all outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      )}
                     </div>
 
                     {/* Trailer / Dorse Plate */}
@@ -439,7 +715,7 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
                       <input 
                         type="text"
                         value={trailerPlate}
-                        onChange={(e) => setTrailerPlate(e.target.value)}
+                        onChange={(e) => setTrailerPlate(e.target.value.toUpperCase())}
                         placeholder="Örn: 34XYZ987"
                         className="w-full text-xs font-mono font-medium uppercase tracking-wider bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 transition-all outline-none focus:ring-2 focus:ring-indigo-500"
                       />
@@ -457,9 +733,9 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
                     type="text"
                     maxLength={3}
                     value={prefix}
-                    onChange={(e) => setPrefix(e.target.value)}
+                    onChange={(e) => setPrefix(e.target.value.toUpperCase())}
                     placeholder="IRS"
-                    className="w-full text-xs font-mono font-medium uppercase bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 transition-all outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-28 text-xs font-mono font-medium uppercase bg-slate-50 hover:bg-slate-100/70 focus:bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 transition-all outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
@@ -514,8 +790,10 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
           <div className="flex gap-2">
             {!invoice.waybill_ettn && (
               <button 
-                onClick={() => setViewPreview(!viewPreview)}
-                className={`inline-flex items-center gap-2 px-4 py-2 border rounded-xl text-xs font-medium transition-all shadow-sm ${
+                type="button"
+                disabled={loading || iframeLoading}
+                onClick={() => loadAuthenticatedHtml('preview')}
+                className={`inline-flex items-center gap-2 px-4 py-2 border rounded-xl text-xs font-medium transition-all shadow-sm disabled:opacity-50 ${
                   viewPreview ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -526,8 +804,10 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
 
             {invoice.waybill_ettn && (
               <button 
-                onClick={() => setViewHtml(!viewHtml)}
-                className={`inline-flex items-center gap-2 px-4 py-2 border rounded-xl text-xs font-medium transition-all shadow-sm ${
+                type="button"
+                disabled={loading || iframeLoading}
+                onClick={() => loadAuthenticatedHtml('official')}
+                className={`inline-flex items-center gap-2 px-4 py-2 border rounded-xl text-xs font-medium transition-all shadow-sm disabled:opacity-50 ${
                   viewHtml ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                 }`}
               >
@@ -539,6 +819,7 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
           <div className="flex gap-2">
             {(!viewHtml && !viewPreview) && (
               <button 
+                type="button"
                 disabled={loading}
                 onClick={handleSaveDraft}
                 className="inline-flex items-center gap-2 px-4 py-2 border border-slate-200 bg-white hover:bg-slate-100/30 text-xs font-medium text-slate-700 rounded-xl transition-all shadow-sm disabled:opacity-50"
@@ -550,6 +831,7 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
 
             {invoice.waybill_number && (
               <button 
+                type="button"
                 disabled={loading}
                 onClick={handleCheckStatus}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-medium rounded-xl transition-all shadow-md shadow-amber-500/10 disabled:opacity-50"
@@ -561,6 +843,7 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
 
             {!viewHtml && (
               <button 
+                type="button"
                 disabled={loading}
                 onClick={handleSendToGIB}
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white text-xs font-medium rounded-xl transition-all shadow-md shadow-indigo-600/10 disabled:opacity-50"

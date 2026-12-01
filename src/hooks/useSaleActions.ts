@@ -194,6 +194,9 @@ export const useSaleActions = (
           tax_office: selectedQuotation.tax_office || '',
           tax_number: selectedQuotation.tax_number || ''
         }, targetStoreId);
+        if (!newCompany || newCompany.error || !newCompany.id) {
+          throw new Error(newCompany?.error || (lang === 'tr' ? "Cari hesap oluşturulamadı" : "Failed to create company"));
+        }
         companyId = newCompany.id;
         
         await api.updateQuotation(selectedQuotation.id, {

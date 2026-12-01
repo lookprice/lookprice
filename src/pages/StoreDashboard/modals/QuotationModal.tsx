@@ -89,7 +89,8 @@ export const QuotationModal = ({
         })
       });
       if (!res.ok) {
-        throw new Error(isTr ? "Kaydedilirken hata oluştu" : "Save failed");
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || (isTr ? "Kaydedilirken hata oluştu" : "Save failed"));
       }
       const newCari = await res.json();
       
