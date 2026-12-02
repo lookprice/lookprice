@@ -157,6 +157,34 @@ router.get("/", async (req: any, res) => {
     store.branding.language = store.language || store.branding.language || 'tr';
     store.branding.store_type = store.store_type || store.branding.store_type || 'product';
     store.branding.sub_sector = store.sub_sector || store.branding.sub_sector;
+
+    const colDefaultTax =
+      store.default_tax_rate !== undefined &&
+      store.default_tax_rate !== null &&
+      String(store.default_tax_rate).trim() !== '' &&
+      !isNaN(Number(store.default_tax_rate))
+        ? Number(store.default_tax_rate)
+        : 20;
+    const brDefaultTax =
+      store.branding.default_tax_rate !== undefined &&
+      store.branding.default_tax_rate !== null &&
+      String(store.branding.default_tax_rate).trim() !== '' &&
+      !isNaN(Number(store.branding.default_tax_rate))
+        ? Number(store.branding.default_tax_rate)
+        : null;
+    const resolvedDefaultTax = brDefaultTax !== null ? brDefaultTax : colDefaultTax;
+    store.default_tax_rate = resolvedDefaultTax;
+    store.branding.default_tax_rate = resolvedDefaultTax;
+
+    if (brDefaultTax !== null && colDefaultTax !== brDefaultTax && dbStoreId) {
+      pool.query("UPDATE stores SET default_tax_rate = $1 WHERE id = $2", [brDefaultTax, dbStoreId]).catch(() => {});
+      pool.query(
+        `UPDATE products SET tax_rate = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE store_id = $2 AND (tax_rate IS NULL OR tax_rate = $3 OR ($1 <> 20 AND tax_rate = 20)) AND COALESCE(tax_rate, -1) <> $1`,
+        [brDefaultTax, dbStoreId, colDefaultTax]
+      ).catch(() => {});
+    }
+
     const hotelLicenseGranted = Boolean(
       store.hotel_module_enabled || 
       (store.branding && (store.branding.hotel_license_enabled || store.branding.hotel_module_enabled))

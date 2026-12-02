@@ -501,6 +501,70 @@ export const ProductModal = ({
     return map;
   }, [products, branding?.operator_categories, editingProduct?.category, editingProduct?.sub_category]);
 
+  const storeDefaultTaxRateStr = useMemo(() => {
+    if (
+      branding?.default_tax_rate !== undefined &&
+      branding?.default_tax_rate !== null &&
+      String(branding.default_tax_rate).trim() !== "" &&
+      !isNaN(Number(branding.default_tax_rate))
+    ) {
+      return String(Number(branding.default_tax_rate));
+    }
+    return "20";
+  }, [branding?.default_tax_rate]);
+
+  const resolveConfiguredVatRate = (catName?: string): string => {
+    const cleanCat = String(catName || "").trim().toLocaleLowerCase("tr-TR");
+    if (cleanCat) {
+      if (Array.isArray(branding?.category_tax_rules)) {
+        const matchedRule = branding.category_tax_rules.find(
+          (r: any) =>
+            r &&
+            String(r.category || "").trim().toLocaleLowerCase("tr-TR") === cleanCat &&
+            r.taxRate !== undefined &&
+            r.taxRate !== null &&
+            String(r.taxRate).trim() !== "" &&
+            !isNaN(Number(r.taxRate))
+        );
+        if (matchedRule) return String(Number(matchedRule.taxRate));
+      }
+      if (Array.isArray(branding?.operator_categories)) {
+        const matchedOp = branding.operator_categories.find(
+          (c: any) =>
+            c &&
+            String(c.name || "").trim().toLocaleLowerCase("tr-TR") === cleanCat &&
+            c.tax_rate !== undefined &&
+            c.tax_rate !== null &&
+            String(c.tax_rate).trim() !== "" &&
+            !isNaN(Number(c.tax_rate))
+        );
+        if (matchedOp) return String(Number(matchedOp.tax_rate));
+      }
+      if (cleanCat === "kitap") return "0";
+    }
+    return storeDefaultTaxRateStr;
+  };
+
+  const [productTaxRate, setProductTaxRate] = useState<string>(storeDefaultTaxRateStr);
+  const [isTaxManuallyEdited, setIsTaxManuallyEdited] = useState<boolean>(false);
+
+  const availableVatPresets = useMemo(() => {
+    const rateSet = new Set<string>();
+    rateSet.add(storeDefaultTaxRateStr);
+    if (Array.isArray(branding?.category_tax_rules)) {
+      branding.category_tax_rules.forEach((r: any) => {
+        if (r?.taxRate !== undefined && r?.taxRate !== null && !isNaN(Number(r.taxRate))) {
+          rateSet.add(String(Number(r.taxRate)));
+        }
+      });
+    }
+    ["20", "18", "16", "10", "8", "5", "1", "0"].forEach((r) => rateSet.add(r));
+    if (productTaxRate.trim() !== "" && !isNaN(Number(productTaxRate))) {
+      rateSet.add(String(Number(productTaxRate)));
+    }
+    return Array.from(rateSet).sort((a, b) => Number(b) - Number(a));
+  }, [storeDefaultTaxRateStr, branding?.category_tax_rules, productTaxRate]);
+
   useEffect(() => {
     if (showProductModal) {
       setMarketPrices(editingProduct?.market_prices || null);
@@ -532,6 +596,21 @@ export const ProductModal = ({
       setSelectedSubCategory(sub);
       setSelectedCategory2(editingProduct?.category_2 || "");
       setSelectedSubCategory2(editingProduct?.sub_category_2 || "");
+
+      const configuredVat = resolveConfiguredVatRate(cat);
+      const hasExplicitProductTax =
+        editingProduct?.tax_rate !== undefined &&
+        editingProduct?.tax_rate !== null &&
+        String(editingProduct.tax_rate).trim() !== "" &&
+        !isNaN(Number(editingProduct.tax_rate));
+      const productTaxStr = hasExplicitProductTax ? String(Number(editingProduct.tax_rate)) : configuredVat;
+      // Reflect configured default/category VAT directly when product is new or was left at static fallback 20 while store default/category rule differs
+      const initialVat =
+        !editingProduct?.id || !hasExplicitProductTax || (productTaxStr === "20" && configuredVat !== "20")
+          ? configuredVat
+          : productTaxStr;
+      setProductTaxRate(initialVat);
+      setIsTaxManuallyEdited(false);
 
       setActiveTab(
         initialTab === 'placement' && isShopLp && editingProduct?.id
@@ -627,8 +706,10 @@ export const ProductModal = ({
       setEnCategory("");
       setEnSubCategory("");
       setShowEnTranslationPanel(false);
+      setProductTaxRate(resolveConfiguredVatRate(""));
+      setIsTaxManuallyEdited(false);
     }
-  }, [showProductModal, editingProduct?.id, isBookstore, initialTab, isShopLp]);
+  }, [showProductModal, editingProduct?.id, isBookstore, initialTab, isShopLp, storeDefaultTaxRateStr]);
 
   useEffect(() => {
     if (!showProductModal || !isShopLp || !editingProduct?.id) {
@@ -665,6 +746,10 @@ export const ProductModal = ({
     setSelectedCategory(val);
     setSelectedSubCategory("");
 
+    if (!isTaxManuallyEdited) {
+      setProductTaxRate(resolveConfiguredVatRate(val));
+    }
+
     const availableSubs = val ? Array.from(subCategoriesMap.get(val) || []) : [];
     setIsNewSubCategoryMode(availableSubs.length === 0);
 
@@ -681,6 +766,10 @@ export const ProductModal = ({
     setSelectedCategory(val);
     setIsNewSubCategoryMode(true);
     setSelectedSubCategory("");
+
+    if (!isTaxManuallyEdited) {
+      setProductTaxRate(resolveConfiguredVatRate(val));
+    }
 
     if (editingProduct) {
       setEditingProduct((prev: any) => ({
@@ -1918,19 +2007,63 @@ export const ProductModal = ({
                     </div>
 
                     <div className="space-y-0.5">
-                      <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider">
-                        {isTr ? "KDV Oranı" : "VAT Rate"}
-                      </label>
-                      <select
-                        name="tax_rate"
-                        className="w-full px-2 py-0.5 bg-white border border-slate-200 rounded-lg focus:border-indigo-600 font-medium text-slate-900 text-xs h-7.5 shadow-2xs outline-none cursor-pointer"
-                        defaultValue={editingProduct?.tax_rate !== undefined ? String(editingProduct.tax_rate) : "20"}
-                      >
-                        <option value="20">%20 (Genel)</option>
-                        <option value="10">%10 (Gıda/Tıbbi)</option>
-                        <option value="1">%1 (Temel)</option>
-                        <option value="0">%0 (Muaf / Kitap)</option>
-                      </select>
+                      <div className="flex items-center justify-between">
+                        <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider">
+                          {isTr ? "KDV Oranı (%)" : "VAT Rate (%)"}
+                        </label>
+                        <span className="text-[9px] font-semibold text-indigo-600">
+                          {isTr ? `Varsayılan: %${storeDefaultTaxRateStr}` : `Default: %${storeDefaultTaxRateStr}`}
+                        </span>
+                      </div>
+                      <div className="flex items-center">
+                        <div className="relative flex-1 min-w-0">
+                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">
+                            %
+                          </span>
+                          <input
+                            type="number"
+                            name="tax_rate"
+                            min="0"
+                            max="100"
+                            step="any"
+                            value={productTaxRate}
+                            onChange={(e) => {
+                              setProductTaxRate(e.target.value);
+                              setIsTaxManuallyEdited(true);
+                            }}
+                            placeholder={storeDefaultTaxRateStr}
+                            className="w-full pl-5 pr-1.5 py-1 bg-white border border-r-0 border-slate-200 rounded-l-lg focus:border-indigo-600 font-bold text-slate-900 text-xs h-7.5 outline-none"
+                          />
+                        </div>
+                        <select
+                          aria-label={isTr ? "Hazır KDV Oranı Seç" : "Select VAT Rate Preset"}
+                          value={
+                            productTaxRate.trim() !== "" && !isNaN(Number(productTaxRate))
+                              ? String(Number(productTaxRate))
+                              : storeDefaultTaxRateStr
+                          }
+                          onChange={(e) => {
+                            setProductTaxRate(e.target.value);
+                            setIsTaxManuallyEdited(true);
+                          }}
+                          className="w-24 shrink-0 px-1.5 py-1 bg-slate-100 border border-slate-200 rounded-r-lg font-medium text-slate-900 text-[11px] cursor-pointer h-7.5 outline-none"
+                        >
+                          {availableVatPresets.map((rate) => (
+                            <option key={rate} value={rate}>
+                              %{rate}
+                              {rate === storeDefaultTaxRateStr
+                                ? isTr
+                                  ? " (Vars.)"
+                                  : " (Def.)"
+                                : rate === "0"
+                                ? isTr
+                                  ? " (Muaf)"
+                                  : " (Exempt)"
+                                : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   </div>
                 </div>

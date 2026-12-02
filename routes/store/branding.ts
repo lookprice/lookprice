@@ -446,6 +446,23 @@ router.post("/", async (req: any, res) => {
       updatedBranding.pos_bridge_token = existingStore.pos_bridge_token;
     }
 
+    const prevStoreDefaultTaxRate =
+      existingStore.default_tax_rate !== undefined &&
+      existingStore.default_tax_rate !== null &&
+      !isNaN(Number(existingStore.default_tax_rate))
+        ? Number(existingStore.default_tax_rate)
+        : 20;
+
+    const resolvedDefaultTaxRate =
+      updatedBranding.default_tax_rate !== undefined &&
+      updatedBranding.default_tax_rate !== null &&
+      String(updatedBranding.default_tax_rate).trim() !== "" &&
+      !isNaN(Number(updatedBranding.default_tax_rate))
+        ? Number(updatedBranding.default_tax_rate)
+        : prevStoreDefaultTaxRate;
+
+    updatedBranding.default_tax_rate = resolvedDefaultTaxRate;
+
     await pool.query(`
       UPDATE stores 
       SET 
@@ -496,7 +513,8 @@ router.post("/", async (req: any, res) => {
         fiscal_departments = $46,
         pos_bridge_settings = $47,
         emails = $48,
-        phones = $49
+        phones = $49,
+        default_tax_rate = $50
       WHERE id = $24
     `, [
       name,
@@ -547,8 +565,49 @@ router.post("/", async (req: any, res) => {
       JSON.stringify(fiscal_departments),
       JSON.stringify(pos_bridge_settings),
       JSON.stringify(resolvedEmails),
-      JSON.stringify(resolvedPhones)
+      JSON.stringify(resolvedPhones),
+      resolvedDefaultTaxRate
     ]);
+
+    // Synchronize product VAT rates with configured default_tax_rate and category_tax_rules
+    try {
+      const catRules = Array.isArray(updatedBranding.category_tax_rules)
+        ? updatedBranding.category_tax_rules.filter((r: any) => r && String(r.category || '').trim() !== '' && r.taxRate !== undefined && !isNaN(Number(r.taxRate)))
+        : [];
+      const ruledCategoriesLower: string[] = [];
+
+      for (const rule of catRules) {
+        const catName = String(rule.category).trim();
+        const rateNum = Number(rule.taxRate);
+        ruledCategoriesLower.push(catName.toLowerCase());
+        await pool.query(
+          `UPDATE products SET tax_rate = $1, updated_at = CURRENT_TIMESTAMP
+           WHERE store_id = $2 AND LOWER(TRIM(COALESCE(category, ''))) = LOWER(TRIM($3)) AND COALESCE(tax_rate, -1) <> $1`,
+          [rateNum, targetStoreId, catName]
+        );
+      }
+
+      if (ruledCategoriesLower.length > 0) {
+        await pool.query(
+          `UPDATE products SET tax_rate = $1, updated_at = CURRENT_TIMESTAMP
+           WHERE store_id = $2
+             AND LOWER(TRIM(COALESCE(category, ''))) <> ALL($3::text[])
+             AND (tax_rate IS NULL OR tax_rate = $4 OR ($1 <> 20 AND tax_rate = 20))
+             AND COALESCE(tax_rate, -1) <> $1`,
+          [resolvedDefaultTaxRate, targetStoreId, ruledCategoriesLower, prevStoreDefaultTaxRate]
+        );
+      } else {
+        await pool.query(
+          `UPDATE products SET tax_rate = $1, updated_at = CURRENT_TIMESTAMP
+           WHERE store_id = $2
+             AND (tax_rate IS NULL OR tax_rate = $3 OR ($1 <> 20 AND tax_rate = 20))
+             AND COALESCE(tax_rate, -1) <> $1`,
+          [resolvedDefaultTaxRate, targetStoreId, prevStoreDefaultTaxRate]
+        );
+      }
+    } catch (taxSyncErr) {
+      console.warn("Product tax_rate sync warning:", taxSyncErr);
+    }
 
     // Audit Log: Record that a user updated store settings/API keys
     try {

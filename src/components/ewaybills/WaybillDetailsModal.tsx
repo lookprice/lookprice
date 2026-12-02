@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { 
   X, 
   Truck, 
@@ -42,15 +43,15 @@ export const WaybillDetailsModal: React.FC<WaybillDetailsModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+  const modalNode = (
+    <div className="fixed inset-0 z-[999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-hidden">
       <motion.div 
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[90vh]"
+        className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[90dvh]"
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-800 bg-slate-900 text-white flex justify-between items-center">
+        <div className="px-4 py-3 border-b border-slate-800 bg-slate-900 text-white flex justify-between items-center shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-blue-500/20 border border-blue-500/30 flex items-center justify-center">
               <Truck className="h-4 w-4 text-blue-400" />
@@ -66,9 +67,10 @@ export const WaybillDetailsModal: React.FC<WaybillDetailsModalProps> = ({
           </div>
           <button 
             onClick={onClose} 
-            className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all cursor-pointer"
+            className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-white text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer"
           >
             <X className="h-4 w-4" />
+            <span>{isTr ? "Kapat" : "Close"}</span>
           </button>
         </div>
 
@@ -278,4 +280,6 @@ export const WaybillDetailsModal: React.FC<WaybillDetailsModalProps> = ({
       </motion.div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 };

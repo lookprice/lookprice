@@ -2161,8 +2161,29 @@ router.post("/", async (req: any, res) => {
       [storeId]
     );
     const stRow = storeRes.rows[0] || {};
-    const defaultTaxRate = stRow?.default_tax_rate ?? 20;
     const stBranding = typeof stRow.branding === 'string' ? JSON.parse(stRow.branding || '{}') : (stRow.branding || {});
+    const configuredDefaultTax =
+      stBranding?.default_tax_rate !== undefined &&
+      stBranding?.default_tax_rate !== null &&
+      String(stBranding.default_tax_rate).trim() !== '' &&
+      !isNaN(Number(stBranding.default_tax_rate))
+        ? Number(stBranding.default_tax_rate)
+        : stRow?.default_tax_rate !== undefined &&
+          stRow?.default_tax_rate !== null &&
+          !isNaN(Number(stRow.default_tax_rate))
+        ? Number(stRow.default_tax_rate)
+        : 20;
+    const matchedCatTaxRule = Array.isArray(stBranding?.category_tax_rules)
+      ? stBranding.category_tax_rules.find(
+          (r: any) =>
+            r &&
+            String(r.category || '').trim().toLocaleLowerCase('tr-TR') ===
+              String(category || '').trim().toLocaleLowerCase('tr-TR') &&
+            r.taxRate !== undefined &&
+            !isNaN(Number(r.taxRate))
+        )
+      : null;
+    const defaultTaxRate = matchedCatTaxRule ? Number(matchedCatTaxRule.taxRate) : configuredDefaultTax;
     const stPageLayout = typeof stRow.page_layout_settings === 'string' ? JSON.parse(stRow.page_layout_settings || '{}') : (stRow.page_layout_settings || {});
     const isBookstoreCreate = Boolean(
       stRow.bookstore_module_enabled === true ||

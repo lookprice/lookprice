@@ -1,5 +1,6 @@
-import React, { useState } from "react";
-import { X, Truck, Printer, Loader2, Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
+import { X, Truck, Printer, Loader2, Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, ArrowUp, ArrowDown } from "lucide-react";
 import { motion } from "motion/react";
 
 interface WaybillHtmlModalProps {
@@ -17,7 +18,30 @@ export const WaybillHtmlModal: React.FC<WaybillHtmlModalProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoom, setZoom] = useState(115);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsFullscreen(false);
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !selectedWaybill) return null;
+
+  const scrollIframeTo = (pos: "top" | "bottom") => {
+    const frame = document.getElementById("waybill_print_iframe") as HTMLIFrameElement | null;
+    if (frame?.contentWindow) {
+      const win = frame.contentWindow;
+      win.scrollTo({
+        top: pos === "top" ? 0 : win.document.documentElement.scrollHeight || 9999,
+        behavior: "smooth"
+      });
+    }
+  };
 
   const getStyledWaybillHtml = (rawHtml: string) => {
     if (!rawHtml) return "";
@@ -80,15 +104,23 @@ export const WaybillHtmlModal: React.FC<WaybillHtmlModalProps> = ({
     return `${customStyles}${cleanedHtml}`;
   };
 
-  return (
-    <div className="fixed inset-0 z-[160] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+  const modalNode = (
+    <div
+      className="fixed inset-0 z-[999] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          setIsFullscreen(false);
+          onClose();
+        }
+      }}
+    >
       <motion.div 
         initial={{ scale: 0.96, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         className={`bg-white flex flex-col shadow-2xl border border-slate-200 overflow-hidden transition-all duration-200 ${
           isFullscreen
             ? "w-screen h-screen max-w-none max-h-none rounded-none"
-            : "w-full max-w-6xl h-[94vh] rounded-2xl"
+            : "w-full max-w-6xl h-[88dvh] max-h-[90dvh] rounded-2xl"
         }`}
       >
         <div className="py-2.5 px-4 sm:px-6 border-b border-slate-200 bg-slate-900 text-white flex flex-wrap justify-between items-center gap-3 shrink-0">
@@ -106,7 +138,29 @@ export const WaybillHtmlModal: React.FC<WaybillHtmlModalProps> = ({
             </div>
           </div>
           
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Dynamic Top / Bottom Quick Scroll Navigation */}
+            <div className="flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-slate-200">
+              <button
+                type="button"
+                onClick={() => scrollIframeTo("top")}
+                className="px-2 py-1 hover:bg-slate-700 rounded text-slate-200 text-xs font-medium flex items-center gap-1 transition cursor-pointer"
+                title={isTr ? "En Üste Çık" : "Scroll to Top"}
+              >
+                <ArrowUp className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">{isTr ? "Üst" : "Top"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollIframeTo("bottom")}
+                className="px-2 py-1 hover:bg-slate-700 rounded text-slate-200 text-xs font-medium flex items-center gap-1 transition cursor-pointer"
+                title={isTr ? "En Alta İn" : "Scroll to Bottom"}
+              >
+                <ArrowDown className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">{isTr ? "Alt" : "Bottom"}</span>
+              </button>
+            </div>
+
             {/* Zoom Controls */}
             <div className="hidden sm:flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-slate-200">
               <button
@@ -165,15 +219,20 @@ export const WaybillHtmlModal: React.FC<WaybillHtmlModalProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white transition cursor-pointer"
+              onClick={() => {
+                setIsFullscreen(false);
+                onClose();
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
+              title={isTr ? "Kapat (ESC)" : "Close (ESC)"}
             >
               <X className="h-4 w-4" />
+              <span>{isTr ? "Kapat" : "Close"}</span>
             </button>
           </div>
         </div>
 
-        <div className="flex-1 bg-slate-300 overflow-hidden flex items-center justify-center relative">
+        <div className="flex-1 min-h-0 bg-slate-300 overflow-hidden flex items-center justify-center relative">
           {previewLoading ? (
             <div className="flex flex-col items-center justify-center text-slate-700 gap-2 bg-white/90 px-6 py-4 rounded-2xl shadow">
               <Loader2 className="h-8 w-8 text-indigo-600 animate-spin" />
@@ -191,5 +250,7 @@ export const WaybillHtmlModal: React.FC<WaybillHtmlModalProps> = ({
       </motion.div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 };
 

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { 
   X, 
   Save, 
@@ -139,12 +140,12 @@ export const WaybillFormModal: React.FC<WaybillFormModalProps> = ({
   const corporateAddress = selectedCompany?.address || selectedCustomer?.address || "";
   const alternativeAddress = selectedCompany?.delivery_address || "";
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+  const modalNode = (
+    <div className="fixed inset-0 z-[999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden">
       <motion.div 
         initial={{ scale: 0.96, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className="bg-white rounded-2xl max-w-6xl w-full shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[95vh]"
+        className="bg-white rounded-2xl max-w-6xl w-full shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[90dvh]"
       >
         {/* Modal Header */}
         <div className="p-3.5 px-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0">
@@ -152,8 +153,9 @@ export const WaybillFormModal: React.FC<WaybillFormModalProps> = ({
             <Truck className="h-5 w-5 text-indigo-600" />
             {formId ? (isTr ? "İrsaliye Düzenle" : "Edit Waybill") : (isTr ? "Yeni E-İrsaliye Hazırla" : "New e-Waybill Preparation")}
           </h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-xl hover:bg-slate-200 text-slate-400 hover:text-slate-600 transition">
-            <X className="h-5 w-5" />
+          <button type="button" onClick={onClose} className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer">
+            <X className="h-4 w-4" />
+            <span>{isTr ? "Kapat" : "Close"}</span>
           </button>
         </div>
 
@@ -817,5 +819,7 @@ export const WaybillFormModal: React.FC<WaybillFormModalProps> = ({
       </motion.div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 };
 
