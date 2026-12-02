@@ -72,15 +72,30 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
     onBrandingChange("netflix_config", merged);
     
     const curLayout = branding?.page_layout_settings || {};
+    const nextThemeConfig = {
+      ...themeConfig,
+      announcement_bar: {
+        ...(themeConfig?.announcement_bar || {}),
+        enabled: merged.show_announcement_bar !== false,
+        text: merged.announcement_text ?? themeConfig?.announcement_bar?.text ?? "",
+      },
+    };
+    onBrandingChange("theme_config", nextThemeConfig);
+
     onBrandingChange("page_layout_settings", {
       ...curLayout,
       netflix_config: merged,
+      theme_config: nextThemeConfig,
       theme_default: merged.theme_mode || curLayout.theme_default,
       theme_mode: merged.theme_mode || curLayout.theme_mode,
       show_hero_banner: merged.hero_enabled !== false,
-      show_announcement_bar: merged.show_announcement_bar,
-      announcement_bar: merged.show_announcement_bar,
-      announcement_text: merged.announcement_text
+      show_announcement_bar: merged.show_announcement_bar !== false,
+      announcement_bar: merged.show_announcement_bar !== false,
+      announcement_text: merged.announcement_text,
+      hero_badge_text: merged.hero_badge_text,
+      hero_title: merged.hero_title,
+      hero_subtitle: merged.hero_subtitle,
+      hero_cta_text: merged.hero_cta_text,
     });
 
     if (updates.show_announcement_bar !== undefined) {
@@ -88,6 +103,18 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
     }
     if (updates.announcement_text !== undefined) {
       onBrandingChange("announcement_text", updates.announcement_text);
+    }
+    if (updates.hero_badge_text !== undefined) {
+      onBrandingChange("hero_badge_text", updates.hero_badge_text);
+    }
+    if (updates.hero_title !== undefined) {
+      onBrandingChange("hero_title", updates.hero_title);
+    }
+    if (updates.hero_subtitle !== undefined) {
+      onBrandingChange("hero_subtitle", updates.hero_subtitle);
+    }
+    if (updates.hero_cta_text !== undefined) {
+      onBrandingChange("hero_cta_text", updates.hero_cta_text);
     }
     if (updates.theme_mode !== undefined) {
       onBrandingChange("theme_mode", updates.theme_mode);
@@ -337,105 +364,107 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
                   key={arch.id}
                   type="button"
                   onClick={() => handleSelectArchitecture(arch.id)}
-                  className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                  className={`p-4 rounded-2xl border-2 text-left whitespace-normal overflow-hidden transition-all cursor-pointer flex flex-col justify-between h-full gap-3 ${
                     isSelected
                       ? "border-blue-600 bg-blue-50/40 dark:bg-blue-950/30 ring-2 ring-blue-500/20 shadow-sm"
                       : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700"
                   }`}
                 >
-                  <div className="space-y-2.5 w-full">
-                    {/* Miniature Schematic Wireframe */}
-                    <div className={`h-24 rounded-xl bg-gradient-to-br ${arch.previewClass} border p-2.5 flex flex-col justify-between relative overflow-hidden`}>
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: arch.dotColor }} />
-                          <span className="w-10 h-1.5 rounded bg-slate-900/20 dark:bg-white/25" />
+                  <div className="space-y-2.5 w-full min-w-0 flex flex-col h-full justify-between">
+                    <div className="min-w-0">
+                      {/* Miniature Schematic Wireframe */}
+                      <div className={`h-20 rounded-xl bg-gradient-to-br ${arch.previewClass} border p-2.5 flex flex-col justify-between relative overflow-hidden mb-3`}>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1">
+                            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: arch.dotColor }} />
+                            <span className="w-10 h-1.5 rounded bg-slate-900/20 dark:bg-white/25" />
+                          </div>
+                          <span className="text-[9px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                            {arch.reference}
+                          </span>
                         </div>
-                        <span className="text-[9px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                          {arch.reference}
-                        </span>
+
+                        {arch.id === "super_app" && (
+                          <div className="space-y-1.5">
+                            <div className="flex gap-1.5">
+                              <span className="w-4 h-4 rounded-full bg-white/80 dark:bg-slate-800 border border-black/10" />
+                              <span className="w-4 h-4 rounded-full bg-white/80 dark:bg-slate-800 border border-black/10" />
+                              <span className="w-4 h-4 rounded-full bg-white/80 dark:bg-slate-800 border border-black/10" />
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                              <span className="h-4 rounded bg-white/75 dark:bg-slate-900/60" />
+                              <span className="h-4 rounded bg-white/75 dark:bg-slate-900/60" />
+                              <span className="h-4 rounded bg-white/75 dark:bg-slate-900/60" />
+                            </div>
+                            <div className="h-2 rounded bg-slate-900/80 dark:bg-white/80 w-full" />
+                          </div>
+                        )}
+
+                        {arch.id === "lookbook_feed" && (
+                          <div className="flex gap-2 items-end h-10">
+                            <div className="flex-1 h-full rounded-lg bg-slate-900/75 dark:bg-slate-800 p-1 flex flex-col justify-end">
+                              <span className="w-10 h-1 rounded bg-white/80 mb-0.5" />
+                              <span className="w-6 h-1.5 rounded-full bg-white" />
+                            </div>
+                            <div className="w-8 h-full rounded-lg bg-white/70 dark:bg-slate-900/60" />
+                          </div>
+                        )}
+
+                        {arch.id === "pro_tech" && (
+                          <div className="grid grid-cols-4 gap-1.5 h-10">
+                            <div className="col-span-1 rounded bg-white/70 dark:bg-slate-900/60 p-1 space-y-0.5">
+                              <span className="block h-1 bg-slate-400/50 rounded" />
+                              <span className="block h-1 bg-slate-400/50 rounded" />
+                              <span className="block h-1 bg-slate-400/50 rounded" />
+                            </div>
+                            <div className="col-span-3 grid grid-cols-2 gap-1">
+                              <span className="rounded bg-white/85 dark:bg-slate-900/70" />
+                              <span className="rounded bg-white/85 dark:bg-slate-900/70" />
+                            </div>
+                          </div>
+                        )}
+
+                        {arch.id === "minimal_capsule" && (
+                          <div className="space-y-1">
+                            <div className="grid grid-cols-2 gap-1.5 h-6">
+                              <span className="rounded bg-white/80 dark:bg-slate-900/60" />
+                              <span className="rounded bg-slate-900/15 dark:bg-white/15" />
+                            </div>
+                            <div className="mx-auto w-20 h-2 rounded-full bg-white/90 dark:bg-slate-900/90 border border-black/10" />
+                          </div>
+                        )}
+
+                        {arch.id === "netflix" && (
+                          <div className="space-y-1">
+                            <div className="h-5 rounded bg-slate-900/80 dark:bg-black/70" />
+                            <div className="flex gap-1">
+                              <span className="flex-1 h-3 rounded bg-slate-900/40 dark:bg-white/25" />
+                              <span className="flex-1 h-3 rounded bg-slate-900/40 dark:bg-white/25" />
+                              <span className="flex-1 h-3 rounded bg-slate-900/40 dark:bg-white/25" />
+                            </div>
+                          </div>
+                        )}
                       </div>
 
-                      {arch.id === "super_app" && (
-                        <div className="space-y-1.5">
-                          <div className="flex gap-1.5">
-                            <span className="w-4 h-4 rounded-full bg-white/80 dark:bg-slate-800 border border-black/10" />
-                            <span className="w-4 h-4 rounded-full bg-white/80 dark:bg-slate-800 border border-black/10" />
-                            <span className="w-4 h-4 rounded-full bg-white/80 dark:bg-slate-800 border border-black/10" />
-                          </div>
-                          <div className="grid grid-cols-3 gap-1">
-                            <span className="h-5 rounded bg-white/75 dark:bg-slate-900/60" />
-                            <span className="h-5 rounded bg-white/75 dark:bg-slate-900/60" />
-                            <span className="h-5 rounded bg-white/75 dark:bg-slate-900/60" />
-                          </div>
-                          <div className="h-2.5 rounded bg-slate-900/80 dark:bg-white/80 w-full" />
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                            {arch.badge}
+                          </span>
+                          <h4 className="text-sm font-black text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
+                            {arch.title}
+                          </h4>
                         </div>
-                      )}
-
-                      {arch.id === "lookbook_feed" && (
-                        <div className="flex gap-2 items-end h-14">
-                          <div className="flex-1 h-full rounded-lg bg-slate-900/75 dark:bg-slate-800 p-1.5 flex flex-col justify-end">
-                            <span className="w-12 h-1.5 rounded bg-white/80 mb-1" />
-                            <span className="w-8 h-2 rounded-full bg-white" />
-                          </div>
-                          <div className="w-10 h-full rounded-lg bg-white/70 dark:bg-slate-900/60" />
-                        </div>
-                      )}
-
-                      {arch.id === "pro_tech" && (
-                        <div className="grid grid-cols-4 gap-1.5 h-13">
-                          <div className="col-span-1 rounded bg-white/70 dark:bg-slate-900/60 p-1 space-y-1">
-                            <span className="block h-1 bg-slate-400/50 rounded" />
-                            <span className="block h-1 bg-slate-400/50 rounded" />
-                            <span className="block h-1 bg-slate-400/50 rounded" />
-                          </div>
-                          <div className="col-span-3 grid grid-cols-2 gap-1">
-                            <span className="rounded bg-white/85 dark:bg-slate-900/70" />
-                            <span className="rounded bg-white/85 dark:bg-slate-900/70" />
-                          </div>
-                        </div>
-                      )}
-
-                      {arch.id === "minimal_capsule" && (
-                        <div className="space-y-1.5">
-                          <div className="grid grid-cols-2 gap-1.5 h-8">
-                            <span className="rounded bg-white/80 dark:bg-slate-900/60" />
-                            <span className="rounded bg-slate-900/15 dark:bg-white/15" />
-                          </div>
-                          <div className="mx-auto w-24 h-2.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-black/10" />
-                        </div>
-                      )}
-
-                      {arch.id === "netflix" && (
-                        <div className="space-y-1.5">
-                          <div className="h-7 rounded bg-slate-900/80 dark:bg-black/70" />
-                          <div className="flex gap-1">
-                            <span className="flex-1 h-4 rounded bg-slate-900/40 dark:bg-white/25" />
-                            <span className="flex-1 h-4 rounded bg-slate-900/40 dark:bg-white/25" />
-                            <span className="flex-1 h-4 rounded bg-slate-900/40 dark:bg-white/25" />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                          {arch.badge}
-                        </span>
-                        <h4 className="text-sm font-black text-slate-900 dark:text-white leading-tight">
-                          {arch.title}
-                        </h4>
+                        {isSelected && (
+                          <span className="px-2 py-0.5 bg-blue-600 text-white rounded-md text-[10px] font-black flex items-center gap-1 shrink-0">
+                            <Check className="w-3 h-3" />
+                            <span>{isTr ? "Aktif" : "Active"}</span>
+                          </span>
+                        )}
                       </div>
-                      {isSelected && (
-                        <span className="px-2 py-0.5 bg-blue-600 text-white rounded-md text-[10px] font-black flex items-center gap-1 shrink-0">
-                          <Check className="w-3 h-3" />
-                          <span>{isTr ? "Aktif" : "Active"}</span>
-                        </span>
-                      )}
                     </div>
 
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed font-normal whitespace-normal break-words">
                       {arch.desc}
                     </p>
                   </div>
@@ -638,7 +667,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 2: SİNEMATİK HERO VİTRİNİ (HERO)                                     */}
+      {/* TAB 2: HERO & BANNER KİŞİSELLEŞTİRME (TÜM TEMALAR)                        */}
       {/* ========================================================================= */}
       {activeTab === "hero" && (
         <div className="space-y-3">
@@ -647,12 +676,12 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
               <div>
                 <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-amber-500" />
-                  <span>{isTr ? "Netflix Sinematik Hero Vitrini" : "Netflix Cinematic Hero Showcase"}</span>
+                  <span>{isTr ? "Vitrin Banner & Hero Metinlerini Kişiselleştirme" : "Hero & Banner Text Customization"}</span>
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 font-normal">
                   {isTr
-                    ? "Ana sayfanın üstünde yer alan, dinamik ve akıcı slayt geçişli ürün manşetini yapılandırın."
-                    : "Configure the top dynamic cinematic product carousel and subtitle policy."}
+                    ? "Tüm vitrin temalarındaki üst banner başlığını, etiketini ('Kapsül' vb. yerine kendi sloganınızı), alt açıklamasını ve buton yazısını yönetin."
+                    : "Customize top banner badge, headline, subtitle, and button labels across all themes."}
                 </p>
               </div>
               <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer">
@@ -662,12 +691,78 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
                   onChange={(e) => updateNetflixConfig({ hero_enabled: e.target.checked })}
                   className="w-4 h-4 rounded text-blue-600 accent-blue-600 cursor-pointer"
                 />
-                <span className="text-xs font-black text-slate-800 dark:text-white">{isTr ? "Hero Vitrini Aktif" : "Hero Active"}</span>
+                <span className="text-xs font-black text-slate-800 dark:text-white">{isTr ? "Hero / Banner Aktif" : "Hero Active"}</span>
               </label>
             </div>
 
             {netflixConfig.hero_enabled !== false && (
               <div className="space-y-4">
+                {/* Banner Custom Text Inputs for All Themes */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50/80 dark:bg-slate-800/50 rounded-2xl border border-slate-200/80 dark:border-slate-700">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                      {isTr ? "Banner Üst Etiketi / Rozet Metni (Opsiyonel)" : "Banner Top Badge Text (Optional)"}
+                    </label>
+                    <input
+                      type="text"
+                      value={netflixConfig.hero_badge_text ?? branding?.hero_badge_text ?? ""}
+                      onChange={(e) => updateNetflixConfig({ hero_badge_text: e.target.value })}
+                      placeholder={isTr ? "Boş bırakılırsa üst etiket gösterilmez (Örn: Yeni Sezon / Özel Seçki)" : "Leave blank to hide top badge"}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                    />
+                    <span className="text-[10px] text-slate-500 block">
+                      {isTr ? "Boş bırakırsanız mağaza adı veya 'Kapsül Koleksiyon' gibi otomatik etiketler basılmaz." : "Leave empty to avoid automatic labels."}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                      {isTr ? "Banner Ana Başlığı (Opsiyonel)" : "Banner Main Headline (Optional)"}
+                    </label>
+                    <input
+                      type="text"
+                      value={netflixConfig.hero_title ?? branding?.hero_title ?? ""}
+                      onChange={(e) => updateNetflixConfig({ hero_title: e.target.value })}
+                      placeholder={isTr ? "Boş bırakılırsa öne çıkan ürün adı gösterilir (Mağaza adı tekrarlanmaz)" : "Leave blank to show featured product title"}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                    />
+                    <span className="text-[10px] text-slate-500 block">
+                      {isTr ? "Mağaza adınızın logonun altında tekrar yazılmasını önlemek için özel başlık yazabilir veya boş bırakabilirsiniz." : "Write a custom headline or leave empty."}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                      {isTr ? "Banner Alt Açıklama / Slogan Metni (Opsiyonel)" : "Banner Subtitle / Slogan (Optional)"}
+                    </label>
+                    <input
+                      type="text"
+                      value={netflixConfig.hero_subtitle ?? netflixConfig.hero_default_description ?? branding?.hero_subtitle ?? ""}
+                      onChange={(e) =>
+                        updateNetflixConfig({
+                          hero_subtitle: e.target.value,
+                          hero_default_description: e.target.value,
+                        })
+                      }
+                      placeholder={isTr ? "Boş bırakılırsa sadece ürün açıklaması gösterilir (sabit şablon yazı çıkmaz)" : "Leave blank to hide default template subtitle"}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                      {isTr ? "Banner Aksiyon Butonu Yazısı" : "Banner CTA Button Label"}
+                    </label>
+                    <input
+                      type="text"
+                      value={netflixConfig.hero_cta_text ?? branding?.hero_cta_text ?? ""}
+                      onChange={(e) => updateNetflixConfig({ hero_cta_text: e.target.value })}
+                      placeholder={isTr ? "Ürünleri Keşfet" : "Explore Products"}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
@@ -706,28 +801,6 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
                     </div>
                   </div>
                 </div>
-
-                {/* Slogan / Fallback Description Policy */}
-                <div className="space-y-1.5 p-3.5 bg-slate-50/80 dark:bg-slate-800/50 rounded-2xl border border-slate-200/80 dark:border-slate-700">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                      {isTr ? "Açıklamasız Ürünler İçin Kurumsal Slogan (Opsiyonel)" : "Fallback Slogan for Products Without Description"}
-                    </label>
-                    <span className="text-[10px] text-slate-400 font-medium">{isTr ? "İsteğe Bağlı" : "Optional"}</span>
-                  </div>
-                  <input
-                    type="text"
-                    value={netflixConfig.hero_default_description || ""}
-                    onChange={(e) => updateNetflixConfig({ hero_default_description: e.target.value })}
-                    placeholder={isTr ? "Boş bırakılırsa sadece ürün detayları gösterilir (yapay metin üretilmez)" : "Leave blank to display pure product info"}
-                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500 transition-colors"
-                  />
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-normal leading-relaxed">
-                    {isTr
-                      ? "💡 Ürünün kendi orijinal açıklaması yoksa burada yazdığınız kurumsal karşılama gösterilir. Boş bırakırsanız hiçbir yapay veya uyumsuz pazarlama cümlesi eklenmez."
-                      : "💡 When a product lacks its own description, your custom store slogan will appear. If left empty, clean details are displayed without synthetic marketing text."}
-                  </p>
-                </div>
               </div>
             )}
           </div>
@@ -760,7 +833,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
               <button
                 type="button"
                 onClick={() => updateNetflixConfig({ theme_mode: "light" })}
-                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                className={`p-3.5 rounded-2xl border text-left whitespace-normal overflow-hidden transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
                   netflixConfig.theme_mode === "light"
                     ? "bg-amber-50/70 border-amber-400 ring-2 ring-amber-400/20 shadow-xs dark:bg-amber-950/40 dark:border-amber-500"
                     : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300"
@@ -773,7 +846,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
                   </span>
                   {netflixConfig.theme_mode === "light" && <Check className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
                 </div>
-                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed whitespace-normal break-words">
                   {isTr
                     ? "Temiz beyaz zemin, yüksek kontrast. Beyaz arkaplanlı ürün fotoğraflarıyla kristal netliğinde uyum sağlar."
                     : "Clean light background. Seamless fit for white-backdrop product catalogs."}
@@ -784,7 +857,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
               <button
                 type="button"
                 onClick={() => updateNetflixConfig({ theme_mode: "dark" })}
-                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                className={`p-3.5 rounded-2xl border text-left whitespace-normal overflow-hidden transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
                   netflixConfig.theme_mode === "dark" || !netflixConfig.theme_mode
                     ? "bg-slate-900 text-white border-blue-500 ring-2 ring-blue-500/20 shadow-xs dark:bg-slate-950"
                     : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300"
@@ -805,7 +878,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
                     <Check className="w-4 h-4 text-blue-400" />
                   )}
                 </div>
-                <p className="text-[10.5px] text-slate-400 leading-relaxed">
+                <p className="text-[10.5px] text-slate-400 leading-relaxed whitespace-normal break-words">
                   {isTr
                     ? "Netflix sinematik gece ambiyansı, antrasit zemin ve neon ışıltılı odak noktaları."
                     : "Cinematic night ambiance with deep dark background and neon glows."}
@@ -816,7 +889,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
               <button
                 type="button"
                 onClick={() => updateNetflixConfig({ theme_mode: "auto" })}
-                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                className={`p-3.5 rounded-2xl border text-left whitespace-normal overflow-hidden transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
                   netflixConfig.theme_mode === "auto"
                     ? "bg-indigo-50/70 border-indigo-400 ring-2 ring-indigo-400/20 shadow-xs dark:bg-indigo-950/40 dark:border-indigo-500"
                     : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300"
@@ -829,7 +902,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
                   </span>
                   {netflixConfig.theme_mode === "auto" && <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
                 </div>
-                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed whitespace-normal break-words">
                   {isTr
                     ? "Müşterinin telefon veya bilgisayar işletim sistemi tema tercihiyle tam otomatik senkronize çalışır."
                     : "Automatically syncs with visitor's operating system preferences."}

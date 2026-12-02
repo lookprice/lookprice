@@ -161,13 +161,13 @@ export const ShopQuickShopDrawer: React.FC<ShopQuickShopDrawerProps> = ({
           <div className="p-5 overflow-y-auto space-y-5">
             {/* Top Product Summary */}
             <div className="flex gap-4 items-start">
-              <div className="w-24 h-28 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0 flex items-center justify-center">
+              <div className="w-24 h-28 rounded-2xl overflow-hidden bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0 flex items-center justify-center p-1.5">
                 {imgUrl ? (
                   <img
                     src={imgUrl}
                     alt={localizedName}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto block"
                   />
                 ) : (
                   <Package className="w-8 h-8 text-slate-400" />
@@ -323,7 +323,7 @@ export const ShopQuickShopDrawer: React.FC<ShopQuickShopDrawerProps> = ({
                 }}
                 className="w-full min-h-[42px] text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>{isTr ? "Tüm Ürün Detayları, Taksit & Yorumlar" : "Full Specs, Installments & Reviews"}</span>
+                <span>{isTr ? "Tüm Ürün Detayları & Değerlendirmeler" : "Full Product Details & Reviews"}</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
             </div>

@@ -9,14 +9,17 @@ import {
   Moon,
   X,
   User,
+  Building2,
+  MapPin,
+  Truck,
+  MessageCircle,
 } from "lucide-react";
 import { Product } from "../../types";
 import { useVisitorCurrency, CURRENCY_SYMBOLS } from "../../services/currencyService";
 import {
-  translateStoreCategory,
   getLocalizedProductName,
   getLocalizedProductCategory,
-  getLocalizedStoreText,
+  getLocalizedProductDescription,
 } from "../../utils/storefrontTranslation";
 import {
   extractStoreFacets,
@@ -30,6 +33,8 @@ import {
 } from "../../utils/shopFacetEngine";
 import {
   ShopMobileFilterSheet,
+  ShopDesktopFacetSidebar,
+  ShopInlineFilterBar,
   ActiveFacetBar,
 } from "../showcase/ShopMobileFilterSheet";
 import { ShopQuickShopDrawer } from "../showcase/ShopQuickShopDrawer";
@@ -38,6 +43,11 @@ import {
   ShopThemeLayoutProps,
   ShopResilientImage,
   InlineOptInLocaleControls,
+  resolveStoreAnnouncementBar,
+  resolveStoreHeroConfig,
+  hasStoreWhatsAppSupport,
+  triggerStoreWhatsAppSupport,
+  triggerStoreOrderTracking,
 } from "./shopThemeTypes";
 
 export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
@@ -67,7 +77,8 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
   const accentColor =
     store?.branding?.accent_color || store?.secondary_color || "#0f172a";
   const storeName =
-    store?.branding?.store_name || store?.name || (isTr ? "Atölye" : "Atelier");
+    store?.branding?.store_name || store?.name || (isTr ? "Mağaza" : "Store");
+  const logoUrl = store?.branding?.logo_url || store?.logo_url;
 
   const [filterState, setFilterState] = useState<ShopFilterState>(createEmptyFilterState);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -87,17 +98,21 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
     [basket]
   );
 
-  const heroTitle = getLocalizedStoreText(store, "hero_title", lang) || storeName;
-  const heroSubtitle =
-    getLocalizedStoreText(store, "hero_subtitle", lang) ||
-    (isTr
-      ? "Zamansız formlar, doğal dokular ve özenli işçilik."
-      : "Timeless forms, tactile materials, and intentional craftsmanship.");
+  const announcement = useMemo(() => resolveStoreAnnouncementBar(store), [store]);
+  const heroConfig = useMemo(() => resolveStoreHeroConfig(store, lang), [store, lang]);
+  const showWaSupport = useMemo(() => hasStoreWhatsAppSupport(store), [store]);
 
   const heroProduct = useMemo(
     () => products.find((p) => resolveProductImage(p)) || products[0],
     [products]
   );
+
+  const resolvedHeroTitle =
+    heroConfig.title ||
+    (heroProduct ? getLocalizedProductName(heroProduct, lang) : storeName);
+  const resolvedHeroSubtitle =
+    heroConfig.subtitle ||
+    (heroProduct ? getLocalizedProductDescription(heroProduct, lang) : "");
 
   // Curated horizontal snap-scroll category rails (top 2 categories when browsing home)
   const categoryRails = useMemo(() => {
@@ -126,12 +141,12 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
           horizontal ? "w-[72vw] sm:w-[270px] shrink-0 snap-start" : "w-full"
         } group cursor-pointer space-y-3`}
       >
-        <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-stone-200/70 dark:bg-zinc-900">
+        <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-stone-200/80 dark:border-zinc-800 flex items-center justify-center p-3">
           <ShopResilientImage
             src={displayImg}
             alt={name}
             fallbackTitle={name}
-            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+            className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto group-hover:scale-[1.03] transition-transform duration-500"
           />
           <button
             type="button"
@@ -139,7 +154,7 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
               e.stopPropagation();
               setQuickShopProduct(p);
             }}
-            className="absolute bottom-3 left-3 right-3 min-h-[42px] rounded-xl bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md text-zinc-900 dark:text-white text-xs font-semibold opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+            className="absolute bottom-3 left-3 right-3 min-h-[40px] rounded-xl bg-zinc-900/90 dark:bg-white/90 backdrop-blur-md text-white dark:text-zinc-950 text-xs font-semibold opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
           >
             {isTr ? "Hızlı İncele & Sepete Ekle" : "Quick View & Add"}
           </button>
@@ -186,41 +201,93 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
 
   return (
     <div className="min-h-screen bg-[#faf9f6] dark:bg-[#0b0c10] text-zinc-900 dark:text-zinc-100 pb-24 md:pb-0 font-sans">
-      {/* Gallery Top Header */}
-      <header className="sticky top-0 z-40 bg-[#faf9f6]/90 dark:bg-[#0b0c10]/90 backdrop-blur-md border-b border-stone-200/80 dark:border-zinc-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-14 flex items-center justify-between gap-6">
+      {/* Announcement Bar (Strictly respects active/inactive toggle) */}
+      {announcement.enabled && (
+        <div
+          className="px-4 py-1.5 text-center text-xs font-bold text-white truncate"
+          style={{ backgroundColor: accentColor }}
+        >
+          {announcement.text}
+        </div>
+      )}
+
+      {/* Gallery Top Header — Corporate Info, Accessible Filter, Account, Order Tracking & Store Info */}
+      <header className="sticky top-0 z-40 bg-[#faf9f6]/95 dark:bg-[#0b0c10]/95 backdrop-blur-md border-b border-stone-200/80 dark:border-zinc-800/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-14 flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={() => {
               setFilterState(createEmptyFilterState());
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            className="font-serif text-lg sm:text-xl font-semibold tracking-tight whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-2.5 shrink-0 cursor-pointer text-left"
           >
-            {storeName}
+            {logoUrl && (
+              <img
+                src={logoUrl}
+                alt={storeName}
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-lg object-contain border border-stone-200 dark:border-zinc-800 bg-white"
+              />
+            )}
+            <span className="font-serif text-lg sm:text-xl font-semibold tracking-tight whitespace-nowrap">
+              {storeName}
+            </span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-            {facets.categories.slice(0, 4).map((cat) => {
-              const active = filterState.categories.includes(cat.value);
-              return (
-                <button
-                  key={cat.value}
-                  type="button"
-                  onClick={() =>
-                    setFilterState({
-                      ...filterState,
-                      categories: active ? [] : [cat.value],
-                    })
-                  }
-                  className={`whitespace-nowrap cursor-pointer hover:text-zinc-900 dark:hover:text-white transition-colors ${
-                    active ? "text-zinc-900 dark:text-white underline underline-offset-4" : ""
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
+          {/* Accessible Filter, Corporate Info, Store Info, Order Tracking & Account Links */}
+          <nav className="hidden md:flex items-center gap-4 lg:gap-5 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+            <button
+              type="button"
+              onClick={() => setIsFilterOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 flex items-center gap-1.5 cursor-pointer hover:opacity-90 transition-opacity"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{isTr ? "Filtrele & Sırala" : "Filter & Sort"}</span>
+              {activeFilterCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded bg-white/20 dark:bg-black/20 text-[10px] tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowAboutModal(true)}
+              className="flex items-center gap-1.5 hover:text-zinc-950 dark:hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              <Building2 className="w-3.5 h-3.5 text-stone-500" />
+              <span>{isTr ? "Kurumsal / Hakkımızda" : "About Us"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowStoreLocatorModal(true)}
+              className="flex items-center gap-1.5 hover:text-zinc-950 dark:hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              <MapPin className="w-3.5 h-3.5 text-stone-500" />
+              <span>{isTr ? "Mağaza & İletişim" : "Store & Contact"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={triggerStoreOrderTracking}
+              className="flex items-center gap-1.5 hover:text-zinc-950 dark:hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              <Truck className="w-3.5 h-3.5 text-stone-500" />
+              <span>{isTr ? "Sipariş Takibi" : "Track Order"}</span>
+            </button>
+
+            {showWaSupport && (
+              <button
+                type="button"
+                onClick={triggerStoreWhatsAppSupport}
+                className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>{isTr ? "Canlı Destek" : "Live Support"}</span>
+              </button>
+            )}
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -251,9 +318,16 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
             <button
               type="button"
               onClick={() => (customer ? onOpenProfile("profile") : setShowAuthModal(true))}
-              className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full hover:bg-stone-200/60 dark:hover:bg-zinc-800 cursor-pointer"
+              className="hidden sm:flex min-h-[38px] px-3 items-center gap-1.5 rounded-full border border-stone-300 dark:border-zinc-700 text-xs font-semibold hover:bg-stone-200/60 dark:hover:bg-zinc-800 cursor-pointer"
             >
-              <User className="w-4 h-4" />
+              <User className="w-3.5 h-3.5" />
+              <span>
+                {customer
+                  ? customer.name?.split(" ")[0] || (isTr ? "Hesabım" : "Account")
+                  : isTr
+                  ? "Hesabım"
+                  : "Account"}
+              </span>
             </button>
 
             <button
@@ -276,7 +350,7 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
                 autoFocus
                 value={filterState.searchQuery}
                 onChange={(e) => setFilterState({ ...filterState, searchQuery: e.target.value })}
-                placeholder={isTr ? "Koleksiyonda ara..." : "Search collection..."}
+                placeholder={isTr ? "Ürün, kategori veya marka ara..." : "Search products, categories, brands..."}
                 className="flex-1 bg-transparent text-sm outline-none"
               />
               <button
@@ -291,61 +365,117 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
         )}
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-12">
-        {/* Mobile Opt-In Locale Bar */}
-        <div className="sm:hidden flex justify-end">
+      <main className="max-w-7xl mx-auto px-4 sm:px-8 py-5 sm:py-8 space-y-8">
+        {/* Mobile Quick Corporate & Support Strip */}
+        <div className="md:hidden flex items-center justify-between gap-2 overflow-x-auto no-scrollbar pb-1">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowAboutModal(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Building2 className="w-3 h-3" />
+              <span>{isTr ? "Kurumsal" : "About"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowStoreLocatorModal(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <MapPin className="w-3 h-3" />
+              <span>{isTr ? "İletişim" : "Contact"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={triggerStoreOrderTracking}
+              className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Truck className="w-3 h-3" />
+              <span>{isTr ? "Sipariş Takibi" : "Track Order"}</span>
+            </button>
+            {showWaSupport && (
+              <button
+                type="button"
+                onClick={triggerStoreWhatsAppSupport}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <MessageCircle className="w-3 h-3" />
+                <span>{isTr ? "Canlı Destek" : "Support"}</span>
+              </button>
+            )}
+          </div>
           <InlineOptInLocaleControls store={store} compact />
         </div>
 
-        {/* 1. Split Editorial Hero (only when no active filters) */}
-        {activeFilterCount === 0 && heroProduct && (
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center space-y-5 py-2">
-              <p className="text-xs font-medium uppercase tracking-widest text-stone-500 dark:text-zinc-400">
-                {storeName} · {isTr ? "Kapsül Koleksiyon" : "Capsule Collection"}
-              </p>
-              <h1 className="font-serif text-3xl sm:text-5xl font-semibold leading-tight text-balance">
-                {heroTitle}
+        {/* 1. Split Editorial Hero (Customizable, zero repetitive storeName or hardcoded 'Kapsül' spam) */}
+        {heroConfig.enabled && activeFilterCount === 0 && heroProduct && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch bg-white dark:bg-zinc-900/70 border border-stone-200/80 dark:border-zinc-800 rounded-3xl p-5 sm:p-8">
+            <div className="lg:col-span-6 flex flex-col justify-center space-y-4 py-2">
+              {heroConfig.badgeText && (
+                <p className="text-xs font-semibold uppercase tracking-widest text-stone-500 dark:text-zinc-400">
+                  {heroConfig.badgeText}
+                </p>
+              )}
+              <h1 className="font-serif text-2xl sm:text-4xl font-semibold leading-tight text-balance">
+                {resolvedHeroTitle}
               </h1>
-              <p className="text-sm sm:text-base text-stone-600 dark:text-zinc-400 max-w-lg leading-relaxed">
-                {heroSubtitle}
-              </p>
+              {resolvedHeroSubtitle && (
+                <p className="text-sm sm:text-base text-stone-600 dark:text-zinc-400 max-w-lg leading-relaxed line-clamp-3">
+                  {resolvedHeroSubtitle}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => {
-                    const el = document.getElementById("capsule-catalog");
-                    el?.scrollIntoView({ behavior: "smooth" });
+                    if (heroConfig.title) {
+                      const el = document.getElementById("capsule-catalog");
+                      el?.scrollIntoView({ behavior: "smooth" });
+                    } else {
+                      onViewProduct(heroProduct, products);
+                    }
                   }}
                   style={{ backgroundColor: accentColor }}
-                  className="min-h-[46px] px-6 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center gap-2 hover:brightness-110 cursor-pointer"
+                  className="min-h-[44px] px-6 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center gap-2 hover:brightness-110 cursor-pointer"
                 >
-                  <span>{isTr ? "Koleksiyonu Keşfet" : "Explore Collection"}</span>
+                  <span>{heroConfig.ctaText}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsFilterOpen(true)}
-                  className="min-h-[46px] px-5 rounded-xl border border-stone-300 dark:border-zinc-700 text-xs sm:text-sm font-semibold cursor-pointer hover:bg-stone-100 dark:hover:bg-zinc-900"
+                  className="min-h-[44px] px-5 rounded-xl border border-stone-300 dark:border-zinc-700 text-xs sm:text-sm font-semibold cursor-pointer hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center gap-2"
                 >
-                  {isTr ? "Özelliklere Göre Filtrele" : "Filter Catalog"}
+                  <SlidersHorizontal className="w-4 h-4" />
+                  <span>{isTr ? "Özelliklere Göre Filtrele" : "Filter Catalog"}</span>
                 </button>
               </div>
             </div>
 
             <div
               onClick={() => onViewProduct(heroProduct, products)}
-              className="lg:col-span-6 aspect-[4/3] lg:h-full rounded-3xl overflow-hidden bg-stone-200 dark:bg-zinc-900 cursor-pointer"
+              className="lg:col-span-6 aspect-[4/3] lg:h-full rounded-2xl overflow-hidden bg-stone-100 dark:bg-zinc-950 border border-stone-200/70 dark:border-zinc-800 cursor-pointer flex items-center justify-center p-4"
             >
               <ShopResilientImage
-                src={store?.branding?.hero_banner_url || store?.hero_image_url || resolveProductImage(heroProduct)}
-                alt={heroTitle}
+                src={heroConfig.bannerUrl || resolveProductImage(heroProduct)}
+                alt={resolvedHeroTitle}
                 loading="eager"
-                className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-700"
+                className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto hover:scale-[1.02] transition-transform duration-700"
               />
             </div>
           </section>
         )}
+
+        {/* Accessible Collapsible Open/Close Dropdown Filter Bar */}
+        <ShopInlineFilterBar
+          facets={facets}
+          filterState={filterState}
+          onChangeFilter={setFilterState}
+          onOpenFullDrawer={() => setIsFilterOpen(true)}
+          lang={lang}
+          accentColor={accentColor}
+          totalCount={filteredProducts.length}
+        />
 
         {/* 2. Curated Horizontal Snap-Scroll Rails */}
         {categoryRails.map((rail) => (
@@ -374,49 +504,41 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
           </section>
         ))}
 
-        {/* 3. Full Catalog Browser */}
-        <section id="capsule-catalog" className="space-y-5">
-          <div className="flex items-center justify-between gap-4 border-b border-stone-200 dark:border-zinc-800 pb-3">
-            <div>
-              <h2 className="font-serif text-xl sm:text-2xl font-semibold">
-                {isTr ? "Tüm Parçalar" : "Complete Archive"}
-              </h2>
-              <p className="text-xs text-stone-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                {filteredProducts.length} {isTr ? "ürün" : "items"}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsFilterOpen(true)}
-              className="min-h-[42px] px-4 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs font-semibold flex items-center gap-2 cursor-pointer hover:border-zinc-400"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              <span>{isTr ? "Filtre & Sırala" : "Filter & Sort"}</span>
-              {activeFilterCount > 0 && <span className="tabular-nums">({activeFilterCount})</span>}
-            </button>
-          </div>
-
+        {/* 3. Full Catalog Browser with Sticky Left Filter Sidebar */}
+        <section id="capsule-catalog" className="space-y-4">
           <ActiveFacetBar filterState={filterState} onChangeFilter={setFilterState} lang={lang} />
 
-          {filteredProducts.length === 0 ? (
-            <div className="py-16 text-center space-y-3">
-              <p className="text-sm text-stone-500">
-                {isTr ? "Aradığınız kriterlerde ürün bulunamadı." : "No matching items."}
-              </p>
-              <button
-                type="button"
-                onClick={() => setFilterState(createEmptyFilterState())}
-                className="px-5 py-2.5 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
-              >
-                {isTr ? "Filtreleri Sıfırla" : "Reset"}
-              </button>
+          <div className="flex gap-6 items-start">
+            <ShopDesktopFacetSidebar
+              facets={facets}
+              filterState={filterState}
+              onChangeFilter={setFilterState}
+              lang={lang}
+              accentColor={accentColor}
+              currencySymbol={currencySymbol}
+            />
+
+            <div className="flex-1 min-w-0">
+              {filteredProducts.length === 0 ? (
+                <div className="py-16 text-center space-y-3 bg-white dark:bg-zinc-900 rounded-2xl border border-stone-200 dark:border-zinc-800">
+                  <p className="text-sm text-stone-500">
+                    {isTr ? "Aradığınız kriterlerde ürün bulunamadı." : "No matching items."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setFilterState(createEmptyFilterState())}
+                    className="px-5 py-2.5 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
+                  >
+                    {isTr ? "Filtreleri Sıfırla" : "Reset"}
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6">
+                  {filteredProducts.map((item) => renderCapsuleCard(item, false))}
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4 sm:gap-8">
-              {filteredProducts.map((item) => renderCapsuleCard(item, false))}
-            </div>
-          )}
+          </div>
         </section>
       </main>
 
@@ -435,36 +557,55 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
         onOpenBlog={() =>
           window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "blog" }))
         }
-        onOpenOrderTracking={() =>
-          window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "track-order" }))
-        }
+        onOpenOrderTracking={triggerStoreOrderTracking}
       />
 
-      {/* Floating Glass Capsule Thumb Dock (Mobile) */}
-      <div className="md:hidden fixed bottom-3 left-4 right-4 z-40 flex justify-center pointer-events-none">
-        <nav className="pointer-events-auto h-13 px-2 rounded-2xl bg-white/85 dark:bg-zinc-900/85 backdrop-blur-xl border border-stone-200/80 dark:border-zinc-800 shadow-2xl grid grid-cols-3 gap-1 items-center w-full max-w-sm">
+      {/* Floating Glass Capsule Thumb Dock (Mobile) — Includes Vitrin, Filtre, Kurumsal, Hesabım, Sepet */}
+      <div className="md:hidden fixed bottom-3 left-3 right-3 z-40 flex justify-center pointer-events-none">
+        <nav className="pointer-events-auto h-14 px-2 rounded-2xl bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl border border-stone-200/80 dark:border-zinc-800 shadow-2xl grid grid-cols-5 gap-1 items-center w-full max-w-md">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            className="h-full flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer"
+            className="h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer"
           >
             <Compass className="w-4 h-4" />
-            <span>{isTr ? "Vitrin" : "Gallery"}</span>
+            <span>{isTr ? "Vitrin" : "Home"}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsFilterOpen(true)}
-            className="h-full flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer"
+            className="h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4" />
-            <span>{isTr ? "Filtre" : "Filter"} {activeFilterCount > 0 ? `(${activeFilterCount})` : ""}</span>
+            <span>
+              {isTr ? "Filtre" : "Filter"}
+              {activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAboutModal(true)}
+            className="h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer"
+          >
+            <Building2 className="w-4 h-4" />
+            <span>{isTr ? "Kurumsal" : "About"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (customer ? onOpenProfile("profile") : setShowAuthModal(true))}
+            className="h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer"
+          >
+            <User className="w-4 h-4" />
+            <span>{isTr ? "Hesabım" : "Account"}</span>
           </button>
 
           <button
             type="button"
             onClick={onCheckout}
-            className="h-9 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer"
+            className="h-9 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 flex items-center justify-center gap-1 text-xs font-bold cursor-pointer"
           >
             <ShoppingBag className="w-3.5 h-3.5" />
             <span className="tabular-nums">{totalBasketCount}</span>

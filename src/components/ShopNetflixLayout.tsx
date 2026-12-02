@@ -31,7 +31,8 @@ import {
   MapPin,
   Sun,
   Moon,
-  Clock
+  Clock,
+  MessageCircle
 } from "lucide-react";
 import { Product, Store as StoreInfo } from "../types";
 import { StoreFooter } from "./showcase/StoreFooter";
@@ -46,6 +47,12 @@ import {
   getLocalizedProductDescription,
   getLocalizedProductCategory,
 } from "../utils/storefrontTranslation";
+import {
+  resolveStoreAnnouncementBar,
+  hasStoreWhatsAppSupport,
+  triggerStoreWhatsAppSupport,
+  triggerStoreOrderTracking,
+} from "./themes/shopThemeTypes";
 
 export const getProductImageUrl = (p: Product): string => {
   let url = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80";
@@ -494,12 +501,8 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   const showStockBadge = netflixConfig.show_stock_badge !== false;
   const showOldPrice = netflixConfig.show_old_price !== false;
   const showThemeToggle = netflixConfig.show_theme_toggle !== false;
-  const abFromTheme = themeConfig?.announcement_bar || {};
-  const announcementText = netflixConfig.announcement_text || abFromTheme.text || store?.branding?.announcement_text || "";
-  const showAnnouncementBar =
-    netflixConfig.show_announcement_bar !== false &&
-    abFromTheme.enabled !== false &&
-    !!announcementText;
+  const { enabled: showAnnouncementBar, text: announcementText } = resolveStoreAnnouncementBar(store);
+  const hasWhatsAppSupport = hasStoreWhatsAppSupport(store);
   const storyItems = (themeConfig?.stories?.enabled && Array.isArray(themeConfig?.stories?.items))
     ? themeConfig.stories.items.filter((s: any) => s && (s.title || s.image_url))
     : [];
@@ -668,29 +671,52 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
 
           <nav className="hidden md:flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300">
             <button 
+              type="button"
               onClick={() => { setActiveTab('home'); setSelectedCategory('all'); setSelectedBadge('all'); }}
               className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${activeTab === 'home' && selectedCategory === 'all' && selectedBadge === 'all' ? 'bg-slate-100 text-slate-900 dark:bg-white/10 dark:text-white font-black' : 'hover:text-slate-900 dark:hover:text-white'}`}
             >
               {isTr ? "Keşfet" : "Explore"}
             </button>
             <button 
+              type="button"
               onClick={() => { setActiveTab('catalog'); setSelectedCategory('all'); setSelectedBadge('all'); }}
               className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${activeTab === 'catalog' && selectedCategory === 'all' && selectedBadge === 'all' ? 'bg-slate-100 text-slate-900 dark:bg-white/10 dark:text-white font-black' : 'hover:text-slate-900 dark:hover:text-white'}`}
             >
               {isTr ? "Tüm Ürünler" : "All Products"}
             </button>
-            <button 
-              onClick={() => { setActiveTab('catalog'); setSelectedBadge('bestseller'); }}
-              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${selectedBadge === 'bestseller' ? 'bg-slate-100 text-slate-900 dark:bg-white/10 dark:text-white font-black' : 'hover:text-slate-900 dark:hover:text-white'}`}
+            <button
+              type="button"
+              onClick={() => setIsFilterDrawerOpen(true)}
+              className="px-3 py-1.5 rounded-lg transition-colors cursor-pointer hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1"
             >
-              {isTr ? "Çok Satanlar" : "Bestsellers"}
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{isTr ? "Filtrele & Sırala" : "Filter & Sort"}</span>
             </button>
-            <button 
-              onClick={() => { setActiveTab('catalog'); setSelectedBadge('discount'); }}
-              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${selectedBadge === 'discount' ? 'bg-slate-100 text-slate-900 dark:bg-white/10 dark:text-white font-black' : 'hover:text-slate-900 dark:hover:text-white'}`}
+            <button
+              type="button"
+              onClick={() => setShowAboutModal(true)}
+              className="px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer hover:text-slate-900 dark:hover:text-white"
             >
-              {isTr ? "Fırsatlar" : "Deals"}
+              {isTr ? "Kurumsal" : "About"}
             </button>
+            <button
+              type="button"
+              onClick={() => triggerStoreOrderTracking()}
+              className="px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1"
+            >
+              <Package className="h-3.5 w-3.5" />
+              <span>{isTr ? "Sipariş Takibi" : "Track Order"}</span>
+            </button>
+            {hasWhatsAppSupport && (
+              <button
+                type="button"
+                onClick={() => triggerStoreWhatsAppSupport()}
+                className="px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 inline-flex items-center gap-1"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>{isTr ? "Canlı Destek" : "Live Support"}</span>
+              </button>
+            )}
           </nav>
         </div>
 
@@ -1596,191 +1622,118 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                 </div>
               </div>
 
-              {/* DRAWER SCROLLABLE CONTENT */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-5">
-                {/* 1. QUICK COLLECTIONS / BADGES */}
-                <div className="space-y-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
+              {/* DRAWER SCROLLABLE CONTENT (OPEN/CLOSE SELECT DROPDOWNS WITH DEFAULT OPTION) */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {/* 1. SIRALAMA SEÇİMİ */}
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
+                    {isTr ? "Sıralama" : "Sort By"}
+                  </label>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => {
+                      setSortBy(e.target.value);
+                      setActiveTab("catalog");
+                    }}
+                    className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="default">{isTr ? "Önerilen Sıralama (Varsayılan)" : "Recommended (Default)"}</option>
+                    <option value="priceAsc">{isTr ? "Fiyata Göre: Artan" : "Price: Low to High"}</option>
+                    <option value="priceDesc">{isTr ? "Fiyata Göre: Azalan" : "Price: High to Low"}</option>
+                  </select>
+                </div>
+
+                {/* 2. KOLEKSİYON / HIZLI FİLTRE SEÇİMİ */}
+                <div className="space-y-1.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
+                  <label className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
                     {isTr ? "Özel Koleksiyonlar" : "Collections"}
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {[
-                      { id: "all", label: isTr ? "Tüm Ürünler" : "All Products" },
-                      { id: "bestseller", label: isTr ? "Çok Satanlar" : "Bestsellers" },
-                      { id: "featured", label: isTr ? "Öne Çıkanlar" : "Featured" },
-                      { id: "discount", label: isTr ? "Fırsat & İndirim" : "Deals" },
-                      { id: "new", label: isTr ? "Yeni Gelenler" : "New Arrivals" },
-                    ].map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedBadge(selectedBadge === b.id && b.id !== "all" ? "all" : b.id);
+                  </label>
+                  <select
+                    value={selectedBadge}
+                    onChange={(e) => {
+                      setSelectedBadge(e.target.value);
+                      setActiveTab("catalog");
+                    }}
+                    className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="all">{isTr ? "Tüm Ürünler (Varsayılan)" : "All Products (Default)"}</option>
+                    <option value="bestseller">{isTr ? "Çok Satanlar" : "Bestsellers"}</option>
+                    <option value="featured">{isTr ? "Öne Çıkanlar" : "Featured"}</option>
+                    <option value="discount">{isTr ? "Fırsat & İndirimdekiler" : "Deals & Discounts"}</option>
+                    <option value="new">{isTr ? "Yeni Gelenler" : "New Arrivals"}</option>
+                  </select>
+                </div>
+
+                {/* 3. KATEGORİ SEÇİMİ */}
+                <div className="space-y-1.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
+                  <label className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-blue-600" />
+                    {isTr ? "Kategoriler" : "Categories"}
+                  </label>
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => {
+                      setSelectedCategory(e.target.value);
+                      setSelectedSubCategory("all");
+                      setActiveTab("catalog");
+                    }}
+                    className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="all">
+                      {isTr ? `Tüm Kategoriler (Varsayılan · ${processedProducts.length})` : `All Categories (Default · ${processedProducts.length})`}
+                    </option>
+                    {categoryTree.map((node) => (
+                      <option key={node.category} value={node.category}>
+                        {translateStoreCategory(node.category, lang)} ({node.count})
+                      </option>
+                    ))}
+                  </select>
+
+                  {selectedCategory !== "all" && subCategories.length > 0 && (
+                    <div className="pt-1.5">
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 block mb-1">
+                        {isTr ? "Alt Kategori" : "Subcategory"}
+                      </label>
+                      <select
+                        value={selectedSubCategory}
+                        onChange={(e) => {
+                          setSelectedSubCategory(e.target.value);
                           setActiveTab("catalog");
                         }}
-                        className={`px-3 py-2 rounded-xl text-xs font-bold text-left transition-all cursor-pointer border ${
-                          selectedBadge === b.id
-                            ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
-                            : "bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        }`}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                       >
-                        {b.label}
-                      </button>
-                    ))}
-                  </div>
+                        <option value="all">{isTr ? "Tüm Alt Kategoriler (Varsayılan)" : "All Subcategories (Default)"}</option>
+                        {subCategories.map((sub) => (
+                          <option key={sub} value={sub}>
+                            {translateStoreCategory(sub, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
-                {/* 2. HIERARCHICAL CATEGORY & SUBCATEGORY TREE */}
-                <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800/80">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-blue-600" />
-                      {isTr ? "Kategoriler" : "Categories"}
-                    </span>
-                    {selectedCategory !== "all" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategory("all");
-                          setSelectedSubCategory("all");
-                        }}
-                        className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                      >
-                        {isTr ? "Tümünü Seç" : "All"}
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategory("all");
-                        setSelectedSubCategory("all");
+                {/* 4. MARKALAR SEÇİMİ */}
+                {brands.length > 0 && (
+                  <div className="space-y-1.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
+                    <label className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 block">
+                      {isTr ? "Markalar" : "Brands"}
+                    </label>
+                    <select
+                      value={selectedBrand}
+                      onChange={(e) => {
+                        setSelectedBrand(e.target.value);
                         setActiveTab("catalog");
                       }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${
-                        selectedCategory === "all"
-                          ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950"
-                          : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"
-                      }`}
+                      className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                     >
-                      <span>{isTr ? "Tüm Kategoriler" : "All Categories"}</span>
-                      <span className="text-[10px] opacity-75 tabular-nums">{processedProducts.length}</span>
-                    </button>
-
-                    {categoryTree.map((node) => {
-                      const isCatSelected = selectedCategory === node.category;
-                      return (
-                        <div key={node.category} className="space-y-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isCatSelected && selectedSubCategory === "all") {
-                                setSelectedCategory("all");
-                              } else {
-                                setSelectedCategory(node.category);
-                                setSelectedSubCategory("all");
-                                setActiveTab("catalog");
-                              }
-                            }}
-                            className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${
-                              isCatSelected
-                                ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60"
-                                : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"
-                            }`}
-                          >
-                            <span className="truncate pr-2">{translateStoreCategory(node.category, lang)}</span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0 tabular-nums">
-                              {node.count}
-                            </span>
-                          </button>
-
-                          {node.subCategories.length > 0 && isCatSelected && (
-                            <div className="pl-3 ml-2 border-l-2 border-blue-200 dark:border-blue-900 space-y-1 py-1">
-                              {node.subCategories.map((sub) => {
-                                const isSubSelected = selectedSubCategory === sub.name;
-                                return (
-                                  <button
-                                    key={sub.name}
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedSubCategory(isSubSelected ? "all" : sub.name);
-                                      setActiveTab("catalog");
-                                    }}
-                                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                                      isSubSelected
-                                        ? "bg-blue-600 text-white font-bold"
-                                        : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900"
-                                    }`}
-                                  >
-                                    <span className="truncate pr-2">{translateStoreCategory(sub.name, lang)}</span>
-                                    <span className={`text-[10px] tabular-nums ${isSubSelected ? "text-white/90" : "text-slate-400"}`}>
-                                      {sub.count}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* 3. BRANDS FILTER WITH INSTANT SEARCH */}
-                {brands.length > 0 && (
-                  <div className="space-y-2.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                        {isTr ? "Markalar" : "Brands"}
-                      </span>
-                      {selectedBrand !== "all" && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedBrand("all")}
-                          className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                        >
-                          {isTr ? "Temizle" : "Clear"}
-                        </button>
-                      )}
-                    </div>
-
-                    {brands.length > 6 && (
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={brandSearchQuery}
-                          onChange={(e) => setBrandSearchQuery(e.target.value)}
-                          placeholder={isTr ? "Marka ara..." : "Search brand..."}
-                          className="w-full pl-8 pr-3 py-1.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto pr-1">
-                      {brands
-                        .filter((b) => !brandSearchQuery.trim() || b.toLowerCase().includes(brandSearchQuery.toLowerCase().trim()))
-                        .map((b) => (
-                          <button
-                            key={b}
-                            type="button"
-                            onClick={() => {
-                              setSelectedBrand(selectedBrand === b ? "all" : b);
-                              setActiveTab("catalog");
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
-                              selectedBrand === b
-                                ? "bg-blue-600 text-white border-blue-600 font-bold"
-                                : "bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800"
-                            }`}
-                          >
-                            {b}
-                          </button>
-                        ))}
-                    </div>
+                      <option value="all">{isTr ? "Tüm Markalar (Varsayılan)" : "All Brands (Default)"}</option>
+                      {brands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
               </div>
@@ -2070,7 +2023,7 @@ const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
         <img
           src={coverImg}
           alt={localizedName}
-          className="max-w-full max-h-full object-contain filter group-hover:scale-105 transition-transform duration-500"
+          className="w-auto h-auto max-w-full max-h-full object-contain object-center mx-auto my-auto block filter group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={(e) => {

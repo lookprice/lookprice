@@ -364,9 +364,17 @@ body:has(.operator-compact-layout) a.font-bold,
   font-weight: 500 !important;
 }
 
-.operator-compact-layout button {
+.operator-compact-layout button:not(.text-left):not(.flex-col):not(.whitespace-normal) {
   white-space: nowrap;
   font-weight: 500;
+}
+
+.operator-compact-layout button.text-left,
+.operator-compact-layout button.flex-col,
+.operator-compact-layout button.whitespace-normal,
+.operator-compact-layout button p,
+.operator-compact-layout button .whitespace-normal {
+  white-space: normal !important;
 }
 
 /* Dense Data Tables in Operator Layout */

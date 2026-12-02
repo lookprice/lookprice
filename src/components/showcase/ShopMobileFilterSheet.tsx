@@ -3,15 +3,10 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   X,
   SlidersHorizontal,
-  Check,
-  Search,
   RotateCcw,
   ChevronDown,
   ChevronUp,
   Sparkles,
-  Tag,
-  PackageCheck,
-  Flame,
 } from "lucide-react";
 import {
   StoreFacetSummary,
@@ -44,39 +39,60 @@ export const ShopMobileFilterSheet: React.FC<ShopMobileFilterSheetProps> = ({
   currencySymbol = "₺",
 }) => {
   const isTr = lang === "tr";
-  const [brandQuery, setBrandQuery] = useState("");
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     sort: true,
     status: true,
-    price: true,
     categories: true,
-    colors: true,
     brands: true,
+    price: true,
+    colors: true,
+    attrs: true,
   });
 
   const toggleGroup = (key: string) => {
-    setExpandedGroups((prev) => ({ ...prev, [key]: prev[key] === false ? true : !prev[key] }));
+    setExpandedGroups((prev) => ({
+      ...prev,
+      [key]: prev[key] === false ? true : !prev[key],
+    }));
   };
 
-  const toggleArrayValue = (list: string[], val: string): string[] =>
-    list.includes(val) ? list.filter((item) => item !== val) : [...list, val];
+  const setSingleOrClear = (val: string): string[] =>
+    !val || val === "all" ? [] : [val];
 
-  const toggleDynamicAttr = (keySlug: string, val: string) => {
-    const current = filterState.dynamicAttrs[keySlug] || [];
-    const nextArr = toggleArrayValue(current, val);
+  const handleDynamicAttrChange = (keySlug: string, val: string) => {
     const nextMap = { ...filterState.dynamicAttrs };
-    if (nextArr.length === 0) delete nextMap[keySlug];
-    else nextMap[keySlug] = nextArr;
+    if (!val || val === "all") {
+      delete nextMap[keySlug];
+    } else {
+      nextMap[keySlug] = [val];
+    }
     onChangeFilter({ ...filterState, dynamicAttrs: nextMap });
   };
 
-  const filteredBrands = useMemo(() => {
-    const q = brandQuery.trim().toLocaleLowerCase("tr-TR");
-    if (!q) return facets.brands;
-    return facets.brands.filter((b) => b.label.toLocaleLowerCase("tr-TR").includes(q));
-  }, [facets.brands, brandQuery]);
-
   const activeCount = countActiveFilters(filterState);
+
+  // Quick status value for single dropdown
+  const quickStatusValue = useMemo(() => {
+    if (filterState.inStockOnly && filterState.onSaleOnly) return "stock_and_sale";
+    if (filterState.inStockOnly) return "in_stock";
+    if (filterState.onSaleOnly) return "on_sale";
+    if (filterState.bestsellerOnly) return "bestseller";
+    return "all";
+  }, [filterState.inStockOnly, filterState.onSaleOnly, filterState.bestsellerOnly]);
+
+  const handleQuickStatusChange = (val: string) => {
+    if (val === "in_stock") {
+      onChangeFilter({ ...filterState, inStockOnly: true, onSaleOnly: false, bestsellerOnly: false });
+    } else if (val === "on_sale") {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: true, bestsellerOnly: false });
+    } else if (val === "bestseller") {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: false, bestsellerOnly: true });
+    } else if (val === "stock_and_sale") {
+      onChangeFilter({ ...filterState, inStockOnly: true, onSaleOnly: true, bestsellerOnly: false });
+    } else {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: false, bestsellerOnly: false });
+    }
+  };
 
   // Compute smart price buckets based on store catalog range
   const priceQuickRanges = useMemo(() => {
@@ -86,11 +102,18 @@ export const ShopMobileFilterSheet: React.FC<ShopMobileFilterSheetProps> = ({
     const t1 = facets.minPrice + step;
     const t2 = facets.minPrice + step * 2;
     return [
-      { label: `${facets.minPrice} - ${t1} ${currencySymbol}`, min: facets.minPrice, max: t1 },
-      { label: `${t1} - ${t2} ${currencySymbol}`, min: t1, max: t2 },
-      { label: `${t2}+ ${currencySymbol}`, min: t2, max: undefined },
+      { id: "r1", label: `${facets.minPrice} - ${t1} ${currencySymbol}`, min: facets.minPrice, max: t1 },
+      { id: "r2", label: `${t1} - ${t2} ${currencySymbol}`, min: t1, max: t2 },
+      { id: "r3", label: `${t2}+ ${currencySymbol}`, min: t2, max: undefined },
     ];
   }, [facets.minPrice, facets.maxPrice, currencySymbol]);
+
+  const currentPriceRangeId = useMemo(() => {
+    const matched = priceQuickRanges.find(
+      (r) => filterState.minPrice === r.min && filterState.maxPrice === r.max
+    );
+    return matched ? matched.id : "all";
+  }, [priceQuickRanges, filterState.minPrice, filterState.maxPrice]);
 
   return (
     <AnimatePresence>
@@ -141,27 +164,27 @@ export const ShopMobileFilterSheet: React.FC<ShopMobileFilterSheetProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeFilter(createEmptyFilterState())}
-                    className="min-h-[40px] px-2.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 cursor-pointer transition-colors"
+                    className="min-h-[38px] px-2.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 cursor-pointer transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{isTr ? "Temizle" : "Reset"}</span>
+                    <span>{isTr ? "Sıfırla" : "Reset"}</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label={isTr ? "Kapat" : "Close"}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Scrollable Filter Body */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-              {/* 1. Sort */}
-              <div className="space-y-2.5">
+            {/* Scrollable Filter Body — Open/Close Dropdown Menus with Default Option */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              {/* 1. Sort Dropdown */}
+              <div className="space-y-1.5">
                 <button
                   type="button"
                   onClick={() => toggleGroup("sort")}
@@ -171,417 +194,330 @@ export const ShopMobileFilterSheet: React.FC<ShopMobileFilterSheetProps> = ({
                   {expandedGroups.sort ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                 </button>
                 {expandedGroups.sort && (
-                  <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { id: "default", label: isTr ? "Önerilen" : "Recommended" },
-                      { id: "bestseller", label: isTr ? "Çok Satanlar" : "Bestsellers" },
-                      { id: "priceAsc", label: isTr ? "En Düşük Fiyat" : "Price: Low-High" },
-                      { id: "priceDesc", label: isTr ? "En Yüksek Fiyat" : "Price: High-Low" },
-                      { id: "discountDesc", label: isTr ? "En Yüksek İndirim" : "Top Discounts" },
-                      { id: "newest", label: isTr ? "En Yeniler" : "Newest Arrivals" },
-                    ].map((opt) => {
-                      const active = filterState.sortBy === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChangeFilter({ ...filterState, sortBy: opt.id as any })}
-                          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold text-left border transition-all cursor-pointer flex items-center justify-between ${
-                            active
-                              ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
-                              : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-slate-300"
-                          }`}
-                        >
-                          <span className="truncate">{opt.label}</span>
-                          {active && <Check className="w-3.5 h-3.5 shrink-0 ml-1" />}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <select
+                    value={filterState.sortBy || "default"}
+                    onChange={(e) => onChangeFilter({ ...filterState, sortBy: e.target.value as any })}
+                    className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
+                  >
+                    <option value="default">{isTr ? "Önerilen Sıralama (Varsayılan)" : "Recommended (Default)"}</option>
+                    <option value="bestseller">{isTr ? "Çok Satanlar" : "Bestsellers"}</option>
+                    <option value="priceAsc">{isTr ? "En Düşük Fiyat" : "Price: Low to High"}</option>
+                    <option value="priceDesc">{isTr ? "En Yüksek Fiyat" : "Price: High to Low"}</option>
+                    <option value="discountDesc">{isTr ? "En Yüksek İndirim" : "Top Discounts"}</option>
+                    <option value="newest">{isTr ? "En Yeniler" : "Newest Arrivals"}</option>
+                  </select>
                 )}
               </div>
 
-              {/* 2. Quick Toggles */}
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                  {isTr ? "Hızlı Seçim" : "Quick Filters"}
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onChangeFilter({ ...filterState, inStockOnly: !filterState.inStockOnly })}
-                    className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                      filterState.inStockOnly
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200"
-                    }`}
+              {/* 2. Quick Status Filter Dropdown */}
+              <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup("status")}
+                  className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
+                >
+                  <span>{isTr ? "Stok & Kampanya Durumu" : "Availability & Deals"}</span>
+                  {expandedGroups.status ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {expandedGroups.status && (
+                  <select
+                    value={quickStatusValue}
+                    onChange={(e) => handleQuickStatusChange(e.target.value)}
+                    className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
                   >
-                    <PackageCheck className="w-3.5 h-3.5" />
-                    <span>{isTr ? "Stokta Olanlar" : "In Stock"}</span>
-                    <span className="opacity-75 tabular-nums">({facets.inStockCount})</span>
-                  </button>
-
-                  {facets.onSaleCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onChangeFilter({ ...filterState, onSaleOnly: !filterState.onSaleOnly })}
-                      className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                        filterState.onSaleOnly
-                          ? "border-rose-600 bg-rose-600 text-white"
-                          : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200"
-                      }`}
-                    >
-                      <Tag className="w-3.5 h-3.5" />
-                      <span>{isTr ? "İndirimdekiler" : "On Sale"}</span>
-                      <span className="opacity-75 tabular-nums">({facets.onSaleCount})</span>
-                    </button>
-                  )}
-
-                  {facets.bestsellerCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onChangeFilter({ ...filterState, bestsellerOnly: !filterState.bestsellerOnly })}
-                      className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                        filterState.bestsellerOnly
-                          ? "border-amber-500 bg-amber-500 text-slate-950"
-                          : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200"
-                      }`}
-                    >
-                      <Flame className="w-3.5 h-3.5" />
-                      <span>{isTr ? "Çok Satanlar" : "Bestsellers"}</span>
-                      <span className="opacity-75 tabular-nums">({facets.bestsellerCount})</span>
-                    </button>
-                  )}
-                </div>
+                    <option value="all">{isTr ? "Tüm Ürünler (Varsayılan)" : "All Products (Default)"}</option>
+                    <option value="in_stock">
+                      {isTr ? `Sadece Stokta Olanlar (${facets.inStockCount})` : `In Stock Only (${facets.inStockCount})`}
+                    </option>
+                    {facets.onSaleCount > 0 && (
+                      <option value="on_sale">
+                        {isTr ? `İndirimdekiler (${facets.onSaleCount})` : `On Sale (${facets.onSaleCount})`}
+                      </option>
+                    )}
+                    {facets.bestsellerCount > 0 && (
+                      <option value="bestseller">
+                        {isTr ? `Çok Satanlar (${facets.bestsellerCount})` : `Bestsellers (${facets.bestsellerCount})`}
+                      </option>
+                    )}
+                    {facets.onSaleCount > 0 && (
+                      <option value="stock_and_sale">
+                        {isTr ? "Stokta & İndirimde Olanlar" : "In Stock & On Sale"}
+                      </option>
+                    )}
+                  </select>
+                )}
               </div>
 
-              {/* 3. Price Range */}
-              {facets.maxPrice > 0 && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                    {isTr ? "Fiyat Aralığı" : "Price Range"}
-                  </span>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1 block">
-                        {isTr ? `Min (${currencySymbol})` : `Min (${currencySymbol})`}
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder={String(facets.minPrice)}
-                        value={filterState.minPrice ?? ""}
-                        onChange={(e) =>
-                          onChangeFilter({
-                            ...filterState,
-                            minPrice: e.target.value ? Number(e.target.value) : undefined,
-                          })
-                        }
-                        className="w-full min-h-[44px] px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold tabular-nums outline-none focus:border-slate-900 dark:focus:border-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1 block">
-                        {isTr ? `Max (${currencySymbol})` : `Max (${currencySymbol})`}
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder={String(facets.maxPrice)}
-                        value={filterState.maxPrice ?? ""}
-                        onChange={(e) =>
-                          onChangeFilter({
-                            ...filterState,
-                            maxPrice: e.target.value ? Number(e.target.value) : undefined,
-                          })
-                        }
-                        className="w-full min-h-[44px] px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold tabular-nums outline-none focus:border-slate-900 dark:focus:border-white"
-                      />
-                    </div>
-                  </div>
-                  {priceQuickRanges.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {priceQuickRanges.map((r, i) => {
-                        const isSel = filterState.minPrice === r.min && filterState.maxPrice === r.max;
-                        return (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() =>
-                              onChangeFilter({
-                                ...filterState,
-                                minPrice: isSel ? undefined : r.min,
-                                maxPrice: isSel ? undefined : r.max,
-                              })
-                            }
-                            className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-[11px] font-semibold tabular-nums border cursor-pointer transition-colors ${
-                              isSel
-                                ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white"
-                                : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
-                            }`}
-                          >
-                            {r.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 4. Categories */}
+              {/* 3. Categories & Subcategories Dropdowns */}
               {facets.categories.length > 0 && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
                   <button
                     type="button"
                     onClick={() => toggleGroup("categories")}
                     className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
                   >
-                    <span>{isTr ? "Kategoriler" : "Categories"}</span>
+                    <span>{isTr ? "Kategori Seçimi" : "Category"}</span>
                     {expandedGroups.categories ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
                   {expandedGroups.categories && (
-                    <div className="flex flex-wrap gap-2">
-                      {facets.categories.map((cat) => {
-                        const active = filterState.categories.includes(cat.value);
-                        return (
-                          <button
-                            key={cat.value}
-                            type="button"
-                            onClick={() =>
-                              onChangeFilter({
-                                ...filterState,
-                                categories: toggleArrayValue(filterState.categories, cat.value),
-                              })
-                            }
-                            className={`min-h-[42px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                              active
-                                ? "text-white border-transparent shadow-xs"
-                                : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-300"
-                            }`}
-                            style={active ? { backgroundColor: accentColor } : undefined}
-                          >
-                            <span>{cat.label}</span>
-                            <span className="opacity-75 text-[11px] tabular-nums">({cat.count})</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
+                    <div className="space-y-2">
+                      <select
+                        value={filterState.categories[0] || "all"}
+                        onChange={(e) =>
+                          onChangeFilter({
+                            ...filterState,
+                            categories: setSingleOrClear(e.target.value),
+                            subCategories: [],
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
+                      >
+                        <option value="all">{isTr ? "Tüm Kategoriler (Varsayılan)" : "All Categories (Default)"}</option>
+                        {facets.categories.map((cat) => (
+                          <option key={cat.value} value={cat.value}>
+                            {cat.label} ({cat.count})
+                          </option>
+                        ))}
+                      </select>
 
-              {/* 5. Subcategories */}
-              {facets.allSubCategories.length > 0 && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                    {isTr ? "Alt Kategoriler" : "Subcategories"}
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {facets.allSubCategories.slice(0, 24).map((sub) => {
-                      const active = filterState.subCategories.includes(sub.value);
-                      return (
-                        <button
-                          key={sub.value}
-                          type="button"
-                          onClick={() =>
+                      {facets.allSubCategories.length > 0 && (
+                        <select
+                          value={filterState.subCategories[0] || "all"}
+                          onChange={(e) =>
                             onChangeFilter({
                               ...filterState,
-                              subCategories: toggleArrayValue(filterState.subCategories, sub.value),
+                              subCategories: setSingleOrClear(e.target.value),
                             })
                           }
-                          className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                            active
-                              ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950"
-                              : "bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
-                          }`}
+                          className="w-full min-h-[40px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
                         >
-                          {sub.label} ({sub.count})
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* 6. Colors (with swatches!) */}
-              {facets.colors.length > 0 && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup("colors")}
-                    className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
-                  >
-                    <span>{isTr ? "Renk Seçenekleri" : "Colors"}</span>
-                    {expandedGroups.colors ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </button>
-                  {expandedGroups.colors && (
-                    <div className="flex flex-wrap gap-2">
-                      {facets.colors.map((c) => {
-                        const active = filterState.colors.includes(c.value);
-                        return (
-                          <button
-                            key={c.value}
-                            type="button"
-                            onClick={() =>
-                              onChangeFilter({
-                                ...filterState,
-                                colors: toggleArrayValue(filterState.colors, c.value),
-                              })
-                            }
-                            className={`min-h-[42px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-2 ${
-                              active
-                                ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
-                                : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200"
-                            }`}
-                          >
-                            <span
-                              className="w-4 h-4 rounded-full border border-black/15 shrink-0"
-                              style={{ backgroundColor: c.hex || "#64748b" }}
-                            />
-                            <span>{c.label}</span>
-                            <span className="opacity-70 text-[11px] tabular-nums">({c.count})</span>
-                          </button>
-                        );
-                      })}
+                          <option value="all">{isTr ? "Tüm Alt Kategoriler (Varsayılan)" : "All Subcategories (Default)"}</option>
+                          {facets.allSubCategories.map((sub) => (
+                            <option key={sub.value} value={sub.value}>
+                              {sub.label} ({sub.count})
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                   )}
                 </div>
               )}
 
-              {/* 7. Brands */}
+              {/* 4. Brands Dropdown */}
               {facets.brands.length > 0 && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
                   <button
                     type="button"
                     onClick={() => toggleGroup("brands")}
                     className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
                   >
-                    <span>{isTr ? "Markalar" : "Brands"}</span>
+                    <span>{isTr ? "Marka Seçimi" : "Brand"}</span>
                     {expandedGroups.brands ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
                   {expandedGroups.brands && (
-                    <div className="space-y-2.5">
-                      {facets.brands.length > 6 && (
-                        <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <select
+                      value={filterState.brands[0] || "all"}
+                      onChange={(e) =>
+                        onChangeFilter({
+                          ...filterState,
+                          brands: setSingleOrClear(e.target.value),
+                        })
+                      }
+                      className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
+                    >
+                      <option value="all">{isTr ? "Tüm Markalar (Varsayılan)" : "All Brands (Default)"}</option>
+                      {facets.brands.map((b) => (
+                        <option key={b.value} value={b.value}>
+                          {b.label} ({b.count})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              {/* 5. Price Range */}
+              {facets.maxPrice > 0 && (
+                <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup("price")}
+                    className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
+                  >
+                    <span>{isTr ? `Fiyat Aralığı (${currencySymbol})` : `Price Range (${currencySymbol})`}</span>
+                    {expandedGroups.price ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </button>
+                  {expandedGroups.price && (
+                    <div className="space-y-2">
+                      {priceQuickRanges.length > 0 && (
+                        <select
+                          value={currentPriceRangeId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === "all") {
+                              onChangeFilter({ ...filterState, minPrice: undefined, maxPrice: undefined });
+                            } else {
+                              const found = priceQuickRanges.find((r) => r.id === val);
+                              if (found) {
+                                onChangeFilter({ ...filterState, minPrice: found.min, maxPrice: found.max });
+                              }
+                            }
+                          }}
+                          className="w-full min-h-[40px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
+                        >
+                          <option value="all">{isTr ? "Tüm Fiyat Aralıkları (Varsayılan)" : "All Price Ranges (Default)"}</option>
+                          {priceQuickRanges.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1 block">
+                            {isTr ? `Min (${currencySymbol})` : `Min (${currencySymbol})`}
+                          </label>
                           <input
-                            type="text"
-                            placeholder={isTr ? "Marka ara..." : "Search brands..."}
-                            value={brandQuery}
-                            onChange={(e) => setBrandQuery(e.target.value)}
-                            className="w-full min-h-[40px] pl-8 pr-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-slate-900 dark:focus:border-white"
+                            type="number"
+                            min={0}
+                            placeholder={String(facets.minPrice)}
+                            value={filterState.minPrice ?? ""}
+                            onChange={(e) =>
+                              onChangeFilter({
+                                ...filterState,
+                                minPrice: e.target.value ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="w-full min-h-[38px] px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold tabular-nums outline-none focus:border-slate-900 dark:focus:border-white"
                           />
                         </div>
-                      )}
-                      <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto">
-                        {filteredBrands.map((b) => {
-                          const active = filterState.brands.includes(b.value);
-                          return (
-                            <button
-                              key={b.value}
-                              type="button"
-                              onClick={() =>
-                                onChangeFilter({
-                                  ...filterState,
-                                  brands: toggleArrayValue(filterState.brands, b.value),
-                                })
-                              }
-                              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                                active
-                                  ? "text-white border-transparent"
-                                  : "bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-                              }`}
-                              style={active ? { backgroundColor: accentColor } : undefined}
-                            >
-                              {b.label} ({b.count})
-                            </button>
-                          );
-                        })}
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1 block">
+                            {isTr ? `Max (${currencySymbol})` : `Max (${currencySymbol})`}
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder={String(facets.maxPrice)}
+                            value={filterState.maxPrice ?? ""}
+                            onChange={(e) =>
+                              onChangeFilter({
+                                ...filterState,
+                                maxPrice: e.target.value ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            className="w-full min-h-[38px] px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold tabular-nums outline-none focus:border-slate-900 dark:focus:border-white"
+                          />
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* 8. Dynamic Future-Proof Sector Attributes (Size, Storage, RAM, Material, Warranty, etc.) */}
-              {facets.dynamicFacets.map((grp) => {
-                const selectedList = filterState.dynamicAttrs[grp.keySlug] || [];
-                const isOpenGroup = expandedGroups[`dyn_${grp.keySlug}`] !== false;
-                return (
-                  <div key={grp.keySlug} className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => toggleGroup(`dyn_${grp.keySlug}`)}
-                      className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
+              {/* 6. Colors Dropdown */}
+              {facets.colors.length > 0 && (
+                <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup("colors")}
+                    className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
+                  >
+                    <span>{isTr ? "Renk Seçimi" : "Color"}</span>
+                    {expandedGroups.colors ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </button>
+                  {expandedGroups.colors && (
+                    <select
+                      value={filterState.colors[0] || "all"}
+                      onChange={(e) =>
+                        onChangeFilter({
+                          ...filterState,
+                          colors: setSingleOrClear(e.target.value),
+                        })
+                      }
+                      className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
                     >
-                      <span className="flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{grp.label}</span>
-                        {selectedList.length > 0 && (
-                          <span className="text-[11px] font-bold" style={{ color: accentColor }}>
-                            · {selectedList.length}
-                          </span>
-                        )}
-                      </span>
-                      {isOpenGroup ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                    </button>
-                    {isOpenGroup && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {grp.values.slice(0, 20).map((opt) => {
-                          const active = selectedList.includes(opt.value);
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => toggleDynamicAttr(grp.keySlug, opt.value)}
-                              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                                active
-                                  ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950"
-                                  : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-                              }`}
-                            >
-                              {opt.label} ({opt.count})
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                      <option value="all">{isTr ? "Tüm Renkler (Varsayılan)" : "All Colors (Default)"}</option>
+                      {facets.colors.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label} ({c.count})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
 
-              {/* 9. Labels / Collections */}
+              {/* 7. Dynamic Sector Attributes (Each as a clean open/close dropdown with Default option) */}
+              {facets.dynamicFacets.length > 0 && (
+                <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup("attrs")}
+                    className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{isTr ? "Özellik Filtreleri" : "Specifications"}</span>
+                    </span>
+                    {expandedGroups.attrs ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </button>
+                  {expandedGroups.attrs && (
+                    <div className="space-y-2.5">
+                      {facets.dynamicFacets.map((grp) => {
+                        const selectedVal = (filterState.dynamicAttrs[grp.keySlug] || [])[0] || "all";
+                        return (
+                          <div key={grp.keySlug} className="space-y-1">
+                            <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">
+                              {grp.label}
+                            </label>
+                            <select
+                              value={selectedVal}
+                              onChange={(e) => handleDynamicAttrChange(grp.keySlug, e.target.value)}
+                              className="w-full min-h-[40px] px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+                            >
+                              <option value="all">
+                                {isTr ? `Tümü - ${grp.label} (Varsayılan)` : `All ${grp.label} (Default)`}
+                              </option>
+                              {grp.values.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label} ({opt.count})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 8. Labels / Collections Dropdown */}
               {facets.tags.length > 0 && (
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
-                    {isTr ? "Öne Çıkan Etiketler" : "Collections & Labels"}
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {facets.tags.slice(0, 14).map((tItem) => {
-                      const active = filterState.tags.includes(tItem.value);
-                      return (
-                        <button
-                          key={tItem.value}
-                          type="button"
-                          onClick={() =>
-                            onChangeFilter({
-                              ...filterState,
-                              tags: toggleArrayValue(filterState.tags, tItem.value),
-                            })
-                          }
-                          className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                            active
-                              ? "text-white border-transparent"
-                              : "bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-                          }`}
-                          style={active ? { backgroundColor: accentColor } : undefined}
-                        >
-                          {tItem.label} ({tItem.count})
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                    {isTr ? "Koleksiyon & Etiket" : "Collection & Label"}
+                  </label>
+                  <select
+                    value={filterState.tags[0] || "all"}
+                    onChange={(e) =>
+                      onChangeFilter({
+                        ...filterState,
+                        tags: setSingleOrClear(e.target.value),
+                      })
+                    }
+                    className="w-full min-h-[40px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
+                  >
+                    <option value="all">{isTr ? "Tüm Etiketler (Varsayılan)" : "All Labels (Default)"}</option>
+                    {facets.tags.map((tItem) => (
+                      <option key={tItem.value} value={tItem.value}>
+                        {tItem.label} ({tItem.count})
+                      </option>
+                    ))}
+                  </select>
                 </div>
               )}
             </div>
@@ -592,7 +528,7 @@ export const ShopMobileFilterSheet: React.FC<ShopMobileFilterSheetProps> = ({
                 type="button"
                 onClick={onClose}
                 style={{ backgroundColor: accentColor }}
-                className="w-full min-h-[48px] rounded-2xl text-white font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] rounded-2xl text-white font-bold text-sm shadow-lg hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span className="tabular-nums">
                   {isTr ? `${previewCount} Ürünü Göster` : `Show ${previewCount} Products`}
@@ -607,7 +543,187 @@ export const ShopMobileFilterSheet: React.FC<ShopMobileFilterSheetProps> = ({
 };
 
 // ============================================================================
-// DESKTOP PERSISTENT FACET SIDEBAR (REUSED BY SUPER-APP & PRO TECH)
+// COLLAPSIBLE ACCESSIBLE FILTER BAR (USED ACROSS ALL SHOPLP THEMES)
+// ============================================================================
+
+export const ShopInlineFilterBar: React.FC<{
+  facets: StoreFacetSummary;
+  filterState: ShopFilterState;
+  onChangeFilter: (next: ShopFilterState) => void;
+  onOpenFullDrawer?: () => void;
+  lang: string;
+  accentColor?: string;
+  totalCount?: number;
+}> = ({
+  facets,
+  filterState,
+  onChangeFilter,
+  onOpenFullDrawer,
+  lang,
+  accentColor = "#0f172a",
+  totalCount,
+}) => {
+  const isTr = lang === "tr";
+  const [isExpanded, setIsExpanded] = useState(true);
+  const activeCount = countActiveFilters(filterState);
+
+  const setSingleOrClear = (val: string): string[] =>
+    !val || val === "all" ? [] : [val];
+
+  const quickStatusValue = useMemo(() => {
+    if (filterState.inStockOnly) return "in_stock";
+    if (filterState.onSaleOnly) return "on_sale";
+    if (filterState.bestsellerOnly) return "bestseller";
+    return "all";
+  }, [filterState.inStockOnly, filterState.onSaleOnly, filterState.bestsellerOnly]);
+
+  const handleQuickStatusChange = (val: string) => {
+    if (val === "in_stock") {
+      onChangeFilter({ ...filterState, inStockOnly: true, onSaleOnly: false, bestsellerOnly: false });
+    } else if (val === "on_sale") {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: true, bestsellerOnly: false });
+    } else if (val === "bestseller") {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: false, bestsellerOnly: true });
+    } else {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: false, bestsellerOnly: false });
+    }
+  };
+
+  return (
+    <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 shadow-2xs space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setIsExpanded((prev) => !prev)}
+          className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+        >
+          <SlidersHorizontal className="w-4 h-4" style={{ color: accentColor }} />
+          <span>{isTr ? "Hızlı Filtrele & Sırala" : "Quick Filter & Sort"}</span>
+          {activeCount > 0 && (
+            <span
+              className="px-1.5 py-0.5 rounded-md text-[10px] font-black text-white tabular-nums"
+              style={{ backgroundColor: accentColor }}
+            >
+              {activeCount}
+            </span>
+          )}
+          {typeof totalCount === "number" && (
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+              ({totalCount} {isTr ? "ürün" : "items"})
+            </span>
+          )}
+          {isExpanded ? (
+            <ChevronUp className="w-4 h-4 text-slate-400" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400" />
+          )}
+        </button>
+
+        <div className="flex items-center gap-2">
+          {activeCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onChangeFilter(createEmptyFilterState())}
+              className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+            >
+              {isTr ? "Filtreleri Temizle" : "Clear"}
+            </button>
+          )}
+          {onOpenFullDrawer && (
+            <button
+              type="button"
+              onClick={onOpenFullDrawer}
+              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{isTr ? "Tüm Filtreler" : "All Filters"}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isExpanded && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
+          {/* Category Select */}
+          <select
+            aria-label={isTr ? "Kategori" : "Category"}
+            value={filterState.categories[0] || "all"}
+            onChange={(e) =>
+              onChangeFilter({
+                ...filterState,
+                categories: setSingleOrClear(e.target.value),
+                subCategories: [],
+              })
+            }
+            className="w-full min-h-[38px] px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+          >
+            <option value="all">{isTr ? "Kategori: Tümü (Varsayılan)" : "Category: All (Default)"}</option>
+            {facets.categories.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label} ({c.count})
+              </option>
+            ))}
+          </select>
+
+          {/* Brand Select */}
+          <select
+            aria-label={isTr ? "Marka" : "Brand"}
+            value={filterState.brands[0] || "all"}
+            onChange={(e) =>
+              onChangeFilter({
+                ...filterState,
+                brands: setSingleOrClear(e.target.value),
+              })
+            }
+            className="w-full min-h-[38px] px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+          >
+            <option value="all">{isTr ? "Marka: Tümü (Varsayılan)" : "Brand: All (Default)"}</option>
+            {facets.brands.map((b) => (
+              <option key={b.value} value={b.value}>
+                {b.label} ({b.count})
+              </option>
+            ))}
+          </select>
+
+          {/* Availability / Deal Select */}
+          <select
+            aria-label={isTr ? "Durum" : "Status"}
+            value={quickStatusValue}
+            onChange={(e) => handleQuickStatusChange(e.target.value)}
+            className="w-full min-h-[38px] px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+          >
+            <option value="all">{isTr ? "Durum: Tümü (Varsayılan)" : "Status: All (Default)"}</option>
+            <option value="in_stock">{isTr ? `Stokta Olanlar (${facets.inStockCount})` : `In Stock (${facets.inStockCount})`}</option>
+            {facets.onSaleCount > 0 && (
+              <option value="on_sale">{isTr ? `İndirimdekiler (${facets.onSaleCount})` : `On Sale (${facets.onSaleCount})`}</option>
+            )}
+            {facets.bestsellerCount > 0 && (
+              <option value="bestseller">{isTr ? `Çok Satanlar (${facets.bestsellerCount})` : `Bestsellers (${facets.bestsellerCount})`}</option>
+            )}
+          </select>
+
+          {/* Sort Select */}
+          <select
+            aria-label={isTr ? "Sıralama" : "Sort"}
+            value={filterState.sortBy || "default"}
+            onChange={(e) => onChangeFilter({ ...filterState, sortBy: e.target.value as any })}
+            className="w-full min-h-[38px] px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+          >
+            <option value="default">{isTr ? "Sıralama: Önerilen (Varsayılan)" : "Sort: Recommended (Default)"}</option>
+            <option value="bestseller">{isTr ? "Sıralama: Çok Satanlar" : "Sort: Bestsellers"}</option>
+            <option value="priceAsc">{isTr ? "Sıralama: En Düşük Fiyat" : "Sort: Price Low-High"}</option>
+            <option value="priceDesc">{isTr ? "Sıralama: En Yüksek Fiyat" : "Sort: Price High-Low"}</option>
+            <option value="discountDesc">{isTr ? "Sıralama: En Yüksek İndirim" : "Sort: Biggest Discount"}</option>
+            <option value="newest">{isTr ? "Sıralama: En Yeniler" : "Sort: Newest"}</option>
+          </select>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================================================
+// DESKTOP PERSISTENT STICKY FACET SIDEBAR (USED BY ALL DESKTOP CATALOGS)
 // ============================================================================
 
 interface ShopDesktopFacetSidebarProps {
@@ -630,24 +746,57 @@ export const ShopDesktopFacetSidebar: React.FC<ShopDesktopFacetSidebarProps> = (
   const isTr = lang === "tr";
   const activeCount = countActiveFilters(filterState);
 
-  const toggleVal = (arr: string[], val: string) =>
-    arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val];
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    sort: true,
+    status: true,
+    category: true,
+    brand: true,
+    price: true,
+    color: true,
+    attrs: true,
+  });
 
-  const toggleDynamic = (keySlug: string, val: string) => {
-    const cur = filterState.dynamicAttrs[keySlug] || [];
-    const next = toggleVal(cur, val);
+  const toggleSec = (k: string) =>
+    setOpenSections((prev) => ({ ...prev, [k]: prev[k] === false ? true : !prev[k] }));
+
+  const setSingleOrClear = (val: string): string[] =>
+    !val || val === "all" ? [] : [val];
+
+  const handleDynamicChange = (keySlug: string, val: string) => {
     const map = { ...filterState.dynamicAttrs };
-    if (next.length === 0) delete map[keySlug];
-    else map[keySlug] = next;
+    if (!val || val === "all") delete map[keySlug];
+    else map[keySlug] = [val];
     onChangeFilter({ ...filterState, dynamicAttrs: map });
   };
 
+  const quickStatusValue = useMemo(() => {
+    if (filterState.inStockOnly && filterState.onSaleOnly) return "stock_and_sale";
+    if (filterState.inStockOnly) return "in_stock";
+    if (filterState.onSaleOnly) return "on_sale";
+    if (filterState.bestsellerOnly) return "bestseller";
+    return "all";
+  }, [filterState.inStockOnly, filterState.onSaleOnly, filterState.bestsellerOnly]);
+
+  const handleQuickStatusChange = (val: string) => {
+    if (val === "in_stock") {
+      onChangeFilter({ ...filterState, inStockOnly: true, onSaleOnly: false, bestsellerOnly: false });
+    } else if (val === "on_sale") {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: true, bestsellerOnly: false });
+    } else if (val === "bestseller") {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: false, bestsellerOnly: true });
+    } else if (val === "stock_and_sale") {
+      onChangeFilter({ ...filterState, inStockOnly: true, onSaleOnly: true, bestsellerOnly: false });
+    } else {
+      onChangeFilter({ ...filterState, inStockOnly: false, onSaleOnly: false, bestsellerOnly: false });
+    }
+  };
+
   return (
-    <aside className="hidden lg:block w-64 shrink-0 space-y-5 pr-2">
+    <aside className="hidden lg:block w-64 shrink-0 sticky top-20 self-start max-h-[calc(100vh-5.5rem)] overflow-y-auto pr-2 pb-6 space-y-3.5">
       <div className="flex items-center justify-between pb-2.5 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
           <SlidersHorizontal className="w-4 h-4" style={{ color: accentColor }} />
-          <span>{isTr ? "Filtreler" : "Filters"}</span>
+          <span>{isTr ? "Filtreler & Sıralama" : "Filters & Sort"}</span>
         </div>
         {activeCount > 0 && (
           <button
@@ -655,216 +804,258 @@ export const ShopDesktopFacetSidebar: React.FC<ShopDesktopFacetSidebarProps> = (
             onClick={() => onChangeFilter(createEmptyFilterState())}
             className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
           >
-            {isTr ? "Temizle" : "Clear all"}
+            {isTr ? "Sıfırla" : "Reset"}
           </button>
         )}
       </div>
 
-      {/* Availability & Deals */}
-      <div className="space-y-2">
-        <label className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer py-1">
-          <span className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={filterState.inStockOnly}
-              onChange={(e) => onChangeFilter({ ...filterState, inStockOnly: e.target.checked })}
-              className="rounded border-slate-300 accent-slate-900"
-            />
-            <span>{isTr ? "Sadece Stoktakiler" : "In Stock Only"}</span>
-          </span>
-          <span className="text-[11px] text-slate-400 tabular-nums">{facets.inStockCount}</span>
-        </label>
-        {facets.onSaleCount > 0 && (
-          <label className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer py-1">
-            <span className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={filterState.onSaleOnly}
-                onChange={(e) => onChangeFilter({ ...filterState, onSaleOnly: e.target.checked })}
-                className="rounded border-slate-300 accent-slate-900"
-              />
-              <span>{isTr ? "İndirimli Ürünler" : "On Sale"}</span>
-            </span>
-            <span className="text-[11px] text-slate-400 tabular-nums">{facets.onSaleCount}</span>
-          </label>
-        )}
-        {facets.bestsellerCount > 0 && (
-          <label className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer py-1">
-            <span className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={filterState.bestsellerOnly}
-                onChange={(e) => onChangeFilter({ ...filterState, bestsellerOnly: e.target.checked })}
-                className="rounded border-slate-300 accent-slate-900"
-              />
-              <span>{isTr ? "Çok Satanlar" : "Bestsellers"}</span>
-            </span>
-            <span className="text-[11px] text-slate-400 tabular-nums">{facets.bestsellerCount}</span>
-          </label>
+      {/* 1. Sort Select */}
+      <div className="space-y-1.5">
+        <button
+          type="button"
+          onClick={() => toggleSec("sort")}
+          className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
+        >
+          <span>{isTr ? "Sıralama" : "Sort By"}</span>
+          {openSections.sort ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        </button>
+        {openSections.sort && (
+          <select
+            value={filterState.sortBy || "default"}
+            onChange={(e) => onChangeFilter({ ...filterState, sortBy: e.target.value as any })}
+            className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+          >
+            <option value="default">{isTr ? "Önerilen (Varsayılan)" : "Recommended (Default)"}</option>
+            <option value="bestseller">{isTr ? "Çok Satanlar" : "Bestsellers"}</option>
+            <option value="priceAsc">{isTr ? "En Düşük Fiyat" : "Price: Low to High"}</option>
+            <option value="priceDesc">{isTr ? "En Yüksek Fiyat" : "Price: High to Low"}</option>
+            <option value="discountDesc">{isTr ? "En Yüksek İndirim" : "Biggest Discount"}</option>
+            <option value="newest">{isTr ? "En Yeniler" : "Newest"}</option>
+          </select>
         )}
       </div>
 
-      {/* Price */}
-      {facets.maxPrice > 0 && (
-        <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {isTr ? `Fiyat (${currencySymbol})` : `Price (${currencySymbol})`}
-          </h4>
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="number"
-              min={0}
-              placeholder={String(facets.minPrice)}
-              value={filterState.minPrice ?? ""}
-              onChange={(e) =>
-                onChangeFilter({ ...filterState, minPrice: e.target.value ? Number(e.target.value) : undefined })
-              }
-              className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs tabular-nums"
-            />
-            <input
-              type="number"
-              min={0}
-              placeholder={String(facets.maxPrice)}
-              value={filterState.maxPrice ?? ""}
-              onChange={(e) =>
-                onChangeFilter({ ...filterState, maxPrice: e.target.value ? Number(e.target.value) : undefined })
-              }
-              className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs tabular-nums"
-            />
-          </div>
-        </div>
-      )}
+      {/* 2. Availability & Deals Select */}
+      <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
+        <button
+          type="button"
+          onClick={() => toggleSec("status")}
+          className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
+        >
+          <span>{isTr ? "Stok & Fırsat" : "Availability"}</span>
+          {openSections.status ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        </button>
+        {openSections.status && (
+          <select
+            value={quickStatusValue}
+            onChange={(e) => handleQuickStatusChange(e.target.value)}
+            className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+          >
+            <option value="all">{isTr ? "Tümü (Varsayılan)" : "All (Default)"}</option>
+            <option value="in_stock">{isTr ? `Sadece Stoktakiler (${facets.inStockCount})` : `In Stock (${facets.inStockCount})`}</option>
+            {facets.onSaleCount > 0 && (
+              <option value="on_sale">{isTr ? `İndirimli Ürünler (${facets.onSaleCount})` : `On Sale (${facets.onSaleCount})`}</option>
+            )}
+            {facets.bestsellerCount > 0 && (
+              <option value="bestseller">{isTr ? `Çok Satanlar (${facets.bestsellerCount})` : `Bestsellers (${facets.bestsellerCount})`}</option>
+            )}
+          </select>
+        )}
+      </div>
 
-      {/* Categories */}
+      {/* 3. Categories & Subcategories Select */}
       {facets.categories.length > 0 && (
-        <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {isTr ? "Kategoriler" : "Categories"}
-          </h4>
-          <div className="space-y-1 max-h-52 overflow-y-auto pr-1">
-            {facets.categories.map((c) => {
-              const active = filterState.categories.includes(c.value);
-              return (
-                <button
-                  key={c.value}
-                  type="button"
-                  onClick={() =>
-                    onChangeFilter({ ...filterState, categories: toggleVal(filterState.categories, c.value) })
+        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+          <button
+            type="button"
+            onClick={() => toggleSec("category")}
+            className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
+          >
+            <span>{isTr ? "Kategoriler" : "Categories"}</span>
+            {openSections.category ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {openSections.category && (
+            <div className="space-y-2">
+              <select
+                value={filterState.categories[0] || "all"}
+                onChange={(e) =>
+                  onChangeFilter({
+                    ...filterState,
+                    categories: setSingleOrClear(e.target.value),
+                    subCategories: [],
+                  })
+                }
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+              >
+                <option value="all">{isTr ? "Tüm Kategoriler (Varsayılan)" : "All Categories (Default)"}</option>
+                {facets.categories.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label} ({c.count})
+                  </option>
+                ))}
+              </select>
+
+              {facets.allSubCategories.length > 0 && (
+                <select
+                  value={filterState.subCategories[0] || "all"}
+                  onChange={(e) =>
+                    onChangeFilter({
+                      ...filterState,
+                      subCategories: setSingleOrClear(e.target.value),
+                    })
                   }
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between text-left cursor-pointer transition-colors ${
-                    active
-                      ? "font-bold text-white"
-                      : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  }`}
-                  style={active ? { backgroundColor: accentColor } : undefined}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
                 >
-                  <span className="truncate">{c.label}</span>
-                  <span className="text-[11px] opacity-75 tabular-nums ml-2">{c.count}</span>
-                </button>
-              );
-            })}
-          </div>
+                  <option value="all">{isTr ? "Tüm Alt Kategoriler (Varsayılan)" : "All Subcategories (Default)"}</option>
+                  {facets.allSubCategories.map((sub) => (
+                    <option key={sub.value} value={sub.value}>
+                      {sub.label} ({sub.count})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Colors */}
-      {facets.colors.length > 0 && (
-        <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {isTr ? "Renk" : "Color"}
-          </h4>
-          <div className="flex flex-wrap gap-1.5">
-            {facets.colors.map((c) => {
-              const active = filterState.colors.includes(c.value);
-              return (
-                <button
-                  key={c.value}
-                  type="button"
-                  onClick={() =>
-                    onChangeFilter({ ...filterState, colors: toggleVal(filterState.colors, c.value) })
-                  }
-                  title={`${c.label} (${c.count})`}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-medium border flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    active
-                      ? "border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-950"
-                      : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300"
-                  }`}
-                >
-                  <span
-                    className="w-3 h-3 rounded-full border border-black/15 shrink-0"
-                    style={{ backgroundColor: c.hex || "#64748b" }}
-                  />
-                  <span>{c.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Brands */}
+      {/* 4. Brands Select */}
       {facets.brands.length > 0 && (
-        <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {isTr ? "Marka" : "Brand"}
-          </h4>
-          <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
-            {facets.brands.map((b) => {
-              const active = filterState.brands.includes(b.value);
-              return (
-                <label
-                  key={b.value}
-                  className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300 cursor-pointer py-1 hover:text-slate-900 dark:hover:text-white"
-                >
-                  <span className="flex items-center gap-2 truncate">
-                    <input
-                      type="checkbox"
-                      checked={active}
-                      onChange={() =>
-                        onChangeFilter({ ...filterState, brands: toggleVal(filterState.brands, b.value) })
-                      }
-                      className="rounded border-slate-300 accent-slate-900"
-                    />
-                    <span className="truncate">{b.label}</span>
-                  </span>
-                  <span className="text-[11px] text-slate-400 tabular-nums ml-2">{b.count}</span>
-                </label>
-              );
-            })}
-          </div>
+        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
+          <button
+            type="button"
+            onClick={() => toggleSec("brand")}
+            className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
+          >
+            <span>{isTr ? "Markalar" : "Brands"}</span>
+            {openSections.brand ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {openSections.brand && (
+            <select
+              value={filterState.brands[0] || "all"}
+              onChange={(e) =>
+                onChangeFilter({ ...filterState, brands: setSingleOrClear(e.target.value) })
+              }
+              className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+            >
+              <option value="all">{isTr ? "Tüm Markalar (Varsayılan)" : "All Brands (Default)"}</option>
+              {facets.brands.map((b) => (
+                <option key={b.value} value={b.value}>
+                  {b.label} ({b.count})
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       )}
 
-      {/* Dynamic Extensible Attributes */}
-      {facets.dynamicFacets.slice(0, 8).map((grp) => {
-        const selected = filterState.dynamicAttrs[grp.keySlug] || [];
-        return (
-          <div key={grp.keySlug} className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {grp.label}
-            </h4>
-            <div className="flex flex-wrap gap-1.5">
-              {grp.values.slice(0, 12).map((opt) => {
-                const active = selected.includes(opt.value);
+      {/* 5. Price Range */}
+      {facets.maxPrice > 0 && (
+        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+          <button
+            type="button"
+            onClick={() => toggleSec("price")}
+            className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
+          >
+            <span>{isTr ? `Fiyat (${currencySymbol})` : `Price (${currencySymbol})`}</span>
+            {openSections.price ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {openSections.price && (
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                min={0}
+                placeholder={String(facets.minPrice)}
+                value={filterState.minPrice ?? ""}
+                onChange={(e) =>
+                  onChangeFilter({ ...filterState, minPrice: e.target.value ? Number(e.target.value) : undefined })
+                }
+                className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs tabular-nums outline-none"
+              />
+              <input
+                type="number"
+                min={0}
+                placeholder={String(facets.maxPrice)}
+                value={filterState.maxPrice ?? ""}
+                onChange={(e) =>
+                  onChangeFilter({ ...filterState, maxPrice: e.target.value ? Number(e.target.value) : undefined })
+                }
+                className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs tabular-nums outline-none"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 6. Colors Select */}
+      {facets.colors.length > 0 && (
+        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
+          <button
+            type="button"
+            onClick={() => toggleSec("color")}
+            className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
+          >
+            <span>{isTr ? "Renk" : "Color"}</span>
+            {openSections.color ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {openSections.color && (
+            <select
+              value={filterState.colors[0] || "all"}
+              onChange={(e) =>
+                onChangeFilter({ ...filterState, colors: setSingleOrClear(e.target.value) })
+              }
+              className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+            >
+              <option value="all">{isTr ? "Tüm Renkler (Varsayılan)" : "All Colors (Default)"}</option>
+              {facets.colors.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label} ({c.count})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
+      {/* 7. Dynamic Extensible Attributes as Dropdowns */}
+      {facets.dynamicFacets.length > 0 && (
+        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+          <button
+            type="button"
+            onClick={() => toggleSec("attrs")}
+            className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
+          >
+            <span>{isTr ? "Teknik & Ürün Özellikleri" : "Specifications"}</span>
+            {openSections.attrs ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {openSections.attrs && (
+            <div className="space-y-2">
+              {facets.dynamicFacets.slice(0, 8).map((grp) => {
+                const selectedVal = (filterState.dynamicAttrs[grp.keySlug] || [])[0] || "all";
                 return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => toggleDynamic(grp.keySlug, opt.value)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors ${
-                      active
-                        ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white"
-                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
+                  <div key={grp.keySlug} className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
+                      {grp.label}
+                    </label>
+                    <select
+                      value={selectedVal}
+                      onChange={(e) => handleDynamicChange(grp.keySlug, e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-medium text-slate-900 dark:text-white outline-none cursor-pointer"
+                    >
+                      <option value="all">{isTr ? `Tümü (Varsayılan)` : `All (Default)`}</option>
+                      {grp.values.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label} ({opt.count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 );
               })}
             </div>
-          </div>
-        );
-      })}
+          )}
+        </div>
+      )}
     </aside>
   );
 };
@@ -896,6 +1087,14 @@ export const ActiveFacetBar: React.FC<{
       label: c,
       onRemove: () =>
         onChangeFilter({ ...filterState, categories: filterState.categories.filter((x) => x !== c) }),
+    })
+  );
+  filterState.subCategories.forEach((sc) =>
+    chips.push({
+      key: `sub_${sc}`,
+      label: sc,
+      onRemove: () =>
+        onChangeFilter({ ...filterState, subCategories: filterState.subCategories.filter((x) => x !== sc) }),
     })
   );
   filterState.brands.forEach((b) =>
@@ -941,6 +1140,13 @@ export const ActiveFacetBar: React.FC<{
       key: "onsale",
       label: isTr ? "İndirimde" : "On Sale",
       onRemove: () => onChangeFilter({ ...filterState, onSaleOnly: false }),
+    });
+  }
+  if (filterState.bestsellerOnly) {
+    chips.push({
+      key: "bestseller",
+      label: isTr ? "Çok Satan" : "Bestseller",
+      onRemove: () => onChangeFilter({ ...filterState, bestsellerOnly: false }),
     });
   }
 

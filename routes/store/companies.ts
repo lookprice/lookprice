@@ -617,6 +617,7 @@ router.get("/:id/transactions", async (req: any, res) => {
           NULLIF(si_fallback.invoice_number, ''), 
           NULLIF(si_fallback.document_number, '')
         ) as fallback_sales_invoice_number,
+        COALESCE(NULLIF(si_fallback.exchange_rate, 1), 1) as fallback_sales_invoice_exchange_rate,
         si_fallback.due_date as si_fallback_due_date,
         si_fallback.due_days as si_fallback_due_days,
         si_fallback.late_interest_rate as si_fallback_late_interest_rate,
@@ -625,7 +626,9 @@ router.get("/:id/transactions", async (req: any, res) => {
           NULLIF(pi_fallback.invoice_number, ''), 
           NULLIF(pi_fallback.document_number, '')
         ) as fallback_purchase_invoice_number,
-        pi_fallback.due_date as pi_fallback_due_date
+        COALESCE(NULLIF(pi_fallback.exchange_rate, 1), 1) as fallback_purchase_invoice_exchange_rate,
+        pi_fallback.due_date as pi_fallback_due_date,
+        COALESCE(NULLIF(c.exchange_rate, 1), NULLIF(si.exchange_rate, 1), NULLIF(pi.exchange_rate, 1), NULLIF(si_fallback.exchange_rate, 1), NULLIF(pi_fallback.exchange_rate, 1), 1) as resolved_exchange_rate
       FROM current_account_transactions c
       LEFT JOIN sales s ON c.sale_id = s.id
       LEFT JOIN purchase_invoices pi ON c.purchase_invoice_id = pi.id
@@ -857,7 +860,7 @@ router.get("/:id/transactions", async (req: any, res) => {
 
       // Currency and Exchange Rate Consolidation (against TRY base)
       const curr = (row.currency || row.si_currency || row.pi_currency || defaultCurrency).toUpperCase();
-      let rate = Number(row.exchange_rate || row.si_exchange_rate || row.pi_exchange_rate || 0);
+      let rate = Number(row.resolved_exchange_rate || row.exchange_rate || row.si_exchange_rate || row.pi_exchange_rate || row.fallback_sales_invoice_exchange_rate || row.fallback_purchase_invoice_exchange_rate || 0);
       if (isNaN(rate) || rate <= 0 || (curr !== 'TRY' && rate <= 1.05)) {
         rate = curr !== 'TRY' ? (storeRates[curr] || 1) : 1;
       }

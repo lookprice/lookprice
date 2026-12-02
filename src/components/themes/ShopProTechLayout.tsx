@@ -11,8 +11,11 @@ import {
   Moon,
   User,
   GitCompare,
-  PackageCheck,
   ArrowUpRight,
+  Building2,
+  MapPin,
+  Truck,
+  MessageCircle,
 } from "lucide-react";
 import { Product } from "../../types";
 import { useVisitorCurrency, CURRENCY_SYMBOLS } from "../../services/currencyService";
@@ -20,7 +23,6 @@ import {
   translateStoreBadge,
   getLocalizedProductName,
   getLocalizedProductCategory,
-  getLocalizedStoreText,
 } from "../../utils/storefrontTranslation";
 import {
   extractStoreFacets,
@@ -38,6 +40,7 @@ import {
 import {
   ShopMobileFilterSheet,
   ShopDesktopFacetSidebar,
+  ShopInlineFilterBar,
   ActiveFacetBar,
 } from "../showcase/ShopMobileFilterSheet";
 import { ShopQuickShopDrawer } from "../showcase/ShopQuickShopDrawer";
@@ -46,6 +49,11 @@ import {
   ShopThemeLayoutProps,
   ShopResilientImage,
   InlineOptInLocaleControls,
+  resolveStoreAnnouncementBar,
+  resolveStoreHeroConfig,
+  hasStoreWhatsAppSupport,
+  triggerStoreWhatsAppSupport,
+  triggerStoreOrderTracking,
 } from "./shopThemeTypes";
 
 export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
@@ -75,7 +83,7 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
   const accentColor =
     store?.branding?.accent_color || store?.secondary_color || "#2563eb";
   const storeName =
-    store?.branding?.store_name || store?.name || (isTr ? "Pro Katalog" : "Pro Catalog");
+    store?.branding?.store_name || store?.name || (isTr ? "Mağaza" : "Store");
   const logoUrl = store?.branding?.logo_url || store?.logo_url;
 
   const [filterState, setFilterState] = useState<ShopFilterState>(createEmptyFilterState);
@@ -96,6 +104,10 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
     () => basket.reduce((acc, i) => acc + (i.quantity || 1), 0),
     [basket]
   );
+
+  const announcement = useMemo(() => resolveStoreAnnouncementBar(store), [store]);
+  const heroConfig = useMemo(() => resolveStoreHeroConfig(store, lang), [store, lang]);
+  const showWaSupport = useMemo(() => hasStoreWhatsAppSupport(store), [store]);
 
   const compareProducts = useMemo(
     () => products.filter((p) => compareIds.includes(p.id)),
@@ -124,15 +136,18 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
     });
   };
 
-  const heroTitle = getLocalizedStoreText(store, "hero_title", lang) || storeName;
-  const heroSubtitle =
-    getLocalizedStoreText(store, "hero_subtitle", lang) ||
-    (isTr
-      ? "Teknik özelliklere göre filtreleyin, modelleri yan yana karşılaştırın."
-      : "Filter by exact specifications and compare models side-by-side.");
-
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-20 md:pb-0 font-sans">
+      {/* Announcement Bar (Strictly respects active/inactive toggle) */}
+      {announcement.enabled && (
+        <div
+          className="px-4 py-1.5 text-center text-xs font-bold text-white truncate"
+          style={{ backgroundColor: accentColor }}
+        >
+          {announcement.text}
+        </div>
+      )}
+
       {/* Crisp Technical Header */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
@@ -149,7 +164,7 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
                 src={logoUrl}
                 alt={storeName}
                 referrerPolicy="no-referrer"
-                className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-800"
+                className="w-8 h-8 rounded-lg object-contain border border-slate-200 dark:border-slate-800 bg-white"
               />
             ) : (
               <div
@@ -165,7 +180,7 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
           </button>
 
           {/* Search Command Input */}
-          <div className="flex-1 max-w-xl relative">
+          <div className="flex-1 max-w-md relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -187,9 +202,71 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
             )}
           </div>
 
+          {/* Corporate, Store Info, Order Tracking & Support Quick Links */}
+          <div className="hidden lg:flex items-center gap-3 text-xs font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowAboutModal(true)}
+              className="hover:text-slate-950 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>{isTr ? "Kurumsal" : "About"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowStoreLocatorModal(true)}
+              className="hover:text-slate-950 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>{isTr ? "İletişim" : "Contact"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={triggerStoreOrderTracking}
+              className="hover:text-slate-950 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>{isTr ? "Sipariş Takibi" : "Track Order"}</span>
+            </button>
+            {showWaSupport && (
+              <button
+                type="button"
+                onClick={triggerStoreWhatsAppSupport}
+                className="text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>{isTr ? "Canlı Destek" : "Live Support"}</span>
+              </button>
+            )}
+          </div>
+
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <div className="hidden sm:block">
               <InlineOptInLocaleControls store={store} compact />
+            </div>
+
+            {/* Grid / List View Switcher */}
+            <div className="hidden sm:flex items-center bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                aria-label="Grid view"
+                className={`p-1.5 rounded-lg cursor-pointer ${
+                  viewMode === "grid" ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950" : "text-slate-500"
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                aria-label="List view"
+                className={`p-1.5 rounded-lg cursor-pointer ${
+                  viewMode === "list" ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950" : "text-slate-500"
+                }`}
+              >
+                <List className="w-4 h-4" />
+              </button>
             </div>
 
             {onToggleTheme && (
@@ -227,130 +304,56 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
-        {/* Compact Pro Summary Strip */}
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-balance">
-              {heroTitle}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-2xl">
-              {heroSubtitle}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 shrink-0 text-xs">
-            <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-800">
-              <span className="text-slate-500 dark:text-slate-400 block">{isTr ? "Toplam Ürün" : "Catalog"}</span>
-              <strong className="text-sm font-bold tabular-nums">{products.length}</strong>
-            </div>
-            <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-800">
-              <span className="text-slate-500 dark:text-slate-400 block">{isTr ? "Stokta Hazır" : "In Stock"}</span>
-              <strong className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                {facets.inStockCount}
-              </strong>
-            </div>
-            <div className="sm:hidden">
-              <InlineOptInLocaleControls store={store} compact />
-            </div>
-          </div>
-        </section>
-
-        {/* Horizontal Technical Quick-Facet Toolbar */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 py-1">
-            <button
-              type="button"
-              onClick={() => setIsFilterOpen(true)}
-              className="lg:hidden min-h-[40px] px-3.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{isTr ? "Teknik Filtreler" : "Specs Filter"}</span>
-              {activeFilterCount > 0 && <span className="tabular-nums">({activeFilterCount})</span>}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFilterState({ ...filterState, inStockOnly: !filterState.inStockOnly })}
-              className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                filterState.inStockOnly
-                  ? "bg-emerald-600 text-white border-emerald-600"
-                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"
-              }`}
-            >
-              <PackageCheck className="w-3.5 h-3.5" />
-              <span>{isTr ? "Stokta Olanlar" : "In Stock"}</span>
-            </button>
-
-            {facets.brands.slice(0, 6).map((b) => {
-              const active = filterState.brands.includes(b.value);
-              return (
-                <button
-                  key={b.value}
-                  type="button"
-                  onClick={() =>
-                    setFilterState({
-                      ...filterState,
-                      brands: active
-                        ? filterState.brands.filter((x) => x !== b.value)
-                        : [...filterState.brands, b.value],
-                    })
-                  }
-                  className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border shrink-0 cursor-pointer ${
-                    active
-                      ? "text-white border-transparent"
-                      : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
-                  }`}
-                  style={active ? { backgroundColor: accentColor } : undefined}
-                >
-                  {b.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* View Mode + Sort */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode("grid")}
-                aria-label="Grid view"
-                className={`p-2 rounded-lg cursor-pointer ${
-                  viewMode === "grid" ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950" : "text-slate-500"
-                }`}
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("list")}
-                aria-label="List view"
-                className={`p-2 rounded-lg cursor-pointer ${
-                  viewMode === "list" ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950" : "text-slate-500"
-                }`}
-              >
-                <List className="w-4 h-4" />
-              </button>
+        {/* Compact Pro Summary Strip (Only shown if hero_enabled and custom title/subtitle or badge configured) */}
+        {heroConfig.enabled && (heroConfig.title || heroConfig.subtitle || heroConfig.badgeText) && (
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              {heroConfig.badgeText && (
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                  {heroConfig.badgeText}
+                </span>
+              )}
+              {heroConfig.title && (
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-balance">
+                  {heroConfig.title}
+                </h1>
+              )}
+              {heroConfig.subtitle && (
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-2xl">
+                  {heroConfig.subtitle}
+                </p>
+              )}
             </div>
 
-            <select
-              aria-label={isTr ? "Sıralama" : "Sort"}
-              value={filterState.sortBy}
-              onChange={(e) => setFilterState({ ...filterState, sortBy: e.target.value as any })}
-              className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold outline-none cursor-pointer"
-            >
-              <option value="default">{isTr ? "Önerilen" : "Recommended"}</option>
-              <option value="priceAsc">{isTr ? "Fiyat: En Düşük" : "Price: Low to High"}</option>
-              <option value="priceDesc">{isTr ? "Fiyat: En Yüksek" : "Price: High to Low"}</option>
-              <option value="discountDesc">{isTr ? "İndirim Oranı" : "Discount"}</option>
-              <option value="newest">{isTr ? "En Yeniler" : "Newest"}</option>
-            </select>
-          </div>
-        </div>
+            <div className="flex flex-wrap items-center gap-3 shrink-0 text-xs">
+              <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block">{isTr ? "Toplam Ürün" : "Catalog"}</span>
+                <strong className="text-sm font-bold tabular-nums">{products.length}</strong>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block">{isTr ? "Stokta Hazır" : "In Stock"}</span>
+                <strong className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  {facets.inStockCount}
+                </strong>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Collapsible Open/Close Dropdown Filter Bar */}
+        <ShopInlineFilterBar
+          facets={facets}
+          filterState={filterState}
+          onChangeFilter={setFilterState}
+          onOpenFullDrawer={() => setIsFilterOpen(true)}
+          lang={lang}
+          accentColor={accentColor}
+          totalCount={filteredProducts.length}
+        />
 
         <ActiveFacetBar filterState={filterState} onChangeFilter={setFilterState} lang={lang} />
 
-        {/* Desktop Facet Sidebar + Spec-Rich Catalog */}
+        {/* Sticky Desktop Facet Sidebar + Spec-Rich Catalog */}
         <div className="flex gap-6 items-start">
           <ShopDesktopFacetSidebar
             facets={facets}
@@ -393,8 +396,13 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
                       onClick={() => onViewProduct(p, filteredProducts)}
                       className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row gap-4 items-stretch sm:items-center cursor-pointer hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
                     >
-                      <div className="w-full sm:w-32 h-36 sm:h-32 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950 shrink-0">
-                        <ShopResilientImage src={resolveProductImage(p)} alt={name} fallbackTitle={name} />
+                      <div className="w-full sm:w-32 h-36 sm:h-32 rounded-xl overflow-hidden bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-800 shrink-0 flex items-center justify-center p-2">
+                        <ShopResilientImage
+                          src={resolveProductImage(p)}
+                          alt={name}
+                          fallbackTitle={name}
+                          className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto"
+                        />
                       </div>
 
                       <div className="flex-1 min-w-0 space-y-2">

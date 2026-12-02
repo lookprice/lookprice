@@ -527,6 +527,200 @@ export const SettingsPosTab = ({
               )}
             </div>
 
+            {/* Installment Options & Interest / Commission Rates Control (ShopLP / Retail) */}
+            {!isCafeRestaurant && !isPortfolio && (() => {
+              const ps = branding.payment_settings || {};
+              const isCardOrPosActive = ps.credit_card_enabled === true || ps.iyzico_enabled === true;
+              const isInstallmentsActive = isCardOrPosActive && ps.installments_enabled === true;
+              const defaultPlans = [
+                { count: 1, ratePercent: 0, enabled: true },
+                { count: 2, ratePercent: 0, enabled: true },
+                { count: 3, ratePercent: 0, enabled: true },
+                { count: 4, ratePercent: 2.5, enabled: false },
+                { count: 6, ratePercent: 4.5, enabled: true },
+                { count: 9, ratePercent: 8.5, enabled: true },
+                { count: 12, ratePercent: 12.5, enabled: true },
+              ];
+              const existingPlans: Array<{ count: number; ratePercent: number; enabled: boolean }> =
+                Array.isArray(ps.installment_plans) && ps.installment_plans.length > 0
+                  ? defaultPlans.map((def) => {
+                      const found = ps.installment_plans.find((p: any) => Number(p.count) === def.count);
+                      return found
+                        ? {
+                            count: def.count,
+                            ratePercent: Number(found.ratePercent ?? found.rate_percent ?? def.ratePercent) || 0,
+                            enabled: found.enabled !== false,
+                          }
+                        : def;
+                    })
+                  : defaultPlans;
+
+              const updateInstallmentPlans = (nextPlans: typeof existingPlans, forceEnabled?: boolean) => {
+                onBrandingChange('payment_settings', {
+                  ...ps,
+                  installments_enabled: forceEnabled !== undefined ? forceEnabled : Boolean(ps.installments_enabled),
+                  installment_plans: nextPlans,
+                });
+              };
+
+              return (
+                <div className={`p-4 rounded-xl border transition-all md:col-span-2 ${isInstallmentsActive ? 'bg-emerald-50/40 border-emerald-200/90' : 'bg-slate-50/60 border-slate-200'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className={`p-2 bg-white rounded-lg border border-slate-200 ${isInstallmentsActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                        <CreditCard className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-xs font-bold text-slate-900">
+                            {txt('Taksit Seçenekleri & Vade Oranları Yönetimi', 'Installment Options & Interest Rates', 'Δόσεις & Επιτόκια')}
+                          </h4>
+                          {!isCardOrPosActive ? (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-200">
+                              {txt('Kredi Kartı / Sanal POS Pasif — Vitrinde Gösterilmez', 'Card / Virtual POS Disabled — Hidden on Storefront', 'Ανενεργό')}
+                            </span>
+                          ) : isInstallmentsActive ? (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              {txt('Vitrinde Aktif', 'Active on Storefront', 'Ενεργό')}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-200 text-slate-700">
+                              {txt('Pasif (Mağaza İnisiyatifinde Kapalı)', 'Disabled by Store', 'Κλειστό')}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-500 font-semibold mt-0.5">
+                          {txt(
+                            'Ürün detay sayfasındaki Taksit & Ödeme Seçenekleri tablosunun gösterimini, aktif taksit sayılarını ve vade farkı (%) oranlarını buradan yönetin.',
+                            'Control whether the installment table is shown on product pages, which installment tiers are offered, and their interest rates (%).',
+                            'Διαχείριση επιλογών δόσεων.'
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!isCardOrPosActive}
+                      onClick={() => {
+                        if (!isCardOrPosActive) return;
+                        const nextEnabled = !ps.installments_enabled;
+                        updateInstallmentPlans(existingPlans, nextEnabled);
+                      }}
+                      title={!isCardOrPosActive ? txt('Önce Kredi Kartı veya Sanal POS seçeneğini aktif edin', 'Enable Credit Card or Virtual POS first', 'Ενεργοποιήστε πρώτα την κάρτα') : ''}
+                      className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors shrink-0 ${
+                        !isCardOrPosActive
+                          ? 'bg-slate-200 opacity-60 cursor-not-allowed'
+                          : isInstallmentsActive
+                          ? 'bg-emerald-600 cursor-pointer'
+                          : 'bg-slate-300 cursor-pointer'
+                      }`}
+                    >
+                      <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${isInstallmentsActive ? 'translate-x-[1.3rem]' : 'translate-x-[0.2rem]'}`} />
+                    </button>
+                  </div>
+
+                  {!isCardOrPosActive && (
+                    <div className="mt-3 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                      {txt(
+                        'Not: Mağazanızda Kredi Kartı ve Sanal POS pasif olduğu için ürün detaylarında taksit tablosu otomatik olarak gizlenmiştir. Taksit sunmak için yukarıdan Kredi Kartı veya Iyzico Sanal POS seçeneğini aktif edip bu anahtarı açabilirsiniz.',
+                        'Note: Because Credit Card and Virtual POS are disabled for your store, the installment table is automatically hidden on product pages.',
+                        'Οι δόσεις είναι κρυφές όταν η κάρτα είναι ανενεργή.'
+                      )}
+                    </div>
+                  )}
+
+                  {isInstallmentsActive && (
+                    <div className="mt-3 pt-3 border-t border-emerald-200/70 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider">
+                          {txt('Taksit Kademeleri & Vade Farkı Oranları (%0 = Peşin Fiyatına)', 'Installment Tiers & Interest Rates (0% = Interest-Free)', 'Κλίμακες Δόσεων')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateInstallmentPlans(defaultPlans, true)}
+                          className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                        >
+                          {txt('Varsayılan Oranlara Sıfırla', 'Reset to Default Rates', 'Επαναφορά')}
+                        </button>
+                      </div>
+
+                      <div className="overflow-x-auto bg-white rounded-xl border border-slate-200">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black text-slate-500 uppercase">
+                              <th className="px-3 py-2 text-left">{txt('Durum', 'Active', 'Κατάσταση')}</th>
+                              <th className="px-3 py-2 text-left">{txt('Taksit Sayısı', 'Installment', 'Δόσεις')}</th>
+                              <th className="px-3 py-2 text-left">{txt('Vade Farkı / Oran (%)', 'Interest Rate (%)', 'Επιτόκιο (%)')}</th>
+                              <th className="px-3 py-2 text-left">{txt('Vitrin Etiketi', 'Storefront Label', 'Ετικέτα')}</th>
+                              <th className="px-3 py-2 text-right">{txt('Örnek (1.000 ₺ İçin)', 'Example (for 1,000)', 'Παράδειγμα')}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {existingPlans.map((plan) => {
+                              const sampleTotal = 1000 * (1 + (Number(plan.ratePercent) || 0) / 100);
+                              const sampleMonthly = sampleTotal / plan.count;
+                              return (
+                                <tr key={plan.count} className={plan.enabled ? 'bg-white' : 'bg-slate-50/70 opacity-60'}>
+                                  <td className="px-3 py-1.5">
+                                    <input
+                                      type="checkbox"
+                                      checked={plan.enabled}
+                                      onChange={(e) => {
+                                        const next = existingPlans.map((p) =>
+                                          p.count === plan.count ? { ...p, enabled: e.target.checked } : p
+                                        );
+                                        updateInstallmentPlans(next);
+                                      }}
+                                      className="w-4 h-4 accent-emerald-600 cursor-pointer rounded"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-1.5 font-black text-slate-900">
+                                    {plan.count === 1 ? txt('Tek Çekim (1x)', 'Single Payment (1x)', 'Εφάπαξ (1x)') : `${plan.count} ${txt('Taksit', 'Installments', 'Δόσεις')}`}
+                                  </td>
+                                  <td className="px-3 py-1.5">
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="number"
+                                        step="0.1"
+                                        min="0"
+                                        max="100"
+                                        disabled={plan.count === 1 || !plan.enabled}
+                                        value={plan.count === 1 ? 0 : plan.ratePercent}
+                                        onChange={(e) => {
+                                          const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                          const next = existingPlans.map((p) =>
+                                            p.count === plan.count ? { ...p, ratePercent: val } : p
+                                          );
+                                          updateInstallmentPlans(next);
+                                        }}
+                                        className="w-20 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:border-emerald-600 disabled:opacity-50"
+                                      />
+                                      <span className="text-[11px] font-bold text-slate-500">%</span>
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-1.5 text-[11px] font-semibold text-slate-600">
+                                    {plan.count === 1
+                                      ? txt('Tek Çekim', 'Single Payment', 'Εφάπαξ')
+                                      : Number(plan.ratePercent) === 0
+                                      ? `${plan.count} ${txt('Taksit (Peşin Fiyatına)', 'Installments (0%)', 'Άτοκες Δόσεις')}`
+                                      : `${plan.count} ${txt('Taksit', 'Installments', 'Δόσεις')} (%${plan.ratePercent})`}
+                                  </td>
+                                  <td className="px-3 py-1.5 text-right font-mono text-[11px] font-bold text-slate-800">
+                                    {plan.count} x {sampleMonthly.toFixed(2)} ₺ = <span className="text-indigo-700 font-black">{sampleTotal.toFixed(2)} ₺</span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* PayPal */}
             <div className={`p-4 rounded-xl border transition-all ${branding.payment_settings?.paypal_enabled ? 'bg-indigo-50/40 border-indigo-200/80' : 'bg-slate-50/50 border-slate-200'}`}>
               <div className="flex items-center justify-between">

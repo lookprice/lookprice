@@ -117,16 +117,56 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
     }
   };
 
-  // 3. Installments Accordion State (Retail / Bookstore)
+  // 3. Installments Accordion State (Strictly Controlled by Store Payment & Installment Settings)
   const [showInstallments, setShowInstallments] = useState(false);
-  const installmentOptions = [
-    { count: 1, rate: 0, label: isTr ? "Tek Çekim" : "Single Payment" },
-    { count: 2, rate: 0, label: isTr ? "2 Taksit (Peşin Fiyatına)" : "2 Installments (0%)" },
-    { count: 3, rate: 0, label: isTr ? "3 Taksit (Peşin Fiyatına)" : "3 Installments (0%)" },
-    { count: 6, rate: 0.045, label: isTr ? "6 Taksit" : "6 Installments" },
-    { count: 9, rate: 0.085, label: isTr ? "9 Taksit" : "9 Installments" },
-    { count: 12, rate: 0.125, label: isTr ? "12 Taksit" : "12 Installments" },
+  const paymentSettings = store?.branding?.payment_settings || store?.payment_settings || {};
+  const isCardOrVirtualPosActive =
+    paymentSettings?.credit_card_enabled === true ||
+    paymentSettings?.iyzico_enabled === true;
+  const isInstallmentsEnabled =
+    isCardOrVirtualPosActive && paymentSettings?.installments_enabled === true;
+
+  const defaultInstallmentPlans = [
+    { count: 1, ratePercent: 0, enabled: true },
+    { count: 2, ratePercent: 0, enabled: true },
+    { count: 3, ratePercent: 0, enabled: true },
+    { count: 6, ratePercent: 4.5, enabled: true },
+    { count: 9, ratePercent: 8.5, enabled: true },
+    { count: 12, ratePercent: 12.5, enabled: true },
   ];
+
+  const rawPlans =
+    Array.isArray(paymentSettings?.installment_plans) &&
+    paymentSettings.installment_plans.length > 0
+      ? paymentSettings.installment_plans
+      : defaultInstallmentPlans;
+
+  const installmentOptions = rawPlans
+    .filter((plan: any) => plan && plan.enabled !== false && Number(plan.count) >= 1)
+    .map((plan: any) => {
+      const count = Number(plan.count);
+      const ratePercent = Number(plan.ratePercent ?? plan.rate_percent ?? 0) || 0;
+      const rate = ratePercent / 100;
+      let label = "";
+      if (count === 1) {
+        label = isTr ? "Tek Çekim" : "Single Payment";
+      } else if (ratePercent === 0) {
+        label = isTr
+          ? `${count} Taksit (Peşin Fiyatına)`
+          : `${count} Installments (0%)`;
+      } else {
+        label = isTr
+          ? `${count} Taksit (%${ratePercent})`
+          : `${count} Installments (+${ratePercent}%)`;
+      }
+      return { count, rate, ratePercent, label };
+    })
+    .sort((a: any, b: any) => a.count - b.count);
+
+  const maxInstallmentCount =
+    installmentOptions.length > 0
+      ? Math.max(...installmentOptions.map((o: any) => o.count))
+      : 0;
 
   // 4. Persistent Product Reviews State
   const [reviews, setReviews] = useState<any[]>([]);
@@ -315,8 +355,12 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
         )}
       </div>
 
-      {/* B. Installment Options Table (Item 7 - Retail & Bookstore) */}
-      {!isPortfolio && !isHoreca && Number(effectivePrice) > 0 && (
+      {/* B. Installment Options Table (Strictly shown only when Card/Virtual POS + Installments are active) */}
+      {!isPortfolio &&
+        !isHoreca &&
+        isInstallmentsEnabled &&
+        installmentOptions.length > 0 &&
+        Number(effectivePrice) > 0 && (
         <div className="rounded-xl border border-slate-200/80 bg-white overflow-hidden">
           <button
             type="button"
@@ -329,9 +373,11 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
                 <span className="text-xs font-extrabold text-slate-900">
                   {isTr ? "Taksit & Ödeme Seçenekleri" : "Installment & Payment Options"}
                 </span>
-                <span className="ml-2 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                  {isTr ? "12 Taksite Varan" : "Up to 12x"}
-                </span>
+                {maxInstallmentCount > 1 && (
+                  <span className="ml-2 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                    {isTr ? `${maxInstallmentCount} Taksite Varan` : `Up to ${maxInstallmentCount}x`}
+                  </span>
+                )}
               </div>
             </div>
             {showInstallments ? (

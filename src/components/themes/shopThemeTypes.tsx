@@ -74,7 +74,7 @@ export const ShopResilientImage: React.FC<{
       alt={alt}
       loading={loading}
       referrerPolicy="no-referrer"
-      className={className}
+      className={`${className} object-center mx-auto my-auto block`}
       onError={() => {
         if (stage === 0) {
           if (normalized.startsWith("/api/storage/") || normalized.startsWith("uploads/")) setStage(1);
@@ -90,6 +90,150 @@ export const ShopResilientImage: React.FC<{
     />
   );
 };
+
+/**
+ * Unified Announcement Bar resolver across all 5 shopLP storefront architectures.
+ * Respects operator active/passive toggle in ShopThemeStudio.
+ */
+export function resolveStoreAnnouncementBar(store: any): { enabled: boolean; text: string } {
+  if (!store) return { enabled: false, text: "" };
+  const branding = store?.branding || {};
+  const layout = branding?.page_layout_settings || {};
+  const rawNetflix = branding?.netflix_config || layout?.netflix_config;
+  let nc: any = {};
+  if (typeof rawNetflix === "string") {
+    try { nc = JSON.parse(rawNetflix); } catch {}
+  } else if (rawNetflix && typeof rawNetflix === "object") {
+    nc = rawNetflix;
+  }
+
+  const rawTheme = branding?.theme_config || layout?.theme_config;
+  let tc: any = {};
+  if (typeof rawTheme === "string") {
+    try { tc = JSON.parse(rawTheme); } catch {}
+  } else if (rawTheme && typeof rawTheme === "object") {
+    tc = rawTheme;
+  }
+
+  // Check explicit toggle priority
+  let isEnabled = true;
+  if (typeof nc.show_announcement_bar === "boolean") {
+    isEnabled = nc.show_announcement_bar;
+  } else if (typeof branding.show_announcement_bar === "boolean") {
+    isEnabled = branding.show_announcement_bar;
+  } else if (typeof layout.show_announcement_bar === "boolean") {
+    isEnabled = layout.show_announcement_bar;
+  } else if (typeof tc?.announcement_bar?.enabled === "boolean") {
+    isEnabled = tc.announcement_bar.enabled;
+  }
+
+  const text = String(
+    nc.announcement_text ??
+      branding.announcement_text ??
+      layout.announcement_text ??
+      tc?.announcement_bar?.text ??
+      ""
+  ).trim();
+
+  if (!isEnabled || !text) {
+    return { enabled: false, text: "" };
+  }
+  return { enabled: true, text };
+}
+
+/**
+ * Unified Hero & Banner text configuration resolver across all 5 shopLP storefront architectures.
+ * Eliminates hardcoded "Kapsül Koleksiyon" / "Sezon Seçkisi" / repetitive storeName spam.
+ */
+export function resolveStoreHeroConfig(store: any, lang: string = "tr"): {
+  enabled: boolean;
+  badgeText: string;
+  title: string;
+  subtitle: string;
+  ctaText: string;
+  bannerUrl: string;
+} {
+  const isTr = lang === "tr";
+  const branding = store?.branding || {};
+  const layout = branding?.page_layout_settings || {};
+  const rawNetflix = branding?.netflix_config || layout?.netflix_config;
+  let nc: any = {};
+  if (typeof rawNetflix === "string") {
+    try { nc = JSON.parse(rawNetflix); } catch {}
+  } else if (rawNetflix && typeof rawNetflix === "object") {
+    nc = rawNetflix;
+  }
+
+  let enabled = true;
+  if (typeof nc.hero_enabled === "boolean") {
+    enabled = nc.hero_enabled;
+  } else if (typeof layout.show_hero_banner === "boolean") {
+    enabled = layout.show_hero_banner;
+  }
+
+  const badgeText = String(
+    nc.hero_badge_text ?? branding.hero_badge_text ?? layout.hero_badge_text ?? ""
+  ).trim();
+
+  const title = String(
+    nc.hero_title ?? branding.hero_title ?? layout.hero_title ?? ""
+  ).trim();
+
+  const subtitle = String(
+    nc.hero_subtitle ??
+      nc.hero_default_description ??
+      branding.hero_subtitle ??
+      layout.hero_subtitle ??
+      store?.description ??
+      ""
+  ).trim();
+
+  const ctaText =
+    String(nc.hero_cta_text ?? branding.hero_cta_text ?? layout.hero_cta_text ?? "").trim() ||
+    (isTr ? "Ürünleri Keşfet" : "Explore Products");
+
+  const bannerUrl = String(
+    nc.hero_banner_url || branding.hero_banner_url || store?.hero_image_url || ""
+  ).trim();
+
+  return {
+    enabled,
+    badgeText,
+    title,
+    subtitle,
+    ctaText,
+    bannerUrl,
+  };
+}
+
+export function hasStoreWhatsAppSupport(store: any): boolean {
+  if (!store) return false;
+  const isDemo = store?.branding?.is_demo || store?.slug?.includes("demo");
+  if (isDemo) return false;
+  const enabled =
+    store?.branding?.whatsapp_widget_enabled !== false &&
+    store?.whatsapp_widget_enabled !== false;
+  const rawWa = String(
+    store?.whatsapp_number ||
+      store?.branding?.whatsapp_number ||
+      store?.phone ||
+      store?.branding?.phone ||
+      ""
+  ).replace(/\D/g, "");
+  return enabled && rawWa.length >= 7;
+}
+
+export function triggerStoreWhatsAppSupport() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("open-store-whatsapp-support"));
+  }
+}
+
+export function triggerStoreOrderTracking() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "track-order" }));
+  }
+}
 
 /**
  * Compact inline opt-in Language & Currency controls for mobile/desktop storefront headers.

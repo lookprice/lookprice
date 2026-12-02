@@ -1009,16 +1009,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
               return (
                 <div className="flex flex-wrap gap-1.5 items-center">
-                  {getLabels(product.labels).map((label, idx) => (
-                    <span
-                      key={idx}
-                      className="text-[9px] font-bold px-2 py-0.5 rounded-md text-white shadow-2xs"
-                      style={{ backgroundColor: primaryColor }}
-                    >
-                      {translateStoreBadge(label, lang)}
-                    </span>
-                  ))}
-
                   {/* Category */}
                   <span
                     className="text-[9px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap"

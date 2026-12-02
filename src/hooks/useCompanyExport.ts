@@ -172,11 +172,15 @@ export const useCompanyExport = (
       return Number(((amt * fromTry) / toTry).toFixed(2));
     };
 
-    const resolveRate = (curr: string, txRate: any) => {
+    const resolveRate = (curr: string, txRate: any, tx?: any) => {
       const c = (curr || defaultCurr).toUpperCase();
       if (c === defaultCurr) return 1;
       const r = Number(txRate || 0);
-      if (!isNaN(r) && r > 1) return r;
+      if (!isNaN(r) && r > 1.05) return r;
+      if (tx) {
+        const alt = Number(tx.resolved_exchange_rate || tx.si_exchange_rate || tx.pi_exchange_rate || tx.exchange_rate || tx.fallback_sales_invoice_exchange_rate || tx.fallback_purchase_invoice_exchange_rate || 0);
+        if (!isNaN(alt) && alt > 1.05) return alt;
+      }
       return getTryRate(c, txRate);
     };
 
@@ -190,7 +194,7 @@ export const useCompanyExport = (
       const txCrossCurr = (tx.cross_currency || '').toUpperCase();
       const rawAmt = Number(tx.amount || 0);
       const rawCrossAmt = Number(tx.cross_amount || 0);
-      const rate = resolveRate(txCurr, tx.exchange_rate);
+      const rate = resolveRate(txCurr, tx.exchange_rate, tx);
       const crossRate = Number(tx.cross_rate || rate || 1);
       const descLower = (tx.description || '').toLowerCase();
       const isExchangeDiffInvoice = descLower.includes('kur fark');
@@ -614,11 +618,15 @@ export const useCompanyExport = (
       return Number(((amt * fromTry) / toTry).toFixed(2));
     };
 
-    const resolveRate = (curr: string, txRate: any) => {
+    const resolveRate = (curr: string, txRate: any, tx?: any) => {
       const c = (curr || defaultCurr).toUpperCase();
       if (c === defaultCurr) return 1;
       const r = Number(txRate || 0);
-      if (!isNaN(r) && r > 1) return r;
+      if (!isNaN(r) && r > 1.05) return r;
+      if (tx) {
+        const alt = Number(tx.resolved_exchange_rate || tx.si_exchange_rate || tx.pi_exchange_rate || tx.exchange_rate || tx.fallback_sales_invoice_exchange_rate || tx.fallback_purchase_invoice_exchange_rate || 0);
+        if (!isNaN(alt) && alt > 1.05) return alt;
+      }
       return getTryRate(c, txRate);
     };
 
@@ -725,7 +733,7 @@ export const useCompanyExport = (
       const txCrossCurr = (tx.cross_currency || '').toUpperCase();
       const rawAmt = Number(tx.amount || 0);
       const rawCrossAmt = Number(tx.cross_amount || 0);
-      const rate = resolveRate(txCurr, tx.exchange_rate);
+      const rate = resolveRate(txCurr, tx.exchange_rate, tx);
       const crossRate = Number(tx.cross_rate || rate || 1);
       const descLower = (tx.description || '').toLowerCase();
       const isKurFarki = descLower.includes('kur fark');
