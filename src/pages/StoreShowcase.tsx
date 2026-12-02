@@ -473,6 +473,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       if (target === "faq") setShowFaq(true);
       else if (target === "blog") setShowBlog(true);
       else if (target === "about") setShowAboutModal(true);
+      else if (target === "contact" || target === "store_locator") setShowStoreLocatorModal(true);
       else if (target === "track-order") setShowOrderTrackingModal(true);
       else if (target === "auth") {
         setAuthMode("login");
@@ -1401,6 +1402,20 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         }}
         lang={lang}
         store={store}
+      />
+
+      <StoreLocatorModal
+        isOpen={showStoreLocatorModal}
+        onClose={() => {
+          if (searchParams.get("modal") === "store_locator") {
+            window.history.back();
+          } else {
+            setShowStoreLocatorModal(false);
+          }
+        }}
+        store={store}
+        locations={store?.locations || store?.branding?.locations || []}
+        lang={lang}
       />
 
       <OrderTrackingModal

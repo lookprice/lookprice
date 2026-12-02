@@ -116,20 +116,96 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
 
           {/* Menu Links */}
           <div className="hidden lg:flex items-center gap-6">
-            {(store?.menu_links || []).map((link: any, index: number) => (
-              <a
-                key={`menu-link-${link.url || link.label || index}-${index}`}
-                href={link.url}
-                className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors"
-                style={{ color: link.active ? primaryColor : undefined }}
-              >
-                {link.label}
-              </a>
-            ))}
+            {(store?.menu_links || [])
+              .filter((link: any) => {
+                const lbl = String(link?.label || "").trim();
+                if (!lbl) return false;
+                const lower = lbl.toLocaleLowerCase("tr-TR");
+                const url = String(link?.url || "").trim();
+                const isKnownModalLink =
+                  lower.includes("iletişim") ||
+                  lower.includes("iletisim") ||
+                  lower.includes("contact") ||
+                  lower.includes("hakkımızda") ||
+                  lower.includes("hakkimizda") ||
+                  lower.includes("kurumsal") ||
+                  lower.includes("about") ||
+                  lower.includes("sss") ||
+                  lower.includes("faq") ||
+                  lower.includes("blog") ||
+                  lower.includes("sipariş") ||
+                  lower.includes("track");
+                if (isKnownModalLink) return true;
+                return Boolean(url && url !== "#");
+              })
+              .map((link: any, index: number) => {
+                const lbl = String(link.label || "").trim();
+                const lower = lbl.toLocaleLowerCase("tr-TR");
+                const url = String(link.url || "").trim();
+                return (
+                  <a
+                    key={`menu-link-${url || lbl || index}-${index}`}
+                    href={url || "#"}
+                    onClick={(e) => {
+                      if (
+                        lower.includes("iletişim") ||
+                        lower.includes("iletisim") ||
+                        lower.includes("contact") ||
+                        url === "#contact" ||
+                        url === "#iletisim"
+                      ) {
+                        e.preventDefault();
+                        window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "contact" }));
+                      } else if (
+                        lower.includes("hakkımızda") ||
+                        lower.includes("hakkimizda") ||
+                        lower.includes("kurumsal") ||
+                        lower.includes("about") ||
+                        url === "#about"
+                      ) {
+                        e.preventDefault();
+                        window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "about" }));
+                      } else if (lower.includes("sss") || lower.includes("faq") || url === "#faq") {
+                        e.preventDefault();
+                        window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "faq" }));
+                      } else if (lower.includes("blog") || url === "#blog") {
+                        e.preventDefault();
+                        setShowBlog(true);
+                      } else if (lower.includes("sipariş") || lower.includes("track")) {
+                        e.preventDefault();
+                        window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "track-order" }));
+                      } else if (url.startsWith("#")) {
+                        e.preventDefault();
+                        const el = document.querySelector(url);
+                        if (el) el.scrollIntoView({ behavior: "smooth" });
+                      }
+                    }}
+                    className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors cursor-pointer"
+                    style={{ color: link.active ? primaryColor : undefined }}
+                  >
+                    {lbl}
+                  </a>
+                );
+              })}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "about" }))}
+              className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors cursor-pointer"
+            >
+              {lang === "tr" ? "Kurumsal" : "About"}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "contact" }))}
+              className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors cursor-pointer"
+            >
+              {lang === "tr" ? "İletişim" : "Contact"}
+            </button>
             {store?.blog_posts && store.blog_posts.length > 0 && (
               <button
+                type="button"
                 onClick={() => setShowBlog(true)}
-                className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors"
+                className="text-sm font-medium text-slate-600 hover:text-slate-950 transition-colors cursor-pointer"
               >
                 {lang === "tr" ? "Blog" : "Blog"}
               </button>

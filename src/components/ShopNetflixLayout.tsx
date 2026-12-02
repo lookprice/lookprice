@@ -394,7 +394,10 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
             .map((sub) => ({
               name: sub,
               count: catProducts.filter(
-                (p) => p.sub_category?.trim() === sub || (p as any).sub_category_2?.trim() === sub
+                (p) =>
+                  (p.category?.trim() === cat && p.sub_category?.trim() === sub) ||
+                  (p.category_2?.trim() === cat && (p as any).sub_category_2?.trim() === sub) ||
+                  (p.category?.trim() === cat && !p.category_2 && (p as any).sub_category_2?.trim() === sub)
               ).length,
             }))
             .filter((s) => s.count > 0)
@@ -421,13 +424,11 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   }, [categoryTree]);
 
   const subCategories = useMemo(() => {
-    if (selectedCategory !== "all") {
+    if (selectedCategory && selectedCategory !== "all") {
       const node = categoryTree.find((c) => c.category === selectedCategory);
-      if (node) return node.subCategories.map((s) => s.name);
+      return node ? node.subCategories.map((s) => s.name) : [];
     }
-    const set = new Set<string>();
-    categoryTree.forEach((c) => c.subCategories.forEach((s) => set.add(s.name)));
-    return Array.from(set);
+    return [];
   }, [categoryTree, selectedCategory]);
 
   const brands = useMemo(() => {
@@ -533,8 +534,15 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   // Filtered catalog products with guaranteed non-empty fallback (Rule 26)
   const filteredProducts = useMemo(() => {
     const initialMatch = processedProducts.filter(p => {
-      if (selectedCategory !== "all" && p.category !== selectedCategory && p.category_2 !== selectedCategory) return false;
-      if (selectedSubCategory !== "all" && p.sub_category !== selectedSubCategory && (p as any).sub_category_2 !== selectedSubCategory) return false;
+      if (selectedCategory !== "all" && selectedSubCategory !== "all") {
+        const match1 = p.category?.trim() === selectedCategory && p.sub_category?.trim() === selectedSubCategory;
+        const match2 = p.category_2?.trim() === selectedCategory && (p as any).sub_category_2?.trim() === selectedSubCategory;
+        const match1Alt = p.category?.trim() === selectedCategory && !p.category_2 && (p as any).sub_category_2?.trim() === selectedSubCategory;
+        if (!match1 && !match2 && !match1Alt) return false;
+      } else {
+        if (selectedCategory !== "all" && p.category?.trim() !== selectedCategory && p.category_2?.trim() !== selectedCategory) return false;
+        if (selectedSubCategory !== "all" && p.sub_category?.trim() !== selectedSubCategory && (p as any).sub_category_2?.trim() !== selectedSubCategory) return false;
+      }
       if (selectedBrand !== "all" && p.brand !== selectedBrand) return false;
       if (selectedBadge !== "all") {
         const labels = getLabels(p.labels || (p as any).tags || (p as any).badges || []).map(l => l.toLowerCase());
@@ -701,6 +709,13 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setShowStoreLocatorModal(true)}
+              className="px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer hover:text-slate-900 dark:hover:text-white"
+            >
+              {isTr ? "İletişim" : "Contact"}
+            </button>
+            <button
+              type="button"
               onClick={() => triggerStoreOrderTracking()}
               className="px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1"
             >
@@ -769,10 +784,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
           {/* SINGLE UNIFIED CONTACT BUTTON */}
           <button
             type="button"
-            onClick={() => {
-              const footer = document.getElementById('store-footer');
-              if (footer) footer.scrollIntoView({ behavior: 'smooth' });
-            }}
+            onClick={() => setShowStoreLocatorModal(true)}
             className="p-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl border border-slate-200 dark:border-slate-800 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold"
             title={isTr ? "İletişim, Adres & Çalışma Saatleri" : "Contact, Address & Hours"}
           >

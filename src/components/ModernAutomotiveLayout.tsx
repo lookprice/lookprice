@@ -412,7 +412,35 @@ export const ModernAutomotiveLayout: React.FC<ModernAutomotiveLayoutProps> = ({
   }, [layoutConfig.count]);
 
   const handleLinkClick = (e: React.MouseEvent, link: any) => {
-    // Standard link click handler
+    const lbl = String(link?.label || "").toLocaleLowerCase("tr-TR");
+    const url = String(link?.url || "").trim();
+    if (
+      lbl.includes("iletişim") ||
+      lbl.includes("iletisim") ||
+      lbl.includes("contact") ||
+      url === "#contact" ||
+      url === "#iletisim"
+    ) {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "contact" }));
+      return;
+    }
+    if (
+      lbl.includes("hakkımızda") ||
+      lbl.includes("hakkimizda") ||
+      lbl.includes("kurumsal") ||
+      lbl.includes("about") ||
+      url === "#about"
+    ) {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "about" }));
+      return;
+    }
+    if (url.startsWith("#") && url.length > 1) {
+      e.preventDefault();
+      const el = document.querySelector(url);
+      if (el) el.scrollIntoView({ behavior: "smooth" });
+    }
   };
 
   const { formatConvertedPrice } = useVisitorCurrency(
@@ -447,7 +475,27 @@ export const ModernAutomotiveLayout: React.FC<ModernAutomotiveLayoutProps> = ({
           {!store.logo_url && <span className="text-white font-black uppercase tracking-widest text-sm md:text-base drop-shadow-md">{store.name}</span>}
         </div>
         <div className="hidden md:flex items-center gap-6">
-          <a href="#portfolio" className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm">{lang === 'tr' ? 'PRESTİJLİ GALERİ' : 'PRESTIGE GALLERY'}</a>
+          <a
+            href="#portfolio"
+            onClick={(e) => handleLinkClick(e, { label: "PORTFÖY", url: "#portfolio" })}
+            className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm"
+          >
+            {lang === 'tr' ? 'PRESTİJLİ GALERİ' : 'PRESTIGE GALLERY'}
+          </a>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "about" }))}
+            className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm"
+          >
+            {lang === 'tr' ? 'KURUMSAL' : 'CORPORATE'}
+          </button>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "contact" }))}
+            className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm"
+          >
+            {lang === 'tr' ? 'İLETİŞİM' : 'CONTACT'}
+          </button>
           <button
             type="button"
             onClick={() =>

@@ -249,60 +249,66 @@ export const ShopMobileFilterSheet: React.FC<ShopMobileFilterSheetProps> = ({
               </div>
 
               {/* 3. Categories & Subcategories Dropdowns */}
-              {facets.categories.length > 0 && (
-                <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => toggleGroup("categories")}
-                    className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
-                  >
-                    <span>{isTr ? "Kategori Seçimi" : "Category"}</span>
-                    {expandedGroups.categories ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </button>
-                  {expandedGroups.categories && (
-                    <div className="space-y-2">
-                      <select
-                        value={filterState.categories[0] || "all"}
-                        onChange={(e) =>
-                          onChangeFilter({
-                            ...filterState,
-                            categories: setSingleOrClear(e.target.value),
-                            subCategories: [],
-                          })
-                        }
-                        className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
-                      >
-                        <option value="all">{isTr ? "Tüm Kategoriler (Varsayılan)" : "All Categories (Default)"}</option>
-                        {facets.categories.map((cat) => (
-                          <option key={cat.value} value={cat.value}>
-                            {cat.label} ({cat.count})
-                          </option>
-                        ))}
-                      </select>
-
-                      {facets.allSubCategories.length > 0 && (
+              {facets.categories.length > 0 && (() => {
+                const selectedMainCat = filterState.categories[0] || "";
+                const scopedSubCategories = selectedMainCat
+                  ? (facets.subCategoriesByCategory[selectedMainCat] || [])
+                  : [];
+                return (
+                  <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup("categories")}
+                      className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer py-1"
+                    >
+                      <span>{isTr ? "Kategori Seçimi" : "Category"}</span>
+                      {expandedGroups.categories ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </button>
+                    {expandedGroups.categories && (
+                      <div className="space-y-2">
                         <select
-                          value={filterState.subCategories[0] || "all"}
+                          value={selectedMainCat || "all"}
                           onChange={(e) =>
                             onChangeFilter({
                               ...filterState,
-                              subCategories: setSingleOrClear(e.target.value),
+                              categories: setSingleOrClear(e.target.value),
+                              subCategories: [],
                             })
                           }
-                          className="w-full min-h-[40px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
+                          className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
                         >
-                          <option value="all">{isTr ? "Tüm Alt Kategoriler (Varsayılan)" : "All Subcategories (Default)"}</option>
-                          {facets.allSubCategories.map((sub) => (
-                            <option key={sub.value} value={sub.value}>
-                              {sub.label} ({sub.count})
+                          <option value="all">{isTr ? "Tüm Kategoriler (Varsayılan)" : "All Categories (Default)"}</option>
+                          {facets.categories.map((cat) => (
+                            <option key={cat.value} value={cat.value}>
+                              {cat.label} ({cat.count})
                             </option>
                           ))}
                         </select>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+
+                        {selectedMainCat && scopedSubCategories.length > 0 && (
+                          <select
+                            value={filterState.subCategories[0] || "all"}
+                            onChange={(e) =>
+                              onChangeFilter({
+                                ...filterState,
+                                subCategories: setSingleOrClear(e.target.value),
+                              })
+                            }
+                            className="w-full min-h-[40px] px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none focus:border-slate-900 dark:focus:border-white cursor-pointer"
+                          >
+                            <option value="all">{isTr ? "Tüm Alt Kategoriler (Varsayılan)" : "All Subcategories (Default)"}</option>
+                            {scopedSubCategories.map((sub) => (
+                              <option key={sub.value} value={sub.value}>
+                                {sub.label} ({sub.count})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 4. Brands Dropdown */}
               {facets.brands.length > 0 && (
@@ -642,12 +648,18 @@ export const ShopInlineFilterBar: React.FC<{
         </div>
       </div>
 
-      {isExpanded && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
+      {isExpanded && (() => {
+        const selectedMainCat = filterState.categories[0] || "";
+        const scopedSubCategories = selectedMainCat
+          ? (facets.subCategoriesByCategory[selectedMainCat] || [])
+          : [];
+        const hasScopedSubs = Boolean(selectedMainCat && scopedSubCategories.length > 0);
+        return (
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${hasScopedSubs ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-2 pt-1`}>
           {/* Category Select */}
           <select
             aria-label={isTr ? "Kategori" : "Category"}
-            value={filterState.categories[0] || "all"}
+            value={selectedMainCat || "all"}
             onChange={(e) =>
               onChangeFilter({
                 ...filterState,
@@ -664,6 +676,28 @@ export const ShopInlineFilterBar: React.FC<{
               </option>
             ))}
           </select>
+
+          {/* Subcategory Select (Only shown when a main category with subcategories is selected) */}
+          {hasScopedSubs && (
+            <select
+              aria-label={isTr ? "Alt Kategori" : "Subcategory"}
+              value={filterState.subCategories[0] || "all"}
+              onChange={(e) =>
+                onChangeFilter({
+                  ...filterState,
+                  subCategories: setSingleOrClear(e.target.value),
+                })
+              }
+              className="w-full min-h-[38px] px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+            >
+              <option value="all">{isTr ? "Alt Kategori: Tümü (Varsayılan)" : "Subcategory: All (Default)"}</option>
+              {scopedSubCategories.map((sub) => (
+                <option key={sub.value} value={sub.value}>
+                  {sub.label} ({sub.count})
+                </option>
+              ))}
+            </select>
+          )}
 
           {/* Brand Select */}
           <select
@@ -717,7 +751,8 @@ export const ShopInlineFilterBar: React.FC<{
             <option value="newest">{isTr ? "Sıralama: En Yeniler" : "Sort: Newest"}</option>
           </select>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
@@ -864,60 +899,66 @@ export const ShopDesktopFacetSidebar: React.FC<ShopDesktopFacetSidebarProps> = (
       </div>
 
       {/* 3. Categories & Subcategories Select */}
-      {facets.categories.length > 0 && (
-        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
-          <button
-            type="button"
-            onClick={() => toggleSec("category")}
-            className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
-          >
-            <span>{isTr ? "Kategoriler" : "Categories"}</span>
-            {openSections.category ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-          {openSections.category && (
-            <div className="space-y-2">
-              <select
-                value={filterState.categories[0] || "all"}
-                onChange={(e) =>
-                  onChangeFilter({
-                    ...filterState,
-                    categories: setSingleOrClear(e.target.value),
-                    subCategories: [],
-                  })
-                }
-                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
-              >
-                <option value="all">{isTr ? "Tüm Kategoriler (Varsayılan)" : "All Categories (Default)"}</option>
-                {facets.categories.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label} ({c.count})
-                  </option>
-                ))}
-              </select>
-
-              {facets.allSubCategories.length > 0 && (
+      {facets.categories.length > 0 && (() => {
+        const selectedMainCat = filterState.categories[0] || "";
+        const scopedSubCategories = selectedMainCat
+          ? (facets.subCategoriesByCategory[selectedMainCat] || [])
+          : [];
+        return (
+          <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+            <button
+              type="button"
+              onClick={() => toggleSec("category")}
+              className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 cursor-pointer"
+            >
+              <span>{isTr ? "Kategoriler" : "Categories"}</span>
+              {openSections.category ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            {openSections.category && (
+              <div className="space-y-2">
                 <select
-                  value={filterState.subCategories[0] || "all"}
+                  value={selectedMainCat || "all"}
                   onChange={(e) =>
                     onChangeFilter({
                       ...filterState,
-                      subCategories: setSingleOrClear(e.target.value),
+                      categories: setSingleOrClear(e.target.value),
+                      subCategories: [],
                     })
                   }
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
                 >
-                  <option value="all">{isTr ? "Tüm Alt Kategoriler (Varsayılan)" : "All Subcategories (Default)"}</option>
-                  {facets.allSubCategories.map((sub) => (
-                    <option key={sub.value} value={sub.value}>
-                      {sub.label} ({sub.count})
+                  <option value="all">{isTr ? "Tüm Kategoriler (Varsayılan)" : "All Categories (Default)"}</option>
+                  {facets.categories.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label} ({c.count})
                     </option>
                   ))}
                 </select>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+
+                {selectedMainCat && scopedSubCategories.length > 0 && (
+                  <select
+                    value={filterState.subCategories[0] || "all"}
+                    onChange={(e) =>
+                      onChangeFilter({
+                        ...filterState,
+                        subCategories: setSingleOrClear(e.target.value),
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
+                  >
+                    <option value="all">{isTr ? "Tüm Alt Kategoriler (Varsayılan)" : "All Subcategories (Default)"}</option>
+                    {scopedSubCategories.map((sub) => (
+                      <option key={sub.value} value={sub.value}>
+                        {sub.label} ({sub.count})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 4. Brands Select */}
       {facets.brands.length > 0 && (
@@ -1085,8 +1126,14 @@ export const ActiveFacetBar: React.FC<{
     chips.push({
       key: `cat_${c}`,
       label: c,
-      onRemove: () =>
-        onChangeFilter({ ...filterState, categories: filterState.categories.filter((x) => x !== c) }),
+      onRemove: () => {
+        const nextCategories = filterState.categories.filter((x) => x !== c);
+        onChangeFilter({
+          ...filterState,
+          categories: nextCategories,
+          subCategories: nextCategories.length === 0 ? [] : filterState.subCategories,
+        });
+      },
     })
   );
   filterState.subCategories.forEach((sc) =>

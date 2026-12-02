@@ -620,10 +620,53 @@ export const ModernRealEstateLayout: React.FC<ModernRealEstateLayoutProps> = ({
   const [isCorporateOpen, setIsCorporateOpen] = useState(false);
 
   const handleLinkClick = (e: React.MouseEvent, link: any) => {
-    if (link.type === 'content' && link.content) {
+    if (link?.type === 'content' && link?.content) {
       e.preventDefault();
       setActiveContentMap({ title: link.label, content: link.content });
       setIsContentModalOpen(true);
+      return;
+    }
+    const lbl = String(link?.label || "").toLocaleLowerCase("tr-TR");
+    const url = String(link?.url || "").trim();
+    if (
+      lbl.includes("iletişim") ||
+      lbl.includes("iletisim") ||
+      lbl.includes("contact") ||
+      url === "#contact" ||
+      url === "#iletisim"
+    ) {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "contact" }));
+      return;
+    }
+    if (
+      lbl.includes("hakkımızda") ||
+      lbl.includes("hakkimizda") ||
+      lbl.includes("kurumsal") ||
+      lbl.includes("about") ||
+      url === "#about"
+    ) {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "about" }));
+      return;
+    }
+    if (
+      lbl.includes("portföy") ||
+      lbl.includes("portfolio") ||
+      lbl.includes("ilan") ||
+      url === "#portfolio" ||
+      url === "#products"
+    ) {
+      e.preventDefault();
+      const el = document.getElementById("portfolio") || document.getElementById("products");
+      if (el) el.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    if (url.startsWith("#") && url.length > 1) {
+      e.preventDefault();
+      const el = document.querySelector(url);
+      if (el) el.scrollIntoView({ behavior: "smooth" });
+      else window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "contact" }));
     }
   };
 
@@ -723,22 +766,73 @@ export const ModernRealEstateLayout: React.FC<ModernRealEstateLayoutProps> = ({
           {!store.logo_url && <span className="text-white font-black uppercase tracking-widest text-sm md:text-base drop-shadow-md">{store.name}</span>}
         </div>
         <div className="hidden md:flex items-center gap-6">
-          {layoutConfig.quickLinks && layoutConfig.quickLinks.length > 0 ? (
-            layoutConfig.quickLinks.slice(0, 4).map((link: any, idx: number) => (
-              <a 
-                key={idx} 
-                href={link.url || '#'} 
-                onClick={(e) => handleLinkClick(e, link)}
-                className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm"
-              >
-                {link.label}
-              </a>
-            ))
-          ) : (
-            <>
-              <a href="#portfolio" className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm">{lang === 'tr' ? 'PORTFÖY' : 'PORTFOLIO'}</a>
-            </>
-          )}
+          {(() => {
+            const validQuickLinks = Array.isArray(layoutConfig.quickLinks)
+              ? layoutConfig.quickLinks.filter((link: any) => {
+                  const lbl = String(link?.label || "").trim();
+                  if (!lbl) return false;
+                  if (link?.type === "content" && link?.content) return true;
+                  const lower = lbl.toLocaleLowerCase("tr-TR");
+                  if (
+                    lower.includes("iletişim") ||
+                    lower.includes("iletisim") ||
+                    lower.includes("contact") ||
+                    lower.includes("hakkımızda") ||
+                    lower.includes("hakkimizda") ||
+                    lower.includes("kurumsal") ||
+                    lower.includes("about") ||
+                    lower.includes("portföy") ||
+                    lower.includes("portfolio") ||
+                    lower.includes("ilan")
+                  ) {
+                    return true;
+                  }
+                  const url = String(link?.url || "").trim();
+                  return Boolean(url && url !== "#");
+                })
+              : [];
+
+            const hasContactQuickLink = validQuickLinks.some((l: any) => {
+              const lower = String(l?.label || "").toLocaleLowerCase("tr-TR");
+              return lower.includes("iletişim") || lower.includes("iletisim") || lower.includes("contact");
+            });
+
+            return (
+              <>
+                {validQuickLinks.length > 0 ? (
+                  validQuickLinks.slice(0, 4).map((link: any, idx: number) => (
+                    <a
+                      key={idx}
+                      href={link.url || "#"}
+                      onClick={(e) => handleLinkClick(e, link)}
+                      className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm"
+                    >
+                      {link.label}
+                    </a>
+                  ))
+                ) : (
+                  <a
+                    href="#portfolio"
+                    onClick={(e) => handleLinkClick(e, { label: "PORTFÖY", url: "#portfolio" })}
+                    className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm"
+                  >
+                    {lang === "tr" ? "PORTFÖY" : "PORTFOLIO"}
+                  </a>
+                )}
+                {!hasContactQuickLink && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "contact" }))
+                    }
+                    className="text-white/80 text-[10px] font-black uppercase tracking-widest hover:text-white cursor-pointer transition-colors shadow-sm"
+                  >
+                    {lang === "tr" ? "İLETİŞİM" : "CONTACT"}
+                  </button>
+                )}
+              </>
+            );
+          })()}
           <button 
             onClick={() => { setIsSellModalOpen(true); setSellSuccess(false); }}
             className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-3.5 py-2 rounded-xl text-[10px] uppercase tracking-wider shadow-lg transition-all flex items-center gap-1 active:scale-95 cursor-pointer"

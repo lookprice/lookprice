@@ -228,6 +228,9 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
   }, [products, store?.branding?.operator_categories]);
 
   const subCategories = useMemo(() => {
+    if (!selectedCategory || selectedCategory === "all") {
+      return [];
+    }
     const opCats = Array.isArray(store?.branding?.operator_categories)
       ? store.branding.operator_categories
       : [];
@@ -237,7 +240,7 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
     opCats.forEach((cat: any) => {
       if (cat && typeof cat === "object" && cat.name) {
         const catName = String(cat.name).trim();
-        if (selectedCategory === "all" || catName === selectedCategory) {
+        if (catName === selectedCategory) {
           const subMeta = cat.sub_category_meta && typeof cat.sub_category_meta === "object" ? cat.sub_category_meta : {};
           if (Array.isArray(cat.sub_categories)) {
             cat.sub_categories.forEach((s: any) => {
@@ -252,18 +255,19 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
     });
 
     const set = new Set<string>(orderedSubs);
-    // If a main category is selected, get its defined subcategories too
-    if (selectedCategory && selectedCategory !== "all") {
-      getBookstoreSubcategories(selectedCategory).forEach((sub) => {
-        if (!hiddenSubs.has(sub)) set.add(sub);
-      });
-    }
-    // Also add any subcategory from existing products matching this scope
+    // Get defined subcategories for the selected main category
+    getBookstoreSubcategories(selectedCategory).forEach((sub) => {
+      if (!hiddenSubs.has(sub)) set.add(sub);
+    });
+    // Also add any subcategory from existing products belonging to this main category
     products.forEach((p) => {
       if ((p as any).is_web_sale === false) return;
       const sec = getBookSectorData(p);
-      if (selectedCategory === "all" || p.category === selectedCategory) {
-        const sub = p.sub_category || (p as any).sub_category_2 || sec.genre || (p as any).genre;
+      if (p.category?.trim() === selectedCategory || p.category_2?.trim() === selectedCategory) {
+        const sub =
+          p.category?.trim() === selectedCategory
+            ? p.sub_category || sec.genre || (p as any).genre
+            : (p as any).sub_category_2 || p.sub_category;
         if (sub && typeof sub === "string" && sub.trim()) {
           const cleanSub = sub.trim();
           if (!hiddenSubs.has(cleanSub)) set.add(cleanSub);
@@ -511,6 +515,20 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
               >
                 <Flame className="w-3.5 h-3.5" style={{ color: themeConfig.primary_color || "#ef4444" }} />
                 <span>{themeConfig.title_bestsellers || (isTr ? "Çok Satanlar" : "Bestsellers")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAboutModal(true)}
+                className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                {isTr ? "Kurumsal" : "About"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStoreLocatorModal(true)}
+                className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                {isTr ? "İletişim" : "Contact"}
               </button>
             </nav>
           </div>
@@ -1218,26 +1236,25 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
                 </select>
               </div>
 
-              {/* Sub Category Filter */}
-              <div className="space-y-1">
-                <label className="text-[11px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                  <Layers className="w-3 h-3 text-red-500" />
-                  <span>{isTr ? "Alt Kategori / Tür" : "Sub-Category / Genre"}</span>
-                </label>
-                <select
-                  value={selectedSubCategory}
-                  onChange={(e) => setSelectedSubCategory(e.target.value)}
-                  disabled={subCategories.length === 0}
-                  className={`w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs font-bold text-white focus:border-red-600 focus:ring-0 transition-all ${
-                    subCategories.length === 0 ? "opacity-50 cursor-not-allowed" : "cursor-pointer"
-                  }`}
-                >
-                  <option value="all">{isTr ? "Tüm Alt Kategoriler" : "All Sub-Categories"}</option>
-                  {subCategories.map((sub) => (
-                    <option key={sub} value={sub}>{translateStoreCategory(sub, lang)}</option>
-                  ))}
-                </select>
-              </div>
+              {/* Sub Category Filter (Only shown when a main category with subcategories is selected) */}
+              {selectedCategory !== "all" && subCategories.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                    <Layers className="w-3 h-3 text-red-500" />
+                    <span>{isTr ? "Alt Kategori / Tür" : "Sub-Category / Genre"}</span>
+                  </label>
+                  <select
+                    value={selectedSubCategory}
+                    onChange={(e) => setSelectedSubCategory(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs font-bold text-white focus:border-red-600 focus:ring-0 transition-all cursor-pointer"
+                  >
+                    <option value="all">{isTr ? "Tüm Alt Kategoriler" : "All Sub-Categories"}</option>
+                    {subCategories.map((sub) => (
+                      <option key={sub} value={sub}>{translateStoreCategory(sub, lang)}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Author Filter */}
               <div className="space-y-1">

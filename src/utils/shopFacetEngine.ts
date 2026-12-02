@@ -573,19 +573,34 @@ export function extractStoreFacets(products: Product[], lang: string): StoreFace
       bestsellerCount++;
     }
 
-    // Categories
-    const cats = [p.category, p.category_2].filter(Boolean).map((c) => String(c).trim());
-    const subs = [p.sub_category, p.sub_category_2].filter(Boolean).map((c) => String(c).trim());
+    // Categories (Strictly pair primary category with primary subcategory, and secondary category with secondary subcategory)
+    const c1 = p.category ? String(p.category).trim() : "";
+    const s1 = p.sub_category ? String(p.sub_category).trim() : "";
+    const c2 = p.category_2 ? String(p.category_2).trim() : "";
+    const s2 = (p as any).sub_category_2 ? String((p as any).sub_category_2).trim() : "";
 
-    cats.forEach((c) => {
-      catMap.set(c, (catMap.get(c) || 0) + 1);
-      if (!subByCatMap.has(c)) subByCatMap.set(c, new Map());
-      subs.forEach((sc) => {
-        const inner = subByCatMap.get(c)!;
-        inner.set(sc, (inner.get(sc) || 0) + 1);
-      });
-    });
+    if (c1) {
+      catMap.set(c1, (catMap.get(c1) || 0) + 1);
+      if (!subByCatMap.has(c1)) subByCatMap.set(c1, new Map());
+      if (s1) {
+        const inner = subByCatMap.get(c1)!;
+        inner.set(s1, (inner.get(s1) || 0) + 1);
+      }
+    }
 
+    if (c2 && c2 !== c1) {
+      catMap.set(c2, (catMap.get(c2) || 0) + 1);
+      if (!subByCatMap.has(c2)) subByCatMap.set(c2, new Map());
+      if (s2) {
+        const inner = subByCatMap.get(c2)!;
+        inner.set(s2, (inner.get(s2) || 0) + 1);
+      }
+    } else if (c1 && s2 && s2 !== s1) {
+      const inner = subByCatMap.get(c1)!;
+      inner.set(s2, (inner.get(s2) || 0) + 1);
+    }
+
+    const subs = Array.from(new Set([s1, s2].filter(Boolean)));
     subs.forEach((sc) => {
       subCatMap.set(sc, (subCatMap.get(sc) || 0) + 1);
     });
@@ -689,13 +704,20 @@ export function filterAndSortProducts(
   const filtered = products.filter((p) => {
     if (q && !matchProductSearch(p, q)) return false;
 
-    if (hasCats) {
-      const pCats = [p.category, p.category_2].filter(Boolean).map((c) => String(c).trim());
-      if (!pCats.some((c) => state.categories.includes(c))) return false;
-    }
+    const c1 = p.category ? String(p.category).trim() : "";
+    const s1 = p.sub_category ? String(p.sub_category).trim() : "";
+    const c2 = p.category_2 ? String(p.category_2).trim() : "";
+    const s2 = (p as any).sub_category_2 ? String((p as any).sub_category_2).trim() : "";
 
-    if (hasSubs) {
-      const pSubs = [p.sub_category, p.sub_category_2].filter(Boolean).map((c) => String(c).trim());
+    if (hasCats && hasSubs) {
+      const matchPrimary = c1 && state.categories.includes(c1) && ((s1 && state.subCategories.includes(s1)) || (!c2 && s2 && state.subCategories.includes(s2)));
+      const matchSecondary = c2 && state.categories.includes(c2) && s2 && state.subCategories.includes(s2);
+      if (!matchPrimary && !matchSecondary) return false;
+    } else if (hasCats) {
+      const pCats = [c1, c2].filter(Boolean);
+      if (!pCats.some((c) => state.categories.includes(c))) return false;
+    } else if (hasSubs) {
+      const pSubs = [s1, s2].filter(Boolean);
       if (!pSubs.some((s) => state.subCategories.includes(s))) return false;
     }
 
