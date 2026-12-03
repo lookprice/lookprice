@@ -15,10 +15,13 @@ import {
   Gift, 
   Printer,
   Calculator,
-  PauseCircle
+  PauseCircle,
+  RotateCcw,
+  Wallet
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { translateText } from "../../utils/translator";
+import { getCurrencySymbol } from "../../utils/thermalPrinter";
 
 export interface PosCartPanelProps {
   lang: string;
@@ -65,6 +68,20 @@ export interface PosCartPanelProps {
   showHorecaFiscalToggle?: boolean;
   sendFiscalOnClose?: boolean;
   onToggleSendFiscalOnClose?: (next: boolean) => void;
+  // Multi-currency Cash Box & Per-Transaction Rate props
+  baseCurrency?: string;
+  availableCashCurrencies?: string[];
+  paymentCurrency?: string;
+  onChangePaymentCurrency?: (curr: string) => void;
+  activePaymentRate?: number;
+  defaultPaymentRate?: number;
+  customRateInput?: string;
+  onChangeCustomRateInput?: (val: string) => void;
+  onResetCustomRate?: () => void;
+  netPaymentAmount?: number;
+  matchingCashAccounts?: Array<{ id: number; account_name: string; currency: string }>;
+  selectedCashAccountId?: number | null;
+  onSelectCashAccountId?: (id: number | null) => void;
 }
 
 export const PosCartPanel: React.FC<PosCartPanelProps> = ({
@@ -103,8 +120,26 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
   quickKeysSlot,
   showHorecaFiscalToggle = false,
   sendFiscalOnClose = true,
-  onToggleSendFiscalOnClose
+  onToggleSendFiscalOnClose,
+  baseCurrency = 'TRY',
+  availableCashCurrencies = ['TRY'],
+  paymentCurrency = 'TRY',
+  onChangePaymentCurrency,
+  activePaymentRate = 1,
+  defaultPaymentRate = 1,
+  customRateInput = '',
+  onChangeCustomRateInput,
+  onResetCustomRate,
+  netPaymentAmount,
+  matchingCashAccounts = [],
+  selectedCashAccountId = null,
+  onSelectCashAccountId
 }) => {
+  const baseCurrSym = getCurrencySymbol(baseCurrency);
+  const payCurrSym = getCurrencySymbol(paymentCurrency);
+  const isForeignCash = paymentMethod === 'cash' && paymentCurrency !== baseCurrency;
+  const displayNetAmount = netPaymentAmount !== undefined ? netPaymentAmount : total;
+  const hasCustomRateOverride = Boolean(customRateInput && customRateInput.trim() !== '' && Math.abs((parseFloat(customRateInput.replace(',', '.')) || 0) - defaultPaymentRate) > 0.0001);
   return (
     <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
       {/* Header */}
@@ -320,7 +355,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-200/60">
           <div className="shrink-0">
             <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">{lang === 'tr' ? 'TOPLAM TUTAR' : 'TOTAL AMOUNT'}</span>
-            <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-none">{total.toFixed(2)} ₺</span>
+            <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-none">{total.toFixed(2)} {baseCurrSym}</span>
           </div>
 
           {activeStaffRole !== 'waiter' && (
@@ -370,6 +405,104 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
             </div>
           )}
         </div>
+
+        {/* Compact Multi-Currency Cash Box & Per-Transaction Exchange Rate Strip */}
+        {activeStaffRole !== 'waiter' && paymentMethod === 'cash' && availableCashCurrencies.length > 1 && onChangePaymentCurrency && (
+          <div className="bg-white rounded-xl border border-emerald-200/80 px-2.5 py-2 space-y-1.5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1 flex-wrap">
+                <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider mr-0.5 flex items-center gap-1">
+                  <Wallet className="w-3 h-3 text-emerald-600" />
+                  {lang === 'tr' ? 'Kasa:' : 'Vault:'}
+                </span>
+                {availableCashCurrencies.map((curr) => {
+                  const isActive = paymentCurrency === curr;
+                  const sym = getCurrencySymbol(curr);
+                  return (
+                    <button
+                      key={curr}
+                      type="button"
+                      onClick={() => onChangePaymentCurrency(curr)}
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-black transition-all cursor-pointer border ${
+                        isActive
+                          ? 'bg-emerald-700 text-white border-emerald-800 shadow-2xs'
+                          : 'bg-slate-100 hover:bg-emerald-50 text-slate-800 border-slate-200'
+                      }`}
+                    >
+                      {sym} {curr}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Vault selector if multiple cash boxes exist for the active currency, else vault name chip */}
+              {matchingCashAccounts.length > 1 && onSelectCashAccountId ? (
+                <select
+                  value={selectedCashAccountId ?? ''}
+                  onChange={(e) => onSelectCashAccountId(e.target.value ? Number(e.target.value) : null)}
+                  className="max-w-[140px] bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] font-bold text-slate-800 outline-none focus:border-emerald-500"
+                >
+                  {matchingCashAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.account_name}
+                    </option>
+                  ))}
+                </select>
+              ) : matchingCashAccounts.length === 1 ? (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 truncate max-w-[140px]">
+                  {matchingCashAccounts[0].account_name}
+                </span>
+              ) : null}
+            </div>
+
+            {isForeignCash && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                {/* Per-transaction editable exchange rate (bounded compact input) */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-extrabold text-slate-500 whitespace-nowrap">
+                    1 {paymentCurrency} =
+                  </span>
+                  <div className="relative flex items-center">
+                    <input
+                      type="number"
+                      step="0.0001"
+                      min="0.0001"
+                      value={customRateInput !== '' ? customRateInput : String(activePaymentRate)}
+                      onChange={(e) => onChangeCustomRateInput?.(e.target.value)}
+                      className={`w-22 px-2 py-0.5 rounded-lg border text-xs font-black text-right outline-none transition-colors [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                        hasCustomRateOverride
+                          ? 'bg-amber-50 border-amber-400 text-amber-950 focus:border-amber-600'
+                          : 'bg-slate-50 border-slate-300 text-slate-900 focus:border-emerald-500'
+                      }`}
+                      title={lang === 'tr' ? 'Sadece bu satış için serbest kur tanımlayabilirsiniz' : 'Editable rate for this transaction only'}
+                    />
+                    <span className="ml-1 text-[10px] font-black text-slate-500">{baseCurrSym}</span>
+                  </div>
+                  {hasCustomRateOverride && onResetCustomRate && (
+                    <button
+                      type="button"
+                      onClick={onResetCustomRate}
+                      className="p-1 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 transition-colors cursor-pointer"
+                      title={lang === 'tr' ? `Varsayılan kura dön (${defaultPaymentRate})` : `Reset to default rate (${defaultPaymentRate})`}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Net Foreign Currency Collection Display */}
+                <div className="flex items-center gap-1.5 bg-slate-900 text-white px-2.5 py-1 rounded-lg shadow-2xs">
+                  <span className="text-[10px] font-bold text-slate-300 uppercase">
+                    {lang === 'tr' ? 'Net Tahsilat:' : 'Net:'}
+                  </span>
+                  <span className="text-xs font-black text-emerald-300 tabular-nums">
+                    {displayNetAmount.toFixed(2)} {payCurrSym}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {activeStaffRole !== 'waiter' && paymentMethod === 'credit_card' && cardOkcMode && cardOkcMode !== 'integrated_eft_pos' && (
           <div className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold flex items-center justify-between ${
@@ -557,6 +690,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                           ? (lang === 'tr' ? 'Hesabı Kapat & ÖKC Fişi Kes' : 'Close Table & Fiscalize')
                           : (lang === 'tr' ? 'Hesabı Kapat / Öde' : 'Close Table & Pay')) 
                       : (lang === 'tr' ? 'Satışı Tamamla' : 'Complete Sale')}
+                    {isForeignCash && total > 0 ? ` (${displayNetAmount.toFixed(2)} ${payCurrSym})` : ''}
                   </span>
                 </>
               )}

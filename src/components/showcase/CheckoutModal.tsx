@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X, AlertCircle, ShoppingBasket, Truck, MapPin, CheckCircle2,
   ShieldCheck, CreditCard, Building2,
-  Loader2, RotateCcw, Plus, Minus, Trash2, FileText
+  Loader2, RotateCcw, Plus, Minus, Trash2, FileText, Upload
 } from 'lucide-react';
 import { IyzicoPaymentBadges } from './IyzicoPaymentBadges';
+import { BankTransferCheckoutBox, PublicBankAccount } from './BankTransferCheckoutBox';
+import { api } from '../../services/api';
 import { LegalDocType } from '../../utils/shopLegalGenerator';
 import { getLocalizedProductName } from '../../utils/storefrontTranslation';
 
@@ -29,6 +31,12 @@ interface CheckoutModalProps {
   orderSummary: any;
   handleCheckout: (e: React.FormEvent) => void;
   iyzicoPaymentUrl: string | null;
+  selectedBankAccountId?: number | null;
+  setSelectedBankAccountId?: (id: number | null) => void;
+  paymentReceiptData?: string | null;
+  paymentReceiptName?: string | null;
+  onReceiptChange?: (data: string | null, name: string | null) => void;
+  onPostOrderReceiptUploaded?: (updated: { orderStatus?: string; receiptStatus?: string }) => void;
   theme?: {
     primaryColor?: string;
     borderFocusColor?: string;
@@ -55,9 +63,79 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   orderSummary,
   handleCheckout,
   iyzicoPaymentUrl,
+  selectedBankAccountId = null,
+  setSelectedBankAccountId,
+  paymentReceiptData = null,
+  paymentReceiptName = null,
+  onReceiptChange,
+  onPostOrderReceiptUploaded,
   theme
 }) => {
+  const [postReceiptData, setPostReceiptData] = useState<string | null>(null);
+  const [postReceiptName, setPostReceiptName] = useState<string | null>(null);
+  const [postBankAccountId, setPostBankAccountId] = useState<number | null>(null);
+  const [uploadingPostReceipt, setUploadingPostReceipt] = useState(false);
+  const [postReceiptError, setPostReceiptError] = useState<string | null>(null);
+
   if (!isOpen) return null;
+
+  const ps = store?.payment_settings || {};
+  const isIyzicoActive = Boolean(ps.iyzico_enabled);
+  const isOtherCardActive =
+    !isIyzicoActive &&
+    Boolean(
+      ps.credit_card_enabled === true ||
+      ps.paytr_enabled ||
+      ps.paypal_enabled ||
+      ps.payoneer_enabled
+    );
+  const isAnyCardActive = isIyzicoActive || isOtherCardActive;
+  const isBankTransferActive = Boolean(ps.bank_transfer_enabled);
+  const isCodActive = Boolean(ps.cod_enabled);
+  const isStoreReservationActive = Boolean(ps.store_reservation);
+  const publicBankAccounts: PublicBankAccount[] = Array.isArray(store?.public_bank_accounts)
+    ? store.public_bank_accounts
+    : [];
+  const receiptMode: 'optional' | 'required' =
+    ps.bank_transfer_receipt_mode === 'required' ? 'required' : 'optional';
+  const approvalMode: 'operator_approval' | 'auto_complete_on_receipt' =
+    ps.bank_transfer_approval_mode === 'auto_complete_on_receipt'
+      ? 'auto_complete_on_receipt'
+      : 'operator_approval';
+
+  const handlePostOrderReceiptSubmit = async () => {
+    if (!orderSummary?.saleId || !postReceiptData) return;
+    setUploadingPostReceipt(true);
+    setPostReceiptError(null);
+    try {
+      const resp = await api.uploadPublicSaleReceipt(orderSummary.saleId, {
+        customerPhone: orderSummary.customerPhone || customerInfo.phone,
+        customerEmail: orderSummary.customerEmail || customerInfo.email,
+        paymentReceiptData: postReceiptData,
+        paymentReceiptName: postReceiptName || undefined,
+        selectedBankAccountId:
+          postBankAccountId ?? orderSummary.selectedBankAccountId ?? publicBankAccounts[0]?.id ?? null,
+      });
+      if (resp?.success) {
+        setPostReceiptData(null);
+        setPostReceiptName(null);
+        onPostOrderReceiptUploaded?.({
+          orderStatus: resp.orderStatus,
+          receiptStatus: resp.receiptStatus || 'uploaded',
+        });
+      } else {
+        setPostReceiptError(
+          resp?.error || (lang === 'tr' ? 'Dekont yüklenemedi.' : 'Could not upload receipt.')
+        );
+      }
+    } catch (err: any) {
+      setPostReceiptError(
+        err?.message || (lang === 'tr' ? 'Dekont yüklenemedi.' : 'Could not upload receipt.')
+      );
+    } finally {
+      setUploadingPostReceipt(false);
+    }
+  };
 
   const subtotal = basketSubtotal !== undefined ? basketSubtotal : basketTotal;
   const shipping = basketShippingTotal !== undefined ? basketShippingTotal : 0;
@@ -127,41 +205,123 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
           <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4 scrollbar-none pb-20 md:pb-4">
             {checkoutStatus === 'success' ? (
-              <div className="flex flex-col items-center justify-center h-full p-6 md:p-8 text-center">
+              <div className="flex flex-col items-center justify-center p-4 md:p-6 text-center max-w-xl mx-auto">
                  <motion.div 
                    initial={{ scale: 0 }} 
                    animate={{ scale: 1 }} 
                    transition={{ type: "spring", bounce: 0.5 }}
-                   className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mb-4"
+                   className="w-14 h-14 bg-emerald-100 rounded-full flex items-center justify-center mb-3"
                  >
-                    <CheckCircle2 className="w-8 h-8 text-green-600" />
+                    <CheckCircle2 className="w-8 h-8 text-emerald-600" />
                  </motion.div>
-                 <h3 className="text-xl font-black text-slate-900 mb-2">{lang === 'tr' ? 'Siparişiniz Alındı!' : 'Order Received!'}</h3>
-                 <p className="text-xs text-slate-600 max-w-md mx-auto mb-6 leading-relaxed font-medium">
-                   {lang === 'tr' 
-                     ? (orderSummary?.paymentMethod === 'bank_transfer' ? 'Siparişiniz başarıyla oluşturuldu. Lütfen banka havalenizi tamamlayın.' : 'Siparişiniz başarıyla alındı. Teşekkür ederiz.') 
-                     : (orderSummary?.paymentMethod === 'bank_transfer' ? 'Your order has been created successfully. Please complete your bank transfer.' : 'Your order has been received successfully. Thank you.')}
+                 <div className="flex items-center gap-2 justify-center flex-wrap mb-1.5">
+                   <h3 className="text-lg md:text-xl font-black text-slate-900">
+                     {orderSummary?.orderStatus === 'completed'
+                       ? (lang === 'tr' ? 'Siparişiniz Tamamlandı!' : 'Order Completed!')
+                       : (lang === 'tr' ? 'Siparişiniz Alındı!' : 'Order Received!')}
+                   </h3>
+                   {orderSummary?.saleId && (
+                     <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[11px] font-black">
+                       #{orderSummary.saleId}
+                     </span>
+                   )}
+                 </div>
+
+                 <p className="text-xs text-slate-600 max-w-md mx-auto mb-4 leading-relaxed font-medium">
+                   {orderSummary?.paymentMethod === 'bank_transfer'
+                     ? orderSummary?.receiptStatus === 'uploaded' || orderSummary?.receiptStatus === 'verified'
+                       ? (lang === 'tr'
+                           ? (orderSummary?.orderStatus === 'completed'
+                               ? 'Havale dekontunuz başarıyla alındı ve siparişiniz tamamlandı statüsüne geçirildi. Teşekkür ederiz.'
+                               : 'Havale dekontunuz mağazaya güvenle iletildi. Yetkili kontrolü sonrasında siparişiniz onaylanacaktır.')
+                           : 'Your bank transfer receipt has been received successfully. Thank you!')
+                       : (lang === 'tr'
+                           ? 'Siparişiniz oluşturuldu. Ödemenizi aşağıdaki banka hesaplarından birine yaptıktan sonra dekontunuzu hemen buradan ekleyerek siparişinizin hızla onaylanmasını sağlayabilirsiniz.'
+                           : 'Your order is created. Transfer to one of the bank accounts below and attach your receipt right here for fast confirmation.')
+                     : (lang === 'tr'
+                         ? 'Siparişiniz başarıyla alındı. Teşekkür ederiz.'
+                         : 'Your order has been received successfully. Thank you.')}
                  </p>
-                 <div className="bg-white p-4 rounded-xl border border-slate-200 text-left w-full max-w-md">
+
+                 <div className="bg-white p-4 rounded-xl border border-slate-200 text-left w-full mb-4">
                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider mb-2">{lang === 'tr' ? 'SİPARİŞ ÖZETİ' : 'ORDER SUMMARY'}</p>
-                   <div className="space-y-1.5 max-h-[160px] overflow-y-auto">
+                   <div className="space-y-1.5 max-h-[150px] overflow-y-auto">
                      {orderSummary?.items?.map((item: any, idx: number) => (
                        <div key={`order-sum-${item.id || idx}-${idx}`} className="flex justify-between items-center text-xs font-semibold text-slate-700">
                          <span className="truncate pr-4">{item.quantity}x {getLocalizedProductName(item, lang)}</span>
-                         <span className="whitespace-nowrap font-bold">{currency} {(item.price * item.quantity).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
+                         <span className="whitespace-nowrap font-bold">{currency} {(Number(item.price || 0) * Number(item.quantity || 1)).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
                        </div>
                      ))}
                    </div>
                    <div className="mt-3 pt-3 border-t border-slate-100 flex justify-between items-center">
                      <span className="text-xs font-black text-slate-900">{lang === 'tr' ? 'TOPLAM' : 'TOTAL'}</span>
                      <span className="font-black text-base" style={{ color: theme?.primaryColor || '#0ea5e9' }}>
-                       {currency} {orderSummary?.totalAmount?.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                       {currency} {Number(orderSummary?.totalAmount || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
                      </span>
                    </div>
                  </div>
+
+                 {/* Post-order gentle bank transfer details & receipt upload when customer placed order without attaching receipt yet */}
+                 {orderSummary?.paymentMethod === 'bank_transfer' &&
+                   orderSummary?.receiptStatus !== 'uploaded' &&
+                   orderSummary?.receiptStatus !== 'verified' && (
+                     <div className="w-full text-left mb-4">
+                       <BankTransferCheckoutBox
+                         accounts={publicBankAccounts}
+                         fallbackBankDetails={ps.bank_details || ps.hotel_bank_details}
+                         selectedBankAccountId={
+                           postBankAccountId ?? orderSummary?.selectedBankAccountId ?? publicBankAccounts[0]?.id ?? null
+                         }
+                         onSelectBankAccount={(id) => setPostBankAccountId(id)}
+                         receiptMode="optional"
+                         approvalMode={approvalMode}
+                         receiptData={postReceiptData}
+                         receiptName={postReceiptName}
+                         onReceiptChange={(data, name) => {
+                           setPostReceiptData(data);
+                           setPostReceiptName(name);
+                           setPostReceiptError(null);
+                         }}
+                         totalAmount={Number(orderSummary?.totalAmount || 0)}
+                         currency={currency}
+                         lang={lang}
+                         variant="light"
+                       />
+
+                       {postReceiptError && (
+                         <div className="mt-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                           <AlertCircle className="w-4 h-4 shrink-0" />
+                           <span>{postReceiptError}</span>
+                         </div>
+                       )}
+
+                       {postReceiptData && (
+                         <button
+                           type="button"
+                           disabled={uploadingPostReceipt}
+                           onClick={handlePostOrderReceiptSubmit}
+                           className="mt-2.5 w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-60"
+                         >
+                           {uploadingPostReceipt ? (
+                             <>
+                               <Loader2 className="w-4 h-4 animate-spin" />
+                               <span>{lang === 'tr' ? 'Dekont Gönderiliyor...' : 'Uploading Receipt...'}</span>
+                             </>
+                           ) : (
+                             <>
+                               <Upload className="w-4 h-4" />
+                               <span>{lang === 'tr' ? 'Dekontu Gönder ve Bildir' : 'Submit Payment Receipt'}</span>
+                             </>
+                           )}
+                         </button>
+                       )}
+                     </div>
+                   )}
+
                  <button 
-                   onClick={() => window.location.reload()}
-                   className="mt-6 px-6 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold tracking-wide transition-all hover:bg-slate-800 cursor-pointer"
+                   type="button"
+                   onClick={onClose}
+                   className="mt-2 px-6 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold tracking-wide transition-all hover:bg-slate-800 cursor-pointer"
                  >
                    {lang === 'tr' ? 'Alışverişe Dön' : 'Return to Store'}
                  </button>
@@ -364,7 +524,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                          
                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                             {/* 1. Iyzico (Primary Credit Card if enabled) */}
-                            {store?.payment_settings?.iyzico_enabled && (
+                            {isIyzicoActive && (
                               <label className={`relative p-2.5 border rounded-lg cursor-pointer transition-all ${paymentMethod === 'credit_card' ? 'border-slate-900 bg-slate-50 shadow-2xs' : 'border-slate-200 hover:border-slate-300'}`}>
                                 <input 
                                   type="radio" name="paymentMethod" value="credit_card" 
@@ -384,8 +544,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               </label>
                             )}
 
-                            {/* 2. Generic Credit Card */}
-                            {!store?.payment_settings?.iyzico_enabled && Object.keys(store?.payment_settings || {}).some(k => k.endsWith('_enabled') && k !== 'bank_transfer_enabled' && k !== 'cod_enabled' && k !== 'store_reservation' && store?.payment_settings[k]) && (
+                            {/* 2. Generic Credit Card / Other Virtual POS */}
+                            {isOtherCardActive && (
                               <label className={`relative p-2.5 border rounded-lg cursor-pointer transition-all ${paymentMethod === 'credit_card' ? 'border-slate-900 bg-slate-50 shadow-2xs' : 'border-slate-200 hover:border-slate-300'}`}>
                                 <input 
                                   type="radio" name="paymentMethod" value="credit_card" 
@@ -406,8 +566,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                             )}
 
                             {/* Bank Transfer */}
-                            {store?.payment_settings?.bank_transfer_enabled && (
-                               <label className={`relative p-2.5 border rounded-lg cursor-pointer transition-all ${paymentMethod === 'bank_transfer' ? 'border-slate-900 bg-slate-50 shadow-2xs' : 'border-slate-200 hover:border-slate-300'}`}>
+                            {isBankTransferActive && (
+                               <label className={`relative p-2.5 border rounded-lg cursor-pointer transition-all ${paymentMethod === 'bank_transfer' ? 'border-indigo-600 bg-indigo-50/50 shadow-2xs' : 'border-slate-200 hover:border-slate-300'}`}>
                                  <input 
                                    type="radio" name="paymentMethod" value="bank_transfer" 
                                    checked={paymentMethod === 'bank_transfer'} 
@@ -415,29 +575,29 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                    className="sr-only" 
                                  />
                                  <div className="flex items-center gap-2.5">
-                                   <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'bank_transfer' ? 'border-slate-900' : 'border-slate-300'}`}>
-                                     {paymentMethod === 'bank_transfer' && <div className="w-2 h-2 bg-slate-900 rounded-full" />}
+                                   <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'bank_transfer' ? 'border-indigo-600' : 'border-slate-300'}`}>
+                                     {paymentMethod === 'bank_transfer' && <div className="w-2 h-2 bg-indigo-600 rounded-full" />}
                                    </div>
                                    <div>
-                                     <span className="block text-xs font-bold text-slate-900">{lang === 'tr' ? 'Banka Havalesi / EFT' : 'Bank Transfer'}</span>
-                                     <span className="block text-[9px] text-slate-500 font-medium">{lang === 'tr' ? 'Hesaba Havale' : 'Direct Transfer'}</span>
+                                     <span className="block text-xs font-bold text-slate-900">{lang === 'tr' ? 'Banka Havalesi / EFT' : 'Bank Transfer / EFT'}</span>
+                                     <span className="block text-[9px] text-slate-500 font-medium">{lang === 'tr' ? 'IBAN Kopyala & Dekont Yükle' : 'Direct IBAN Transfer'}</span>
                                    </div>
                                  </div>
                                </label>
                             )}
 
                             {/* Cash on Delivery */}
-                            {store?.payment_settings?.cod_enabled && (
-                               <label className={`relative p-2.5 border rounded-lg cursor-pointer transition-all ${paymentMethod === 'cod' ? 'border-slate-900 bg-slate-50 shadow-2xs' : 'border-slate-200 hover:border-slate-300'}`}>
+                            {isCodActive && (
+                               <label className={`relative p-2.5 border rounded-lg cursor-pointer transition-all ${paymentMethod === 'cod' || paymentMethod === 'cash_on_delivery' ? 'border-slate-900 bg-slate-50 shadow-2xs' : 'border-slate-200 hover:border-slate-300'}`}>
                                  <input 
                                    type="radio" name="paymentMethod" value="cod" 
-                                   checked={paymentMethod === 'cod'} 
+                                   checked={paymentMethod === 'cod' || paymentMethod === 'cash_on_delivery'} 
                                    onChange={() => setPaymentMethod('cod')} 
                                    className="sr-only" 
                                  />
                                  <div className="flex items-center gap-2.5">
-                                   <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'cod' ? 'border-slate-900' : 'border-slate-300'}`}>
-                                     {paymentMethod === 'cod' && <div className="w-2 h-2 bg-slate-900 rounded-full" />}
+                                   <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === 'cod' || paymentMethod === 'cash_on_delivery' ? 'border-slate-900' : 'border-slate-300'}`}>
+                                     {(paymentMethod === 'cod' || paymentMethod === 'cash_on_delivery') && <div className="w-2 h-2 bg-slate-900 rounded-full" />}
                                    </div>
                                    <div>
                                      <span className="block text-xs font-bold text-slate-900">{lang === 'tr' ? 'Kapıda Ödeme' : 'Cash on Delivery'}</span>
@@ -448,7 +608,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                             )}
 
                             {/* Store Reservation */}
-                            {store?.payment_settings?.store_reservation && (
+                            {isStoreReservationActive && (
                                <label className={`relative p-2.5 border rounded-lg cursor-pointer transition-all ${paymentMethod === 'store_reservation' ? 'border-slate-900 bg-slate-50 shadow-2xs' : 'border-slate-200 hover:border-slate-300'}`}>
                                  <input 
                                    type="radio" name="paymentMethod" value="store_reservation" 
@@ -469,8 +629,29 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                             )}
                          </div>
 
-                         {/* Official iyzico ile Öde, Visa & MasterCard Badges */}
-                         <IyzicoPaymentBadges variant="checkout" lang={lang} className="mt-3" />
+                         {/* Structured Bank Account Cards, Copy IBAN & Receipt Upload */}
+                         {paymentMethod === 'bank_transfer' && isBankTransferActive && (
+                           <BankTransferCheckoutBox
+                             accounts={publicBankAccounts}
+                             fallbackBankDetails={ps.bank_details || ps.hotel_bank_details}
+                             selectedBankAccountId={selectedBankAccountId ?? publicBankAccounts[0]?.id ?? null}
+                             onSelectBankAccount={(id) => setSelectedBankAccountId?.(id)}
+                             receiptMode={receiptMode}
+                             approvalMode={approvalMode}
+                             receiptData={paymentReceiptData}
+                             receiptName={paymentReceiptName}
+                             onReceiptChange={(data, name) => onReceiptChange?.(data, name)}
+                             totalAmount={basketTotal}
+                             currency={currency}
+                             lang={lang}
+                             variant="light"
+                           />
+                         )}
+
+                         {/* Official iyzico ile Öde, Visa & MasterCard Badges — ONLY when Credit Card / Virtual POS is active */}
+                         {isAnyCardActive && (
+                           <IyzicoPaymentBadges variant="checkout" lang={lang} className="mt-3" />
+                         )}
                       </div>
 
                     </form>

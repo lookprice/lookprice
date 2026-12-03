@@ -16,6 +16,20 @@ import {
   auditProductVatMappings
 } from "../src/data/posDevices";
 import { buildGmp3CommandPacket, Gmp3CommandType } from "../src/lib/gmp3Protocol";
+import {
+  registerBridgeCommandDispatcher,
+  syncHorecaPrintJobFromCommandResult,
+  normalizeHorecaPrinterConfig,
+  isStoreHoreca,
+  ensureHorecaPrintJobsTable,
+  buildEscPosTicket,
+  dispatchSingleThermalJob,
+  dispatchHorecaBillReceipt,
+  dispatchHorecaOrderTickets,
+  retryOrApprovePrintJob,
+  guessStationForCategoryOrName,
+  StationKey,
+} from "../src/services/backend/horecaPrinterService";
 
 const router = express.Router();
 
@@ -211,8 +225,76 @@ async function applyCommandResult(storeId: number, commandId: number, body: any)
     pendingCommandResolvers.delete(commandId);
     waiter.resolve(row);
   }
+
+  if (row && row.command === "PRINT_THERMAL_TICKET") {
+    await syncHorecaPrintJobFromCommandResult(commandId, finalStatus, body, errorMessage);
+  }
   return row;
 }
+
+export async function enqueueAndDispatchBridgeCommand(
+  storeId: number,
+  command: string,
+  payload: Record<string, any>
+): Promise<{ commandId: number; delivered: boolean; transport: string }> {
+  const ins = await pool.query(
+    `INSERT INTO pos_bridge_commands
+      (store_id, command, device_brand, protocol, status, payload, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, 'pending', $5::jsonb, NOW(), NOW())
+     RETURNING id`,
+    [
+      storeId,
+      command,
+      payload?.station ? `thermal_${payload.station}` : "thermal_printer",
+      payload?.connectionType === "lan" ? "ESCPOS_TCP" : "ESCPOS_USB",
+      JSON.stringify(payload || {})
+    ]
+  );
+  const commandId = Number(ins.rows[0].id);
+
+  const envelope = {
+    type: "command",
+    commandId,
+    command,
+    payload
+  };
+
+  let delivered = false;
+  let transport = "queued";
+
+  const wsSet = activeWsAgents.get(storeId);
+  if (wsSet && wsSet.size > 0) {
+    for (const ws of wsSet) {
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify(envelope));
+          delivered = true;
+          transport = "websocket";
+          break;
+        } catch {}
+      }
+    }
+  }
+
+  if (!delivered) {
+    const pushed = notifyPollWaiters(storeId, envelope);
+    if (pushed) {
+      delivered = true;
+      transport = "long_poll";
+    }
+  }
+
+  if (delivered) {
+    await pool.query(
+      "UPDATE pos_bridge_commands SET status = 'sent', updated_at = NOW() WHERE id = $1",
+      [commandId]
+    ).catch(() => {});
+  }
+
+  return { commandId, delivered, transport };
+}
+
+registerBridgeCommandDispatcher(enqueueAndDispatchBridgeCommand);
 
 export function attachPosBridgeWebSocket(httpServer: http.Server) {
   const wss = new WebSocketServer({ noServer: true });
@@ -996,6 +1078,10 @@ router.get("/agent/poll", authenticateAgentToken, async (req: any, res) => {
 
     if (pendingRes.rows.length > 0) {
       const cmd = pendingRes.rows[0];
+      await pool.query(
+        "UPDATE pos_bridge_commands SET status = 'sent', updated_at = NOW() WHERE id = $1",
+        [cmd.id]
+      ).catch(() => {});
       const spec = getPosDeviceById(cmd.device_brand || store.fiscal_brand);
       return res.json({
         command: {
@@ -1108,6 +1194,7 @@ router.get("/download-agent", resolveAuthFromQueryOrHeader, async (req: any, res
     const cloudUrl = `${proto}://${host}`;
     const wsUrl = `${proto === "https" ? "wss" : "ws"}://${host}/ws/pos-bridge`;
 
+    const horecaPrinters = normalizeHorecaPrinterConfig(bridgeSettings?.horeca_printers);
     const bridgeConfig = {
       storeId: Number(store.id),
       storeName: store.name,
@@ -1125,6 +1212,7 @@ router.get("/download-agent", resolveAuthFromQueryOrHeader, async (req: any, res
         terminalId: store.fiscal_terminal_id || "",
         cardFlowMode: bridgeSettings?.card_okc_mode || (bridgeSettings?.fiscal_on_card === false ? "no_fiscal_on_card" : "integrated_eft_pos")
       },
+      horecaPrinters: horecaPrinters.printers,
       departments: normalizeDepartments(safeJsonParse(store.fiscal_departments, [])),
       tcpTimeoutMs: 18000,
       dryRunSimulateTcp: false
@@ -1132,8 +1220,8 @@ router.get("/download-agent", resolveAuthFromQueryOrHeader, async (req: any, res
 
     const agentScript = `#!/usr/bin/env node
 /**
- * LP-Hardware-Bridge v1.0.0
- * Universal YN OKC (Hugin T300 Spectra GMP3 TCP / Ingenico / Beko / Pavo / ESC-POS) Edge Service
+ * LP-Hardware-Bridge v2.0.0
+ * Universal YN OKC (GMP3 TCP) + HorecaLP Kitchen/Bar Multi-Thermal Printer Agent (USB RAW & Ethernet TCP 9100)
  * Zero external npm dependencies required (Node.js 18+ LTS).
  */
 import fs from "fs";
@@ -1141,6 +1229,7 @@ import path from "path";
 import net from "net";
 import http from "http";
 import os from "os";
+import { execFile, spawn } from "child_process";
 import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1148,20 +1237,207 @@ const __dirname = path.dirname(__filename);
 const configPath = path.join(__dirname, "bridge-config.json");
 const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
 
-const VERSION = "1.0.0";
+const VERSION = "2.0.0";
 let seqCounter = 1;
 let lastTxRecord = null;
+let discoveredLocalPrinters = [];
 let cachedDeviceHealth = {
   pcMode: false,
   paperOk: true,
   fiscalReady: false,
   lastCheckedAt: null,
   lastErrorCode: null,
-  lastErrorMessage: null
+  lastErrorMessage: null,
+  localPrinters: []
 };
 
 function log(...args) {
   console.log(\`[\${new Date().toISOString()}] [LP-Bridge]\`, ...args);
+}
+
+// Discover local USB / OS installed printers so web panel shows live dropdown
+function discoverLocalPrinters() {
+  return new Promise((resolve) => {
+    const platform = os.platform();
+    if (platform === "win32") {
+      execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", "Get-Printer | Select-Object -ExpandProperty Name"],
+        { timeout: 8000, windowsHide: true },
+        (err, stdout) => {
+          if (err || !stdout) return resolve(discoveredLocalPrinters);
+          const list = stdout
+            .split(/\\r?\\n/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          discoveredLocalPrinters = list;
+          cachedDeviceHealth.localPrinters = list;
+          resolve(list);
+        }
+      );
+    } else {
+      execFile("lpstat", ["-e"], { timeout: 6000 }, (err, stdout) => {
+        if (err || !stdout) return resolve(discoveredLocalPrinters);
+        const list = stdout
+          .split(/\\r?\\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        discoveredLocalPrinters = list;
+        cachedDeviceHealth.localPrinters = list;
+        resolve(list);
+      });
+    }
+  });
+}
+
+// Send raw ESC/POS bytes to Ethernet/LAN thermal printer (TCP 9100)
+function sendRawThermalTcp(ip, port, rawBuffer, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    if (!ip) {
+      return resolve({ ok: false, errorCode: "PRINTER_NO_IP", errorMessage: "Ethernet yazici IP adresi tanimli degil." });
+    }
+    const socket = new net.Socket();
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      try { socket.destroy(); } catch {}
+      resolve(res);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.connect(Number(port) || 9100, ip, () => {
+      socket.write(rawBuffer, (writeErr) => {
+        if (writeErr) {
+          finish({ ok: false, errorCode: "TCP_WRITE_ERR", errorMessage: \`Yazici yazma hatasi (\${ip}:\${port}): \${writeErr.message}\` });
+        } else {
+          socket.end();
+          setTimeout(() => finish({ ok: true }), 180);
+        }
+      });
+    });
+    socket.on("timeout", () => {
+      finish({ ok: false, errorCode: "PRINTER_TIMEOUT", errorMessage: \`Yazici zaman asimi (\${ip}:\${port}). Kablo/IP kontrol edin.\` });
+    });
+    socket.on("error", (err) => {
+      finish({ ok: false, errorCode: "PRINTER_UNREACHABLE", errorMessage: \`Ethernet yaziciya ulasilamadi (\${ip}:\${port}): \${err.message}\` });
+    });
+  });
+}
+
+// Send raw ESC/POS bytes directly to Windows/macOS/Linux USB printer spooler (zero dialog)
+function sendRawThermalUsb(printerName, rawBuffer) {
+  return new Promise((resolve) => {
+    const targetName = String(printerName || "").trim();
+    if (!targetName) {
+      return resolve({ ok: false, errorCode: "PRINTER_NO_NAME", errorMessage: "USB yazici adi bos. Windows yazici adini girin (orn: MUTFAK veya BAR)." });
+    }
+    const platform = os.platform();
+    if (platform === "win32") {
+      const tmpBin = path.join(os.tmpdir(), \`lp_ticket_\${Date.now()}_\${Math.random().toString(36).slice(2)}.bin\`);
+      const tmpPs1 = path.join(os.tmpdir(), \`lp_rawprint_\${Date.now()}_\${Math.random().toString(36).slice(2)}.ps1\`);
+      try {
+        fs.writeFileSync(tmpBin, rawBuffer);
+        const psScript = \`
+param([string]$PrinterName, [string]$FilePath)
+$code = @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+public class LpRawPrinterHelper {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public class DOCINFOW {
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDocName;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDataType;
+  }
+  [DllImport("winspool.Drv", EntryPoint="OpenPrinterW", SetLastError=true, CharSet=CharSet.Unicode)]
+  public static extern bool OpenPrinter(string src, out IntPtr hPrinter, IntPtr pd);
+  [DllImport("winspool.Drv", EntryPoint="ClosePrinter", SetLastError=true)]
+  public static extern bool ClosePrinter(IntPtr hPrinter);
+  [DllImport("winspool.Drv", EntryPoint="StartDocPrinterW", SetLastError=true, CharSet=CharSet.Unicode)]
+  public static extern bool StartDocPrinter(IntPtr hPrinter, int level, [In, MarshalAs(UnmanagedType.LPStruct)] DOCINFOW di);
+  [DllImport("winspool.Drv", EntryPoint="EndDocPrinter", SetLastError=true)]
+  public static extern bool EndDocPrinter(IntPtr hPrinter);
+  [DllImport("winspool.Drv", EntryPoint="StartPagePrinter", SetLastError=true)]
+  public static extern bool StartPagePrinter(IntPtr hPrinter);
+  [DllImport("winspool.Drv", EntryPoint="EndPagePrinter", SetLastError=true)]
+  public static extern bool EndPagePrinter(IntPtr hPrinter);
+  [DllImport("winspool.Drv", EntryPoint="WritePrinter", SetLastError=true)]
+  public static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, int dwCount, out int dwWritten);
+  public static void SendFile(string printerName, string filePath) {
+    byte[] bytes = File.ReadAllBytes(filePath);
+    IntPtr hPrinter = IntPtr.Zero;
+    if (!OpenPrinter(printerName, out hPrinter, IntPtr.Zero)) {
+      throw new Exception("Yazici acilamadi: " + printerName + " (Win32=" + Marshal.GetLastWin32Error() + ")");
+    }
+    try {
+      DOCINFOW di = new DOCINFOW();
+      di.pDocName = "HorecaLP Ticket";
+      di.pDataType = "RAW";
+      if (!StartDocPrinter(hPrinter, 1, di)) throw new Exception("StartDocPrinter basarisiz.");
+      try {
+        if (!StartPagePrinter(hPrinter)) throw new Exception("StartPagePrinter basarisiz.");
+        IntPtr unmanaged = Marshal.AllocCoTaskMem(bytes.Length);
+        try {
+          Marshal.Copy(bytes, 0, unmanaged, bytes.Length);
+          int written = 0;
+          if (!WritePrinter(hPrinter, unmanaged, bytes.Length, out written)) {
+            throw new Exception("WritePrinter hatasi.");
+          }
+        } finally {
+          Marshal.FreeCoTaskMem(unmanaged);
+          EndPagePrinter(hPrinter);
+        }
+      } finally {
+        EndDocPrinter(hPrinter);
+      }
+    } finally {
+      ClosePrinter(hPrinter);
+    }
+  }
+}
+"@
+Add-Type -TypeDefinition $code -Language CSharp
+[LpRawPrinterHelper]::SendFile($PrinterName, $FilePath)
+\`;
+        fs.writeFileSync(tmpPs1, psScript, "utf-8");
+        execFile(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", tmpPs1, "-PrinterName", targetName, "-FilePath", tmpBin],
+          { timeout: 12000, windowsHide: true },
+          (err, _stdout, stderr) => {
+            try { fs.unlinkSync(tmpBin); } catch {}
+            try { fs.unlinkSync(tmpPs1); } catch {}
+            if (err) {
+              const detail = (stderr || err.message || "").trim().slice(0, 260);
+              return resolve({ ok: false, errorCode: "USB_PRINT_FAILED", errorMessage: \`USB yazdirma hatasi (\${targetName}): \${detail}\` });
+            }
+            resolve({ ok: true });
+          }
+        );
+      } catch (e) {
+        try { fs.unlinkSync(tmpBin); } catch {}
+        try { fs.unlinkSync(tmpPs1); } catch {}
+        resolve({ ok: false, errorCode: "USB_TEMP_ERR", errorMessage: e.message });
+      }
+    } else {
+      const proc = spawn("lp", ["-d", targetName, "-o", "raw"]);
+      let errOut = "";
+      proc.stderr.on("data", (d) => { errOut += d.toString(); });
+      proc.on("error", (err) => {
+        resolve({ ok: false, errorCode: "CUPS_ERR", errorMessage: \`lp hatasi (\${targetName}): \${err.message}\` });
+      });
+      proc.on("close", (code) => {
+        if (code !== 0) {
+          resolve({ ok: false, errorCode: "CUPS_PRINT_FAILED", errorMessage: \`Yazici hatasi (\${targetName}): \${errOut.trim() || "exit " + code}\` });
+        } else {
+          resolve({ ok: true });
+        }
+      });
+      proc.stdin.write(rawBuffer);
+      proc.stdin.end();
+    }
+  });
 }
 
 function hexToBuffer(hexStr) {
@@ -1231,7 +1507,6 @@ function sendTcpGmp3(ip, port, gmp3Hex, timeoutMs = 15000) {
 
     socket.on("data", (data) => {
       chunks.push(data);
-      // ETX (0x03) or ACK (0x06) or NAK (0x15)
       if (data.includes(0x03) || data.includes(0x06) || data.includes(0x15)) {
         const fullBuf = Buffer.concat(chunks);
         finish(parseGmp3Response(fullBuf));
@@ -1250,6 +1525,42 @@ function sendTcpGmp3(ip, port, gmp3Hex, timeoutMs = 15000) {
 
 async function executeDeviceCommand(cmdObj) {
   const commandName = String(cmdObj.command || "PING_STATUS").toUpperCase();
+
+  // HorecaLP Kitchen / Bar / Bill Thermal Printer Ticket Handler (USB RAW or LAN TCP 9100)
+  if (commandName === "PRINT_THERMAL_TICKET") {
+    const p = cmdObj.payload || {};
+    const connType = p.connectionType === "lan" ? "lan" : "usb";
+    const rawBuf = Buffer.from(String(p.escposBase64 || ""), "base64");
+    const targetDesc = connType === "lan" ? \`\${p.ip}:\${p.port || 9100}\` : (p.usbPrinterName || p.printerLabel || "MUTFAK");
+    log(\`Printing [\${p.ticketType || "TICKET"}] -> [\${p.station || "kitchen"}] via \${connType.toUpperCase()} (\${targetDesc}), \${rawBuf.length} bytes\`);
+
+    if (!rawBuf.length) {
+      return { success: false, status: "failed", errorCode: "EMPTY_TICKET", errorMessage: "Bos ESC/POS fisi verisi." };
+    }
+
+    const res = connType === "lan"
+      ? await sendRawThermalTcp(p.ip, p.port || 9100, rawBuf, 9000)
+      : await sendRawThermalUsb(p.usbPrinterName || p.printerLabel, rawBuf);
+
+    if (!res.ok) {
+      log(\`Print FAILED (\${targetDesc}):\`, res.errorMessage);
+      return {
+        success: false,
+        status: "failed",
+        errorCode: res.errorCode || "PRINTER_ERROR",
+        errorMessage: res.errorMessage || "Yazdirma basarisiz",
+        telemetry: cachedDeviceHealth
+      };
+    }
+
+    log(\`Print OK (\${targetDesc})\`);
+    return {
+      success: true,
+      status: "completed",
+      telemetry: cachedDeviceHealth
+    };
+  }
+
   const deviceIp = cmdObj.device?.ip || config.device.ip;
   const devicePort = Number(cmdObj.device?.port || config.device.port || 4444);
   const flowMode = cmdObj.device?.cardFlowMode || config.device.cardFlowMode || "integrated_eft_pos";
@@ -1261,7 +1572,7 @@ async function executeDeviceCommand(cmdObj) {
       success: true,
       status: "completed",
       ...lastTxRecord,
-      telemetry: { pcMode: true, paperOk: true, fiscalReady: true }
+      telemetry: { ...cachedDeviceHealth, pcMode: true, paperOk: true, fiscalReady: true }
     };
   }
 
@@ -1280,6 +1591,7 @@ async function executeDeviceCommand(cmdObj) {
 
   if (!hwResult.ok) {
     cachedDeviceHealth = {
+      ...cachedDeviceHealth,
       pcMode: hwResult.errorCode !== "NOT_PC_MODE" && hwResult.errorCode !== "TCP_UNREACHABLE",
       paperOk: hwResult.errorCode !== "PAPER_OUT",
       fiscalReady: false,
@@ -1297,6 +1609,7 @@ async function executeDeviceCommand(cmdObj) {
   }
 
   cachedDeviceHealth = {
+    ...cachedDeviceHealth,
     pcMode: true,
     paperOk: true,
     fiscalReady: true,
@@ -1341,7 +1654,7 @@ async function sendHeartbeat(transport = "long_poll") {
         pcMode: cachedDeviceHealth.pcMode,
         paperOk: cachedDeviceHealth.paperOk,
         fiscalReady: cachedDeviceHealth.fiscalReady,
-        telemetry: cachedDeviceHealth
+        telemetry: { ...cachedDeviceHealth, localPrinters: discoveredLocalPrinters }
       })
     });
   } catch (err) {
@@ -1351,6 +1664,10 @@ async function sendHeartbeat(transport = "long_poll") {
 
 async function startLongPollLoop() {
   log("Starting Cloud HTTP Long-Polling loop ->", config.cloudUrl);
+  await discoverLocalPrinters();
+  log("Detected local printers:", discoveredLocalPrinters.length > 0 ? discoveredLocalPrinters.join(", ") : "(none)");
+  setInterval(() => discoverLocalPrinters(), 60000);
+
   await sendHeartbeat("long_poll");
   setInterval(() => sendHeartbeat("long_poll"), 15000);
 
@@ -1385,7 +1702,6 @@ async function startLongPollLoop() {
   }
 }
 
-// Also start WebSocket connection if globalThis.WebSocket exists (Node 22+)
 function tryStartWebSocket() {
   if (typeof globalThis.WebSocket !== "function") {
     return false;
@@ -1393,7 +1709,8 @@ function tryStartWebSocket() {
   const connect = () => {
     try {
       const ws = new globalThis.WebSocket(\`\${config.wsUrl}?token=\${encodeURIComponent(config.bridgeToken)}\`);
-      ws.addEventListener("open", () => {
+      ws.addEventListener("open", async () => {
+        await discoverLocalPrinters();
         log("WebSocket connected ->", config.wsUrl);
         ws.send(JSON.stringify({
           type: "auth",
@@ -1406,7 +1723,8 @@ function tryStartWebSocket() {
           devicePort: config.device.port,
           pcMode: cachedDeviceHealth.pcMode,
           paperOk: cachedDeviceHealth.paperOk,
-          fiscalReady: cachedDeviceHealth.fiscalReady
+          fiscalReady: cachedDeviceHealth.fiscalReady,
+          telemetry: { ...cachedDeviceHealth, localPrinters: discoveredLocalPrinters }
         }));
       });
       ws.addEventListener("message", async (event) => {
@@ -1436,7 +1754,6 @@ function tryStartWebSocket() {
   return true;
 }
 
-// Local HTTP endpoint for instant LAN browser communication (http://127.0.0.1:1616)
 const localServer = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -1450,7 +1767,24 @@ const localServer = http.createServer(async (req, res) => {
 
   if (req.url === "/health" || req.url === "/pos/ping") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, version: VERSION, storeId: config.storeId, device: config.device, telemetry: cachedDeviceHealth }));
+    res.end(JSON.stringify({ ok: true, version: VERSION, storeId: config.storeId, device: config.device, localPrinters: discoveredLocalPrinters, telemetry: cachedDeviceHealth }));
+    return;
+  }
+
+  if (req.method === "POST" && req.url === "/printer/raw") {
+    let raw = "";
+    req.on("data", chunk => raw += chunk);
+    req.on("end", async () => {
+      try {
+        const body = raw ? JSON.parse(raw) : {};
+        const result = await executeDeviceCommand({ command: "PRINT_THERMAL_TICKET", payload: body });
+        res.writeHead(result.success ? 200 : 422, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ success: false, message: err.message }));
+      }
+    });
     return;
   }
 
@@ -1489,38 +1823,69 @@ const localServer = http.createServer(async (req, res) => {
 
 const localPort = Number(config.localHttpPort || 1616);
 localServer.listen(localPort, "127.0.0.1", () => {
-  log(\`Local HTTP Server listening on http://127.0.0.1:\${localPort}\`);
+  log(\`Local HTTP Server listening on http://127.0.0.1:\${localPort} (v\${VERSION})\`);
 });
 
 tryStartWebSocket();
 startLongPollLoop();
 `;
 
-    const batFile = `@echo off\r\necho LookPrice LP-Hardware-Bridge Baslatiliyor (${store.name})...\r\nnode "%~dp0lp-hardware-bridge.mjs"\r\npause\r\n`;
-    const shFile = `#!/usr/bin/env bash\necho "LookPrice LP-Hardware-Bridge Baslatiliyor (${store.name})..."\nnode "$(dirname "$0")/lp-hardware-bridge.mjs"\n`;
+    const batFile = `@echo off\r\ntitle LP-Hardware-Bridge (${store.name})\r\necho LP-Hardware-Bridge v2.0.0 Baslatiliyor (${store.name})...\r\nnode "%~dp0lp-hardware-bridge.mjs"\r\npause\r\n`;
+    const autostartBatFile = [
+      `@echo off`,
+      `echo Windows Baslangicina Otomatik Ekleme Yapiliyor...`,
+      `set "SCRIPT_DIR=%~dp0"`,
+      `set "STARTUP_VBS=%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\LP-Hardware-Bridge.vbs"`,
+      `echo Set WshShell = CreateObject("WScript.Shell") > "%STARTUP_VBS%"`,
+      `echo WshShell.Run "cmd /c node """ & "%SCRIPT_DIR%lp-hardware-bridge.mjs" & """", 0, False >> "%STARTUP_VBS%"`,
+      `echo.`,
+      `echo [BASARILI] LP-Hardware-Bridge Windows acilisina eklendi!`,
+      `echo Bilgisayar her acildiginda arka planda sessizce otomatik calisacaktir.`,
+      `echo Simdi ilk kez baslatmak icin start-bridge.bat dosyasina cift tiklayabilirsiniz.`,
+      `pause`
+    ].join("\r\n");
+    const shFile = `#!/usr/bin/env bash\necho "LP-Hardware-Bridge v2.0.0 Baslatiliyor (${store.name})..."\nnode "$(dirname "$0")/lp-hardware-bridge.mjs"\n`;
     const readmeText = [
-      `LOOKPRICE LP-HARDWARE-BRIDGE KURULUM REHBERİ`,
-      `==========================================`,
-      `Mağaza: ${store.name} (#${store.id})`,
-      `Seçili Cihaz: ${deviceSpec.model} (${deviceSpec.protocol})`,
-      `Hedef Cihaz IP/Port: ${bridgeConfig.device.ip}:${bridgeConfig.device.port}`,
-      `Resmi Sürücü / SDK Sayfası: ${deviceSpec.driverUrl}`,
-      `USB-VCP Sürücü Linki: ${deviceSpec.usbVcpDriverUrl}`,
+      `LP-HARDWARE-BRIDGE v2.0.0 KURULUM REHBERI (HORECALP MUTFAK & BAR + OKC)`,
+      `=======================================================================`,
+      `Magaza: ${store.name} (#${store.id})`,
       ``,
-      `ADIMLAR:`,
-      `1. Kasa bilgisayarında Node.js LTS (v18 veya üzeri) yüklü olduğundan emin olun: https://nodejs.org/tr/download`,
-      `2. USB kablo ile bağlıyorsanız yukarıdaki USB-VCP sürücüsünü kurun; LAN/Wi-Fi kullanıyorsanız cihazda TCP ${bridgeConfig.device.port} & PC Modunu açın.`,
-      `3. Windows'ta 'start-bridge.bat' dosyasına çift tıklayın (macOS/Linux: 'chmod +x start-bridge.sh && ./start-bridge.sh').`,
-      `4. Terminalde "WebSocket connected" veya "Long-Polling" mesajını gördükten sonra LookPrice panelinden 'PING / STATUS' testini çalıştırın.`,
+      `1. GEREKSINIMLER`,
+      `   - Kasa bilgisayarinda Node.js LTS (v18 veya uzeri) yuklu olmalidir:`,
+      `     https://nodejs.org/tr/download`,
       ``,
-      `Cihaz Kurulum Notları:`,
-      ...deviceSpec.setupSteps.map((s, idx) => `  - ${idx + 1}. ${s}`)
+      `2. USB ILE 2 TERMAL YAZICI KURULUMU (ORNEK: MUTFAK & BAR)`,
+      `   a) Iki termal yaziciyi da kasa bilgisayarina USB kablo ile baglayin ve uretici suruculerini kurun.`,
+      `   b) Windows Ayarlar > Bluetooth ve Cihazlar > Yazicilar ve Tarayicilar bolumune girin.`,
+      `   c) Mutfak yazicisinin adini "MUTFAK", Bar yazicisinin adini "BAR" olarak yeniden adlandirin`,
+      `      (veya mevcut Windows yazici adlarini paneldeki acilir listeden dogrudan secin).`,
+      `   d) Yazici ozelliklerinden kagit genisligini (80mm / 58mm) kontrol edin.`,
+      ``,
+      `3. ETHERNET / LAN (AG) YAZICI KURULUMU (IP:9100)`,
+      `   a) Yazicilara modem/router uzerinden sabit (statik) yerel IP atayin (orn: 192.168.1.201 ve 192.168.1.202).`,
+      `   b) Yazicinin self-test fisinden IP adresini ve 9100 portunun acik oldugunu dogrulayin.`,
+      `   c) Kasa bilgisayari ile yazicilarin ayni yerel agda (subnet) oldugundan emin olun.`,
+      ``,
+      `4. KOPRUYU (BRIDGE) BASLATMA VE OTOMATIK ACILIS`,
+      `   a) Bu ZIP dosyasini C:\\LP-Hardware-Bridge gibi sabit bir klasore cikartin.`,
+      `   b) Ilk test icin 'start-bridge.bat' dosyasina cift tiklayin.`,
+      `      Ekranda "WebSocket connected" ve "Detected local printers: ..." yazisini gorun.`,
+      `   c) Bilgisayar her acildiginda otomatik calismasi icin 'install-autostart-windows.bat'`,
+      `      dosyasina bir kez cift tiklayin.`,
+      `   d) Panel > Ayarlar > POS & Tahsilat > Mutfak & Bar Yazicilari sekmesinden`,
+      `      yazicilarinizi secip 'Test Fisi Yazdir' butonuna basin.`,
+      ``,
+      `5. OKC / YAZARKASA NOTLARI (${deviceSpec.model})`,
+      `   - Hedef Cihaz IP/Port: ${bridgeConfig.device.ip}:${bridgeConfig.device.port}`,
+      `   - Resmi Surucu: ${deviceSpec.driverUrl}`,
+      ...deviceSpec.setupSteps.map((s, idx) => `   - ${idx + 1}. ${s}`)
     ].join("\r\n");
 
     const zip = new AdmZip();
     zip.addFile("bridge-config.json", Buffer.from(JSON.stringify(bridgeConfig, null, 2), "utf-8"));
     zip.addFile("lp-hardware-bridge.mjs", Buffer.from(agentScript, "utf-8"));
     zip.addFile("start-bridge.bat", Buffer.from(batFile, "utf-8"));
+    zip.addFile("install-autostart-windows.bat", Buffer.from(autostartBatFile, "utf-8"));
     zip.addFile("start-bridge.sh", Buffer.from(shFile, "utf-8"));
     zip.addFile("KURULUM-REHBERI.txt", Buffer.from(readmeText, "utf-8"));
 
@@ -1531,6 +1896,353 @@ startLongPollLoop();
     res.send(zipBuffer);
   } catch (err: any) {
     console.error("[POS-Bridge] ZIP download error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// HORECALP KITCHEN & BAR THERMAL PRINTER MANAGEMENT ENDPOINTS
+// Strictly isolated to horecaLP stores (AGENTS.md Rules 0 & 5)
+// ---------------------------------------------------------------------------
+
+// GET /api/pos-bridge/horeca-printers/config
+router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId ? parseInt(String(req.query.storeId), 10) : undefined;
+    const storeId = await getAuthorizedStoreId(req, reqStoreId);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
+
+    const storeRes = await pool.query(
+      `SELECT id, store_name, name, slug, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_token, pos_bridge_settings
+       FROM stores WHERE id = $1`,
+      [storeId]
+    );
+    if (storeRes.rows.length === 0) return res.status(404).json({ error: "Store not found" });
+    const store = storeRes.rows[0];
+    if (!isStoreHoreca(store)) {
+      return res.status(403).json({ error: "Mutfak ve Bar yazıcı modülü sadece horecaLP mağazaları içindir." });
+    }
+
+    const bridgeSettings = safeJsonParse<any>(store.pos_bridge_settings, {});
+    const config = normalizeHorecaPrinterConfig(bridgeSettings?.horeca_printers);
+
+    const agentRes = await pool.query("SELECT * FROM pos_bridge_agents WHERE store_id = $1 LIMIT 1", [storeId]);
+    const agentStatus = getStoreAgentStatusSummary(storeId, agentRes.rows[0]);
+    const localPrinters: string[] = Array.isArray(agentStatus?.telemetry?.localPrinters)
+      ? agentStatus.telemetry.localPrinters
+      : [];
+
+    const catRes = await pool.query(
+      `SELECT DISTINCT TRIM(category) AS category FROM products
+       WHERE store_id = $1 AND category IS NOT NULL AND TRIM(category) <> ''
+       ORDER BY TRIM(category) ASC`,
+      [storeId]
+    );
+    const categories = catRes.rows.map((r: any) => String(r.category));
+    const suggestedCategories: Record<string, StationKey> = {};
+    for (const c of categories) {
+      suggestedCategories[c] = guessStationForCategoryOrName(c, "");
+    }
+
+    res.json({
+      storeId,
+      storeName: store.store_name || store.name || "Restoran",
+      config,
+      agent: agentStatus,
+      localPrinters,
+      categories,
+      suggestedCategories
+    });
+  } catch (err: any) {
+    console.error("[HorecaPrinters] GET config error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pos-bridge/horeca-printers/config
+router.post("/horeca-printers/config", authenticate, async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId
+      ? parseInt(String(req.query.storeId), 10)
+      : (req.body?.storeId ? parseInt(String(req.body.storeId), 10) : undefined);
+    const storeId = await getAuthorizedStoreId(req, reqStoreId);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
+
+    const storeRes = await pool.query(
+      `SELECT id, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_settings FROM stores WHERE id = $1`,
+      [storeId]
+    );
+    if (storeRes.rows.length === 0) return res.status(404).json({ error: "Store not found" });
+    const store = storeRes.rows[0];
+    if (!isStoreHoreca(store)) {
+      return res.status(403).json({ error: "Mutfak ve Bar yazıcı modülü sadece horecaLP mağazaları içindir." });
+    }
+
+    const normalized = normalizeHorecaPrinterConfig(req.body?.config || req.body);
+    const existingBridgeSettings = safeJsonParse<any>(store.pos_bridge_settings, {});
+    const mergedSettings = {
+      ...existingBridgeSettings,
+      horeca_printers: normalized
+    };
+
+    await pool.query(
+      `UPDATE stores SET pos_bridge_settings = $1::jsonb WHERE id = $2`,
+      [JSON.stringify(mergedSettings), storeId]
+    );
+
+    await logAction(
+      storeId,
+      req.user.id,
+      "horeca_printers_config_updated",
+      "store",
+      storeId,
+      `Mutfak & Bar yazıcı ayarları güncellendi (Aktif: ${normalized.enabled ? "Evet" : "Hayır"}, QR Otomatik Yazdır: ${normalized.auto_print_qr_orders ? "Açık" : "Kapalı"})`,
+      null,
+      { enabled: normalized.enabled, auto_print_qr_orders: normalized.auto_print_qr_orders, bill_printer_station: normalized.bill_printer_station }
+    ).catch(() => {});
+
+    res.json({ success: true, config: normalized });
+  } catch (err: any) {
+    console.error("[HorecaPrinters] POST config error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/pos-bridge/horeca-printers/queue
+router.get("/horeca-printers/queue", authenticate, async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId ? parseInt(String(req.query.storeId), 10) : undefined;
+    const storeId = await getAuthorizedStoreId(req, reqStoreId);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
+
+    await ensureHorecaPrintJobsTable();
+
+    const jobsRes = await pool.query(
+      `SELECT id, sale_id, table_label, source, ticket_type, station, printer_label, connection_type,
+              target_printer, items_json, preview_text, status, error_message, command_id, created_at, updated_at
+       FROM horeca_print_jobs
+       WHERE store_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [storeId]
+    );
+
+    const countsRes = await pool.query(
+      `SELECT
+        COUNT(*) FILTER (WHERE status = 'awaiting_approval') AS awaiting_approval,
+        COUNT(*) FILTER (WHERE status = 'failed') AS failed,
+        COUNT(*) FILTER (WHERE status IN ('pending', 'sent')) AS pending,
+        COUNT(*) FILTER (WHERE status = 'completed' AND created_at > NOW() - INTERVAL '24 hours') AS completed_today
+       FROM horeca_print_jobs
+       WHERE store_id = $1`,
+      [storeId]
+    );
+
+    const c = countsRes.rows[0] || {};
+    res.json({
+      jobs: jobsRes.rows,
+      counts: {
+        awaitingApproval: Number(c.awaiting_approval || 0),
+        failed: Number(c.failed || 0),
+        pending: Number(c.pending || 0),
+        completedToday: Number(c.completed_today || 0)
+      }
+    });
+  } catch (err: any) {
+    console.error("[HorecaPrinters] GET queue error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pos-bridge/horeca-printers/test
+router.post("/horeca-printers/test", authenticate, async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId
+      ? parseInt(String(req.query.storeId), 10)
+      : (req.body?.storeId ? parseInt(String(req.body.storeId), 10) : undefined);
+    const storeId = await getAuthorizedStoreId(req, reqStoreId);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
+
+    const station: StationKey = req.body?.station === "bar" ? "bar" : "kitchen";
+    const storeRes = await pool.query(
+      `SELECT id, store_name, name, phone, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_settings
+       FROM stores WHERE id = $1`,
+      [storeId]
+    );
+    if (storeRes.rows.length === 0) return res.status(404).json({ error: "Store not found" });
+    const store = storeRes.rows[0];
+    if (!isStoreHoreca(store)) {
+      return res.status(403).json({ error: "Sadece horecaLP mağazaları içindir." });
+    }
+
+    const config = normalizeHorecaPrinterConfig(store.pos_bridge_settings?.horeca_printers);
+    const override = req.body?.overridePrinter && typeof req.body.overridePrinter === "object"
+      ? req.body.overridePrinter
+      : {};
+    const printer = {
+      ...config.printers[station],
+      ...override,
+      port: Number(override.port || config.printers[station].port || 9100),
+      paperWidthMm: Number(override.paperWidthMm || config.printers[station].paperWidthMm) === 58 ? 58 as const : 80 as const,
+      copies: 1 as const
+    };
+
+    const testItems = station === "kitchen"
+      ? [
+          { name: "Izgara Köfte (Az Pişmiş)", quantity: 1, note: "Soğansız olsun" },
+          { name: "Çoban Salata", quantity: 1 }
+        ]
+      : [
+          { name: "Buzlu Latte", quantity: 2, note: "Yulaf sütü ile" },
+          { name: "Türk Kahvesi", quantity: 1, note: "Orta şekerli" }
+        ];
+
+    const { escposBase64, previewText } = buildEscPosTicket({
+      storeName: store.store_name || store.name || "Restoran",
+      storePhone: store.phone || "",
+      stationLabel: printer.label || (station === "kitchen" ? "MUTFAK" : "BAR"),
+      ticketType: "TEST",
+      tableLabel: "TEST MASASI 01",
+      source: "test",
+      items: testItems,
+      paperWidthMm: printer.paperWidthMm,
+      cutPaper: printer.cutPaper,
+      buzzer: printer.buzzer,
+      copies: 1
+    });
+
+    const jobResult = await dispatchSingleThermalJob({
+      storeId,
+      tableLabel: "TEST MASASI 01",
+      source: "test",
+      ticketType: "TEST",
+      station,
+      printer,
+      items: testItems,
+      escposBase64,
+      previewText
+    });
+
+    res.json({
+      success: true,
+      ...jobResult,
+      previewText
+    });
+  } catch (err: any) {
+    console.error("[HorecaPrinters] TEST error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pos-bridge/horeca-printers/print-bill
+router.post("/horeca-printers/print-bill", authenticate, async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId
+      ? parseInt(String(req.query.storeId), 10)
+      : (req.body?.storeId ? parseInt(String(req.body.storeId), 10) : undefined);
+    const storeId = await getAuthorizedStoreId(req, reqStoreId);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
+
+    const { saleId, tableLabel, items, totalAmount, currency, paymentMethod, orderNote, overrideStation } = req.body || {};
+    const result = await dispatchHorecaBillReceipt({
+      storeId,
+      saleId: saleId ? Number(saleId) : null,
+      tableLabel: tableLabel || "Masa",
+      items: Array.isArray(items) ? items : [],
+      totalAmount: Number(totalAmount) || 0,
+      currency: currency || "TRY",
+      paymentMethod: paymentMethod || "ADİSYON",
+      orderNote: orderNote || "",
+      overrideStation: overrideStation === "kitchen" || overrideStation === "bar" ? overrideStation : undefined
+    });
+
+    res.json(result);
+  } catch (err: any) {
+    console.error("[HorecaPrinters] print-bill error:", err);
+    res.status(500).json({ error: err.message, fallbackBrowser: true });
+  }
+});
+
+// POST /api/pos-bridge/horeca-printers/retry/:jobId
+router.post("/horeca-printers/retry/:jobId", authenticate, async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId
+      ? parseInt(String(req.query.storeId), 10)
+      : (req.body?.storeId ? parseInt(String(req.body.storeId), 10) : undefined);
+    const storeId = await getAuthorizedStoreId(req, reqStoreId);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
+
+    const jobId = parseInt(String(req.params.jobId), 10);
+    if (!jobId) return res.status(400).json({ error: "Geçersiz jobId" });
+
+    const result = await retryOrApprovePrintJob(storeId, jobId);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pos-bridge/horeca-printers/dismiss/:jobId
+router.post("/horeca-printers/dismiss/:jobId", authenticate, async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId
+      ? parseInt(String(req.query.storeId), 10)
+      : (req.body?.storeId ? parseInt(String(req.body.storeId), 10) : undefined);
+    const storeId = await getAuthorizedStoreId(req, reqStoreId);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
+
+    await ensureHorecaPrintJobsTable();
+    const jobId = parseInt(String(req.params.jobId), 10);
+    await pool.query(
+      `UPDATE horeca_print_jobs SET status = 'dismissed', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND store_id = $2`,
+      [jobId, storeId]
+    );
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/pos-bridge/horeca-printers/reprint-sale/:saleId
+router.post("/horeca-printers/reprint-sale/:saleId", authenticate, async (req: any, res) => {
+  try {
+    const reqStoreId = req.query.storeId
+      ? parseInt(String(req.query.storeId), 10)
+      : (req.body?.storeId ? parseInt(String(req.body.storeId), 10) : undefined);
+    const storeId = await getAuthorizedStoreId(req, reqStoreId);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
+
+    const saleId = parseInt(String(req.params.saleId), 10);
+    const saleRes = await pool.query(
+      `SELECT id, customer_name, notes FROM sales WHERE id = $1 AND store_id = $2`,
+      [saleId, storeId]
+    );
+    if (saleRes.rows.length === 0) return res.status(404).json({ error: "Sipariş bulunamadı." });
+    const sale = saleRes.rows[0];
+
+    const itemsRes = await pool.query(
+      `SELECT product_id, product_name, quantity, unit_price FROM sale_items WHERE sale_id = $1`,
+      [saleId]
+    );
+    const items = itemsRes.rows.map((r: any) => ({
+      productId: r.product_id ? Number(r.product_id) : null,
+      name: r.product_name || "Ürün",
+      quantity: Number(r.quantity) || 1,
+      unitPrice: Number(r.unit_price) || 0
+    }));
+
+    const result = await dispatchHorecaOrderTickets({
+      storeId,
+      saleId,
+      tableLabel: sale.customer_name || `Sipariş #${saleId}`,
+      source: "pos",
+      ticketType: "NEW_ORDER",
+      orderNote: "TEKRAR YAZDIRMA",
+      items,
+      forceImmediate: true
+    });
+    res.json({ success: true, ...result });
+  } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });

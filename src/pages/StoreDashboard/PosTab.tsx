@@ -91,6 +91,35 @@ const renderPaymentMethod = (s: any, branding?: any, isTr: boolean = true) => {
     );
   }
 
+  // Bank Transfer (Web / Direct EFT)
+  if (pmLower === 'bank_transfer') {
+    const rStatus = String(s.payment_receipt_status || (s.payment_receipt_url ? 'uploaded' : 'none')).toLowerCase();
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-1">
+        <span className="text-[9.5px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+          {isTr ? 'Havale / EFT' : 'Bank Transfer'}
+        </span>
+        {rStatus === 'verified' ? (
+          <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+            {isTr ? 'Onaylı' : 'Verified'}
+          </span>
+        ) : rStatus === 'uploaded' ? (
+          <span className="text-[9px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded">
+            {isTr ? 'Dekont Yüklendi' : 'Receipt Ready'}
+          </span>
+        ) : rStatus === 'rejected' ? (
+          <span className="text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+            {isTr ? 'Dekont Red' : 'Rejected'}
+          </span>
+        ) : (
+          <span className="text-[9px] font-medium text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
+            {isTr ? 'Dekont Bekleniyor' : 'Awaiting Receipt'}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   // Web Sales (iyzico, web, online, direct store showcase)
   if (pmLower === 'iyzico' || pmLower === 'online' || pmLower === 'web' || sourceLower === 'web' || sourceLower === 'store' || notesLower.includes('web siparişi')) {
     const websiteDomain = getStoreWebsiteDomain(branding);
@@ -367,6 +396,25 @@ const PosTab = ({
                             🎁 {s.notes}
                           </p>
                         </div>
+                      ) : String(s.payment_method || '').toLowerCase() === 'bank_transfer' ? (
+                        <button
+                          type="button"
+                          onClick={() => onViewDetails(s)}
+                          className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer truncate max-w-full ${
+                            s.payment_receipt_status === 'verified'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                              : s.payment_receipt_status === 'uploaded' || s.payment_receipt_url
+                              ? 'bg-indigo-600 text-white border-indigo-700 hover:bg-indigo-700 shadow-2xs'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                          title={s.selected_bank_account_name || (lang === 'tr' ? 'Dekont ve Banka Onayı' : 'Inspect Receipt & Bank')}
+                        >
+                          {s.payment_receipt_status === 'verified'
+                            ? `✓ ${s.selected_bank_account_name || (lang === 'tr' ? 'Banka Onaylı' : 'Bank Verified')}`
+                            : s.payment_receipt_status === 'uploaded' || s.payment_receipt_url
+                            ? (lang === 'tr' ? 'Dekontu İncele & Onayla' : 'Review & Approve Receipt')
+                            : (lang === 'tr' ? 'Havale Detayı / Banka Seç' : 'Transfer / Select Bank')}
+                        </button>
                       ) : (
                         <span className="text-xs text-slate-300 font-medium ml-2">-</span>
                       )}

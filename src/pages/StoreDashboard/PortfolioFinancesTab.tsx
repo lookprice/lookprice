@@ -37,7 +37,8 @@ import {
   RefreshCw,
   Banknote,
   Store,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Globe
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -68,6 +69,7 @@ export interface FinancialAccount {
   account_number?: string;
   currency: string;
   initial_balance: number;
+  show_on_website?: boolean;
   created_at?: string;
 }
 
@@ -310,7 +312,8 @@ export default function PortfolioFinancesTab({
     bank_name: "",
     account_number: "",
     currency: "TRY",
-    initial_balance: "0"
+    initial_balance: "0",
+    show_on_website: false
   });
 
   // Account / Cash Vault Statement ("Ekstre") Modal States
@@ -1012,10 +1015,39 @@ export default function PortfolioFinancesTab({
         bank_name: "",
         account_number: "",
         currency: "TRY",
-        initial_balance: "0"
+        initial_balance: "0",
+        show_on_website: false
       });
     } catch (err) {
       toast.error(isTr ? "Hesap kaydedilirken hata oluştu." : "Error saving account.");
+    }
+  };
+
+  const handleToggleAccountWebsite = async (acc: FinancialAccount) => {
+    if (acc.account_type !== "bank") return;
+    const nextVal = !acc.show_on_website;
+    try {
+      await api.updateFinancialAccount(
+        acc.id,
+        {
+          account_type: acc.account_type,
+          account_name: acc.account_name,
+          bank_name: acc.bank_name || "",
+          account_number: acc.account_number || "",
+          currency: acc.currency,
+          initial_balance: acc.initial_balance || 0,
+          show_on_website: nextVal
+        },
+        storeId
+      );
+      toast.success(
+        nextVal
+          ? (isTr ? "Banka hesabı web sitesi sepetinde gösterilecek." : "Bank account enabled on website checkout.")
+          : (isTr ? "Banka hesabı web sitesi sepetinden gizlendi." : "Bank account hidden from website checkout.")
+      );
+      await fetchAccounts();
+    } catch (err) {
+      toast.error(isTr ? "Web görünürlüğü güncellenemedi." : "Failed to update website visibility.");
     }
   };
 
@@ -4691,7 +4723,8 @@ export default function PortfolioFinancesTab({
                           bank_name: "",
                           account_number: "",
                           currency: "TRY",
-                          initial_balance: "0"
+                          initial_balance: "0",
+                          show_on_website: false
                         });
                       }}
                       className="text-[11px] text-slate-500 hover:underline cursor-pointer"
@@ -4794,6 +4827,32 @@ export default function PortfolioFinancesTab({
                   </div>
                 </div>
 
+                {accountFormData.account_type === "bank" && (
+                  <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-indigo-50/70 border border-indigo-200/80">
+                    <div className="flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <div>
+                        <div className="text-[11px] font-bold text-slate-800">
+                          {isTr ? "Web Sitesi Sepetinde Göster (Havale / EFT)" : "Show on Website Checkout (Bank Transfer)"}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {isTr
+                            ? "Aktif edildiğinde bu banka hesabı ve IBAN bilgisi müşterilerinize sepet ödeme ekranında kart olarak sunulur."
+                            : "When enabled, this bank account and IBAN appear as a transfer card at web checkout."}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAccountFormData(p => ({ ...p, show_on_website: !p.show_on_website }))}
+                      className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors cursor-pointer shrink-0 ${accountFormData.show_on_website ? "bg-indigo-600" : "bg-slate-300"}`}
+                      aria-label={isTr ? "Web sitesinde göster" : "Show on website"}
+                    >
+                      <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${accountFormData.show_on_website ? "translate-x-[1.3rem]" : "translate-x-[0.2rem]"}`} />
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex justify-end pt-1">
                   <button
                     type="submit"
@@ -4847,6 +4906,21 @@ export default function PortfolioFinancesTab({
                         </div>
 
                         <div className="flex items-center gap-1">
+                          {acc.account_type === "bank" && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAccountWebsite(acc)}
+                              className={`px-1.5 py-0.5 text-[10px] font-semibold rounded cursor-pointer flex items-center gap-1 transition-colors ${
+                                acc.show_on_website
+                                  ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200 border border-emerald-200"
+                                  : "bg-slate-200/70 text-slate-600 hover:bg-slate-200 border border-slate-200"
+                              }`}
+                              title={isTr ? "Web sitesi sepetinde görünürlüğü aç/kapat" : "Toggle visibility on website checkout"}
+                            >
+                              <Globe className="w-3 h-3" />
+                              <span>{acc.show_on_website ? (isTr ? "Web'de Aktif" : "On Web") : (isTr ? "Web'de Gizli" : "Hidden")}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleOpenAccountStatement({ accountId: acc.id, label: acc.account_name })}
@@ -4866,7 +4940,8 @@ export default function PortfolioFinancesTab({
                                 bank_name: acc.bank_name || "",
                                 account_number: acc.account_number || "",
                                 currency: acc.currency,
-                                initial_balance: String(acc.initial_balance || 0)
+                                initial_balance: String(acc.initial_balance || 0),
+                                show_on_website: Boolean(acc.show_on_website)
                               });
                             }}
                             className="p-1 text-slate-400 hover:text-indigo-600 rounded cursor-pointer"

@@ -1,6 +1,21 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { X, Printer, AlertCircle, Gift, Clock, Truck, CheckCircle2, FileText } from "lucide-react";
+import {
+  X,
+  Printer,
+  AlertCircle,
+  Gift,
+  Clock,
+  Truck,
+  CheckCircle2,
+  FileText,
+  Landmark,
+  Download,
+  XCircle,
+  Loader2,
+  Eye
+} from "lucide-react";
+import { toast } from "sonner";
 import ShippingSlip from "../../../components/ShippingSlip";
 import { api } from "../../../services/api";
 import { formatDateTR } from "../../../utils/formatUtils";
@@ -17,6 +32,38 @@ interface SaleDetailsModalProps {
   lang: string;
 }
 
+const isSafeReceiptDataUrl = (url: unknown): url is string => {
+  if (typeof url !== "string") return false;
+  return /^data:(image\/(jpeg|jpg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(url.trim());
+};
+
+const downloadSafeReceipt = (dataUrl: string, rawFileName?: string) => {
+  if (!isSafeReceiptDataUrl(dataUrl)) return;
+  try {
+    const [header, b64] = dataUrl.split(",");
+    const mimeMatch = header.match(/^data:([^;]+);base64$/);
+    const mime = mimeMatch ? mimeMatch[1] : "application/octet-stream";
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mime });
+    const blobUrl = URL.createObjectURL(blob);
+    const ext = mime === "application/pdf" ? "pdf" : mime.split("/")[1] || "png";
+    const safeName = (rawFileName || `dekont.${ext}`).replace(/[^a-zA-Z0-9._-]/g, "_");
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = safeName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+  } catch {
+    // ignore malformed data
+  }
+};
+
 export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
   showSaleDetailsModal,
   setShowSaleDetailsModal,
@@ -28,9 +75,130 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
   translations: t,
   lang
 }) => {
+  const [bankAccounts, setBankAccounts] = useState<any[]>([]);
+  const [loadingBanks, setLoadingBanks] = useState(false);
+  const [chosenBankAccountId, setChosenBankAccountId] = useState<number | "">("");
+  const [submittingBankAction, setSubmittingBankAction] = useState(false);
+  const [previewReceiptOpen, setPreviewReceiptOpen] = useState(false);
+  const [localReceiptStatus, setLocalReceiptStatus] = useState<string | null>(null);
+  const [localBankName, setLocalBankName] = useState<string | null>(null);
+  const [localSaleStatus, setLocalSaleStatus] = useState<string | null>(null);
+
+  const isBankTransferSale =
+    String(selectedSale?.payment_method || "").trim().toLowerCase() === "bank_transfer";
+  const resolvedStoreId = selectedSale?.store_id || branding?.id;
+
+  useEffect(() => {
+    setLocalReceiptStatus(null);
+    setLocalBankName(null);
+    setLocalSaleStatus(null);
+    setPreviewReceiptOpen(false);
+    if (!showSaleDetailsModal || !selectedSale || !isBankTransferSale || !resolvedStoreId) {
+      setBankAccounts([]);
+      setChosenBankAccountId("");
+      return;
+    }
+
+    let active = true;
+    setLoadingBanks(true);
+    api
+      .getFinancialAccounts(resolvedStoreId)
+      .then((list) => {
+        if (!active) return;
+        const banks = (Array.isArray(list) ? list : []).filter((a: any) => {
+          if (a?.account_type !== "bank") return false;
+          const lowerName = String(a?.account_name || "").toLowerCase();
+          return (
+            !lowerName.includes("hepsiburada") &&
+            !lowerName.includes("trendyol") &&
+            !lowerName.includes("n11") &&
+            !lowerName.includes("amazon") &&
+            !lowerName.includes("pazarama")
+          );
+        });
+        setBankAccounts(banks);
+        const existingId = Number(selectedSale.selected_bank_account_id);
+        if (existingId && banks.some((b: any) => Number(b.id) === existingId)) {
+          setChosenBankAccountId(existingId);
+        } else if (banks.length > 0) {
+          setChosenBankAccountId(Number(banks[0].id));
+        } else {
+          setChosenBankAccountId("");
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingBanks(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [showSaleDetailsModal, selectedSale?.id, isBankTransferSale, resolvedStoreId]);
+
   if (!showSaleDetailsModal || !selectedSale) return null;
 
   const isPosSale = (selectedSale.notes?.toLowerCase() || '').includes('hızlı pos') || selectedSale.customer_name === 'Hızlı Satış';
+  const effectiveStatus = localSaleStatus || selectedSale.status;
+  const effectiveReceiptStatus = localReceiptStatus || selectedSale.payment_receipt_status || (selectedSale.payment_receipt_url ? "uploaded" : "none");
+  const effectiveBankName = localBankName || selectedSale.selected_bank_account_name || "";
+  const safeReceiptUrl = isSafeReceiptDataUrl(selectedSale.payment_receipt_url)
+    ? selectedSale.payment_receipt_url.trim()
+    : null;
+  const isPdfReceipt = Boolean(safeReceiptUrl && safeReceiptUrl.startsWith("data:application/pdf"));
+
+  const handleConfirmBankTransfer = async () => {
+    if (bankAccounts.length > 0 && !chosenBankAccountId) {
+      toast.error(
+        lang === "tr"
+          ? "Lütfen ödemenin geldiği banka hesabını seçin."
+          : "Please select the receiving bank account."
+      );
+      return;
+    }
+    setSubmittingBankAction(true);
+    try {
+      const resp = await api.confirmBankTransferSale(
+        selectedSale.id,
+        { bankAccountId: chosenBankAccountId ? Number(chosenBankAccountId) : null },
+        resolvedStoreId
+      );
+      if (resp?.error) throw new Error(resp.error);
+      setLocalReceiptStatus("verified");
+      setLocalSaleStatus("completed");
+      if (resp?.selectedBankAccountName) {
+        setLocalBankName(resp.selectedBankAccountName);
+      }
+      toast.success(
+        resp?.selectedBankAccountName
+          ? (lang === "tr"
+              ? `Ödeme onaylandı ve "${resp.selectedBankAccountName}" hesabına işlendi.`
+              : `Payment verified and booked to "${resp.selectedBankAccountName}".`)
+          : (lang === "tr" ? "Banka havalesi onaylandı ve sipariş tamamlandı." : "Bank transfer confirmed.")
+      );
+      if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
+    } catch (e: any) {
+      toast.error(e?.message || (lang === "tr" ? "Onay işlemi başarısız oldu." : "Confirmation failed."));
+    } finally {
+      setSubmittingBankAction(false);
+    }
+  };
+
+  const handleRejectBankReceipt = async () => {
+    setSubmittingBankAction(true);
+    try {
+      const resp = await api.rejectBankTransferReceipt(selectedSale.id, resolvedStoreId);
+      if (resp?.error) throw new Error(resp.error);
+      setLocalReceiptStatus("rejected");
+      setLocalSaleStatus("pending");
+      toast.info(lang === "tr" ? "Dekont reddedildi ve sipariş beklemede statüsüne alındı." : "Receipt rejected.");
+      if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
+    } catch (e: any) {
+      toast.error(e?.message || (lang === "tr" ? "İşlem başarısız oldu." : "Action failed."));
+    } finally {
+      setSubmittingBankAction(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
@@ -58,11 +226,11 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
             </button>
           </div>
         </div>
-        <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+        <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
           <div style={{ display: 'none' }}>
             <ShippingSlip ref={shippingSlipRef} sale={selectedSale} store={branding} />
           </div>
-          {(selectedSale.status === 'cancelled' || selectedSale.cancellation_reason || selectedSale.cancel_reason) && (
+          {(effectiveStatus === 'cancelled' || selectedSale.cancellation_reason || selectedSale.cancel_reason) && (
             <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-3 text-rose-900">
               <AlertCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -103,7 +271,10 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
                   let channelName = pm || 'Nakit / POS';
                   let channelClass = 'bg-white/10 text-white border-white/20';
 
-                  if (pmLower.includes('hepsiburada') || notesLower.includes('hepsiburada')) {
+                  if (pmLower === 'bank_transfer') {
+                    channelName = lang === 'tr' ? 'Banka Havalesi / EFT' : 'Bank Transfer';
+                    channelClass = 'bg-emerald-500/25 text-emerald-100 border-emerald-300/40';
+                  } else if (pmLower.includes('hepsiburada') || notesLower.includes('hepsiburada')) {
                     channelName = 'Hepsiburada';
                     channelClass = 'bg-amber-500/20 text-amber-200 border-amber-400/30';
                   } else if (pmLower.includes('n11') || notesLower.includes('n11')) {
@@ -138,6 +309,242 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
               <span className="text-xl font-medium">{Number(selectedSale.total_amount).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US')} {selectedSale.currency?.slice(0, 3)}</span>
             </div>
           </div>
+
+          {/* Bank Transfer Receipt Verification & Multi-Bank Booking Panel */}
+          {isBankTransferSale && effectiveStatus !== "cancelled" && (
+            <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/50 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-indigo-600 text-white">
+                    <Landmark className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                      {lang === "tr" ? "Banka Havalesi & Dekont Kontrolü" : "Bank Transfer & Receipt Verification"}
+                    </h4>
+                    <p className="text-[11px] text-slate-600">
+                      {effectiveBankName
+                        ? `${lang === "tr" ? "Seçili Banka:" : "Selected Bank:"} ${effectiveBankName}`
+                        : lang === "tr"
+                        ? "Dekontu kontrol edin ve tahsilatın geldiği banka hesabını seçerek onaylayın."
+                        : "Inspect receipt and select the receiving bank account to confirm."}
+                    </p>
+                  </div>
+                </div>
+
+                <span
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wide ${
+                    effectiveReceiptStatus === "verified"
+                      ? "bg-emerald-600 text-white"
+                      : effectiveReceiptStatus === "uploaded"
+                      ? "bg-amber-500 text-white"
+                      : effectiveReceiptStatus === "rejected"
+                      ? "bg-rose-600 text-white"
+                      : "bg-slate-200 text-slate-700"
+                  }`}
+                >
+                  {effectiveReceiptStatus === "verified"
+                    ? lang === "tr"
+                      ? "Onaylandı & Kasaya İşlendi"
+                      : "Verified & Booked"
+                    : effectiveReceiptStatus === "uploaded"
+                    ? lang === "tr"
+                      ? "Dekont Yüklendi — Onay Bekliyor"
+                      : "Receipt Uploaded — Pending"
+                    : effectiveReceiptStatus === "rejected"
+                    ? lang === "tr"
+                      ? "Dekont Reddedildi"
+                      : "Receipt Rejected"
+                    : lang === "tr"
+                    ? "Dekont Bekleniyor"
+                    : "Awaiting Receipt"}
+                </span>
+              </div>
+
+              {/* Uploaded Receipt Preview */}
+              {safeReceiptUrl ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {isPdfReceipt ? (
+                      <div className="w-12 h-12 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                        <FileText className="w-6 h-6" />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewReceiptOpen(true)}
+                        className="w-14 h-14 rounded-xl overflow-hidden border border-slate-200 shrink-0 bg-slate-50 cursor-pointer hover:opacity-90 transition-opacity"
+                        title={lang === "tr" ? "Dekontu büyüt" : "Expand receipt"}
+                      >
+                        <img
+                          src={safeReceiptUrl}
+                          alt={selectedSale.payment_receipt_name || "Dekont"}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">
+                        {selectedSale.payment_receipt_name || (lang === "tr" ? "Müşteri Ödeme Dekontu" : "Customer Receipt")}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {selectedSale.payment_receipt_uploaded_at
+                          ? `${lang === "tr" ? "Yüklenme:" : "Uploaded:"} ${formatDateTR(selectedSale.payment_receipt_uploaded_at)}`
+                          : lang === "tr"
+                          ? "Müşteri tarafından yüklendi"
+                          : "Uploaded by customer"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isPdfReceipt && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewReceiptOpen(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{lang === "tr" ? "İncele" : "View"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => downloadSafeReceipt(safeReceiptUrl, selectedSale.payment_receipt_name)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-black text-xs font-bold cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{lang === "tr" ? "İndir" : "Download"}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-white/80 rounded-xl border border-dashed border-slate-300 px-3 py-2.5 text-xs text-slate-600">
+                  {lang === "tr"
+                    ? "Müşteri henüz dekont yüklemedi. Banka hesabınızda tutarı doğruladıysanız aşağıdan ilgili bankayı seçip ödemeyi manuel olarak da onaylayabilirsiniz."
+                    : "Customer has not uploaded a receipt yet. If you verified the payment in your bank account, you can select the bank below and confirm manually."}
+                </div>
+              )}
+
+              {/* Receiving Bank Account Selector (Operator chooses exact bank when multiple accounts exist) */}
+              <div className="space-y-1.5">
+                <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider">
+                  {lang === "tr"
+                    ? "Tahsilatın Geldiği Banka Hesabı (Gelir & Gider / Kasalar)"
+                    : "Receiving Bank Account (Finance & Vaults)"}
+                </label>
+                {loadingBanks ? (
+                  <div className="text-xs text-slate-500 py-1.5">
+                    {lang === "tr" ? "Banka hesapları yükleniyor..." : "Loading bank accounts..."}
+                  </div>
+                ) : bankAccounts.length > 0 ? (
+                  <select
+                    value={chosenBankAccountId}
+                    onChange={(e) => setChosenBankAccountId(e.target.value ? Number(e.target.value) : "")}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500/30"
+                  >
+                    {bankAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        [{String(acc.currency || "TRY").toUpperCase()}]{" "}
+                        {acc.bank_name ? `${acc.bank_name} — ${acc.account_name}` : acc.account_name}
+                        {acc.account_number ? ` (${acc.account_number})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                    {lang === "tr"
+                      ? "Gelir & Gider / Kasalar modülünde henüz tanımlı banka hesabı bulunmuyor. Yine de siparişi onaylayabilirsiniz; banka hesabı eklediğinizde tahsilat otomatik o hesaba işlenir."
+                      : "No bank accounts defined in Finance & Vaults yet. You can still confirm the order."}
+                  </p>
+                )}
+              </div>
+
+              {/* Operator Confirm / Reject Buttons */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={submittingBankAction}
+                  onClick={handleConfirmBankTransfer}
+                  className="flex-1 min-w-[200px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black tracking-wide flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  {submittingBankAction ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>
+                    {effectiveReceiptStatus === "verified"
+                      ? lang === "tr"
+                        ? "Seçili Bankaya Güncelle / Yeniden İşle"
+                        : "Update Receiving Bank"
+                      : bankAccounts.length > 0
+                      ? lang === "tr"
+                        ? "Ödemeyi Onayla & Banka Hesabına İşle"
+                        : "Verify Payment & Book to Bank"
+                      : lang === "tr"
+                      ? "Ödemeyi Onayla & Siparişi Tamamla"
+                      : "Verify & Complete Order"}
+                  </span>
+                </button>
+
+                {effectiveReceiptStatus === "uploaded" && (
+                  <button
+                    type="button"
+                    disabled={submittingBankAction}
+                    onClick={handleRejectBankReceipt}
+                    className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>{lang === "tr" ? "Dekontu Reddet" : "Reject Receipt"}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Fullscreen Image Lightbox for Receipt */}
+          {previewReceiptOpen && safeReceiptUrl && !isPdfReceipt && (
+            <div
+              className="fixed inset-0 z-[140] bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+              onClick={() => setPreviewReceiptOpen(false)}
+            >
+              <div
+                className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-slate-200"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+                  <span className="text-xs font-bold truncate">
+                    {selectedSale.payment_receipt_name || (lang === "tr" ? "Ödeme Dekontu" : "Payment Receipt")}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => downloadSafeReceipt(safeReceiptUrl, selectedSale.payment_receipt_name)}
+                      className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{lang === "tr" ? "İndir" : "Download"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewReceiptOpen(false)}
+                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="p-4 bg-slate-100 flex items-center justify-center max-h-[75vh] overflow-auto">
+                  <img
+                    src={safeReceiptUrl}
+                    alt={selectedSale.payment_receipt_name || "Dekont"}
+                    className="max-w-full max-h-[68vh] object-contain rounded-lg shadow-md bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
           
           {/* Display items */}
           <div className="space-y-4">
@@ -153,7 +560,7 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
           </div>
         
           {/* Status Update Actions for Web Sales */}
-          {selectedSale.status !== 'cancelled' && (
+          {effectiveStatus !== 'cancelled' && (
             <div className="pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 {['pending', 'processing'].includes(selectedSale.status) && (

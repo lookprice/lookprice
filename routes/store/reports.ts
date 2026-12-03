@@ -1,5 +1,6 @@
 import express from "express";
 import { pool } from "../../models/db";
+import { ensureTreasurySchema } from "./treasurySync";
 
 const router = express.Router();
 
@@ -71,28 +72,32 @@ router.get("/pos-daily", async (req: any, res) => {
     const targetStart = (startDate as string) || (date as string) || today;
     const targetEnd = (endDate as string) || (date as string) || targetStart;
 
-    // Combined payments (Restaurant + Hotel) grouped by method and currency
+    await ensureTreasurySchema(pool);
+
+    // Combined payments (Restaurant + Hotel) grouped by method and actual collected currency
     const paymentQuery = `
       SELECT 
         COALESCE(sp.payment_method, s.payment_method, 'cash') as payment_method, 
-        COALESCE(s.currency, 'TRY') as currency,
+        UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY')) as currency,
         SUM(COALESCE(sp.amount, s.total_amount))::FLOAT as total_amount,
+        SUM(COALESCE(sp.base_amount, sp.amount, s.total_amount))::FLOAT as base_total_amount,
         COUNT(DISTINCT s.id)::INT as transaction_count
       FROM sales s
       LEFT JOIN sale_payments sp ON sp.sale_id = s.id
       WHERE s.store_id = $1 
         AND s.status IN ('completed', 'paid')
         AND (s.created_at::date >= $2::date AND s.created_at::date <= $3::date)
-      GROUP BY COALESCE(sp.payment_method, s.payment_method, 'cash'), COALESCE(s.currency, 'TRY')
+      GROUP BY COALESCE(sp.payment_method, s.payment_method, 'cash'), UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY'))
     `;
     const paymentRes = await pool.query(paymentQuery, [storeId, targetStart, targetEnd]);
 
-    // Restaurant-only payments grouped by method and currency
+    // Restaurant-only payments grouped by method and actual collected currency
     const restaurantPaymentQuery = `
       SELECT 
         COALESCE(sp.payment_method, s.payment_method, 'cash') as payment_method, 
-        COALESCE(s.currency, 'TRY') as currency,
+        UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY')) as currency,
         SUM(COALESCE(sp.amount, s.total_amount))::FLOAT as total_amount,
+        SUM(COALESCE(sp.base_amount, sp.amount, s.total_amount))::FLOAT as base_total_amount,
         COUNT(DISTINCT s.id)::INT as transaction_count
       FROM sales s
       LEFT JOIN sale_payments sp ON sp.sale_id = s.id
@@ -100,16 +105,40 @@ router.get("/pos-daily", async (req: any, res) => {
         AND s.status IN ('completed', 'paid')
         AND COALESCE(s.source, 'pos') != 'hotel'
         AND (s.created_at::date >= $2::date AND s.created_at::date <= $3::date)
-      GROUP BY COALESCE(sp.payment_method, s.payment_method, 'cash'), COALESCE(s.currency, 'TRY')
+      GROUP BY COALESCE(sp.payment_method, s.payment_method, 'cash'), UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY'))
     `;
     const restaurantPaymentRes = await pool.query(restaurantPaymentQuery, [storeId, targetStart, targetEnd]);
+
+    // Cash vault & currency breakdown for operator Z-Report reconciliation
+    const cashVaultQuery = `
+      SELECT
+        COALESCE(NULLIF(sp.account_name, ''), UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY')) || ' Nakit Kasa') as account_name,
+        COALESCE(sp.payment_method, s.payment_method, 'cash') as payment_method,
+        UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY')) as currency,
+        SUM(COALESCE(sp.amount, s.total_amount))::FLOAT as total_amount,
+        SUM(COALESCE(sp.base_amount, sp.amount, s.total_amount))::FLOAT as base_total_amount,
+        COUNT(DISTINCT s.id)::INT as transaction_count
+      FROM sales s
+      LEFT JOIN sale_payments sp ON sp.sale_id = s.id
+      WHERE s.store_id = $1
+        AND s.status IN ('completed', 'paid')
+        AND COALESCE(s.source, 'pos') != 'hotel'
+        AND (s.created_at::date >= $2::date AND s.created_at::date <= $3::date)
+      GROUP BY
+        COALESCE(NULLIF(sp.account_name, ''), UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY')) || ' Nakit Kasa'),
+        COALESCE(sp.payment_method, s.payment_method, 'cash'),
+        UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY'))
+      ORDER BY currency ASC, payment_method ASC
+    `;
+    const cashVaultRes = await pool.query(cashVaultQuery, [storeId, targetStart, targetEnd]);
 
     // Hotel-only payments grouped by method and currency
     const hotelPaymentQuery = `
       SELECT 
         COALESCE(sp.payment_method, s.payment_method, 'cash') as payment_method, 
-        COALESCE(s.currency, 'TRY') as currency,
+        UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY')) as currency,
         SUM(COALESCE(sp.amount, s.total_amount))::FLOAT as total_amount,
+        SUM(COALESCE(sp.base_amount, sp.amount, s.total_amount))::FLOAT as base_total_amount,
         COUNT(DISTINCT s.id)::INT as transaction_count
       FROM sales s
       LEFT JOIN sale_payments sp ON sp.sale_id = s.id
@@ -117,7 +146,7 @@ router.get("/pos-daily", async (req: any, res) => {
         AND s.status IN ('completed', 'paid')
         AND s.source = 'hotel'
         AND (s.created_at::date >= $2::date AND s.created_at::date <= $3::date)
-      GROUP BY COALESCE(sp.payment_method, s.payment_method, 'cash'), COALESCE(s.currency, 'TRY')
+      GROUP BY COALESCE(sp.payment_method, s.payment_method, 'cash'), UPPER(COALESCE(NULLIF(sp.currency, ''), s.currency, 'TRY'))
     `;
     const hotelPaymentRes = await pool.query(hotelPaymentQuery, [storeId, targetStart, targetEnd]);
 
@@ -177,6 +206,7 @@ router.get("/pos-daily", async (req: any, res) => {
       isRange: targetStart !== targetEnd,
       payments: paymentRes.rows,
       restaurant_payments: restaurantPaymentRes.rows,
+      cash_vault_breakdown: cashVaultRes.rows,
       hotel_payments: hotelPaymentRes.rows,
       hotel_sales: hotelSalesRes.rows,
       products: productRes.rows,

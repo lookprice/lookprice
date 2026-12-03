@@ -47,6 +47,8 @@ export interface PosHeaderToolbarProps {
   onOpenQuickKeysManager?: () => void;
   touchNumpadEnabled?: boolean;
   onToggleTouchNumpad?: () => void;
+  horecaPrintAlertCount?: number;
+  onOpenHorecaPrintQueue?: () => void;
 }
 
 export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
@@ -76,7 +78,9 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
   onOpenParkedCarts,
   onOpenQuickKeysManager,
   touchNumpadEnabled = true,
-  onToggleTouchNumpad
+  onToggleTouchNumpad,
+  horecaPrintAlertCount = 0,
+  onOpenHorecaPrintQueue
 }) => {
   return (
     <div className="bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2 shrink-0">
@@ -212,6 +216,28 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
             <Calendar className="h-3.5 w-3.5" />
             <span>{lang === 'tr' ? "Günlük Kasa Raporu" : "Daily Cash Report"}</span>
           </button>
+
+          {/* HorecaLP Kitchen & Bar Printer Queue Button (Strictly horecaLP only) */}
+          {isCafeRestaurant && onOpenHorecaPrintQueue && (
+            <button
+              type="button"
+              onClick={onOpenHorecaPrintQueue}
+              className={`p-1.5 rounded-lg border text-xs font-black transition-all shadow-2xs active:scale-95 cursor-pointer flex items-center gap-1 ${
+                horecaPrintAlertCount > 0
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600 animate-pulse'
+                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+              }`}
+              title={lang === 'tr' ? "Mutfak & Bar Yazıcı Kuyruğu / QR Onayları" : "Kitchen & Bar Print Queue"}
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">{lang === 'tr' ? 'Mutfak/Bar' : 'Printers'}</span>
+              {horecaPrintAlertCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-white text-rose-700 text-[10px] font-black leading-tight">
+                  {horecaPrintAlertCount}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => setShowCafeTools(!showCafeTools)}

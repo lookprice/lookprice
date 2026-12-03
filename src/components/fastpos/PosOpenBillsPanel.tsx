@@ -1,10 +1,11 @@
 import React from "react";
-import { Coffee, Printer, UserCheck } from "lucide-react";
+import { Coffee, Printer, UserCheck, ChefHat } from "lucide-react";
 
 export interface PosOpenBillsPanelProps {
   lang: string;
   pendingSales: any[];
   handlePrintTableBill: (sale: any) => void;
+  onReprintKitchenBar?: (saleId: number) => void;
   setSelectedTable: (table: string) => void;
   setActiveSaleId: (id: number | null) => void;
   setCart: (cart: any[]) => void;
@@ -14,6 +15,7 @@ export const PosOpenBillsPanel: React.FC<PosOpenBillsPanelProps> = ({
   lang,
   pendingSales,
   handlePrintTableBill,
+  onReprintKitchenBar,
   setSelectedTable,
   setActiveSaleId,
   setCart
@@ -53,6 +55,16 @@ export const PosOpenBillsPanel: React.FC<PosOpenBillsPanelProps> = ({
               <span className="font-black text-sm text-indigo-600">
                 {parseFloat(sale.total_amount).toFixed(2)} ₺
               </span>
+              {onReprintKitchenBar && (
+                <button
+                  type="button"
+                  onClick={() => onReprintKitchenBar(sale.id)}
+                  className="p-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 rounded-lg text-xs font-bold transition-all shadow-2xs active:scale-95 cursor-pointer flex items-center gap-1 border border-orange-200"
+                  title={lang === 'tr' ? 'Mutfak & Bar Sipariş Fişini Tekrar Bas' : 'Reprint Kitchen & Bar Tickets'}
+                >
+                  <ChefHat className="h-3.5 w-3.5 text-orange-600" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handlePrintTableBill(sale)}

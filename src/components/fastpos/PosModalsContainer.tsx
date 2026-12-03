@@ -68,6 +68,16 @@ export interface PosModalsContainerProps {
   handleEqualSplit: (ways: number) => void;
   handleFinalizeSplitSale: () => void;
   handlePartialAmountPayment: (amount: number, method: string) => void;
+  baseCurrency?: string;
+  availableCashCurrencies?: string[];
+  cashAccounts?: Array<{ id: number; account_name: string; currency: string; account_type?: string }>;
+  getDefaultRate?: (currency: string) => number;
+  itemSplitCurrency?: string;
+  setItemSplitCurrency?: (curr: string) => void;
+  itemSplitRateInput?: string;
+  setItemSplitRateInput?: (val: string) => void;
+  itemSplitAccountId?: number | null;
+  setItemSplitAccountId?: (id: number | null) => void;
   // Printer Diagnostic Modal
   showPrinterDiagnosticModal: boolean;
   setShowPrinterDiagnosticModal: (show: boolean) => void;
@@ -201,6 +211,16 @@ export const PosModalsContainer: React.FC<PosModalsContainerProps> = ({
   handleEqualSplit,
   handleFinalizeSplitSale,
   handlePartialAmountPayment,
+  baseCurrency,
+  availableCashCurrencies,
+  cashAccounts,
+  getDefaultRate,
+  itemSplitCurrency,
+  setItemSplitCurrency,
+  itemSplitRateInput,
+  setItemSplitRateInput,
+  itemSplitAccountId,
+  setItemSplitAccountId,
   showPrinterDiagnosticModal,
   setShowPrinterDiagnosticModal,
   autoPrintOnOrder,
@@ -349,6 +369,16 @@ export const PosModalsContainer: React.FC<PosModalsContainerProps> = ({
         handlePartialAmountPayment={(amt) => handlePartialAmountPayment(amt, partialPayMethod)}
         touchNumpadEnabled={touchNumpadEnabled}
         onOpenNumpad={(cfg) => setNumpadConfig(cfg)}
+        baseCurrency={baseCurrency}
+        availableCashCurrencies={availableCashCurrencies}
+        cashAccounts={cashAccounts}
+        getDefaultRate={getDefaultRate}
+        itemSplitCurrency={itemSplitCurrency}
+        setItemSplitCurrency={setItemSplitCurrency}
+        itemSplitRateInput={itemSplitRateInput}
+        setItemSplitRateInput={setItemSplitRateInput}
+        itemSplitAccountId={itemSplitAccountId}
+        setItemSplitAccountId={setItemSplitAccountId}
       />
 
       {/* Printer Diagnostic Tool Modal */}

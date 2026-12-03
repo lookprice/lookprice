@@ -11,8 +11,27 @@ import {
   CreditCard, 
   CheckCircle2, 
   Trash2,
-  Calculator
+  Calculator,
+  RotateCcw,
+  Wallet
 } from 'lucide-react';
+import { getCurrencySymbol } from '../../utils/thermalPrinter';
+
+export interface SplitPaymentRow {
+  method: 'cash' | 'credit_card';
+  amount: string;
+  currency?: string;
+  exchangeRate?: string;
+  accountId?: number | null;
+  accountName?: string;
+}
+
+export interface PosCashAccountOption {
+  id: number;
+  account_name: string;
+  currency: string;
+  account_type?: string;
+}
 
 interface PosSplitPaymentModalProps {
   isOpen: boolean;
@@ -29,8 +48,8 @@ interface PosSplitPaymentModalProps {
   setItemSplitMethod: (method: 'cash' | 'credit_card') => void;
   completing: boolean;
   handlePartialItemPayment: () => void;
-  splitPayments: Array<{ method: 'cash' | 'credit_card'; amount: string }>;
-  setSplitPayments: React.Dispatch<React.SetStateAction<Array<{ method: 'cash' | 'credit_card'; amount: string }>>>;
+  splitPayments: SplitPaymentRow[];
+  setSplitPayments: React.Dispatch<React.SetStateAction<SplitPaymentRow[]>>;
   handleEqualSplit: (num: number) => void;
   handleFinalizeSplitSale: () => void;
   handlePartialAmountPayment: (paidAmount: number) => void;
@@ -45,6 +64,18 @@ interface PosSplitPaymentModalProps {
     quickFillLabel?: string;
     onConfirm: (val: string) => void;
   }) => void;
+  // Multi-currency Cash Box props
+  baseCurrency?: string;
+  availableCashCurrencies?: string[];
+  cashAccounts?: PosCashAccountOption[];
+  getDefaultRate?: (currency: string) => number;
+  // Item-split foreign cash state
+  itemSplitCurrency?: string;
+  setItemSplitCurrency?: (curr: string) => void;
+  itemSplitRateInput?: string;
+  setItemSplitRateInput?: (val: string) => void;
+  itemSplitAccountId?: number | null;
+  setItemSplitAccountId?: (id: number | null) => void;
 }
 
 export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
@@ -69,8 +100,41 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
   handlePartialAmountPayment,
   touchNumpadEnabled = true,
   onOpenNumpad,
+  baseCurrency = 'TRY',
+  availableCashCurrencies = ['TRY'],
+  cashAccounts = [],
+  getDefaultRate = () => 1,
+  itemSplitCurrency = 'TRY',
+  setItemSplitCurrency,
+  itemSplitRateInput = '',
+  setItemSplitRateInput,
+  itemSplitAccountId = null,
+  setItemSplitAccountId,
 }) => {
   if (!isOpen) return null;
+
+  const baseSym = getCurrencySymbol(baseCurrency);
+  const hasForeignCashBoxes = availableCashCurrencies.length > 1;
+
+  const getRowCurrency = (row: SplitPaymentRow) =>
+    row.method === 'credit_card' ? baseCurrency : (row.currency || baseCurrency).toUpperCase();
+
+  const getRowRate = (row: SplitPaymentRow) => {
+    const curr = getRowCurrency(row);
+    if (curr === baseCurrency) return 1;
+    const custom = parseFloat(String(row.exchangeRate || '').replace(',', '.'));
+    if (Number.isFinite(custom) && custom > 0) return custom;
+    return getDefaultRate(curr) || 1;
+  };
+
+  const getRowBaseAmount = (row: SplitPaymentRow) => {
+    const amt = parseFloat(row.amount) || 0;
+    const rate = getRowRate(row);
+    return Math.round(amt * rate * 100) / 100;
+  };
+
+  const getCashAccountsForCurrency = (curr: string) =>
+    cashAccounts.filter((a) => String(a.currency || 'TRY').toUpperCase() === curr.toUpperCase());
 
   return (
     <motion.div 
@@ -83,7 +147,7 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
         initial={{ scale: 0.9, y: 20 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.9, y: 20 }}
-        className="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] border border-slate-100 p-6"
+        className="bg-white rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[92vh] border border-slate-100 p-5 sm:p-6"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
@@ -114,7 +178,7 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-2xl mb-4 text-xs font-extrabold">
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-2xl mb-3 text-xs font-extrabold">
           <button
             type="button"
             onClick={() => setSplitTab('item_split')}
@@ -142,12 +206,12 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
         </div>
 
         {/* Total Order Info */}
-        <div className="bg-slate-50 rounded-2xl p-3.5 mb-4 flex items-center justify-between border border-slate-100">
+        <div className="bg-slate-50 rounded-2xl p-3 mb-3 flex items-center justify-between border border-slate-100">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
             {lang === 'tr' ? 'Masa Adisyon Toplamı' : 'Total Table Order'}
           </span>
           <span className="text-xl sm:text-2xl font-black text-slate-900">
-            {total.toFixed(2)} ₺
+            {total.toFixed(2)} {baseSym}
           </span>
         </div>
 
@@ -172,7 +236,7 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
             </div>
 
             {/* Items List */}
-            <div className="flex-1 overflow-y-auto space-y-2 pr-1 mb-4 scrollbar-thin">
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1 mb-3 scrollbar-thin">
               {cart.map((item, idx) => {
                 const itemPrice = parseFloat(item.price) || 0;
                 const selectedQty = selectedSplitItems[idx] || 0;
@@ -180,7 +244,7 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                 return (
                   <div 
                     key={idx}
-                    className={`p-3 rounded-2xl border transition-all flex items-center justify-between gap-2 ${
+                    className={`p-2.5 rounded-2xl border transition-all flex items-center justify-between gap-2 ${
                       selectedQty > 0 
                         ? 'border-indigo-500 bg-indigo-50/40' 
                         : 'border-slate-200 bg-white hover:border-slate-300'
@@ -196,7 +260,7 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                         )}
                       </div>
                       <div className="text-[11px] text-slate-400 font-bold">
-                        {item.quantity} adet x {itemPrice.toFixed(2)} ₺ = {(item.quantity * itemPrice).toFixed(2)} ₺
+                        {item.quantity} adet x {itemPrice.toFixed(2)} {baseSym} = {(item.quantity * itemPrice).toFixed(2)} {baseSym}
                       </div>
                     </div>
 
@@ -253,16 +317,29 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
               }, 0);
 
               const remainingTotal = Math.max(0, total - paidTotal);
+              const activeItemCurr = itemSplitMethod === 'cash' ? (itemSplitCurrency || baseCurrency) : baseCurrency;
+              const isItemForeign = activeItemCurr !== baseCurrency;
+              const defItemRate = isItemForeign ? (getDefaultRate(activeItemCurr) || 1) : 1;
+              const parsedCustomItemRate = parseFloat(String(itemSplitRateInput || '').replace(',', '.'));
+              const effItemRate = isItemForeign && Number.isFinite(parsedCustomItemRate) && parsedCustomItemRate > 0 ? parsedCustomItemRate : defItemRate;
+              const netItemForeign = isItemForeign && effItemRate > 0 ? Math.round((paidTotal / effItemRate) * 100) / 100 : paidTotal;
+              const itemCurrSym = getCurrencySymbol(activeItemCurr);
+              const matchingItemAccs = getCashAccountsForCurrency(activeItemCurr);
 
               return (
-                <div className="border-t border-slate-100 pt-3 space-y-3">
+                <div className="border-t border-slate-100 pt-3 space-y-2.5">
                   <div className="bg-slate-900 text-white rounded-2xl p-3 flex items-center justify-between">
                     <div>
                       <span className="text-[10px] font-extrabold text-slate-400 block uppercase">
                         {lang === 'tr' ? 'Seçilen Ürünlerin Tutarı' : 'Selected Items Total'}
                       </span>
                       <span className="text-lg font-black text-amber-400">
-                        {paidTotal.toFixed(2)} ₺
+                        {paidTotal.toFixed(2)} {baseSym}
+                        {isItemForeign && paidTotal > 0 && (
+                          <span className="ml-2 text-sm text-emerald-300">
+                            ({netItemForeign.toFixed(2)} {itemCurrSym})
+                          </span>
+                        )}
                       </span>
                     </div>
                     <div className="text-right">
@@ -270,14 +347,14 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                         {lang === 'tr' ? 'Kalan Adisyon Balansı' : 'Remaining Balance'}
                       </span>
                       <span className="text-sm font-bold text-slate-200">
-                        {remainingTotal.toFixed(2)} ₺
+                        {remainingTotal.toFixed(2)} {baseSym}
                       </span>
                     </div>
                   </div>
 
                   {/* Payment Method Option */}
-                  <div>
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider block mb-1">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
                       {lang === 'tr' ? 'Kısmi Ödeme Yöntemi' : 'Partial Payment Method'}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
@@ -295,7 +372,10 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setItemSplitMethod('credit_card')}
+                        onClick={() => {
+                          setItemSplitMethod('credit_card');
+                          setItemSplitCurrency?.(baseCurrency);
+                        }}
                         className={`py-2 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                           itemSplitMethod === 'credit_card'
                             ? 'border-blue-500 bg-blue-50 text-blue-800'
@@ -306,6 +386,81 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                         {lang === 'tr' ? 'Kredi Kartı' : 'Credit Card'}
                       </button>
                     </div>
+
+                    {/* Foreign Cash Box Strip for Item Split */}
+                    {itemSplitMethod === 'cash' && hasForeignCashBoxes && setItemSplitCurrency && (
+                      <div className="bg-slate-50 border border-emerald-200 rounded-xl p-2 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <Wallet className="w-3 h-3 text-emerald-600" />
+                            {availableCashCurrencies.map((curr) => (
+                              <button
+                                key={curr}
+                                type="button"
+                                onClick={() => {
+                                  setItemSplitCurrency(curr);
+                                  setItemSplitRateInput?.('');
+                                  const accs = getCashAccountsForCurrency(curr);
+                                  setItemSplitAccountId?.(accs[0]?.id ?? null);
+                                }}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-black border cursor-pointer ${
+                                  activeItemCurr === curr
+                                    ? 'bg-emerald-700 text-white border-emerald-800'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
+                                }`}
+                              >
+                                {getCurrencySymbol(curr)} {curr}
+                              </button>
+                            ))}
+                          </div>
+                          {matchingItemAccs.length > 1 && setItemSplitAccountId ? (
+                            <select
+                              value={itemSplitAccountId ?? ''}
+                              onChange={(e) => setItemSplitAccountId(e.target.value ? Number(e.target.value) : null)}
+                              className="max-w-[130px] bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] font-bold text-slate-800"
+                            >
+                              {matchingItemAccs.map((a) => (
+                                <option key={a.id} value={a.id}>{a.account_name}</option>
+                              ))}
+                            </select>
+                          ) : matchingItemAccs.length === 1 ? (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              {matchingItemAccs[0].account_name}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {isItemForeign && (
+                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+                            <div className="flex items-center gap-1">
+                              <span className="text-[10px] font-bold text-slate-500">1 {activeItemCurr} =</span>
+                              <input
+                                type="number"
+                                step="0.0001"
+                                min="0.0001"
+                                value={itemSplitRateInput !== '' ? itemSplitRateInput : String(effItemRate)}
+                                onChange={(e) => setItemSplitRateInput?.(e.target.value)}
+                                className="w-20 px-1.5 py-0.5 bg-white border border-slate-300 rounded-md text-xs font-black text-right text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                              <span className="text-[10px] font-bold text-slate-500">{baseSym}</span>
+                              {itemSplitRateInput !== '' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setItemSplitRateInput?.('')}
+                                  className="p-0.5 rounded bg-amber-100 text-amber-900 cursor-pointer"
+                                  title={lang === 'tr' ? 'Varsayılan kura dön' : 'Reset rate'}
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                            <span className="text-xs font-black text-emerald-800">
+                              {netItemForeign.toFixed(2)} {itemCurrSym}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Action Buttons */}
@@ -330,7 +485,9 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                         ) : (
                           <>
                             <Coffee className="h-4 w-4 text-emerald-200" />
-                            {lang === 'tr' ? `Kısmi Öde & Açık Tut (${paidTotal.toFixed(2)} ₺)` : `Pay Partial & Keep Open (${paidTotal.toFixed(2)} ₺)`}
+                            {lang === 'tr'
+                              ? `Kısmi Öde (${isItemForeign ? `${netItemForeign.toFixed(2)} ${itemCurrSym}` : `${paidTotal.toFixed(2)} ${baseSym}`})`
+                              : `Pay Partial (${isItemForeign ? `${netItemForeign.toFixed(2)} ${itemCurrSym}` : `${paidTotal.toFixed(2)} ${baseSym}`})`}
                           </>
                         )}
                       </button>
@@ -346,7 +503,9 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                         ) : (
                           <>
                             <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                            {lang === 'tr' ? `Tüm Hesabı Kapat (${paidTotal.toFixed(2)} ₺)` : `Close All (${paidTotal.toFixed(2)} ₺)`}
+                            {lang === 'tr'
+                              ? `Tüm Hesabı Kapat (${isItemForeign ? `${netItemForeign.toFixed(2)} ${itemCurrSym}` : `${paidTotal.toFixed(2)} ${baseSym}`})`
+                              : `Close All (${isItemForeign ? `${netItemForeign.toFixed(2)} ${itemCurrSym}` : `${paidTotal.toFixed(2)} ${baseSym}`})`}
                           </>
                         )}
                       </button>
@@ -370,8 +529,8 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
         {splitTab === 'amount_split' && (
           <div className="flex-1 flex flex-col min-h-0">
             {/* Equal Split Quick Tools */}
-            <div className="mb-4">
-              <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-wider mb-2">
+            <div className="mb-3">
+              <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-wider mb-1.5">
                 {lang === 'tr' ? 'Hızlı Eşit Bölüşme' : 'Quick Equal Split'}
               </h4>
               <div className="grid grid-cols-4 gap-2">
@@ -390,14 +549,19 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
             </div>
 
             {/* Payment Rows */}
-            <div className="flex-1 overflow-y-auto space-y-3 mb-4 pr-1 scrollbar-thin">
+            <div className="flex-1 overflow-y-auto space-y-2.5 mb-3 pr-1 scrollbar-thin">
               <div className="flex justify-between items-center">
                 <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-wider">
                   {lang === 'tr' ? 'Ödeme Kalemleri' : 'Payment Breakdowns'}
                 </h4>
                 <button
                   type="button"
-                  onClick={() => setSplitPayments([...splitPayments, { method: 'cash', amount: '0' }])}
+                  onClick={() =>
+                    setSplitPayments([
+                      ...splitPayments,
+                      { method: 'cash', amount: '0', currency: baseCurrency, exchangeRate: '1' }
+                    ])
+                  }
                   className="text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -410,157 +574,270 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                   {lang === 'tr' ? 'Henüz ödeme satırı eklenmedi.' : 'No payment rows added yet.'}
                 </div>
               ) : (
-                splitPayments.map((p, idx) => (
-                  <div key={idx} className="flex gap-2 items-center">
-                    {/* Payment Method */}
-                    <select
-                      value={p.method}
-                      onChange={(e) => {
-                        const newPayments = [...splitPayments];
-                        newPayments[idx].method = e.target.value as 'cash' | 'credit_card';
-                        setSplitPayments(newPayments);
-                      }}
-                      className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500"
-                    >
-                      <option value="cash">{lang === 'tr' ? '💵 Nakit' : '💵 Cash'}</option>
-                      <option value="credit_card">{lang === 'tr' ? '💳 Kredi Kartı' : '💳 Credit Card'}</option>
-                    </select>
+                splitPayments.map((p, idx) => {
+                  const rowCurr = getRowCurrency(p);
+                  const rowSym = getCurrencySymbol(rowCurr);
+                  const rowRate = getRowRate(p);
+                  const isRowForeign = p.method === 'cash' && rowCurr !== baseCurrency;
+                  const rowBaseEq = getRowBaseAmount(p);
+                  const rowAccs = getCashAccountsForCurrency(rowCurr);
+                  const defRowRate = isRowForeign ? (getDefaultRate(rowCurr) || 1) : 1;
 
-                    {/* Amount input + Built-in Touch Numpad trigger */}
-                    <div className="relative w-40 flex items-center bg-white border border-slate-200 rounded-xl focus-within:border-indigo-500 overflow-hidden">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        inputMode={touchNumpadEnabled ? "none" : "decimal"}
-                        readOnly={Boolean(touchNumpadEnabled && onOpenNumpad)}
-                        value={p.amount}
-                        onClick={() => {
-                          if (touchNumpadEnabled && onOpenNumpad) {
-                            const othersTotal = splitPayments.reduce((s, row, rIdx) => (
-                              rIdx === idx ? s : s + (parseFloat(row.amount) || 0)
-                            ), 0);
-                            const remainingForRow = Math.max(0, Math.round((total - othersTotal) * 100) / 100);
-                            onOpenNumpad({
-                              title: p.method === 'cash'
-                                ? (lang === 'tr' ? 'Nakit Ödeme Tutarı' : 'Cash Payment Amount')
-                                : (lang === 'tr' ? 'Kredi Kartı Tutarı' : 'Credit Card Amount'),
-                              subtitle: lang === 'tr'
-                                ? `Toplam Hesap: ${total.toFixed(2)} ₺`
-                                : `Total Bill: ${total.toFixed(2)}`,
-                              initialValue: p.amount || '0',
-                              allowDecimal: true,
-                              unitSuffix: '₺',
-                              quickFillAmount: remainingForRow > 0 ? remainingForRow : undefined,
-                              quickFillLabel: remainingForRow > 0
-                                ? (lang === 'tr' ? `Kalan Tutarı Tamamla (${remainingForRow.toFixed(2)} ₺)` : `Fill Remaining (${remainingForRow.toFixed(2)} ₺)`)
-                                : undefined,
-                              onConfirm: (val) => {
-                                const newPayments = [...splitPayments];
-                                newPayments[idx].amount = val;
-                                setSplitPayments(newPayments);
-                              }
-                            });
-                          }
-                        }}
-                        onChange={(e) => {
-                          const newPayments = [...splitPayments];
-                          newPayments[idx].amount = e.target.value;
-                          setSplitPayments(newPayments);
-                        }}
-                        className={`w-full text-right bg-transparent pl-2.5 pr-6 py-2 text-xs font-extrabold text-slate-900 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
-                          touchNumpadEnabled && onOpenNumpad ? 'cursor-pointer hover:bg-indigo-50/50' : ''
-                        }`}
-                        placeholder="0.00"
-                      />
-                      <span className="pr-2 text-xs font-bold text-slate-400">₺</span>
-                      {onOpenNumpad && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const othersTotal = splitPayments.reduce((s, row, rIdx) => (
-                              rIdx === idx ? s : s + (parseFloat(row.amount) || 0)
-                            ), 0);
-                            const remainingForRow = Math.max(0, Math.round((total - othersTotal) * 100) / 100);
-                            onOpenNumpad({
-                              title: p.method === 'cash'
-                                ? (lang === 'tr' ? 'Nakit Ödeme Tutarı' : 'Cash Payment Amount')
-                                : (lang === 'tr' ? 'Kredi Kartı Tutarı' : 'Credit Card Amount'),
-                              subtitle: lang === 'tr'
-                                ? `Toplam Hesap: ${total.toFixed(2)} ₺`
-                                : `Total Bill: ${total.toFixed(2)}`,
-                              initialValue: p.amount || '0',
-                              allowDecimal: true,
-                              unitSuffix: '₺',
-                              quickFillAmount: remainingForRow > 0 ? remainingForRow : undefined,
-                              quickFillLabel: remainingForRow > 0
-                                ? (lang === 'tr' ? `Kalan Tutarı Tamamla (${remainingForRow.toFixed(2)} ₺)` : `Fill Remaining (${remainingForRow.toFixed(2)} ₺)`)
-                                : undefined,
-                              onConfirm: (val) => {
-                                const newPayments = [...splitPayments];
-                                newPayments[idx].amount = val;
-                                setSplitPayments(newPayments);
-                              }
-                            });
+                  const openRowNumpad = () => {
+                    if (!onOpenNumpad) return;
+                    const othersBaseTotal = splitPayments.reduce((s, row, rIdx) => (
+                      rIdx === idx ? s : s + getRowBaseAmount(row)
+                    ), 0);
+                    const remainingBase = Math.max(0, Math.round((total - othersBaseTotal) * 100) / 100);
+                    const remainingInRowCurr = rowRate > 0
+                      ? Math.max(0, Math.round((remainingBase / rowRate) * 100) / 100)
+                      : remainingBase;
+
+                    onOpenNumpad({
+                      title: p.method === 'cash'
+                        ? (lang === 'tr' ? `Nakit Ödeme Tutarı (${rowCurr})` : `Cash Payment (${rowCurr})`)
+                        : (lang === 'tr' ? 'Kredi Kartı Tutarı' : 'Credit Card Amount'),
+                      subtitle: lang === 'tr'
+                        ? `Toplam Hesap: ${total.toFixed(2)} ${baseSym}${isRowForeign ? ` • Kur: 1 ${rowCurr} = ${rowRate} ${baseSym}` : ''}`
+                        : `Total Bill: ${total.toFixed(2)} ${baseSym}`,
+                      initialValue: p.amount || '0',
+                      allowDecimal: true,
+                      unitSuffix: rowSym,
+                      quickFillAmount: remainingInRowCurr > 0 ? remainingInRowCurr : undefined,
+                      quickFillLabel: remainingInRowCurr > 0
+                        ? (lang === 'tr'
+                            ? `Kalan Tutarı Tamamla (${remainingInRowCurr.toFixed(2)} ${rowSym})`
+                            : `Fill Remaining (${remainingInRowCurr.toFixed(2)} ${rowSym})`)
+                        : undefined,
+                      onConfirm: (val) => {
+                        const newPayments = [...splitPayments];
+                        newPayments[idx] = { ...newPayments[idx], amount: val };
+                        setSplitPayments(newPayments);
+                      }
+                    });
+                  };
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`p-2 rounded-2xl border space-y-1.5 ${
+                        isRowForeign ? 'bg-emerald-50/40 border-emerald-200' : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex gap-1.5 items-center">
+                        {/* Payment Method */}
+                        <select
+                          value={p.method}
+                          onChange={(e) => {
+                            const nextMethod = e.target.value as 'cash' | 'credit_card';
+                            const newPayments = [...splitPayments];
+                            if (nextMethod === 'credit_card') {
+                              newPayments[idx] = {
+                                ...newPayments[idx],
+                                method: 'credit_card',
+                                currency: baseCurrency,
+                                exchangeRate: '1',
+                                accountId: null,
+                                accountName: undefined,
+                              };
+                            } else {
+                              const curr = (newPayments[idx].currency || baseCurrency).toUpperCase();
+                              const accs = getCashAccountsForCurrency(curr);
+                              newPayments[idx] = {
+                                ...newPayments[idx],
+                                method: 'cash',
+                                currency: curr,
+                                accountId: accs[0]?.id ?? null,
+                                accountName: accs[0]?.account_name,
+                              };
+                            }
+                            setSplitPayments(newPayments);
                           }}
-                          className="px-2 py-2 bg-slate-100 hover:bg-indigo-50 text-indigo-700 border-l border-slate-200 cursor-pointer shrink-0"
-                          title={lang === 'tr' ? "Dokunmatik Numpad Aç" : "Open Numpad"}
+                          className="flex-1 min-w-[115px] bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500"
                         >
-                          <Calculator className="w-3.5 h-3.5" />
-                        </button>
+                          <option value="cash">{lang === 'tr' ? '💵 Nakit' : '💵 Cash'}</option>
+                          <option value="credit_card">{lang === 'tr' ? '💳 Kredi Kartı' : '💳 Credit Card'}</option>
+                        </select>
+
+                        {/* Bounded Currency Selector (only for Cash when foreign cash boxes exist) */}
+                        {p.method === 'cash' && hasForeignCashBoxes && (
+                          <select
+                            value={rowCurr}
+                            onChange={(e) => {
+                              const nextCurr = e.target.value.toUpperCase();
+                              const nextDefRate = nextCurr === baseCurrency ? 1 : (getDefaultRate(nextCurr) || 1);
+                              const accs = getCashAccountsForCurrency(nextCurr);
+                              const newPayments = [...splitPayments];
+                              // Auto-convert current row's remaining or existing amount to the chosen currency cleanly
+                              const currentBaseVal = getRowBaseAmount(newPayments[idx]);
+                              const convertedAmt = nextCurr === baseCurrency
+                                ? currentBaseVal.toFixed(2)
+                                : (nextDefRate > 0 ? (currentBaseVal / nextDefRate).toFixed(2) : newPayments[idx].amount);
+                              newPayments[idx] = {
+                                ...newPayments[idx],
+                                currency: nextCurr,
+                                exchangeRate: nextCurr === baseCurrency ? '1' : String(nextDefRate),
+                                amount: currentBaseVal > 0 ? convertedAmt : newPayments[idx].amount,
+                                accountId: accs[0]?.id ?? null,
+                                accountName: accs[0]?.account_name,
+                              };
+                              setSplitPayments(newPayments);
+                            }}
+                            className="w-20 bg-emerald-50 border border-emerald-300 rounded-xl px-1.5 py-2 text-xs font-black text-emerald-900 focus:outline-none focus:border-emerald-600 shrink-0"
+                          >
+                            {availableCashCurrencies.map((c) => (
+                              <option key={c} value={c}>
+                                {getCurrencySymbol(c)} {c}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {/* Amount input + Built-in Touch Numpad trigger */}
+                        <div className="relative w-36 sm:w-40 flex items-center bg-white border border-slate-200 rounded-xl focus-within:border-indigo-500 overflow-hidden shrink-0">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            inputMode={touchNumpadEnabled ? "none" : "decimal"}
+                            readOnly={Boolean(touchNumpadEnabled && onOpenNumpad)}
+                            value={p.amount}
+                            onClick={() => {
+                              if (touchNumpadEnabled && onOpenNumpad) {
+                                openRowNumpad();
+                              }
+                            }}
+                            onChange={(e) => {
+                              const newPayments = [...splitPayments];
+                              newPayments[idx] = { ...newPayments[idx], amount: e.target.value };
+                              setSplitPayments(newPayments);
+                            }}
+                            className={`w-full text-right bg-transparent pl-2 pr-1 py-2 text-xs font-extrabold text-slate-900 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                              touchNumpadEnabled && onOpenNumpad ? 'cursor-pointer hover:bg-indigo-50/50' : ''
+                            }`}
+                            placeholder="0.00"
+                          />
+                          <span className="pr-1.5 text-xs font-black text-slate-500">{rowSym}</span>
+                          {onOpenNumpad && (
+                            <button
+                              type="button"
+                              onClick={openRowNumpad}
+                              className="px-2 py-2 bg-slate-100 hover:bg-indigo-50 text-indigo-700 border-l border-slate-200 cursor-pointer shrink-0"
+                              title={lang === 'tr' ? "Dokunmatik Numpad Aç" : "Open Numpad"}
+                            >
+                              <Calculator className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Delete Button */}
+                        {splitPayments.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newPayments = splitPayments.filter((_, i) => i !== idx);
+                              setSplitPayments(newPayments);
+                            }}
+                            className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-all cursor-pointer border border-transparent hover:border-rose-100 shrink-0"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Foreign Currency Rate & Vault Sub-Row */}
+                      {isRowForeign && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-emerald-200/70 px-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-bold text-slate-500">1 {rowCurr} =</span>
+                            <input
+                              type="number"
+                              step="0.0001"
+                              min="0.0001"
+                              value={p.exchangeRate ?? String(defRowRate)}
+                              onChange={(e) => {
+                                const newPayments = [...splitPayments];
+                                newPayments[idx] = { ...newPayments[idx], exchangeRate: e.target.value };
+                                setSplitPayments(newPayments);
+                              }}
+                              className="w-20 px-1.5 py-0.5 bg-white border border-slate-300 rounded-md text-[11px] font-black text-right text-slate-900 focus:border-emerald-600 outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                            <span className="text-[10px] font-bold text-slate-500">{baseSym}</span>
+                            {rowAccs.length > 1 ? (
+                              <select
+                                value={p.accountId ?? rowAccs[0]?.id ?? ''}
+                                onChange={(e) => {
+                                  const nextId = e.target.value ? Number(e.target.value) : null;
+                                  const accObj = rowAccs.find((a) => a.id === nextId);
+                                  const newPayments = [...splitPayments];
+                                  newPayments[idx] = {
+                                    ...newPayments[idx],
+                                    accountId: nextId,
+                                    accountName: accObj?.account_name,
+                                  };
+                                  setSplitPayments(newPayments);
+                                }}
+                                className="max-w-[115px] bg-white border border-slate-200 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-slate-800"
+                              >
+                                {rowAccs.map((a) => (
+                                  <option key={a.id} value={a.id}>{a.account_name}</option>
+                                ))}
+                              </select>
+                            ) : rowAccs.length === 1 ? (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 bg-white text-emerald-800 border border-emerald-200 rounded-md">
+                                {rowAccs[0].account_name}
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <span className="text-[11px] font-black text-slate-800 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                            = {rowBaseEq.toFixed(2)} {baseSym}
+                          </span>
+                        </div>
                       )}
                     </div>
-
-                    {/* Delete Button */}
-                    {splitPayments.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const newPayments = splitPayments.filter((_, i) => i !== idx);
-                          setSplitPayments(newPayments);
-                        }}
-                        className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-all cursor-pointer border border-transparent hover:border-rose-100"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
             {/* Status & Validation calculation */}
             {(() => {
-              const paidAmount = splitPayments.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-              const diff = total - paidAmount;
-              const isMatch = Math.abs(diff) < 0.01;
-              const isOverpaid = diff < -0.01;
-              const isPartialAmount = paidAmount > 0 && paidAmount < total;
+              const paidBaseAmount = splitPayments.reduce((sum, p) => sum + getRowBaseAmount(p), 0);
+              const maxForeignRate = splitPayments.reduce((mx, p) => {
+                const curr = getRowCurrency(p);
+                return curr !== baseCurrency ? Math.max(mx, getRowRate(p)) : mx;
+              }, 0);
+              const matchTolerance = maxForeignRate > 0 ? Math.max(0.05, maxForeignRate * 0.006) : 0.01;
+              const diff = total - paidBaseAmount;
+              const isMatch = Math.abs(diff) <= matchTolerance && paidBaseAmount > 0;
+              const isOverpaid = diff < -matchTolerance;
+              const isPartialAmount = paidBaseAmount > 0 && diff > matchTolerance;
 
               return (
-                <div className="border-t border-slate-100 pt-4 mb-2">
+                <div className="border-t border-slate-100 pt-3 mb-1">
                   <div className="flex justify-between items-center text-xs font-bold text-slate-600 mb-2">
-                    <span>{lang === 'tr' ? 'Girilen Toplam' : 'Total Entered'}:</span>
-                    <span>{paidAmount.toFixed(2)} ₺</span>
+                    <span>{lang === 'tr' ? `Girilen Toplam (${baseCurrency} Karşılığı)` : `Total Entered (${baseCurrency})`}:</span>
+                    <span className="font-black text-slate-900">{paidBaseAmount.toFixed(2)} {baseSym}</span>
                   </div>
 
                   {isMatch ? (
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 bg-emerald-50 px-3 py-2 rounded-xl border border-emerald-100 mb-3">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-xl border border-emerald-200 mb-3">
                       <CheckCircle2 className="h-4 w-4 shrink-0" />
                       <span>{lang === 'tr' ? 'Tutar Tamamlandı! Tüm masanın ödemesini onaylayabilirsiniz.' : 'Total matches! You can confirm full payment.'}</span>
                     </div>
                   ) : isOverpaid ? (
                     <div className="flex items-center gap-1.5 text-xs font-bold text-rose-600 bg-rose-50 px-3 py-2 rounded-xl border border-rose-100 mb-3">
                       <X className="h-4 w-4 shrink-0 animate-bounce" />
-                      <span>{lang === 'tr' ? `Fazla Ödeme: ${Math.abs(diff).toFixed(2)} ₺` : `Overpaid: ${Math.abs(diff).toFixed(2)} ₺`}</span>
+                      <span>{lang === 'tr' ? `Fazla Ödeme: ${Math.abs(diff).toFixed(2)} ${baseSym}` : `Overpaid: ${Math.abs(diff).toFixed(2)} ${baseSym}`}</span>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between text-xs font-bold text-amber-700 bg-amber-50 px-3 py-2 rounded-xl border border-amber-100 mb-3">
+                    <div className="flex items-center justify-between text-xs font-bold text-amber-800 bg-amber-50 px-3 py-2 rounded-xl border border-amber-200 mb-3">
                       <span className="flex items-center gap-1.5">
                         <div className="h-1.5 w-1.5 bg-amber-500 rounded-full animate-ping shrink-0" />
                         <span>{lang === 'tr' ? `Kalan Tutar:` : `Remaining:`}</span>
                       </span>
-                      <span>{diff.toFixed(2)} ₺</span>
+                      <span>{diff.toFixed(2)} {baseSym}</span>
                     </div>
                   )}
 
@@ -569,7 +846,7 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="w-full py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold rounded-xl text-xs transition-all cursor-pointer text-center"
+                      className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-all cursor-pointer text-center"
                     >
                       {lang === 'tr' ? 'İptal Et' : 'Cancel'}
                     </button>
@@ -594,7 +871,7 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                       <button
                         type="button"
                         disabled={completing}
-                        onClick={() => handlePartialAmountPayment(paidAmount)}
+                        onClick={() => handlePartialAmountPayment(paidBaseAmount)}
                         className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-all cursor-pointer text-center flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/10"
                       >
                         {completing ? (
@@ -602,7 +879,7 @@ export const PosSplitPaymentModal: React.FC<PosSplitPaymentModalProps> = ({
                         ) : (
                           <>
                             <Coffee className="h-3.5 w-3.5 text-emerald-200" />
-                            {lang === 'tr' ? `Kısmi Al & Açık Tut (${paidAmount.toFixed(2)} ₺)` : `Pay Partial (${paidAmount.toFixed(2)} ₺)`}
+                            {lang === 'tr' ? `Kısmi Al & Açık Tut (${paidBaseAmount.toFixed(2)} ${baseSym})` : `Pay Partial (${paidBaseAmount.toFixed(2)} ${baseSym})`}
                           </>
                         )}
                       </button>

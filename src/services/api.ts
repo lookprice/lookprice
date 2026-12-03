@@ -264,6 +264,8 @@ export const api = {
   prepareSale: (id: number, storeId?: number) => api.post(`/api/store/sales/${id}/prepare${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, {}),
   updateSaleStatus: (id: number, data: { status: string; carrier?: string; trackingNumber?: string; reason?: string }, storeId?: number) => api.post(`/api/store/sales/${id}/status${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   deliverSale: (id: number, storeId?: number) => api.post(`/api/store/sales/${id}/deliver${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, {}),
+  confirmBankTransferSale: (id: number, data: { bankAccountId?: number | null }, storeId?: number) => api.post(`/api/store/sales/${id}/confirm-bank-transfer${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
+  rejectBankTransferReceipt: (id: number, data: { reason?: string }, storeId?: number) => api.post(`/api/store/sales/${id}/reject-bank-receipt${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   cancelSale: (id: number, data: { reason: string }, storeId?: number) => api.post(`/api/store/sales/${id}/cancel${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   createSaleInvoice: (id: number, storeId?: number) => api.post(`/api/store/sales/${id}/create-invoice${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, {}),
   deleteSale: (id: number, storeId?: number) => api.delete(`/api/store/sales/${id}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
@@ -581,6 +583,8 @@ export const api = {
     api.get(`/api/public/scan/${encodeURIComponent(slug)}/${encodeURIComponent(barcode)}`),
   getSaleStatus: (id: number) => api.get(`/api/public/sales/${id}/status`),
   createPublicSale: (data: any) => api.post("/api/public/sales", data),
+  uploadPublicSaleReceipt: (saleId: number, data: { storeId: number; customerPhone?: string; customerEmail?: string; paymentReceiptData: string; paymentReceiptName?: string; selectedBankAccountId?: number | null }) =>
+    api.post(`/api/public/sales/${saleId}/receipt`, data),
   createGuestSale: (data: any) => api.post("/api/public/guest-sales", data),
   getPublicProductBranchStock: (slug: string, barcode: string) =>
     api.get(`/api/public/store/${encodeURIComponent(slug)}/products/${encodeURIComponent(barcode)}/stock`),
@@ -966,6 +970,33 @@ export const api = {
     if (token) params.set("jwt", token);
     return `/api/pos-bridge/download-agent?${params.toString()}`;
   },
+
+  // HorecaLP Kitchen & Bar Multi-Printer Thermal Ticket System
+  getHorecaPrintersConfig: (storeId?: number) =>
+    api.get(`/api/pos-bridge/horeca-printers/config${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
+  saveHorecaPrintersConfig: (config: any, storeId?: number) =>
+    api.post(`/api/pos-bridge/horeca-printers/config${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { config, storeId }),
+  getHorecaPrintQueue: (storeId?: number) =>
+    api.get(`/api/pos-bridge/horeca-printers/queue${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
+  testHorecaPrinter: (station: 'kitchen' | 'bar', overridePrinter?: any, storeId?: number) =>
+    api.post(`/api/pos-bridge/horeca-printers/test${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { station, overridePrinter, storeId }),
+  printHorecaBill: (data: {
+    saleId?: number | null;
+    tableLabel: string;
+    items: Array<{ productId?: number | null; name: string; quantity: number; unitPrice?: number; note?: string }>;
+    totalAmount: number;
+    currency?: string;
+    paymentMethod?: string;
+    orderNote?: string;
+    overrideStation?: 'kitchen' | 'bar';
+  }, storeId?: number) =>
+    api.post(`/api/pos-bridge/horeca-printers/print-bill${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { ...data, storeId }),
+  retryHorecaPrintJob: (jobId: number, storeId?: number) =>
+    api.post(`/api/pos-bridge/horeca-printers/retry/${jobId}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { storeId }),
+  dismissHorecaPrintJob: (jobId: number, storeId?: number) =>
+    api.post(`/api/pos-bridge/horeca-printers/dismiss/${jobId}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { storeId }),
+  reprintHorecaSale: (saleId: number, storeId?: number) =>
+    api.post(`/api/pos-bridge/horeca-printers/reprint-sale/${saleId}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { storeId }),
 
   // ShopLP / BookLP Warehouse Management & Dynamic Bin Locations
   getWarehouseConfig: (storeId?: number) =>

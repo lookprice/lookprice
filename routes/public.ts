@@ -3,8 +3,38 @@ import { pool, processSaleAutomation } from "../models/db";
 import crypto from "crypto";
 import { authenticate, JWT_SECRET } from "../middleware/auth";
 import { resolveLegalDocumentContent, resolveStoreLegalProfile } from "../src/utils/shopLegalGenerator";
+import { dispatchHorecaOrderTickets, HorecaTicketItem } from "../src/services/backend/horecaPrinterService";
+import { ensureTreasurySchema } from "./store/treasurySync";
 
 const router = express.Router();
+
+const ALLOWED_RECEIPT_DATA_PREFIXES = [
+  "data:image/jpeg;base64,",
+  "data:image/jpg;base64,",
+  "data:image/png;base64,",
+  "data:image/webp;base64,",
+  "data:application/pdf;base64,"
+];
+const MAX_RECEIPT_DATA_URL_LENGTH = 5_800_000; // ~4MB binary limit
+
+function validatePaymentReceiptUpload(rawData?: any, rawName?: any): { dataUrl: string; fileName: string } | null {
+  if (!rawData || typeof rawData !== "string") return null;
+  const trimmed = rawData.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_RECEIPT_DATA_URL_LENGTH) {
+    throw new Error("Dekont dosyası en fazla 4 MB boyutunda olabilir.");
+  }
+  const lowerPrefix = trimmed.slice(0, 40).toLowerCase();
+  const isAllowed = ALLOWED_RECEIPT_DATA_PREFIXES.some((p) => lowerPrefix.startsWith(p));
+  if (!isAllowed) {
+    throw new Error("Yalnızca JPG, PNG, WEBP veya PDF formatında dekont yükleyebilirsiniz.");
+  }
+  const safeName = String(rawName || "dekont")
+    .trim()
+    .replace(/[^\w.\-ğüşıöçĞÜŞİÖÇ ]+/g, "_")
+    .slice(0, 120) || "dekont";
+  return { dataUrl: trimmed, fileName: safeName };
+}
 
 // High-Performance Byte-Bounded In-Memory RAM Cache for Read-Heavy Public Endpoints
 // Prevents redundant PostgreSQL queries while strictly capping heap memory on 512MB containers
@@ -1263,12 +1293,16 @@ router.get("/store/:slug", async (req, res) => {
       store.payment_settings = {
         iyzico_enabled: !!ps.iyzico_enabled,
         iyzico_sandbox: !!ps.iyzico_sandbox,
+        paytr_enabled: !!ps.paytr_enabled,
         paypal_enabled: !!ps.paypal_enabled,
         paypal_sandbox: !!ps.paypal_sandbox,
         payoneer_enabled: !!ps.payoneer_enabled,
         payoneer_sandbox: !!ps.payoneer_sandbox,
+        store_reservation: !!ps.store_reservation,
         bank_transfer_enabled: ps.bank_transfer_enabled !== false && ps.hotel_bank_transfer_enabled !== false,
         bank_details: ps.bank_details || ps.hotel_bank_details || '',
+        bank_transfer_receipt_mode: ps.bank_transfer_receipt_mode === 'required' ? 'required' : 'optional',
+        bank_transfer_approval_mode: ps.bank_transfer_approval_mode === 'auto_complete_on_receipt' ? 'auto_complete_on_receipt' : 'operator_approval',
         cod_enabled: ps.cod_enabled !== false && ps.hotel_pay_at_hotel_enabled !== false,
         credit_card_enabled: ps.credit_card_enabled !== false && ps.hotel_credit_card_enabled !== false,
         hotel_pay_at_hotel_enabled: ps.hotel_pay_at_hotel_enabled !== false && ps.cod_enabled !== false,
@@ -1276,6 +1310,34 @@ router.get("/store/:slug", async (req, res) => {
         hotel_credit_card_enabled: ps.hotel_credit_card_enabled !== false && ps.credit_card_enabled !== false,
         hotel_bank_details: ps.hotel_bank_details || ps.bank_details || ''
       };
+
+      // Expose ONLY bank accounts explicitly marked show_on_website = TRUE (sanitized: no balances)
+      try {
+        await ensureTreasurySchema(pool);
+        const bankRes = await pool.query(
+          `SELECT id, account_name, bank_name, account_number, currency
+           FROM store_financial_accounts
+           WHERE store_id = $1
+             AND LOWER(COALESCE(account_type, '')) = 'bank'
+             AND COALESCE(show_on_website, FALSE) = TRUE
+             AND LOWER(COALESCE(account_name, '')) NOT LIKE '%hepsiburada%'
+             AND LOWER(COALESCE(account_name, '')) NOT LIKE '%trendyol%'
+             AND LOWER(COALESCE(account_name, '')) NOT LIKE '%n11%'
+             AND LOWER(COALESCE(account_name, '')) NOT LIKE '%amazon%'
+             AND LOWER(COALESCE(account_name, '')) NOT LIKE '%pazarama%'
+           ORDER BY id ASC`,
+          [store.id]
+        );
+        store.public_bank_accounts = bankRes.rows.map((b: any) => ({
+          id: Number(b.id),
+          account_name: String(b.account_name || '').trim(),
+          bank_name: String(b.bank_name || '').trim(),
+          account_number: String(b.account_number || '').trim(),
+          currency: String(b.currency || store.default_currency || 'TRY').toUpperCase(),
+        }));
+      } catch (bankErr) {
+        store.public_bank_accounts = [];
+      }
     }
 
     if (store && store.parent_id) {
@@ -3187,13 +3249,13 @@ router.get("/store/:slug/products/:barcode/branch-stock", handleBranchStock);
 router.get("/stores/:slug/products/:barcode/stock", handleBranchStock);
 router.get("/stores/:slug/products/:barcode/branch-stock", handleBranchStock);
 
-// Update Public Sales to handle customer_id
+// Update Public Sales to handle customer_id & bank transfer receipts
 router.post("/sales", async (req, res) => {
-  console.log("POST /api/public/sales request body:", JSON.stringify(req.body, null, 2));
   const { 
     storeId, items, total, currency, customerName, customerPhone, 
     customerAddress, customerCity, customerCountry, customerEmail, 
-    customerTcId, notes, paymentMethod, customerId, createAccount 
+    customerTcId, notes, paymentMethod, customerId, createAccount,
+    paymentReceiptData, paymentReceiptName, selectedBankAccountId
   } = req.body;
   
   if (!paymentMethod) {
@@ -3201,9 +3263,94 @@ router.post("/sales", async (req, res) => {
     return res.status(400).json({ error: "Lütfen bir ödeme yöntemi seçin." });
   }
 
+  let validatedReceipt: { dataUrl: string; fileName: string } | null = null;
+  try {
+    validatedReceipt = validatePaymentReceiptUpload(paymentReceiptData, paymentReceiptName);
+  } catch (rcptErr: any) {
+    return res.status(400).json({ error: rcptErr.message });
+  }
+
   const client = await pool.connect();
   try {
+    await ensureTreasurySchema(client);
     await client.query("BEGIN");
+
+    // Load store payment_settings up front to enforce active methods & bank transfer rules
+    const preStoreRes = await client.query("SELECT name, payment_settings, branding, default_currency FROM stores WHERE id = $1", [storeId]);
+    const preStoreData = preStoreRes.rows[0];
+    if (!preStoreData) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Mağaza bulunamadı." });
+    }
+    let effectivePS: any = {};
+    try {
+      const r1 = typeof preStoreData.payment_settings === 'string' ? JSON.parse(preStoreData.payment_settings) : (preStoreData.payment_settings || {});
+      const r2 = typeof preStoreData.branding?.payment_settings === 'string' ? JSON.parse(preStoreData.branding.payment_settings) : (preStoreData.branding?.payment_settings || {});
+      effectivePS = { ...r1, ...r2 };
+    } catch {}
+
+    const pmLower = String(paymentMethod).toLowerCase();
+    const isCardOrder = pmLower === 'credit_card' || pmLower === 'iyzico';
+    const isBankOrder = pmLower === 'bank_transfer';
+    const isCodOrder = pmLower === 'cod' || pmLower === 'cash_on_delivery';
+    const isPickupOrder = pmLower === 'store_reservation';
+
+    const cardEnabledOnStore = Boolean(
+      effectivePS.iyzico_enabled ||
+      effectivePS.paytr_enabled ||
+      (effectivePS.credit_card_enabled !== false && effectivePS.hotel_credit_card_enabled !== false)
+    );
+    const bankEnabledOnStore = effectivePS.bank_transfer_enabled !== false && effectivePS.hotel_bank_transfer_enabled !== false;
+    const codEnabledOnStore = effectivePS.cod_enabled !== false && effectivePS.hotel_pay_at_hotel_enabled !== false;
+
+    if (isCardOrder && !cardEnabledOnStore) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Kredi kartı / Sanal POS ile ödeme şu anda bu mağazada aktif değildir." });
+    }
+    if (isBankOrder && !bankEnabledOnStore) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Banka havalesi ile ödeme şu anda bu mağazada aktif değildir." });
+    }
+    if (isCodOrder && !codEnabledOnStore) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Kapıda ödeme şu anda bu mağazada aktif değildir." });
+    }
+    if (isBankOrder && effectivePS.bank_transfer_receipt_mode === 'required' && !validatedReceipt) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Bu mağazada havale siparişini tamamlamak için ödeme dekontu yüklemeniz gerekmektedir." });
+    }
+
+    let resolvedBankId: number | null = null;
+    let resolvedBankName: string | null = null;
+    if (isBankOrder && selectedBankAccountId && Number.isFinite(Number(selectedBankAccountId))) {
+      const bankCheck = await client.query(
+        `SELECT id, account_name, bank_name, currency FROM store_financial_accounts
+         WHERE id = $1 AND store_id = $2 AND LOWER(COALESCE(account_type, '')) = 'bank' LIMIT 1`,
+        [Number(selectedBankAccountId), storeId]
+      );
+      if (bankCheck.rows.length > 0) {
+        resolvedBankId = Number(bankCheck.rows[0].id);
+        resolvedBankName = bankCheck.rows[0].account_name || bankCheck.rows[0].bank_name || null;
+      }
+    }
+
+    const bankApprovalMode = effectivePS.bank_transfer_approval_mode === 'auto_complete_on_receipt'
+      ? 'auto_complete_on_receipt'
+      : 'operator_approval';
+
+    let initialSaleStatus = 'checkout_initiated';
+    let initialReceiptStatus: string | null = null;
+    if (isBankOrder) {
+      if (validatedReceipt) {
+        initialReceiptStatus = 'uploaded';
+        initialSaleStatus = bankApprovalMode === 'auto_complete_on_receipt' ? 'completed' : 'pending';
+      } else {
+        initialReceiptStatus = 'waiting';
+        initialSaleStatus = 'pending';
+      }
+    } else if (isCodOrder || isPickupOrder) {
+      initialSaleStatus = 'pending';
+    }
     
     let finalCustomerId = customerId;
 
@@ -3319,8 +3466,31 @@ router.post("/sales", async (req, res) => {
     ].filter(Boolean).join(' | ');
 
     const saleRes = await client.query(
-      "INSERT INTO sales (store_id, total_amount, currency, customer_name, customer_phone, customer_address, notes, payment_method, status, customer_id, company_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'checkout_initiated', $9, $10) RETURNING id",
-      [storeId, total || 0, currency || 'TRY', fullNameVal, customerPhone || '', customerAddress || '', orderNotes, paymentMethod, finalCustomerId || null, finalCompanyId || null]
+      `INSERT INTO sales (
+        store_id, total_amount, currency, customer_name, customer_phone, customer_address,
+        notes, payment_method, status, customer_id, company_id,
+        payment_receipt_url, payment_receipt_name, payment_receipt_status, payment_receipt_uploaded_at,
+        selected_bank_account_id, selected_bank_account_name
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id`,
+      [
+        storeId,
+        total || 0,
+        currency || 'TRY',
+        fullNameVal,
+        customerPhone || '',
+        customerAddress || '',
+        orderNotes,
+        paymentMethod,
+        initialSaleStatus,
+        finalCustomerId || null,
+        finalCompanyId || null,
+        validatedReceipt?.dataUrl || null,
+        validatedReceipt?.fileName || null,
+        initialReceiptStatus,
+        validatedReceipt ? new Date().toISOString() : null,
+        resolvedBankId,
+        resolvedBankName
+      ]
     );
     const saleId = saleRes.rows[0].id;
 
@@ -3615,13 +3785,117 @@ router.post("/sales", async (req, res) => {
     }
 
     await client.query("COMMIT");
-    res.json({ success: true, saleId });
+    res.json({
+      success: true,
+      saleId,
+      orderStatus: initialSaleStatus,
+      receiptStatus: initialReceiptStatus,
+      bankTransferApprovalMode: bankApprovalMode
+    });
   } catch (e: any) {
     await client.query("ROLLBACK");
     console.error("POST /api/public/sales error:", e);
-    res.status(400).json({ error: e.message, stack: e.stack });
+    res.status(400).json({ error: e.message });
   } finally {
     client.release();
+  }
+});
+
+// Public: Upload payment receipt (dekont) for an existing Bank Transfer order
+router.post("/sales/:id/receipt", async (req, res) => {
+  try {
+    await ensureTreasurySchema(pool);
+    const saleId = Number(req.params.id);
+    const { storeId, customerPhone, customerEmail, paymentReceiptData, paymentReceiptName, selectedBankAccountId } = req.body || {};
+
+    if (!Number.isFinite(saleId) || saleId <= 0 || !storeId) {
+      return res.status(400).json({ error: "Geçersiz sipariş bilgisi." });
+    }
+
+    let validatedReceipt: { dataUrl: string; fileName: string } | null = null;
+    try {
+      validatedReceipt = validatePaymentReceiptUpload(paymentReceiptData, paymentReceiptName);
+    } catch (rcptErr: any) {
+      return res.status(400).json({ error: rcptErr.message });
+    }
+    if (!validatedReceipt) {
+      return res.status(400).json({ error: "Lütfen geçerli bir dekont dosyası (JPG, PNG, WEBP veya PDF) seçiniz." });
+    }
+
+    const saleRes = await pool.query(
+      `SELECT id, store_id, payment_method, status, customer_phone, notes
+       FROM sales WHERE id = $1 AND store_id = $2 LIMIT 1`,
+      [saleId, Number(storeId)]
+    );
+    if (saleRes.rows.length === 0) {
+      return res.status(404).json({ error: "Sipariş bulunamadı." });
+    }
+    const sale = saleRes.rows[0];
+    if (String(sale.payment_method || '').toLowerCase() !== 'bank_transfer') {
+      return res.status(400).json({ error: "Dekont yükleme yalnızca banka havalesi siparişleri için geçerlidir." });
+    }
+
+    // Verify customer ownership via phone digits or email before accepting receipt upload
+    const providedPhoneDigits = String(customerPhone || "").replace(/\D/g, "").slice(-7);
+    const providedEmail = String(customerEmail || "").trim().toLowerCase();
+    const salePhoneDigits = String(sale.customer_phone || "").replace(/\D/g, "");
+    const saleNotesLower = String(sale.notes || "").toLowerCase();
+    const phoneMatch = providedPhoneDigits.length >= 7 && (salePhoneDigits.includes(providedPhoneDigits) || saleNotesLower.replace(/\D/g, "").includes(providedPhoneDigits));
+    const emailMatch = providedEmail.includes("@") && saleNotesLower.includes(providedEmail);
+
+    if (!phoneMatch && !emailMatch) {
+      return res.status(403).json({ error: "Sipariş doğrulaması başarısız. Lütfen siparişte kullandığınız telefon veya e-posta bilgisini doğrulayın." });
+    }
+
+    // Check store approval mode
+    const stRes = await pool.query("SELECT payment_settings, branding FROM stores WHERE id = $1", [Number(storeId)]);
+    let ps: any = {};
+    try {
+      const r1 = typeof stRes.rows[0]?.payment_settings === 'string' ? JSON.parse(stRes.rows[0].payment_settings) : (stRes.rows[0]?.payment_settings || {});
+      const r2 = typeof stRes.rows[0]?.branding?.payment_settings === 'string' ? JSON.parse(stRes.rows[0].branding.payment_settings) : (stRes.rows[0]?.branding?.payment_settings || {});
+      ps = { ...r1, ...r2 };
+    } catch {}
+
+    const approvalMode = ps.bank_transfer_approval_mode === 'auto_complete_on_receipt' ? 'auto_complete_on_receipt' : 'operator_approval';
+    const nextStatus = approvalMode === 'auto_complete_on_receipt' ? 'completed' : (sale.status === 'checkout_initiated' ? 'pending' : sale.status);
+
+    let resolvedBankId: number | null = null;
+    let resolvedBankName: string | null = null;
+    if (selectedBankAccountId && Number.isFinite(Number(selectedBankAccountId))) {
+      const bRes = await pool.query(
+        `SELECT id, account_name, bank_name FROM store_financial_accounts
+         WHERE id = $1 AND store_id = $2 AND LOWER(COALESCE(account_type, '')) = 'bank' LIMIT 1`,
+        [Number(selectedBankAccountId), Number(storeId)]
+      );
+      if (bRes.rows.length > 0) {
+        resolvedBankId = Number(bRes.rows[0].id);
+        resolvedBankName = bRes.rows[0].account_name || bRes.rows[0].bank_name || null;
+      }
+    }
+
+    await pool.query(
+      `UPDATE sales
+       SET payment_receipt_url = $1,
+           payment_receipt_name = $2,
+           payment_receipt_status = 'uploaded',
+           payment_receipt_uploaded_at = CURRENT_TIMESTAMP,
+           status = $3,
+           selected_bank_account_id = COALESCE($4, selected_bank_account_id),
+           selected_bank_account_name = COALESCE($5, selected_bank_account_name)
+       WHERE id = $6 AND store_id = $7`,
+      [validatedReceipt.dataUrl, validatedReceipt.fileName, nextStatus, resolvedBankId, resolvedBankName, saleId, Number(storeId)]
+    );
+
+    return res.json({
+      success: true,
+      saleId,
+      orderStatus: nextStatus,
+      receiptStatus: 'uploaded',
+      bankTransferApprovalMode: approvalMode
+    });
+  } catch (err: any) {
+    console.error("POST /api/public/sales/:id/receipt error:", err);
+    return res.status(500).json({ error: err.message || "Dekont yüklenirken bir hata oluştu." });
   }
 });
 
@@ -4802,6 +5076,7 @@ router.post("/pos/sale", async (req: any, res) => {
       }
     }
 
+    const ticketItems: HorecaTicketItem[] = [];
     for (const item of items) {
       let itemName = item.name;
       if (!itemName && item.productId) {
@@ -4817,9 +5092,32 @@ router.post("/pos/sale", async (req: any, res) => {
         "INSERT INTO sale_items (sale_id, product_id, product_name, quantity, unit_price, total_price) VALUES ($1, $2, $3, $4, $5, $6)",
         [saleId, item.productId || null, itemName, item.quantity, item.price, itemTotal]
       );
+      ticketItems.push({
+        productId: item.productId ? Number(item.productId) : null,
+        name: itemName,
+        quantity: Number(item.quantity) || 1,
+        unitPrice: Number(item.price) || 0,
+        note: item.note || "",
+        category: item.category || ""
+      });
     }
     
     await client.query("COMMIT");
+
+    if (ticketItems.length > 0) {
+      const isWaiterOrder = orderSource === "Garson Terminali" || Boolean(waiterName) || Boolean(waiterId);
+      dispatchHorecaOrderTickets({
+        storeId: Number(storeId),
+        saleId: Number(saleId),
+        tableLabel: tableNumber ? String(tableNumber) : resolvedCustomerName,
+        source: isWaiterOrder ? "waiter" : "qr_menu",
+        ticketType: existingSaleId ? "ADDITION" : "NEW_ORDER",
+        waiterName: waiterName ? String(waiterName) : "",
+        orderNote: notes ? String(notes) : "",
+        items: ticketItems
+      }).catch(err => console.error("[HorecaPrinter Public POS Dispatch Error]:", err?.message || err));
+    }
+
     res.json({ success: true, saleId });
   } catch (error: any) {
     await client.query("ROLLBACK");
@@ -5450,6 +5748,8 @@ router.post("/orders/track", async (req: any, res) => {
         customerAddress: matchedSale.customer_address || "",
         shippingCompany: matchedSale.shipping_company || "Yurtiçi / Anlaşmalı Kargo",
         trackingNumber: matchedSale.tracking_number || "",
+        paymentReceiptStatus: matchedSale.payment_receipt_status || null,
+        selectedBankAccountName: matchedSale.selected_bank_account_name || null,
         items: orderItems,
         createdAt: matchedSale.created_at,
       }

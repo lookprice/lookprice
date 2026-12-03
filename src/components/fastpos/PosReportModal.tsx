@@ -14,7 +14,8 @@ import {
   UserCheck,
   Award,
   BedDouble,
-  Utensils
+  Utensils,
+  Wallet
 } from "lucide-react";
 import { getStoreWaiters } from "../../utils/staffHelpers";
 
@@ -460,6 +461,75 @@ export const PosReportModal: React.FC<PosReportModalProps> = ({
                   </span>
                 </div>
               </div>
+
+              {/* Cash Vault & Multi-Currency Breakdown (Visible when POS vault entries exist and not on hotel-only tab) */}
+              {(!effectiveHotelActive || currentTab !== 'hotel') &&
+                Array.isArray(reportData.cash_vault_breakdown) &&
+                reportData.cash_vault_breakdown.length > 0 && (() => {
+                  const baseCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+                  const currSymMap: Record<string, string> = { TRY: '₺', USD: '$', EUR: '€', GBP: '£' };
+                  const getSym = (c: string) => currSymMap[String(c || 'TRY').toUpperCase()] || c;
+                  const baseSym = getSym(baseCurr);
+
+                  return (
+                    <div className="bg-white rounded-2xl border border-emerald-200/80 shadow-2xs overflow-hidden">
+                      <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between bg-emerald-50/50">
+                        <div className="flex items-center gap-2">
+                          <Wallet className="w-4 h-4 text-emerald-700" />
+                          <span className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                            {lang === 'tr' ? 'Kasa & Döviz Bazlı Tahsilat Dökümü' : 'Cash Vault & Currency Breakdown'}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                          {reportData.cash_vault_breakdown.length} {lang === 'tr' ? 'Kasa / Kanal' : 'Vaults'}
+                        </span>
+                      </div>
+                      <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {reportData.cash_vault_breakdown.map((v: any, idx: number) => {
+                          const vCurr = String(v.currency || baseCurr).toUpperCase();
+                          const isForeign = vCurr !== baseCurr;
+                          const isCard = ['credit_card', 'card', 'kredi_karti', 'pos'].includes(String(v.payment_method || '').toLowerCase());
+                          return (
+                            <div
+                              key={`${v.account_name}-${vCurr}-${idx}`}
+                              className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${
+                                isForeign
+                                  ? 'bg-emerald-50/60 border-emerald-200'
+                                  : isCard
+                                    ? 'bg-blue-50/40 border-blue-100'
+                                    : 'bg-slate-50/70 border-slate-200'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-black text-slate-900 truncate">
+                                    {v.account_name || (isCard ? 'Kredi Kartı / POS' : `${vCurr} Kasa`)}
+                                  </span>
+                                  <span className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
+                                    isForeign ? 'bg-emerald-700 text-white' : 'bg-slate-200 text-slate-700'
+                                  }`}>
+                                    {vCurr}
+                                  </span>
+                                </div>
+                                <span className="text-[10px] font-semibold text-slate-500">
+                                  {v.tx_count || 0} {lang === 'tr' ? 'İşlem' : 'Txn'}
+                                  {isForeign && Number(v.base_total_amount) > 0
+                                    ? ` • ≈ ${Number(v.base_total_amount).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${baseSym}`
+                                    : ''}
+                                </span>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span className={`text-sm font-black tabular-nums ${isForeign ? 'text-emerald-800' : 'text-slate-900'}`}>
+                                  {Number(v.total_amount || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {getSym(vCurr)}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {/* Waiter Roster Performance & Turnover breakdown (STRICTLY HORECALP ONLY) */}
               {isCafeRestaurant && (() => {

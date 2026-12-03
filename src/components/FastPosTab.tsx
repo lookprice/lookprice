@@ -58,11 +58,13 @@ import { PosTableGridView } from "./fastpos/PosTableGridView";
 import { PosProductGridView } from "./fastpos/PosProductGridView";
 import { PosOpenBillsPanel } from "./fastpos/PosOpenBillsPanel";
 import { PosCartPanel } from "./fastpos/PosCartPanel";
+import type { SplitPaymentRow } from "./fastpos/PosSplitPaymentModal";
 import { PosModalsContainer } from "./fastpos/PosModalsContainer";
 import { normalizeDepartments, resolveDepartmentForTaxRate } from "../data/posDevices";
 import { PosQuickKeysBar, PosQuickKey, QuickKeysPlacement } from "./fastpos/PosQuickKeysBar";
 import { ParkedCartEntry } from "./fastpos/PosParkedCartsModal";
 import { TouchNumpadConfig } from "./fastpos/PosTouchNumpadModal";
+import { HorecaPrintQueueModal } from "./fastpos/HorecaPrintQueueModal";
 
 interface FastPosTabProps {
   storeId?: number;
@@ -339,10 +341,19 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   const lastSoundPlayedRef = useRef<number>(0);
   const [activeSaleId, setActiveSaleId] = useState<number | null>(null);
   const [showSplitModal, setShowSplitModal] = useState(false);
-  const [splitPayments, setSplitPayments] = useState<Array<{ method: 'cash' | 'credit_card'; amount: string }>>([]);
+  const [splitPayments, setSplitPayments] = useState<SplitPaymentRow[]>([]);
   const [splitTab, setSplitTab] = useState<'item_split' | 'amount_split'>('item_split');
   const [selectedSplitItems, setSelectedSplitItems] = useState<Record<number, number>>({});
   const [partialPayMethod, setPartialPayMethod] = useState<'cash' | 'credit_card'>('cash');
+  // Multi-currency Cash Boxes (from Gelir & Gider / Kasalar) & Per-Transaction Exchange Rate Override
+  const baseCurrency = String(branding?.default_currency || 'TRY').toUpperCase();
+  const [storeFinancialAccounts, setStoreFinancialAccounts] = useState<Array<{ id: number; account_type: string; account_name: string; currency: string }>>([]);
+  const [paymentCurrency, setPaymentCurrency] = useState<string>(baseCurrency);
+  const [customExchangeRates, setCustomExchangeRates] = useState<Record<string, string>>({});
+  const [selectedCashAccountId, setSelectedCashAccountId] = useState<number | null>(null);
+  const [itemSplitCurrency, setItemSplitCurrency] = useState<string>(baseCurrency);
+  const [itemSplitRateInput, setItemSplitRateInput] = useState<string>('');
+  const [itemSplitAccountId, setItemSplitAccountId] = useState<number | null>(null);
   const [isChangingTable, setIsChangingTable] = useState(false);
   const [transferLoading, setTransferLoading] = useState(false);
   const [allTables, setAllTables] = useState<any[]>([]);
@@ -625,6 +636,45 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     return () => clearInterval(interval);
   }, [storeId, isCafeRestaurant]); // Removed prevPendingCount
 
+  // HorecaLP Kitchen & Bar Thermal Printer Queue Monitoring (Strictly horecaLP only)
+  const horecaPrintersCfg = branding?.pos_bridge_settings?.horeca_printers;
+  const isHorecaThermalEnabled = Boolean(isCafeRestaurant && horecaPrintersCfg?.enabled);
+  const [showHorecaPrintQueue, setShowHorecaPrintQueue] = useState(false);
+  const [horecaPrintCounts, setHorecaPrintCounts] = useState({ awaitingApproval: 0, failed: 0, pending: 0, completedToday: 0 });
+
+  useEffect(() => {
+    if (!isHorecaThermalEnabled || !storeId) return;
+    let active = true;
+    const pollQueue = async () => {
+      try {
+        const res = await api.getHorecaPrintQueue(storeId);
+        if (active && res?.counts) {
+          setHorecaPrintCounts(res.counts);
+        }
+      } catch {}
+    };
+    pollQueue();
+    const timer = setInterval(pollQueue, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [isHorecaThermalEnabled, storeId]);
+
+  const handleReprintKitchenBar = async (saleId: number) => {
+    if (!storeId) return;
+    try {
+      const res = await api.reprintHorecaSale(saleId, storeId);
+      if (res?.dispatched > 0) {
+        toast.success(lang === 'tr' ? "Mutfak & Bar fişleri tekrar yazdırıldı." : "Kitchen & Bar tickets reprinted.");
+      } else {
+        toast.warning(lang === 'tr' ? "Yazdırılacak aktif mutfak/bar istasyonu bulunamadı." : "No active kitchen/bar printer found.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Mutfak/Bar fişi yazdırılamadı.");
+    }
+  };
+
   const fetchReport = async (startDateStr: string, endDateStr?: string) => {
     try {
       setReportLoading(true);
@@ -715,35 +765,75 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     }
   }, [showReportModal, reportStartDate, reportEndDate]);
 
-  // Isolated thermal slip printing with official company info & auto-detected paper width
+  // Isolated thermal slip printing with direct horecaLP Bar/Kitchen bill printer support & browser fallback
   const handlePrintReceipt = (overrideOptions?: any) => {
     const baseBrandingOpts = extractReceiptBrandingOptions(branding);
-    if (overrideOptions && typeof overrideOptions === 'object' && !('target' in overrideOptions)) {
-      printThermalReceipt({
-        ...baseBrandingOpts,
-        ...overrideOptions
-      });
+    const hasOverride = Boolean(overrideOptions && typeof overrideOptions === 'object' && !('target' in overrideOptions));
+    const itemsToPrint = hasOverride && Array.isArray(overrideOptions.items)
+      ? overrideOptions.items
+      : cart.map(it => ({
+          name: it.name,
+          quantity: it.quantity,
+          price: it.price,
+          note: it.note
+        }));
+
+    const calculatedTotal = hasOverride && overrideOptions.totalAmount !== undefined
+      ? Number(overrideOptions.totalAmount)
+      : cart.reduce((sum, item) => sum + (parseFloat(item.price) || 0) * item.quantity, 0);
+
+    const resolvedTable = hasOverride && overrideOptions.tableNo
+      ? overrideOptions.tableNo
+      : (selectedTable || (baseBrandingOpts.isCafe ? "Masa" : "Hızlı Kasa"));
+
+    const resolvedPayment = hasOverride && overrideOptions.paymentMethod
+      ? overrideOptions.paymentMethod
+      : (paymentMethod === 'cash' ? 'NAKİT' : (paymentMethod === 'credit_card' ? 'KREDİ KARTI' : 'SİPARİŞ'));
+
+    const fallbackBrowserPrint = () => {
+      if (hasOverride) {
+        printThermalReceipt({ ...baseBrandingOpts, ...overrideOptions });
+      } else {
+        printThermalReceipt({
+          ...baseBrandingOpts,
+          title: selectedTable ? "ADİSYON FİŞİ" : "SATIŞ FİŞİ",
+          tableNo: resolvedTable,
+          saleId: activeSaleId || undefined,
+          items: itemsToPrint,
+          totalAmount: calculatedTotal,
+          paymentMethod: resolvedPayment
+        });
+      }
+    };
+
+    if (isHorecaThermalEnabled && horecaPrintersCfg?.bill_printer_station !== 'browser' && storeId) {
+      api.printHorecaBill({
+        saleId: (hasOverride ? overrideOptions.saleId : activeSaleId) || null,
+        tableLabel: resolvedTable,
+        items: itemsToPrint.map((it: any) => ({
+          name: it.name || it.product_name || 'Ürün',
+          quantity: Number(it.quantity) || 1,
+          unitPrice: Number(it.price ?? it.unit_price) || 0,
+          note: it.note || ''
+        })),
+        totalAmount: calculatedTotal,
+        currency: branding?.default_currency || 'TRY',
+        paymentMethod: resolvedPayment,
+        orderNote: hasOverride ? (overrideOptions.notes || '') : ''
+      }, storeId)
+        .then((res: any) => {
+          if (res?.success && res?.delivered) {
+            const stLabel = horecaPrintersCfg?.bill_printer_station === 'kitchen' ? 'MUTFAK' : 'BAR';
+            toast.success(lang === 'tr' ? `Adisyon fişi ${stLabel} termal yazıcısına gönderildi.` : `Bill sent to ${stLabel} thermal printer.`);
+          } else {
+            fallbackBrowserPrint();
+          }
+        })
+        .catch(() => fallbackBrowserPrint());
       return;
     }
 
-    const itemsToPrint = cart.map(it => ({
-      name: it.name,
-      quantity: it.quantity,
-      price: it.price,
-      note: it.note
-    }));
-
-    const calculatedTotal = cart.reduce((sum, item) => sum + (parseFloat(item.price) || 0) * item.quantity, 0);
-
-    printThermalReceipt({
-      ...baseBrandingOpts,
-      title: selectedTable ? "ADİSYON FİŞİ" : "SATIŞ FİŞİ",
-      tableNo: selectedTable || (baseBrandingOpts.isCafe ? "Masa" : "Hızlı Kasa"),
-      saleId: activeSaleId || undefined,
-      items: itemsToPrint,
-      totalAmount: calculatedTotal,
-      paymentMethod: paymentMethod === 'cash' ? 'NAKİT' : (paymentMethod === 'credit_card' ? 'KREDİ KARTI' : 'SİPARİŞ')
-    });
+    fallbackBrowserPrint();
   };
 
   const handlePrintTableBill = (sale: any) => {
@@ -756,16 +846,47 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
       note: it.note || ''
     }));
 
-    printThermalReceipt({
-      ...baseBrandingOpts,
-      title: "ADİSYON FİŞİ",
-      tableNo: sale.customer_name || "Masa",
-      saleId: sale.id,
-      items: itemsToPrint,
-      totalAmount: parseFloat(sale.total_amount) || 0,
-      paymentMethod: "SİPARİŞ / ÖDENMEDİ",
-      notes: sale.notes || undefined
-    });
+    const fallbackBrowser = () => {
+      printThermalReceipt({
+        ...baseBrandingOpts,
+        title: "ADİSYON FİŞİ",
+        tableNo: sale.customer_name || "Masa",
+        saleId: sale.id,
+        items: itemsToPrint,
+        totalAmount: parseFloat(sale.total_amount) || 0,
+        paymentMethod: "SİPARİŞ / ÖDENMEDİ",
+        notes: sale.notes || undefined
+      });
+    };
+
+    if (isHorecaThermalEnabled && horecaPrintersCfg?.bill_printer_station !== 'browser' && storeId) {
+      api.printHorecaBill({
+        saleId: sale.id,
+        tableLabel: sale.customer_name || "Masa",
+        items: itemsToPrint.map((it: any) => ({
+          name: it.name,
+          quantity: it.quantity,
+          unitPrice: Number(it.price) || 0,
+          note: it.note || ''
+        })),
+        totalAmount: parseFloat(sale.total_amount) || 0,
+        currency: sale.currency || branding?.default_currency || 'TRY',
+        paymentMethod: "SİPARİŞ / ÖDENMEDİ",
+        orderNote: sale.notes || ''
+      }, storeId)
+        .then((res: any) => {
+          if (res?.success && res?.delivered) {
+            const stLabel = horecaPrintersCfg?.bill_printer_station === 'kitchen' ? 'MUTFAK' : 'BAR';
+            toast.success(lang === 'tr' ? `${sale.customer_name || 'Masa'} adisyonu ${stLabel} yazıcısına gönderildi.` : `Table bill sent to ${stLabel} printer.`);
+          } else {
+            fallbackBrowser();
+          }
+        })
+        .catch(() => fallbackBrowser());
+      return;
+    }
+
+    fallbackBrowser();
   };
 
   const handlePrintReport = () => {
@@ -776,12 +897,19 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
       ? reportData.restaurant_payments
       : (reportData.payments || []);
 
-    const cashAmount = paymentsToUse.filter((p: any) => ['cash', 'nakit'].includes(p.payment_method?.toLowerCase()))?.reduce((sum: number, p: any) => sum + (Number(p.total_amount) || 0), 0) || 0;
-    const cardAmount = paymentsToUse.filter((p: any) => ['credit_card', 'card', 'kredi_karti', 'pos'].includes(p.payment_method?.toLowerCase()))?.reduce((sum: number, p: any) => sum + (Number(p.total_amount) || 0), 0) || 0;
-    const otherAmount = paymentsToUse.filter((p: any) => !['cash', 'nakit', 'credit_card', 'card', 'kredi_karti', 'pos'].includes(p.payment_method?.toLowerCase()))?.reduce((sum: number, p: any) => sum + (Number(p.total_amount) || 0), 0) || 0;
+    const getBaseVal = (p: any) => Number(p.base_total_amount ?? p.total_amount) || 0;
+    const cashAmount = paymentsToUse
+      .filter((p: any) => ['cash', 'nakit'].includes(p.payment_method?.toLowerCase()))
+      ?.reduce((sum: number, p: any) => sum + getBaseVal(p), 0) || 0;
+    const cardAmount = paymentsToUse
+      .filter((p: any) => ['credit_card', 'card', 'kredi_karti', 'pos'].includes(p.payment_method?.toLowerCase()))
+      ?.reduce((sum: number, p: any) => sum + getBaseVal(p), 0) || 0;
+    const otherAmount = paymentsToUse
+      .filter((p: any) => !['cash', 'nakit', 'credit_card', 'card', 'kredi_karti', 'pos'].includes(p.payment_method?.toLowerCase()))
+      ?.reduce((sum: number, p: any) => sum + getBaseVal(p), 0) || 0;
     const totalAmount = (!isHotelActive && reportData.restaurant_payments && reportData.restaurant_payments.length > 0)
-      ? paymentsToUse.reduce((s: number, p: any) => s + (Number(p.total_amount) || 0), 0)
-      : (reportData.grand_total || paymentsToUse.reduce((s: number, p: any) => s + (Number(p.total_amount) || 0), 0) || 0);
+      ? paymentsToUse.reduce((s: number, p: any) => s + getBaseVal(p), 0)
+      : (reportData.grand_total || paymentsToUse.reduce((s: number, p: any) => s + getBaseVal(p), 0) || 0);
     const isRange = reportStartDate !== reportEndDate;
     const dateLabel = isRange ? `${formatDateTR(reportStartDate)} - ${formatDateTR(reportEndDate)}` : formatDateTR(reportStartDate);
     const totalItems = reportData.products?.reduce((sum: number, p: any) => sum + (Number(p.total_quantity) || 0), 0) || 0;
@@ -797,7 +925,8 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
       grandTotal: totalAmount,
       saleCount: reportData.total_sales || 0,
       totalItemsSold: totalItems,
-      products: reportData.products || []
+      products: reportData.products || [],
+      currencyBreakdown: Array.isArray(reportData.cash_vault_breakdown) ? reportData.cash_vault_breakdown : []
     });
   };
 
@@ -813,12 +942,33 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
       ? reportData.restaurant_payments
       : (reportData.payments || []);
 
-    const cashAmount = paymentsToUse.filter((p: any) => ['cash', 'nakit'].includes(p.payment_method?.toLowerCase()))?.reduce((sum: number, p: any) => sum + (Number(p.total_amount) || 0), 0) || 0;
-    const cardAmount = paymentsToUse.filter((p: any) => ['credit_card', 'card', 'kredi_karti', 'pos'].includes(p.payment_method?.toLowerCase()))?.reduce((sum: number, p: any) => sum + (Number(p.total_amount) || 0), 0) || 0;
+    const getBaseVal = (p: any) => Number(p.base_total_amount ?? p.total_amount) || 0;
+    const cashAmount = paymentsToUse
+      .filter((p: any) => ['cash', 'nakit'].includes(p.payment_method?.toLowerCase()))
+      ?.reduce((sum: number, p: any) => sum + getBaseVal(p), 0) || 0;
+    const cardAmount = paymentsToUse
+      .filter((p: any) => ['credit_card', 'card', 'kredi_karti', 'pos'].includes(p.payment_method?.toLowerCase()))
+      ?.reduce((sum: number, p: any) => sum + getBaseVal(p), 0) || 0;
     const grandTotal = (!isHotelActive && reportData.restaurant_payments && reportData.restaurant_payments.length > 0)
-      ? paymentsToUse.reduce((sum: number, p: any) => sum + (Number(p.total_amount) || 0), 0)
-      : (reportData.grand_total || paymentsToUse.reduce((sum: number, p: any) => sum + (Number(p.total_amount) || 0), 0) || 0);
+      ? paymentsToUse.reduce((sum: number, p: any) => sum + getBaseVal(p), 0)
+      : (reportData.grand_total || paymentsToUse.reduce((sum: number, p: any) => sum + getBaseVal(p), 0) || 0);
     const totalItems = reportData.products?.reduce((sum: number, p: any) => sum + (Number(p.total_quantity) || 0), 0) || 0;
+
+    const vaultRowsHtml = Array.isArray(reportData.cash_vault_breakdown) && reportData.cash_vault_breakdown.length > 0
+      ? reportData.cash_vault_breakdown.map((v: any, idx: number) => {
+          const vCurr = String(v.currency || baseBrandingOpts.currency || 'TRY').toUpperCase();
+          const vSym = getCurrencySymbol(vCurr);
+          return `
+            <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background-color: #f8fafc;' : ''}">
+              <td style="padding: 7px 12px; font-weight: 700; color: #0f172a;">${v.account_name || `${vCurr} Kasa`}</td>
+              <td style="padding: 7px 12px; text-align: center; font-weight: 700; color: #475569;">${vCurr}</td>
+              <td style="padding: 7px 12px; text-align: center; color: #475569;">${v.tx_count || 0} İşlem</td>
+              <td style="padding: 7px 12px; text-align: right; font-weight: 800; color: #059669;">${Number(v.total_amount || 0).toFixed(2)} ${vSym}</td>
+              <td style="padding: 7px 12px; text-align: right; font-weight: 700; color: #334155;">${Number(v.base_total_amount ?? v.total_amount ?? 0).toFixed(2)} ${currSym}</td>
+            </tr>
+          `;
+        }).join('')
+      : '';
 
     const hotelRows = isHotelActive ? (reportData.hotel_sales || []).map((s: any, idx: number) => `
       <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background-color: #f8fafc;' : ''}">
@@ -909,6 +1059,24 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
               <p style="font-size: 18px; font-weight: 900; color: #0f172a; margin: 4px 0 0 0;">${totalItems} Adet</p>
             </div>
           </div>
+
+          ${vaultRowsHtml ? `
+          <h3 style="font-size: 14px; font-weight: 800; color: #334155; margin: 18px 0 5px 0; text-transform: uppercase;">Kasa & Döviz Bazlı Tahsilat Dökümü</h3>
+          <table style="margin-bottom: 18px;">
+            <thead>
+              <tr>
+                <th style="width: 34%;">Kasa / Ödeme Kanalı</th>
+                <th style="width: 12%; text-align: center;">Para Birimi</th>
+                <th style="width: 14%; text-align: center;">İşlem Adedi</th>
+                <th style="width: 20%; text-align: right;">Tahsil Edilen</th>
+                <th style="width: 20%; text-align: right;">Ana Para Karşılığı</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${vaultRowsHtml}
+            </tbody>
+          </table>
+          ` : ''}
 
           <h3 style="font-size: 14px; font-weight: 800; color: #334155; margin: 25px 0 5px 0; text-transform: uppercase;">Satılan Ürün Dağılımı ve Gelir Tablosu</h3>
           <table>
@@ -1489,11 +1657,88 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   }, [selectedCategory, selectedSubCategory, storeId, includeBranchCatalog, searchTerm]);
 
   const getExchangeRate = (currency: string) => {
-    if (!currency || currency === (branding?.default_currency || 'TRY')) return 1;
-    if (branding?.currency_rates && branding.currency_rates[currency]) {
-      return parseFloat(branding.currency_rates[currency]) || 1;
+    const curr = String(currency || baseCurrency).toUpperCase();
+    if (!curr || curr === baseCurrency) return 1;
+    if (branding?.currency_rates && branding.currency_rates[curr]) {
+      const parsed = parseFloat(String(branding.currency_rates[curr]));
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
     }
     return 1;
+  };
+
+  // Load Store Financial Accounts (Cash Boxes / Döviz Kasaları) for FastPOS
+  useEffect(() => {
+    if (!storeId) return;
+    let active = true;
+    const loadAccounts = async () => {
+      try {
+        const res = await api.getFinancialAccounts(storeId);
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.accounts) ? res.accounts : []);
+        if (active) setStoreFinancialAccounts(list);
+      } catch (e) {
+        console.warn("Could not load store financial accounts for FastPOS:", e);
+      }
+    };
+    loadAccounts();
+    return () => { active = false; };
+  }, [storeId]);
+
+  const cashAccounts = storeFinancialAccounts.filter(
+    (a) => String(a.account_type || '').toLowerCase() === 'cash'
+  );
+
+  const availableCashCurrencies = Array.from(
+    new Set([
+      baseCurrency,
+      ...cashAccounts.map((a) => String(a.currency || baseCurrency).toUpperCase()).filter(Boolean)
+    ])
+  );
+
+  const matchingCashAccounts = cashAccounts.filter(
+    (a) => String(a.currency || baseCurrency).toUpperCase() === paymentCurrency.toUpperCase()
+  );
+
+  // Keep paymentCurrency aligned to baseCurrency when switching away from Cash
+  useEffect(() => {
+    if (paymentMethod !== 'cash' && paymentCurrency !== baseCurrency) {
+      setPaymentCurrency(baseCurrency);
+    }
+  }, [paymentMethod, baseCurrency, paymentCurrency]);
+
+  // Auto-select matching cash account when paymentCurrency or cashAccounts change
+  useEffect(() => {
+    const matching = cashAccounts.filter(
+      (a) => String(a.currency || baseCurrency).toUpperCase() === paymentCurrency.toUpperCase()
+    );
+    if (matching.length > 0) {
+      if (!selectedCashAccountId || !matching.some((m) => m.id === selectedCashAccountId)) {
+        setSelectedCashAccountId(matching[0].id);
+      }
+    } else if (selectedCashAccountId !== null) {
+      setSelectedCashAccountId(null);
+    }
+  }, [paymentCurrency, storeFinancialAccounts, baseCurrency]);
+
+  // Reset per-transaction exchange rate override when cart becomes empty
+  useEffect(() => {
+    if (cart.length === 0) {
+      setPaymentCurrency(baseCurrency);
+      setCustomExchangeRates({});
+    }
+  }, [cart.length, baseCurrency]);
+
+  const defaultPaymentRate = paymentCurrency === baseCurrency ? 1 : getExchangeRate(paymentCurrency);
+  const activePaymentRate = (() => {
+    if (paymentCurrency === baseCurrency) return 1;
+    const rawCustom = customExchangeRates[paymentCurrency];
+    const parsedCustom = parseFloat(String(rawCustom || '').replace(',', '.'));
+    if (Number.isFinite(parsedCustom) && parsedCustom > 0) return parsedCustom;
+    return defaultPaymentRate;
+  })();
+
+  const resetTransactionCurrencyState = () => {
+    setPaymentCurrency(baseCurrency);
+    setCustomExchangeRates({});
   };
 
   const handleProductClick = (product: any) => {
@@ -1784,6 +2029,9 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   };
 
   const total = cart.reduce((sum, item) => sum + ((parseFloat(item.price) || 0) * item.quantity), 0);
+  const netPaymentAmount = paymentMethod === 'cash' && paymentCurrency !== baseCurrency && activePaymentRate > 0
+    ? Math.round((total / activePaymentRate) * 100) / 100
+    : total;
 
   const getCardOkcMode = (): 'integrated_eft_pos' | 'fiscal_only_external_card' | 'no_fiscal_on_card' => {
     const settings = branding?.pos_bridge_settings || {};
@@ -2072,6 +2320,20 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
         price: parseFloat(item.price) || 0
       }));
 
+      const effectivePayCurrency = paymentMethod === 'cash' ? paymentCurrency : baseCurrency;
+      const effectivePayRate = paymentMethod === 'cash' && effectivePayCurrency !== baseCurrency ? activePaymentRate : 1;
+      const effectivePayAmount = paymentMethod === 'cash' && effectivePayCurrency !== baseCurrency
+        ? (effectivePayRate > 0 ? Math.round((total / effectivePayRate) * 100) / 100 : total)
+        : total;
+      const activeCashAcc = paymentMethod === 'cash'
+        ? matchingCashAccounts.find((a) => a.id === selectedCashAccountId) || matchingCashAccounts[0] || null
+        : null;
+      const receiptPayLabel = paymentMethod === 'cash'
+        ? (effectivePayCurrency !== baseCurrency
+            ? `NAKİT (${effectivePayAmount.toFixed(2)} ${getCurrencySymbol(effectivePayCurrency)} @ ${effectivePayRate})`
+            : 'NAKİT')
+        : (paymentMethod === 'credit_card' ? 'KREDİ KARTI' : 'SİPARİŞ');
+
       await runOkcTransaction({
         command: 'SALE',
         items: snapshotCart,
@@ -2083,6 +2345,11 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
           if (activeSaleId !== null) {
             const res = await api.completeSale(activeSaleId, {
               paymentMethod,
+              paymentCurrency: effectivePayCurrency,
+              paymentExchangeRate: effectivePayRate,
+              paymentAmount: effectivePayAmount,
+              financialAccountId: activeCashAcc?.id || null,
+              financialAccountName: activeCashAcc?.account_name || null,
               clientTxId,
               fiscal: fiscalResult,
               items: snapshotCart.map(item => ({
@@ -2101,7 +2368,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
                 saleId: activeSaleId,
                 items: snapshotCart.map(it => ({ name: it.name, quantity: it.quantity, price: it.price })),
                 totalAmount: total,
-                paymentMethod: paymentMethod === 'cash' ? 'NAKİT' : (paymentMethod === 'credit_card' ? 'KREDİ KARTI' : 'SİPARİŞ'),
+                paymentMethod: receiptPayLabel,
                 tableNo: selectedTable || "Hızlı Kasa",
                 fiscalInfo: res.fiscal || fiscalResult
               });
@@ -2114,6 +2381,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
             setLastCart(snapshotCart);
             setShowSuccess(true);
             setCart([]);
+            resetTransactionCurrencyState();
             setActiveSaleId(null);
             setSelectedTable(null);
             fetchPendingSales();
@@ -2126,11 +2394,16 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
               items: snapshotCart,
               total,
               paymentMethod,
+              paymentCurrency: effectivePayCurrency,
+              paymentExchangeRate: effectivePayRate,
+              paymentAmount: effectivePayAmount,
+              financialAccountId: activeCashAcc?.id || null,
+              financialAccountName: activeCashAcc?.account_name || null,
               clientTxId,
               fiscal: fiscalResult,
               customerName: selectedTable || 'Hızlı Satış',
               notes: getFinalNote(selectedTable ? `${selectedTable} Satışı` : 'Hızlı POS Modu'),
-              currency: branding?.default_currency || 'TRY',
+              currency: baseCurrency,
               exchangeRate: 1
             }, storeId);
 
@@ -2142,7 +2415,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
                 saleId: res.saleId,
                 items: snapshotCart.map(it => ({ name: it.name, quantity: it.quantity, price: it.price })),
                 totalAmount: total,
-                paymentMethod: paymentMethod === 'cash' ? 'NAKİT' : (paymentMethod === 'credit_card' ? 'KREDİ KARTI' : 'SİPARİŞ'),
+                paymentMethod: receiptPayLabel,
                 tableNo: selectedTable || "Hızlı Kasa",
                 fiscalInfo: res.fiscal || fiscalResult
               });
@@ -2155,6 +2428,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
             setLastCart(snapshotCart);
             setShowSuccess(true);
             setCart([]);
+            resetTransactionCurrencyState();
             setSelectedTable(null);
             if (onSaleComplete) onSaleComplete();
             if (!res.fiscal && !fiscalResult) {
@@ -2308,13 +2582,29 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   const openSplitPaymentModal = () => {
     if (cart.length === 0) return;
     const half = (total / 2).toFixed(2);
+    const defaultCashAcc = cashAccounts.find((a) => String(a.currency || baseCurrency).toUpperCase() === baseCurrency);
     setSplitPayments([
-      { method: 'cash', amount: half },
-      { method: 'credit_card', amount: (total - parseFloat(half)).toFixed(2) }
+      {
+        method: 'cash',
+        amount: half,
+        currency: baseCurrency,
+        exchangeRate: '1',
+        accountId: defaultCashAcc?.id ?? null,
+        accountName: defaultCashAcc?.account_name
+      },
+      {
+        method: 'credit_card',
+        amount: (total - parseFloat(half)).toFixed(2),
+        currency: baseCurrency,
+        exchangeRate: '1'
+      }
     ]);
     setSelectedSplitItems({});
     setSplitTab('item_split');
     setPartialPayMethod('cash');
+    setItemSplitCurrency(baseCurrency);
+    setItemSplitRateInput('');
+    setItemSplitAccountId(defaultCashAcc?.id ?? null);
     setShowSplitModal(true);
   };
 
@@ -2356,6 +2646,26 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     try {
       setCompleting(true);
 
+      const effItemCurr = partialPayMethod === 'cash' ? (itemSplitCurrency || baseCurrency).toUpperCase() : baseCurrency;
+      const defItemRate = effItemCurr === baseCurrency ? 1 : getExchangeRate(effItemCurr);
+      const parsedItemCustomRate = parseFloat(String(itemSplitRateInput || '').replace(',', '.'));
+      const effItemRate = effItemCurr === baseCurrency
+        ? 1
+        : (Number.isFinite(parsedItemCustomRate) && parsedItemCustomRate > 0 ? parsedItemCustomRate : defItemRate);
+      const effItemNetAmount = effItemCurr === baseCurrency
+        ? paidTotal
+        : (effItemRate > 0 ? Math.round((paidTotal / effItemRate) * 100) / 100 : paidTotal);
+      const matchedItemCashAcc = partialPayMethod === 'cash'
+        ? cashAccounts.find((a) => a.id === itemSplitAccountId && String(a.currency || baseCurrency).toUpperCase() === effItemCurr) ||
+          cashAccounts.find((a) => String(a.currency || baseCurrency).toUpperCase() === effItemCurr) ||
+          null
+        : null;
+      const partialReceiptLabel = partialPayMethod === 'cash'
+        ? (effItemCurr !== baseCurrency
+            ? `NAKİT (${effItemNetAmount.toFixed(2)} ${getCurrencySymbol(effItemCurr)} @ ${effItemRate})`
+            : 'NAKİT')
+        : 'KREDİ KARTI';
+
       await runOkcTransaction({
         command: 'PARTIAL_PAYMENT',
         items: paidItems,
@@ -2368,11 +2678,16 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
             items: paidItems,
             total: paidTotal,
             paymentMethod: partialPayMethod,
+            paymentCurrency: effItemCurr,
+            paymentExchangeRate: effItemRate,
+            paymentAmount: effItemNetAmount,
+            financialAccountId: matchedItemCashAcc?.id || null,
+            financialAccountName: matchedItemCashAcc?.account_name || null,
             clientTxId,
             fiscal: fiscalResult,
             customerName: selectedTable ? `${selectedTable} (Kısmi Ödeme)` : 'Parçalı Satış',
             notes: selectedTable ? `${selectedTable} Alman Usulü / Parçalı Ödeme` : 'Parçalı POS Satışı',
-            currency: branding?.default_currency || 'TRY',
+            currency: baseCurrency,
             exchangeRate: 1
           }, storeId);
 
@@ -2388,7 +2703,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
               saleId: resCreate.saleId,
               items: paidItems.map(i => ({ name: i.name, quantity: i.quantity, price: i.price })),
               totalAmount: paidTotal,
-              paymentMethod: partialPayMethod === 'cash' ? 'NAKİT' : 'KREDİ KARTI',
+              paymentMethod: partialReceiptLabel,
               fiscalInfo: resCreate.fiscal || fiscalResult,
               notes: remainingItems.length > 0 ? `Masada Kalan Adisyon Tutarı: ${remainingTotal.toFixed(2)} ₺` : 'Adisyon Tamamen Kapatıldı'
             });
@@ -2414,7 +2729,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
                 paymentMethod: 'cash',
                 customerName: selectedTable,
                 notes: `${selectedTable} Adisyonu (Parçalı Ödeme Sonrası)`,
-                currency: branding?.default_currency || 'TRY',
+                currency: baseCurrency,
                 exchangeRate: 1,
                 status: 'pending'
               }, storeId);
@@ -2434,6 +2749,11 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
             if (activeSaleId !== null) {
               await api.completeSale(activeSaleId, {
                 paymentMethod: partialPayMethod,
+                paymentCurrency: effItemCurr,
+                paymentExchangeRate: effItemRate,
+                paymentAmount: effItemNetAmount,
+                financialAccountId: matchedItemCashAcc?.id || null,
+                financialAccountName: matchedItemCashAcc?.account_name || null,
                 clientTxId,
                 fiscal: fiscalResult,
                 items: paidItems
@@ -2443,6 +2763,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
               clearStoredTableNickname(storeId, selectedTable);
             }
             setCart([]);
+            resetTransactionCurrencyState();
             setActiveSaleId(null);
             setSelectedTable(null);
             toast.success(
@@ -2464,12 +2785,57 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     }
   };
 
+  const buildNormalizedSplitPayments = (targetBaseTotal?: number) => {
+    const rows = splitPayments
+      .map((p) => {
+        const rawAmt = parseFloat(p.amount) || 0;
+        const curr = p.method === 'credit_card' ? baseCurrency : String(p.currency || baseCurrency).toUpperCase();
+        const parsedRate = parseFloat(String(p.exchangeRate || '').replace(',', '.'));
+        const rate = curr === baseCurrency
+          ? 1
+          : (Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : getExchangeRate(curr));
+        const baseAmount = Math.round(rawAmt * rate * 100) / 100;
+        const acc = p.method === 'cash'
+          ? cashAccounts.find((a) => a.id === p.accountId && String(a.currency || baseCurrency).toUpperCase() === curr) ||
+            cashAccounts.find((a) => String(a.currency || baseCurrency).toUpperCase() === curr) ||
+            null
+          : null;
+        return {
+          method: p.method,
+          amount: rawAmt,
+          currency: curr,
+          exchangeRate: rate,
+          baseAmount,
+          accountId: acc?.id ?? null,
+          accountName: acc?.account_name ?? p.accountName ?? null
+        };
+      })
+      .filter((r) => r.amount > 0);
+
+    // Absorb tiny foreign-currency rounding cents into the last row's baseAmount when closing full bill
+    if (targetBaseTotal !== undefined && rows.length > 0) {
+      const sumBase = rows.reduce((s, r) => s + r.baseAmount, 0);
+      const diff = Math.round((targetBaseTotal - sumBase) * 100) / 100;
+      if (Math.abs(diff) > 0 && Math.abs(diff) <= 1) {
+        rows[rows.length - 1].baseAmount = Math.round((rows[rows.length - 1].baseAmount + diff) * 100) / 100;
+      }
+    }
+    return rows;
+  };
+
   const handlePartialAmountPayment = async (amountToPay: number) => {
     if (amountToPay <= 0 || amountToPay >= total) return;
-    const remainingAmount = total - amountToPay;
+    const remainingAmount = Math.round((total - amountToPay) * 100) / 100;
 
     try {
       setCompleting(true);
+
+      const normalizedRows = buildNormalizedSplitPayments();
+      const singleRow = normalizedRows.length === 1 ? normalizedRows[0] : null;
+      const effectiveMethod = singleRow ? singleRow.method : (normalizedRows.length > 1 ? 'multiple' : partialPayMethod);
+      const okcPayments = normalizedRows.length > 0
+        ? normalizedRows.map((r) => ({ method: r.method, amount: r.baseAmount }))
+        : [{ method: partialPayMethod, amount: amountToPay }];
 
       const partialItem = {
         name: `${selectedTable || 'Masa'} Parçalı Tahsilat`,
@@ -2481,37 +2847,80 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
       await runOkcTransaction({
         command: 'PARTIAL_PAYMENT',
         items: [partialItem],
-        payments: [{ method: partialPayMethod, amount: amountToPay }],
+        payments: okcPayments,
         totalAmount: amountToPay,
         tableNumber: selectedTable,
         saleId: activeSaleId,
         onFiscalApproved: async (fiscalResult, clientTxId) => {
-          const resCreate = await api.createPosSale({
-            items: [partialItem],
-            total: amountToPay,
-            paymentMethod: partialPayMethod,
-            clientTxId,
-            fiscal: fiscalResult,
-            customerName: selectedTable ? `${selectedTable} (Kısmi Ödeme)` : 'Parçalı Satış',
-            notes: selectedTable ? `${selectedTable} Parçalı Tutar Tahsilatı` : 'Parçalı Tutar Ödemesi',
-            currency: branding?.default_currency || 'TRY',
-            exchangeRate: 1
-          }, storeId);
+          let createdSaleId: number | null = null;
+          let finalFiscal = fiscalResult;
 
-          if (!resCreate?.success) {
-            throw new Error(resCreate?.error || "Kısmi ödeme kaydedilemedi.");
+          if (normalizedRows.length > 1) {
+            const resPending = await api.createPosSale({
+              items: [partialItem],
+              total: amountToPay,
+              paymentMethod: 'multiple',
+              customerName: selectedTable ? `${selectedTable} (Kısmi Ödeme)` : 'Parçalı Satış',
+              notes: selectedTable ? `${selectedTable} Parçalı Tutar Tahsilatı` : 'Parçalı Tutar Ödemesi',
+              currency: baseCurrency,
+              exchangeRate: 1,
+              status: 'pending'
+            }, storeId);
+            if (!resPending?.success || !resPending.saleId) {
+              throw new Error(resPending?.error || "Kısmi ödeme kaydedilemedi.");
+            }
+            const resComplete = await api.completeSale(resPending.saleId, {
+              paymentMethod: 'multiple',
+              payments: normalizedRows,
+              clientTxId,
+              fiscal: fiscalResult
+            }, storeId);
+            if (!resComplete?.success) {
+              throw new Error(resComplete?.error || "Kısmi ödeme tamamlanamadı.");
+            }
+            createdSaleId = resPending.saleId;
+            finalFiscal = resComplete.fiscal || fiscalResult;
+          } else {
+            const resCreate = await api.createPosSale({
+              items: [partialItem],
+              total: amountToPay,
+              paymentMethod: effectiveMethod,
+              paymentCurrency: singleRow?.currency || baseCurrency,
+              paymentExchangeRate: singleRow?.exchangeRate || 1,
+              paymentAmount: singleRow?.amount || amountToPay,
+              financialAccountId: singleRow?.accountId || null,
+              financialAccountName: singleRow?.accountName || null,
+              clientTxId,
+              fiscal: fiscalResult,
+              customerName: selectedTable ? `${selectedTable} (Kısmi Ödeme)` : 'Parçalı Satış',
+              notes: selectedTable ? `${selectedTable} Parçalı Tutar Tahsilatı` : 'Parçalı Tutar Ödemesi',
+              currency: baseCurrency,
+              exchangeRate: 1
+            }, storeId);
+            if (!resCreate?.success) {
+              throw new Error(resCreate?.error || "Kısmi ödeme kaydedilemedi.");
+            }
+            createdSaleId = resCreate.saleId;
+            finalFiscal = resCreate.fiscal || fiscalResult;
           }
 
-          if (shouldPrintThermalAfterClose(resCreate.fiscal || fiscalResult)) {
+          if (shouldPrintThermalAfterClose(finalFiscal)) {
+            const payLabel = singleRow
+              ? (singleRow.method === 'cash'
+                  ? (singleRow.currency !== baseCurrency
+                      ? `NAKİT (${singleRow.amount.toFixed(2)} ${getCurrencySymbol(singleRow.currency)} @ ${singleRow.exchangeRate})`
+                      : 'NAKİT')
+                  : 'KREDİ KARTI')
+              : 'PARÇALI ÖDEME';
             printThermalReceipt({
               ...extractReceiptBrandingOptions(branding),
               title: "PARÇALI ÖDEME FİŞİ",
               tableNo: selectedTable || "Hızlı Kasa",
-              saleId: resCreate.saleId,
+              saleId: createdSaleId || undefined,
               items: [{ name: "Adisyondan Kısmi Tahsilat", quantity: 1, price: amountToPay }],
               totalAmount: amountToPay,
-              paymentMethod: partialPayMethod === 'cash' ? 'NAKİT' : 'KREDİ KARTI',
-              fiscalInfo: resCreate.fiscal || fiscalResult,
+              paymentMethod: payLabel,
+              fiscalInfo: finalFiscal,
               notes: `Masada Kalan Adisyon Tutarı: ${remainingAmount.toFixed(2)} ₺`
             });
           }
@@ -2551,13 +2960,19 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   const handleEqualSplit = (parts: number) => {
     if (parts <= 0) return;
     const partAmount = (total / parts).toFixed(2);
-    const newPayments = [];
+    const defaultCashAcc = cashAccounts.find((a) => String(a.currency || baseCurrency).toUpperCase() === baseCurrency);
+    const newPayments: SplitPaymentRow[] = [];
     for (let i = 0; i < parts; i++) {
       const isLast = i === parts - 1;
       const amt = isLast ? (total - (parseFloat(partAmount) * (parts - 1))).toFixed(2) : partAmount;
+      const isCash = i % 2 === 0;
       newPayments.push({
-        method: i % 2 === 0 ? 'cash' as const : 'credit_card' as const,
-        amount: amt
+        method: isCash ? 'cash' : 'credit_card',
+        amount: amt,
+        currency: baseCurrency,
+        exchangeRate: '1',
+        accountId: isCash ? (defaultCashAcc?.id ?? null) : null,
+        accountName: isCash ? defaultCashAcc?.account_name : undefined
       });
     }
     setSplitPayments(newPayments);
@@ -2567,14 +2982,13 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     try {
       setCompleting(true);
 
-      const payloadPayments = splitPayments
-        .map(p => ({
-          method: p.method,
-          amount: parseFloat(p.amount) || 0
-        }))
-        .filter(p => p.amount > 0);
+      const payloadPayments = buildNormalizedSplitPayments(total);
+      const splitBaseTotal = payloadPayments.reduce((s, p) => s + p.baseAmount, 0) || total;
+      const okcPayments = payloadPayments.map((p) => ({
+        method: p.method,
+        amount: p.baseAmount
+      }));
 
-      const splitTotal = payloadPayments.reduce((s, p) => s + p.amount, 0) || total;
       const currentCart = cart.map(item => ({
         ...item,
         name: item.note ? `${item.name} (${item.note})` : item.name,
@@ -2584,8 +2998,8 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
       await runOkcTransaction({
         command: 'SALE',
         items: currentCart,
-        payments: payloadPayments,
-        totalAmount: splitTotal,
+        payments: okcPayments,
+        totalAmount: splitBaseTotal,
         tableNumber: selectedTable,
         saleId: activeSaleId,
         onFiscalApproved: async (fiscalResult, clientTxId) => {
@@ -2614,6 +3028,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
             setLastCart(currentCart);
             setShowSuccess(true);
             setCart([]);
+            resetTransactionCurrencyState();
             setActiveSaleId(null);
             setSelectedTable(null);
             setShowSplitModal(false);
@@ -2622,11 +3037,11 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
           } else {
             const resCreate = await api.createPosSale({
               items: currentCart,
-              total: splitTotal,
+              total: splitBaseTotal,
               paymentMethod: 'multiple',
               customerName: selectedTable || 'Hızlı Satış',
               notes: selectedTable ? `${selectedTable} Satışı` : 'Hızlı POS Modu (Parçalı)',
-              currency: branding?.default_currency || 'TRY',
+              currency: baseCurrency,
               exchangeRate: 1,
               status: 'pending'
             }, storeId);
@@ -2650,6 +3065,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
               setLastCart(currentCart);
               setShowSuccess(true);
               setCart([]);
+              resetTransactionCurrencyState();
               setSelectedTable(null);
               setShowSplitModal(false);
               if (onSaleComplete) onSaleComplete();
@@ -2852,6 +3268,8 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
             onOpenQuickKeysManager={() => setShowQuickKeysManager(true)}
             touchNumpadEnabled={touchNumpadEnabled}
             onToggleTouchNumpad={handleToggleTouchNumpad}
+            horecaPrintAlertCount={horecaPrintCounts.awaitingApproval + horecaPrintCounts.failed}
+            onOpenHorecaPrintQueue={isHorecaThermalEnabled ? () => setShowHorecaPrintQueue(true) : undefined}
           />
 
           {isCafeRestaurant && selectedTable === null ? (
@@ -2919,6 +3337,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
                 lang={lang}
                 pendingSales={pendingSales}
                 handlePrintTableBill={handlePrintTableBill}
+                onReprintKitchenBar={isHorecaThermalEnabled ? handleReprintKitchenBar : undefined}
                 setSelectedTable={setSelectedTable}
                 setActiveSaleId={setActiveSaleId}
                 setCart={setCart}
@@ -2960,6 +3379,27 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
                 showHorecaFiscalToggle={isCafeRestaurant && hasOkcConfigured && horecaCloseMode === 'optional_ask'}
                 sendFiscalOnClose={sendFiscalOnClose}
                 onToggleSendFiscalOnClose={setSendFiscalOnClose}
+                baseCurrency={baseCurrency}
+                availableCashCurrencies={availableCashCurrencies}
+                paymentCurrency={paymentCurrency}
+                onChangePaymentCurrency={(curr) => setPaymentCurrency(curr)}
+                activePaymentRate={activePaymentRate}
+                defaultPaymentRate={defaultPaymentRate}
+                customRateInput={customExchangeRates[paymentCurrency] ?? ''}
+                onChangeCustomRateInput={(val) =>
+                  setCustomExchangeRates((prev) => ({ ...prev, [paymentCurrency]: val }))
+                }
+                onResetCustomRate={() =>
+                  setCustomExchangeRates((prev) => {
+                    const next = { ...prev };
+                    delete next[paymentCurrency];
+                    return next;
+                  })
+                }
+                netPaymentAmount={netPaymentAmount}
+                matchingCashAccounts={matchingCashAccounts}
+                selectedCashAccountId={selectedCashAccountId}
+                onSelectCashAccountId={setSelectedCashAccountId}
                 quickKeysSlot={
                   quickKeysPlacement === 'cart_top' ? (
                     <PosQuickKeysBar
@@ -3023,6 +3463,16 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
         handleEqualSplit={handleEqualSplit}
         handleFinalizeSplitSale={handleFinalizeSplitSale}
         handlePartialAmountPayment={handlePartialAmountPayment}
+        baseCurrency={baseCurrency}
+        availableCashCurrencies={availableCashCurrencies}
+        cashAccounts={cashAccounts}
+        getDefaultRate={getExchangeRate}
+        itemSplitCurrency={itemSplitCurrency}
+        setItemSplitCurrency={setItemSplitCurrency}
+        itemSplitRateInput={itemSplitRateInput}
+        setItemSplitRateInput={setItemSplitRateInput}
+        itemSplitAccountId={itemSplitAccountId}
+        setItemSplitAccountId={setItemSplitAccountId}
         showPrinterDiagnosticModal={showPrinterDiagnosticModal}
         setShowPrinterDiagnosticModal={setShowPrinterDiagnosticModal}
         autoPrintOnOrder={autoPrintOnOrder}
@@ -3099,6 +3549,15 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
         setNumpadConfig={setNumpadConfig}
         touchNumpadEnabled={touchNumpadEnabled}
       />
+
+      {isCafeRestaurant && (
+        <HorecaPrintQueueModal
+          open={showHorecaPrintQueue}
+          onClose={() => setShowHorecaPrintQueue(false)}
+          storeId={storeId}
+          onQueueChanged={setHorecaPrintCounts}
+        />
+      )}
     </div>
   );
 };

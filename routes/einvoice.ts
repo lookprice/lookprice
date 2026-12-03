@@ -3182,51 +3182,53 @@ router.post("/einvoice/waybill/save/:invoiceId", authenticate, async (req: any, 
     if (updatedRes.rows.length === 0) {
       return res.status(404).json({ error: "Fatura bulunamadı veya işlem yetkiniz yok." });
     }
-    await syncSalesInvoiceWaybillToEWaybills(pool, invoiceId).catch((e) =>
-      console.warn("Waybill save sync warning:", e)
-    );
-    res.json({ success: true, message: "İrsaliye taslak bilgileri kaydedildi.", invoice: updatedRes.rows[0] });
+    const updatedInv = updatedRes.rows[0];
+    if (
+      (updatedInv?.waybill_number && String(updatedInv.waybill_number).trim() !== "" && !String(updatedInv.waybill_number).trim().startsWith("TASLAK-")) ||
+      (updatedInv?.waybill_ettn && String(updatedInv.waybill_ettn).trim() !== "")
+    ) {
+      await syncSalesInvoiceWaybillToEWaybills(pool, invoiceId).catch((e) =>
+        console.warn("Waybill save sync warning:", e)
+      );
+    }
+    res.json({ success: true, message: "İrsaliye taslak bilgileri kaydedildi.", invoice: updatedInv });
   } catch (err: any) {
     console.error("Save Waybill Error:", err);
     res.status(500).json({ error: "İrsaliye bilgileri kaydedilemedi: " + err.message });
   }
 });
 
-// Synchronize a Sales Invoice's waybill data into the e_waybills & e_waybill_items tables so it is listed and manageable in the E-İrsaliye module
+// Synchronize an issued Sales Invoice E-Waybill into the e_waybills & e_waybill_items tables so it is listed in the E-İrsaliye module
 async function syncSalesInvoiceWaybillToEWaybills(pool: any, invoiceId: number | string) {
   const invRes = await pool.query("SELECT * FROM sales_invoices WHERE id = $1", [invoiceId]);
   if (invRes.rows.length === 0) return null;
   const inv = invRes.rows[0];
 
-  const hasWaybillData = Boolean(
-    (inv.waybill_number && String(inv.waybill_number).trim() !== "") ||
-    (inv.waybill_ettn && String(inv.waybill_ettn).trim() !== "") ||
-    (inv.waybill_status && String(inv.waybill_status).trim() !== "") ||
-    (inv.waybill_driver_name && String(inv.waybill_driver_name).trim() !== "") ||
-    (inv.waybill_plate_number && String(inv.waybill_plate_number).trim() !== "") ||
-    (inv.waybill_carrier_name && String(inv.waybill_carrier_name).trim() !== "") ||
-    (inv.waybill_tracking_number && String(inv.waybill_tracking_number).trim() !== "")
+  const cleanWaybillNo = inv.waybill_number ? String(inv.waybill_number).trim() : "";
+  const cleanWaybillEttn = inv.waybill_ettn ? String(inv.waybill_ettn).trim() : "";
+
+  // Strictly sync ONLY sales invoices where an E-Waybill was actually issued (never ordinary orders or unissued invoices)
+  const hasIssuedWaybill = Boolean(
+    (cleanWaybillNo !== "" && !cleanWaybillNo.startsWith("TASLAK-")) ||
+    cleanWaybillEttn !== ""
   );
-  if (!hasWaybillData) return null;
+  if (!hasIssuedWaybill) return null;
 
   const prefix = String(inv.waybill_prefix || "IRS").toUpperCase().substring(0, 3);
   const waybillNumber =
-    inv.waybill_number && String(inv.waybill_number).trim() !== ""
-      ? String(inv.waybill_number).trim()
-      : `TASLAK-${prefix}-FAT${inv.id}`;
+    cleanWaybillNo !== "" && !cleanWaybillNo.startsWith("TASLAK-")
+      ? cleanWaybillNo
+      : `${prefix}${new Date().getFullYear()}${String(inv.id).padStart(9, "0")}`;
   const todayYmd = new Date().toISOString().split("T")[0];
   const waybillDate = inv.waybill_actual_date || inv.invoice_date || todayYmd;
   const waybillTime = inv.waybill_actual_time || inv.invoice_time || "12:00:00";
   const actualDate = inv.waybill_actual_date || waybillDate;
   const actualTime = inv.waybill_actual_time || waybillTime;
-  const rawStatus = String(inv.waybill_status || "").trim();
-  const status = rawStatus
-    ? rawStatus.toLowerCase() === "draft"
-      ? "draft"
-      : rawStatus.toUpperCase()
-    : inv.waybill_ettn
-    ? "SUCCESS"
-    : "draft";
+  const rawStatus = String(inv.waybill_status || "").trim().toUpperCase();
+  const status =
+    rawStatus && rawStatus !== "DRAFT"
+      ? rawStatus
+      : "SUCCESS";
 
   const existingRes = await pool.query(
     `SELECT id FROM e_waybills
@@ -3921,24 +3923,56 @@ router.get("/independent-waybills", authenticate, async (req: any, res) => {
       return res.json([]);
     }
 
-    // Backfill any waybills created from sales_invoices that are not yet synced to e_waybills
+    // 1) Clean up any bogus draft rows previously auto-created from unissued sales_invoices / orders (TASLAK-%-FAT%)
+    // 2) Backfill ONLY sales_invoices where an e-waybill was actually issued (non-TASLAK waybill_number or waybill_ettn)
     try {
+      await pool.query(
+        `DELETE FROM e_waybill_items
+         WHERE waybill_id IN (
+           SELECT id FROM e_waybills
+           WHERE store_id = $1
+             AND (
+               waybill_number LIKE 'TASLAK-%-FAT%'
+               OR (
+                 invoice_id IS NOT NULL
+                 AND (ettn IS NULL OR TRIM(ettn) = '')
+                 AND (waybill_number IS NULL OR waybill_number LIKE 'TASLAK-%')
+               )
+             )
+         )`,
+        [storeId]
+      );
+      await pool.query(
+        `DELETE FROM e_waybills
+         WHERE store_id = $1
+           AND (
+             waybill_number LIKE 'TASLAK-%-FAT%'
+             OR (
+               invoice_id IS NOT NULL
+               AND (ettn IS NULL OR TRIM(ettn) = '')
+               AND (waybill_number IS NULL OR waybill_number LIKE 'TASLAK-%')
+             )
+           )`,
+        [storeId]
+      );
+
       const unsyncedRes = await pool.query(
         `SELECT si.id
          FROM sales_invoices si
          WHERE si.store_id = $1
            AND (
-             (si.waybill_number IS NOT NULL AND TRIM(si.waybill_number) <> '') OR
-             (si.waybill_ettn IS NOT NULL AND TRIM(si.waybill_ettn) <> '') OR
-             (si.waybill_status IS NOT NULL AND TRIM(si.waybill_status) <> '') OR
-             (si.waybill_driver_name IS NOT NULL AND TRIM(si.waybill_driver_name) <> '') OR
-             (si.waybill_plate_number IS NOT NULL AND TRIM(si.waybill_plate_number) <> '')
+             (si.waybill_number IS NOT NULL AND TRIM(si.waybill_number) <> '' AND si.waybill_number NOT LIKE 'TASLAK-%') OR
+             (si.waybill_ettn IS NOT NULL AND TRIM(si.waybill_ettn) <> '')
            )
            AND NOT EXISTS (
              SELECT 1 FROM e_waybills ew
              WHERE ew.store_id = si.store_id
-               AND (ew.invoice_id = si.id OR (si.waybill_number IS NOT NULL AND TRIM(si.waybill_number) <> '' AND ew.waybill_number = si.waybill_number))
-           )`,
+               AND (
+                 ew.invoice_id = si.id
+                 OR (si.waybill_number IS NOT NULL AND TRIM(si.waybill_number) <> '' AND ew.waybill_number = si.waybill_number)
+               )
+           )
+         LIMIT 50`,
         [storeId]
       );
       for (const row of unsyncedRes.rows) {
@@ -3960,6 +3994,12 @@ router.get("/independent-waybills", authenticate, async (req: any, res) => {
       LEFT JOIN customers cust ON ew.customer_id = cust.id
       LEFT JOIN sales_invoices si ON ew.invoice_id = si.id
       WHERE ew.store_id = $1
+        AND COALESCE(ew.waybill_number, '') NOT LIKE 'TASLAK-%-FAT%'
+        AND (
+          ew.invoice_id IS NULL
+          OR (ew.ettn IS NOT NULL AND TRIM(ew.ettn) <> '')
+          OR (ew.waybill_number IS NOT NULL AND TRIM(ew.waybill_number) <> '' AND ew.waybill_number NOT LIKE 'TASLAK-%')
+        )
     `;
     let params: any[] = [storeId];
 

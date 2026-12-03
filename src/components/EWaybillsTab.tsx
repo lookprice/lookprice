@@ -162,39 +162,69 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
   const [showQuickCariModal, setShowQuickCariModal] = useState(false);
   const [quickCariSearchInitial, setQuickCariSearchInitial] = useState("");
 
-  const fetchData = async () => {
+  const fetchWaybillsOnly = async () => {
     const activeStoreId = Number(storeId || branding?.id || 0);
     if (!activeStoreId || isNaN(activeStoreId) || activeStoreId <= 0) {
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const token = localStorage.getItem("token");
-      const waybillRes = await fetch(`/api/independent-waybills?storeId=${activeStoreId}&search=${deferredSearch}&status=${statusFilter === 'all' ? '' : statusFilter}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
-      });
-      if (waybillRes.ok) setWaybills(await waybillRes.json());
-      setCompanies(await api.getCompanies(false, activeStoreId) || []);
-      setCustomers(await api.getCustomers(activeStoreId) || []);
-      setProducts(await api.getProducts("", activeStoreId) || []);
-      try { setDrivers(await api.getDrivers(activeStoreId) || []); } catch (err) {}
-      try { setVehicles(await api.getVehicles(activeStoreId) || []); } catch (err) {}
-      try {
-        const sRes = await fetch(`/api/independent-waybills/series-info?storeId=${activeStoreId}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {}
-        });
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          setSeriesInfo(sData);
-          setNewStartSeq(String(sData.startSequence || ""));
-          setNewPrefix(sData.prefix || "IRS");
-        }
-      } catch (e) {}
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const statusParam = statusFilter === "all" ? "" : encodeURIComponent(statusFilter);
+      const searchParam = encodeURIComponent(deferredSearch || "");
+
+      const [waybillRes, sRes] = await Promise.all([
+        fetch(`/api/independent-waybills?storeId=${activeStoreId}&search=${searchParam}&status=${statusParam}`, {
+          headers,
+        }),
+        fetch(`/api/independent-waybills/series-info?storeId=${activeStoreId}`, {
+          headers,
+        }).catch(() => null),
+      ]);
+
+      if (waybillRes.ok) {
+        const rows = await waybillRes.json();
+        setWaybills(Array.isArray(rows) ? rows : []);
+      } else {
+        setWaybills([]);
+      }
+
+      if (sRes && sRes.ok) {
+        const sData = await sRes.json();
+        setSeriesInfo(sData);
+        setNewStartSeq(String(sData.startSequence || ""));
+        setNewPrefix(sData.prefix || "IRS");
+      }
     } catch (err) {
-      toast.error(isTr ? "Veriler yüklenirken bir hata oluştu." : "Error loading data.");
+      toast.error(isTr ? "İrsaliyeler yüklenirken bir hata oluştu." : "Error loading waybills.");
     } finally {
       setLoading(false);
     }
+  };
+
+  const fetchAuxiliaryFormData = async () => {
+    const activeStoreId = Number(storeId || branding?.id || 0);
+    if (!activeStoreId || isNaN(activeStoreId) || activeStoreId <= 0) return;
+
+    Promise.allSettled([
+      api.getCompanies(false, activeStoreId),
+      api.getCustomers(activeStoreId),
+      api.getProducts("", activeStoreId),
+      api.getDrivers(activeStoreId),
+      api.getVehicles(activeStoreId),
+    ]).then(([compRes, custRes, prodRes, drvRes, vehRes]) => {
+      if (compRes.status === "fulfilled" && Array.isArray(compRes.value)) setCompanies(compRes.value);
+      if (custRes.status === "fulfilled" && Array.isArray(custRes.value)) setCustomers(custRes.value);
+      if (prodRes.status === "fulfilled" && Array.isArray(prodRes.value)) setProducts(prodRes.value);
+      if (drvRes.status === "fulfilled" && Array.isArray(drvRes.value)) setDrivers(drvRes.value);
+      if (vehRes.status === "fulfilled" && Array.isArray(vehRes.value)) setVehicles(vehRes.value);
+    });
+  };
+
+  const fetchData = async () => {
+    await fetchWaybillsOnly();
   };
 
   const handleSaveSeries = async (e: React.FormEvent) => {
@@ -212,7 +242,7 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
       if (res.ok) {
         toast.success(isTr ? "E-İrsaliye seri ve sayaç bilgisi başarıyla güncellendi." : "Series settings updated.");
         setShowSeriesModal(false);
-        fetchData();
+        fetchWaybillsOnly();
       } else {
         const d = await res.json();
         toast.error(d.error || "Update failed.");
@@ -224,12 +254,19 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
     }
   };
 
-  useEffect(() => { 
+  useEffect(() => {
     const activeStoreId = Number(storeId || branding?.id || 0);
     if (activeStoreId > 0) {
-      fetchData(); 
+      fetchWaybillsOnly();
     }
   }, [storeId, branding?.id, deferredSearch, statusFilter]);
+
+  useEffect(() => {
+    const activeStoreId = Number(storeId || branding?.id || 0);
+    if (activeStoreId > 0) {
+      fetchAuxiliaryFormData();
+    }
+  }, [storeId, branding?.id]);
 
   const handleOpenCreateNew = () => {
     setFormId(null); setCompanyId(""); setCustomerId(""); setCustomerSearch("");

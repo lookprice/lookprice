@@ -60,6 +60,14 @@ export interface ThermalZReportOptions {
   saleCount?: number;
   totalItemsSold?: number;
   products?: Array<{ product_name: string; total_quantity: number; total_revenue: number }>;
+  currencyBreakdown?: Array<{
+    account_name?: string;
+    payment_method: string;
+    currency: string;
+    total_amount: number;
+    base_total_amount?: number;
+    tx_count?: number;
+  }>;
   printTime?: string;
 }
 
@@ -467,6 +475,7 @@ export const printThermalZReport = (options: ThermalZReportOptions) => {
     saleCount = 0,
     totalItemsSold,
     products = [],
+    currencyBreakdown = [],
     printTime = formatDateTimeTR(new Date())
   } = options;
 
@@ -577,6 +586,21 @@ export const printThermalZReport = (options: ThermalZReportOptions) => {
               <div style="font-size: ${geo.grandLabelPx}px; font-weight: 900;">${isRange ? 'DÖNEM TOPLAM CİRO' : 'GÜNLÜK TOPLAM CİRO'}</div>
               <div style="font-size: ${geo.grandTotalPx}px; font-weight: 900;">${grandTotal.toFixed(2)} ${currSymbol}</div>
             </div>
+            ${Array.isArray(currencyBreakdown) && currencyBreakdown.length > 0 ? `
+            <div style="margin-top: 6px; padding-top: 4px; border-top: 1px dashed #000;">
+              <div style="font-size: ${Math.max(8.5, geo.infoPx - 0.5)}px; font-weight: 900; margin-bottom: 3px; text-decoration: underline;">KASA / DÖVİZ TAHSİLAT DÖKÜMÜ</div>
+              ${currencyBreakdown.map((v) => {
+                const vCurr = String(v.currency || currency).toUpperCase();
+                const vSym = getCurrencySymbol(vCurr);
+                const isForeign = vCurr !== String(currency || 'TRY').toUpperCase();
+                const label = v.account_name || (v.payment_method === 'credit_card' ? 'Kredi Kartı / POS' : `${vCurr} Kasa`);
+                const basePart = isForeign && v.base_total_amount ? ` (${Number(v.base_total_amount).toFixed(2)} ${currSymbol})` : '';
+                return `<div style="display: flex; justify-content: space-between; gap: 4px; font-size: ${Math.max(8, geo.infoPx - 0.5)}px; margin-bottom: 2px;">
+                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(label)}</span>
+                  <span style="font-weight: 900; white-space: nowrap;">${Number(v.total_amount || 0).toFixed(2)} ${vSym}${escapeHtml(basePart)}</span>
+                </div>`;
+              }).join('')}
+            </div>` : ''}
           </div>
 
           <div style="text-align: left; margin-bottom: 8px;">

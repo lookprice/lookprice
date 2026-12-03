@@ -204,7 +204,7 @@ export const WaybillTable: React.FC<WaybillTableProps> = ({
                             </span>
                           );
                         }
-                        if (st === 'success') {
+                        if (st === 'success' || st === 'approved' || st === 'sent') {
                           return (
                             <span 
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default" 
@@ -277,15 +277,13 @@ export const WaybillTable: React.FC<WaybillTableProps> = ({
                         </>
                       )}
 
-                      {((w.status || '').toLowerCase() === 'success') && (
-                        <button 
-                          onClick={() => handlePrintView(w)} 
-                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition border border-transparent hover:border-emerald-100 cursor-pointer"
-                          title={isTr ? "Yazdır / HTML Görüntüle" : "Print / View HTML"}
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button 
+                        onClick={() => handlePrintView(w)} 
+                        className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition border border-transparent hover:border-emerald-100 cursor-pointer"
+                        title={isTr ? "Yazdır / HTML Görüntüle" : "Print / View HTML"}
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                      </button>
 
                       <button 
                         onClick={() => handleViewDetails(w)} 

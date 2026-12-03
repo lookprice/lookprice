@@ -3,13 +3,15 @@ import { pool, logAction, addStockMovement, convertRecipeAmountToMl } from "../.
 import { getAuthorizedStoreId } from "../../middleware/auth";
 import { getTurkishSearchSnippet, normalizeTurkishParam } from "./utils";
 import { syncProductStockToMarketplaces } from "../../src/services/marketplaceSync";
-import { deletePortfolioTxForSource, deleteCheckNoteForSource } from "./treasurySync";
+import { deletePortfolioTxForSource, deleteCheckNoteForSource, ensureTreasurySchema, resolvePosTreasuryAccount, syncPosSaleTreasury, syncBankTransferSaleTreasury, PosSalePaymentTreasuryInput } from "./treasurySync";
+import { dispatchHorecaOrderTickets, computeSaleItemDeltas, HorecaTicketItem } from "../../src/services/backend/horecaPrinterService";
 import * as XLSX from "xlsx";
 
 const router = express.Router();
 
 // Get All Sales
 router.get("/", async (req: any, res) => {
+  await ensureTreasurySchema(pool);
   const storeId = getAuthorizedStoreId(req, req.query.storeId);
   const status = req.query.status;
   const startDate = req.query.startDate;
@@ -180,7 +182,10 @@ router.get("/export", async (req: any, res) => {
 // Fast POS Sale
 router.post("/pos", async (req: any, res) => {
   const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body.storeId);
-  const { items, total, paymentMethod, customerName, notes, currency, exchangeRate, status, tableNumber, clientTxId, fiscal } = req.body;
+  const {
+    items, total, paymentMethod, customerName, notes, currency, exchangeRate, status, tableNumber, clientTxId, fiscal,
+    paymentCurrency, paymentExchangeRate, paymentAmount, financialAccountId, financialAccountName
+  } = req.body;
   const saleStatus = status || 'completed';
   const client = await pool.connect();
   try {
@@ -449,13 +454,69 @@ router.post("/pos", async (req: any, res) => {
         await client.query("UPDATE sales SET fiscal_status = 'unverified_no_bridge' WHERE id = $1", [saleId]);
       }
 
-      await client.query(
-        "INSERT INTO sale_payments (sale_id, payment_method, amount) VALUES ($1, $2, $3)",
-        [saleId, paymentMethod || 'cash', total || 0]
+      await ensureTreasurySchema(client);
+      const baseCurr = String(currency || 'TRY').toUpperCase();
+      const payCurr = String(paymentCurrency || baseCurr).toUpperCase();
+      const payRate = payCurr === baseCurr ? 1 : (Number(paymentExchangeRate) > 0 ? Number(paymentExchangeRate) : (Number(exchangeRate) > 0 ? Number(exchangeRate) : 1));
+      const baseTotal = Math.round((Number(total) || 0) * 100) / 100;
+      const collectedAmt = payCurr === baseCurr
+        ? baseTotal
+        : (Number(paymentAmount) > 0 ? Math.round(Number(paymentAmount) * 100) / 100 : Math.round((baseTotal / payRate) * 100) / 100);
+
+      const resolvedAcc = await resolvePosTreasuryAccount(
+        client,
+        Number(storeId),
+        paymentMethod || 'cash',
+        payCurr,
+        financialAccountId,
+        financialAccountName
       );
+
+      await client.query(
+        `INSERT INTO sale_payments (sale_id, payment_method, amount, currency, exchange_rate, base_amount, account_id, account_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [saleId, paymentMethod || 'cash', collectedAmt, payCurr, payRate, baseTotal, resolvedAcc.accountId, resolvedAcc.accountName]
+      );
+
+      await syncPosSaleTreasury(client, {
+        storeId: Number(storeId),
+        saleId: Number(saleId),
+        customerName: customerName || 'Hızlı Satış',
+        defaultCurrency: baseCurr,
+        payments: [{
+          paymentMethod: paymentMethod || 'cash',
+          amount: collectedAmt,
+          currency: payCurr,
+          exchangeRate: payRate,
+          baseAmount: baseTotal,
+          accountId: resolvedAcc.accountId,
+          accountName: resolvedAcc.accountName
+        }]
+      });
     }
 
     await client.query("COMMIT");
+
+    if (Array.isArray(items) && items.length > 0) {
+      const ticketItems: HorecaTicketItem[] = items.map((it: any) => ({
+        productId: it.id ? Number(it.id) : (it.productId ? Number(it.productId) : null),
+        name: it.name || "Ürün",
+        quantity: Number(it.quantity) || 1,
+        unitPrice: Number(it.price) || 0,
+        note: it.note || "",
+        category: it.category || ""
+      }));
+      dispatchHorecaOrderTickets({
+        storeId: Number(storeId),
+        saleId: Number(saleId),
+        tableLabel: tableNumber ? String(tableNumber) : (customerName || "Hızlı Satış"),
+        source: "pos",
+        ticketType: "NEW_ORDER",
+        waiterName: req.user?.full_name || req.user?.username || "",
+        orderNote: notes && notes !== "Hızlı POS Satışı" ? String(notes) : "",
+        items: ticketItems
+      }).catch(err => console.error("[HorecaPrinter POS Dispatch Error]:", err?.message || err));
+    }
 
     if (affectedProductIds.length > 0) {
       syncProductStockToMarketplaces(affectedProductIds, storeId, { reason: `pos_sale_${saleId}` }).catch(err =>
@@ -559,6 +620,17 @@ router.post("/:id/update-pending", async (req: any, res) => {
       throw new Error("Sale is not pending");
     }
 
+    const prevItemsRes = await client.query(
+      "SELECT product_id, product_name, quantity, unit_price FROM sale_items WHERE sale_id = $1",
+      [id]
+    );
+    const prevTicketItems: HorecaTicketItem[] = prevItemsRes.rows.map((r: any) => ({
+      productId: r.product_id ? Number(r.product_id) : null,
+      name: r.product_name || "Ürün",
+      quantity: Number(r.quantity) || 0,
+      unitPrice: Number(r.unit_price) || 0
+    }));
+
     await client.query("DELETE FROM sale_items WHERE sale_id = $1", [id]);
     
     if (items && items.length > 0) {
@@ -605,6 +677,47 @@ router.post("/:id/update-pending", async (req: any, res) => {
     }
 
     await client.query("COMMIT");
+
+    // Dispatch incremental delta tickets (İLAVE SİPARİŞ for additions, İPTAL FİŞİ for removed/decreased items)
+    try {
+      const nextTicketItems: HorecaTicketItem[] = (Array.isArray(items) ? items : []).map((it: any) => ({
+        productId: it.id ? Number(it.id) : (it.productId ? Number(it.productId) : null),
+        name: it.name || "Ürün",
+        quantity: Number(it.quantity) || 0,
+        unitPrice: Number(it.price) || 0,
+        note: it.note || "",
+        category: it.category || ""
+      }));
+      const { added, removed } = computeSaleItemDeltas(prevTicketItems, nextTicketItems);
+      const tblLabel = customerName || sale.customer_name || `Masa #${id}`;
+      const waiterLabel = req.user?.full_name || req.user?.username || "";
+      if (added.length > 0) {
+        dispatchHorecaOrderTickets({
+          storeId: Number(storeId),
+          saleId: Number(id),
+          tableLabel: tblLabel,
+          source: "pos",
+          ticketType: "ADDITION",
+          waiterName: waiterLabel,
+          items: added
+        }).catch(err => console.error("[HorecaPrinter Delta Addition Error]:", err?.message || err));
+      }
+      if (removed.length > 0) {
+        dispatchHorecaOrderTickets({
+          storeId: Number(storeId),
+          saleId: Number(id),
+          tableLabel: tblLabel,
+          source: "pos",
+          ticketType: "CANCELLATION",
+          waiterName: waiterLabel,
+          orderNote: "Adisyon guncelleme iptali",
+          items: removed
+        }).catch(err => console.error("[HorecaPrinter Delta Cancel Error]:", err?.message || err));
+      }
+    } catch (deltaErr: any) {
+      console.error("[HorecaPrinter Delta Calc Error]:", deltaErr?.message || deltaErr);
+    }
+
     res.json({ success: true, saleId: id });
   } catch (e: any) {
     await client.query("ROLLBACK");
@@ -617,7 +730,10 @@ router.post("/:id/update-pending", async (req: any, res) => {
 // Complete Sale
 router.post("/:id/complete", async (req: any, res) => {
   const { id } = req.params;
-  const { paymentMethod, payments, companyId, dueDate, clientTxId, fiscal } = req.body;
+  const {
+    paymentMethod, payments, companyId, dueDate, clientTxId, fiscal,
+    paymentCurrency, paymentExchangeRate, paymentAmount, financialAccountId, financialAccountName
+  } = req.body;
   const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body.storeId);
   const client = await pool.connect();
   try {
@@ -800,41 +916,104 @@ router.post("/:id/complete", async (req: any, res) => {
       }
     }
     
+    await ensureTreasurySchema(client);
+    const storeCurrRes = await client.query("SELECT branding FROM stores WHERE id = $1", [storeId]);
+    const storeBaseCurrency = String(sale.currency || storeCurrRes.rows[0]?.branding?.default_currency || 'TRY').toUpperCase();
+    const treasuryPaymentsToSync: PosSalePaymentTreasuryInput[] = [];
+
     if (payments && payments.length > 0) {
       for (const p of payments) {
-        await client.query(
-          "INSERT INTO sale_payments (sale_id, payment_method, amount) VALUES ($1, $2, $3)",
-          [id, p.method, p.amount]
-        );
-        
-        if (finalCompanyId && Number(p.amount) > 0) {
-          const storeRes = await client.query("SELECT branding FROM stores WHERE id = $1", [storeId]);
-          const branding = storeRes.rows[0]?.branding || {};
+        const pCurr = String(p.currency || storeBaseCurrency).toUpperCase();
+        const pRate = pCurr === storeBaseCurrency ? 1 : (Number(p.exchangeRate) > 0 ? Number(p.exchangeRate) : 1);
+        const pAmount = Math.round((Number(p.amount) || 0) * 100) / 100;
+        const pBaseAmount = p.baseAmount !== undefined && p.baseAmount !== null && Number(p.baseAmount) > 0
+          ? Math.round(Number(p.baseAmount) * 100) / 100
+          : Math.round(pAmount * pRate * 100) / 100;
 
+        const resolvedAcc = await resolvePosTreasuryAccount(
+          client,
+          Number(storeId),
+          p.method || 'cash',
+          pCurr,
+          p.accountId,
+          p.accountName
+        );
+
+        await client.query(
+          `INSERT INTO sale_payments (sale_id, payment_method, amount, currency, exchange_rate, base_amount, account_id, account_name)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [id, p.method, pAmount, pCurr, pRate, pBaseAmount, resolvedAcc.accountId, resolvedAcc.accountName]
+        );
+
+        treasuryPaymentsToSync.push({
+          paymentMethod: p.method || 'cash',
+          amount: pAmount,
+          currency: pCurr,
+          exchangeRate: pRate,
+          baseAmount: pBaseAmount,
+          accountId: resolvedAcc.accountId,
+          accountName: resolvedAcc.accountName
+        });
+        
+        if (finalCompanyId && pBaseAmount > 0) {
           await client.query(
             "INSERT INTO current_account_transactions (store_id, company_id, sale_id, type, amount, description, payment_method, currency, exchange_rate) VALUES ($1, $2, $3, 'credit', $4, $5, $6, $7, $8)",
-            [storeId, finalCompanyId, id, p.amount, `Satış #${id} Ödemesi (${p.method})`, p.method, sale.currency || branding?.default_currency || 'TRY', sale.exchange_rate || 1]
+            [storeId, finalCompanyId, id, pBaseAmount, `Satış #${id} Ödemesi (${p.method} · ${pAmount.toFixed(2)} ${pCurr})`, p.method, storeBaseCurrency, 1]
           );
         }
       }
     } else {
-      const total = sale.total_amount;
+      const baseTotal = Math.round((Number(sale.total_amount) || 0) * 100) / 100;
+      const pCurr = String(paymentCurrency || storeBaseCurrency).toUpperCase();
+      const pRate = pCurr === storeBaseCurrency ? 1 : (Number(paymentExchangeRate) > 0 ? Number(paymentExchangeRate) : 1);
+      const collectedAmt = pCurr === storeBaseCurrency
+        ? baseTotal
+        : (Number(paymentAmount) > 0 ? Math.round(Number(paymentAmount) * 100) / 100 : Math.round((baseTotal / pRate) * 100) / 100);
+
       if (paymentMethod !== 'term') {
-        await client.query(
-          "INSERT INTO sale_payments (sale_id, payment_method, amount) VALUES ($1, $2, $3)",
-          [id, paymentMethod || 'cash', total]
+        const resolvedAcc = await resolvePosTreasuryAccount(
+          client,
+          Number(storeId),
+          paymentMethod || 'cash',
+          pCurr,
+          financialAccountId,
+          financialAccountName
         );
+
+        await client.query(
+          `INSERT INTO sale_payments (sale_id, payment_method, amount, currency, exchange_rate, base_amount, account_id, account_name)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [id, paymentMethod || 'cash', collectedAmt, pCurr, pRate, baseTotal, resolvedAcc.accountId, resolvedAcc.accountName]
+        );
+
+        treasuryPaymentsToSync.push({
+          paymentMethod: paymentMethod || 'cash',
+          amount: collectedAmt,
+          currency: pCurr,
+          exchangeRate: pRate,
+          baseAmount: baseTotal,
+          accountId: resolvedAcc.accountId,
+          accountName: resolvedAcc.accountName
+        });
       }
 
       if (finalCompanyId && paymentMethod !== 'term') {
-        const storeRes = await client.query("SELECT branding FROM stores WHERE id = $1", [storeId]);
-        const branding = storeRes.rows[0]?.branding || {};
-
         await client.query(
           "INSERT INTO current_account_transactions (store_id, company_id, sale_id, type, amount, description, payment_method, currency, exchange_rate) VALUES ($1, $2, $3, 'credit', $4, $5, $6, $7, $8)",
-          [storeId, finalCompanyId, id, total, `Satış #${id} Ödemesi (${paymentMethod || 'cash'})`, paymentMethod || 'cash', sale.currency || branding?.default_currency || 'TRY', sale.exchange_rate || 1]
+          [storeId, finalCompanyId, id, baseTotal, `Satış #${id} Ödemesi (${paymentMethod || 'cash'} · ${collectedAmt.toFixed(2)} ${pCurr})`, paymentMethod || 'cash', storeBaseCurrency, 1]
         );
       }
+    }
+
+    if (treasuryPaymentsToSync.length > 0) {
+      await syncPosSaleTreasury(client, {
+        storeId: Number(storeId),
+        saleId: Number(id),
+        customerName: sale.customer_name || `Satış #${id}`,
+        defaultCurrency: storeBaseCurrency,
+        companyId: finalCompanyId || null,
+        payments: treasuryPaymentsToSync
+      });
     }
 
     const storeBrandingRes = await client.query("SELECT fiscal_active, fiscal_brand, fiscal_terminal_id FROM stores WHERE id = $1", [storeId]);
@@ -1007,6 +1186,123 @@ router.post("/:id/status", async (req: any, res) => {
   }
 });
 
+// Operator confirms Bank Transfer order & books payment into selected Bank Account (Gelir & Gider / Kasalar)
+router.post("/:id/confirm-bank-transfer", async (req: any, res) => {
+  const saleId = Number(req.params.id);
+  const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body?.storeId);
+  const { bankAccountId } = req.body || {};
+
+  if (!Number.isFinite(saleId) || saleId <= 0) {
+    return res.status(400).json({ error: "Geçersiz sipariş numarası." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await ensureTreasurySchema(client);
+    await client.query("BEGIN");
+
+    const saleRes = await client.query(
+      "SELECT * FROM sales WHERE id = $1 AND store_id = $2 LIMIT 1",
+      [saleId, storeId]
+    );
+    if (saleRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Sipariş bulunamadı." });
+    }
+    const sale = saleRes.rows[0];
+
+    const synced = await syncBankTransferSaleTreasury(client, {
+      storeId,
+      saleId,
+      amount: Number(sale.total_amount) || 0,
+      currency: sale.currency || "TRY",
+      saleDate: sale.created_at || new Date(),
+      customerName: sale.customer_name || "Web Müşterisi",
+      companyId: sale.company_id || null,
+      bankAccountId: bankAccountId ? Number(bankAccountId) : (sale.selected_bank_account_id ? Number(sale.selected_bank_account_id) : null),
+      bankAccountName: sale.selected_bank_account_name || null,
+    });
+
+    const updatedRes = await client.query(
+      `UPDATE sales
+       SET status = 'completed',
+           payment_receipt_status = 'verified',
+           selected_bank_account_id = $1,
+           selected_bank_account_name = $2,
+           bank_transfer_confirmed_at = CURRENT_TIMESTAMP
+       WHERE id = $3 AND store_id = $4
+       RETURNING *`,
+      [synced.accountId, synced.accountName, saleId, storeId]
+    );
+
+    await client.query("COMMIT");
+    await logAction(
+      storeId,
+      req.user?.id,
+      "bank_transfer_confirm",
+      "sales",
+      saleId,
+      `Havale ödemesi onaylandı ve '${synced.accountName}' hesabına işlendi (${synced.amount.toFixed(2)} ${synced.currency}).`
+    );
+
+    res.json({ success: true, sale: updatedRes.rows[0], treasury: synced });
+  } catch (err: any) {
+    await client.query("ROLLBACK");
+    console.error("confirm-bank-transfer error:", err);
+    res.status(500).json({ error: err.message || "Havale onayı sırasında hata oluştu." });
+  } finally {
+    client.release();
+  }
+});
+
+// Operator rejects Bank Transfer receipt (requests re-upload / marks pending)
+router.post("/:id/reject-bank-receipt", async (req: any, res) => {
+  const saleId = Number(req.params.id);
+  const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body?.storeId);
+  const { reason } = req.body || {};
+
+  if (!Number.isFinite(saleId) || saleId <= 0) {
+    return res.status(400).json({ error: "Geçersiz sipariş numarası." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await ensureTreasurySchema(client);
+    await client.query("BEGIN");
+
+    await deletePortfolioTxForSource(client, storeId, "sale", saleId);
+    const updatedRes = await client.query(
+      `UPDATE sales
+       SET status = 'pending',
+           payment_receipt_status = 'rejected',
+           bank_transfer_confirmed_at = NULL
+       WHERE id = $1 AND store_id = $2
+       RETURNING *`,
+      [saleId, storeId]
+    );
+    if (updatedRes.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Sipariş bulunamadı." });
+    }
+
+    await client.query("COMMIT");
+    await logAction(
+      storeId,
+      req.user?.id,
+      "bank_receipt_reject",
+      "sales",
+      saleId,
+      `Havale dekontu reddedildi${reason ? `: ${reason}` : ''}`
+    );
+    res.json({ success: true, sale: updatedRes.rows[0] });
+  } catch (err: any) {
+    await client.query("ROLLBACK");
+    res.status(500).json({ error: err.message || "Dekont reddetme hatası." });
+  } finally {
+    client.release();
+  }
+});
+
 // Prepare Sale
 router.post("/:id/prepare", async (req: any, res) => {
   const { id } = req.params;
@@ -1138,6 +1434,25 @@ router.post("/:id/cancel", async (req: any, res) => {
 
     await client.query("COMMIT");
 
+    if (sale.status === 'pending' && itemsRes.rows.length > 0) {
+      const cancelTicketItems: HorecaTicketItem[] = itemsRes.rows.map((r: any) => ({
+        productId: r.product_id ? Number(r.product_id) : null,
+        name: r.product_name || "Ürün",
+        quantity: Number(r.quantity) || 1,
+        unitPrice: Number(r.unit_price) || 0
+      }));
+      dispatchHorecaOrderTickets({
+        storeId: Number(storeId),
+        saleId: Number(sale.id),
+        tableLabel: sale.customer_name || `Sipariş #${sale.id}`,
+        source: "pos",
+        ticketType: "CANCELLATION",
+        waiterName: req.user?.full_name || req.user?.username || "",
+        orderNote: reason ? `İptal Nedeni: ${reason}` : "Sipariş İptal Edildi",
+        items: cancelTicketItems
+      }).catch(err => console.error("[HorecaPrinter Cancel Dispatch Error]:", err?.message || err));
+    }
+
     if (cancelProductIds.length > 0) {
       syncProductStockToMarketplaces(cancelProductIds, storeId, { reason: `sale_cancelled_${sale.id}` }).catch(err =>
         console.error("[Sale Cancel Marketplace Sync Error]:", err?.message || err)
@@ -1213,6 +1528,17 @@ router.delete("/:id", async (req: any, res) => {
     }
     await deletePortfolioTxForSource(client, Number(storeId), "sale", Number(sale.id));
 
+    let pendingDeleteItems: HorecaTicketItem[] = [];
+    if (sale.status === 'pending') {
+      const pItemsRes = await client.query("SELECT product_id, product_name, quantity, unit_price FROM sale_items WHERE sale_id = $1", [sale.id]);
+      pendingDeleteItems = pItemsRes.rows.map((r: any) => ({
+        productId: r.product_id ? Number(r.product_id) : null,
+        name: r.product_name || "Ürün",
+        quantity: Number(r.quantity) || 1,
+        unitPrice: Number(r.unit_price) || 0
+      }));
+    }
+
     await client.query("DELETE FROM procurements WHERE sale_id = $1", [sale.id]);
     await client.query("DELETE FROM current_account_transactions WHERE sale_id = $1", [sale.id]);
     await client.query("DELETE FROM sale_items WHERE sale_id = $1", [sale.id]);
@@ -1224,6 +1550,19 @@ router.delete("/:id", async (req: any, res) => {
     }
 
     await client.query("COMMIT");
+
+    if (pendingDeleteItems.length > 0) {
+      dispatchHorecaOrderTickets({
+        storeId: Number(storeId),
+        saleId: Number(sale.id),
+        tableLabel: sale.customer_name || `Sipariş #${sale.id}`,
+        source: "pos",
+        ticketType: "CANCELLATION",
+        waiterName: req.user?.full_name || req.user?.username || "",
+        orderNote: "Açık Adisyon Silindi",
+        items: pendingDeleteItems
+      }).catch(err => console.error("[HorecaPrinter Delete Dispatch Error]:", err?.message || err));
+    }
 
     if (deleteProductIds.length > 0) {
       syncProductStockToMarketplaces(deleteProductIds, storeId, { reason: `sale_deleted_${sale.id}` }).catch(err =>

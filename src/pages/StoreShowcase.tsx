@@ -154,9 +154,47 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeModalProducts, setActiveModalProducts] = useState<Product[]>([]);
   const [sortBy, setSortBy] = useState<"default" | "priceAsc" | "priceDesc">("default");
-  const [paymentMethod, setPaymentMethod] = useState<"credit_card" | "bank_transfer" | "cash_on_delivery" | "payoneer" | "paypal" | "iyzico" | "store_reservation">("credit_card");
+  const [paymentMethod, setPaymentMethod] = useState<"credit_card" | "bank_transfer" | "cod" | "cash_on_delivery" | "payoneer" | "paypal" | "iyzico" | "store_reservation">("credit_card");
+  const [selectedBankAccountId, setSelectedBankAccountId] = useState<number | null>(null);
+  const [paymentReceiptData, setPaymentReceiptData] = useState<string | null>(null);
+  const [paymentReceiptName, setPaymentReceiptName] = useState<string | null>(null);
+  const [orderSummary, setOrderSummary] = useState<any>(null);
   const [iyzicoPaymentUrl, setIyzicoPaymentUrl] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
+
+  // Sync default payment method strictly with active payment_settings from store panel
+  useEffect(() => {
+    if (!store) return;
+    const ps = store.payment_settings || {};
+    const cardEnabled = Boolean(
+      ps.iyzico_enabled ||
+      ps.credit_card_enabled === true ||
+      ps.paytr_enabled ||
+      ps.paypal_enabled ||
+      ps.payoneer_enabled
+    );
+    const bankEnabled = Boolean(ps.bank_transfer_enabled);
+    const codEnabled = Boolean(ps.cod_enabled);
+    const reservationEnabled = Boolean(ps.store_reservation);
+
+    const isCurrentValid =
+      ((paymentMethod === "credit_card" || paymentMethod === "iyzico" || paymentMethod === "paypal" || paymentMethod === "payoneer") && cardEnabled) ||
+      (paymentMethod === "bank_transfer" && bankEnabled) ||
+      ((paymentMethod === "cod" || paymentMethod === "cash_on_delivery") && codEnabled) ||
+      (paymentMethod === "store_reservation" && reservationEnabled);
+
+    if (!isCurrentValid) {
+      if (cardEnabled) setPaymentMethod("credit_card");
+      else if (bankEnabled) setPaymentMethod("bank_transfer");
+      else if (codEnabled) setPaymentMethod("cod");
+      else if (reservationEnabled) setPaymentMethod("store_reservation");
+    }
+
+    const publicBanks = Array.isArray((store as any).public_bank_accounts) ? (store as any).public_bank_accounts : [];
+    if (publicBanks.length > 0 && (selectedBankAccountId === null || !publicBanks.some((b: any) => b.id === selectedBankAccountId))) {
+      setSelectedBankAccountId(publicBanks[0].id);
+    }
+  }, [store, paymentMethod, selectedBankAccountId]);
   const [customer, setCustomer] = useState<any>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -880,6 +918,19 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       return;
     }
 
+    if (
+      paymentMethod === "bank_transfer" &&
+      store?.payment_settings?.bank_transfer_receipt_mode === "required" &&
+      !paymentReceiptData
+    ) {
+      setOrderError(
+        lang === "tr"
+          ? "Banka havalesi ile siparişi tamamlamak için lütfen ödeme dekontunuzu yükleyin."
+          : "Please upload your bank transfer receipt to complete the order."
+      );
+      return;
+    }
+
     setCheckoutStatus("loading");
     setOrderError(null);
     try {
@@ -910,7 +961,12 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         });
       }
 
-      console.log("Creating sale with items:", itemsWithConvertedPrices);
+      const publicBanks = Array.isArray((store as any).public_bank_accounts) ? (store as any).public_bank_accounts : [];
+      const effectiveBankAccountId =
+        paymentMethod === "bank_transfer"
+          ? (selectedBankAccountId ?? publicBanks[0]?.id ?? null)
+          : null;
+
       const res = await api.createPublicSale({
         storeId: store.id, items: itemsWithConvertedPrices,
         customerName: `${customerInfo.name} ${customerInfo.surname}`.trim(),
@@ -919,10 +975,10 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         customerCity: customerInfo.city, customerCountry: customerInfo.country, customerTcId: customerInfo.tc_id,
         total: basketTotal, currency: store.currency, paymentMethod: paymentMethod,
         createAccount: customerInfo.createAccount, customerId: customer?.id,
+        selectedBankAccountId: effectiveBankAccountId,
+        paymentReceiptData: paymentMethod === "bank_transfer" ? paymentReceiptData : null,
+        paymentReceiptName: paymentMethod === "bank_transfer" ? paymentReceiptName : null,
       });
-
-      console.log("API response:", res);
-      console.log("Check payment provider:", res.paymentProvider, "Initialize URL:", res.initializeUrl);
 
       if (res.error) throw new Error(res.error);
       if (res.paymentProvider === "iyzico" && res.initializeUrl) {
@@ -942,9 +998,24 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       }
 
       if (res.redirectUrl) { window.location.href = res.redirectUrl; return; }
+      setOrderSummary({
+        saleId: res.saleId,
+        items: itemsWithConvertedPrices,
+        totalAmount: basketTotal,
+        paymentMethod,
+        orderStatus: res.orderStatus || "pending",
+        receiptStatus: res.receiptStatus || (paymentReceiptData ? "uploaded" : "none"),
+        customerPhone: customerInfo.phone,
+        customerEmail: customerInfo.email,
+        selectedBankAccountId: effectiveBankAccountId,
+      });
       setCheckoutStatus("success");
       setBasket([]);
-      setTimeout(() => { setIsCheckoutModalOpen(false); setCheckoutStatus("idle"); }, 3000);
+      setPaymentReceiptData(null);
+      setPaymentReceiptName(null);
+      if (paymentMethod !== "bank_transfer") {
+        setTimeout(() => { setIsCheckoutModalOpen(false); setCheckoutStatus("idle"); }, 3500);
+      }
     } catch (err: any) {
       setCheckoutStatus("error");
       console.error("Checkout error:", err);
@@ -1360,7 +1431,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
               ? "Kredi / Banka Kartı (iyzico Güvenli Ödeme)"
               : paymentMethod === "bank_transfer"
               ? "Banka Havalesi / EFT"
-              : paymentMethod === "cash_on_delivery"
+              : paymentMethod === "cod" || paymentMethod === "cash_on_delivery"
               ? "Kapıda Ödeme"
               : "Online Ödeme",
         }}
@@ -1706,6 +1777,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
           {isCheckoutModalOpen && (
             <CheckoutModal
               isOpen={isCheckoutModalOpen} onClose={() => {
+                setCheckoutStatus("idle");
                 if (searchParams.get("modal") === "checkout") {
                   window.history.back();
                 } else {
@@ -1716,8 +1788,29 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
               setCustomerInfo={setCustomerInfo} basketByBranch={basketByBranch} basketTotal={basketTotal}
               basketSubtotal={basketSubtotal} basketShippingTotal={basketShippingTotal} setBasket={setBasket}
               paymentMethod={paymentMethod} setPaymentMethod={setPaymentMethod} checkoutStatus={checkoutStatus}
-              orderError={orderError} orderSummary={{}} handleCheckout={handleCheckout}
-              iyzicoPaymentUrl={iyzicoPaymentUrl} theme={{}}
+              orderError={orderError} orderSummary={orderSummary} handleCheckout={handleCheckout}
+              iyzicoPaymentUrl={iyzicoPaymentUrl}
+              selectedBankAccountId={selectedBankAccountId}
+              setSelectedBankAccountId={setSelectedBankAccountId}
+              paymentReceiptData={paymentReceiptData}
+              paymentReceiptName={paymentReceiptName}
+              onReceiptChange={(data, name) => {
+                setPaymentReceiptData(data);
+                setPaymentReceiptName(name);
+                if (data) setOrderError(null);
+              }}
+              onPostOrderReceiptUploaded={(updated) => {
+                setOrderSummary((prev: any) =>
+                  prev
+                    ? {
+                        ...prev,
+                        orderStatus: updated.orderStatus || prev.orderStatus,
+                        receiptStatus: updated.receiptStatus || "uploaded",
+                      }
+                    : prev
+                );
+              }}
+              theme={{}}
             />
           )}
         </AnimatePresence>

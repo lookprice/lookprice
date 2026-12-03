@@ -1748,10 +1748,12 @@ async function ensurePortfolioTransactionsSchema() {
         account_number TEXT,
         currency TEXT NOT NULL DEFAULT 'TRY',
         initial_balance NUMERIC DEFAULT 0,
+        show_on_website BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
+    await pool.query(`ALTER TABLE store_financial_accounts ADD COLUMN IF NOT EXISTS show_on_website BOOLEAN DEFAULT FALSE;`);
     await pool.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT 'cash';`);
     await pool.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS reference_no TEXT;`);
     await pool.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS contact_name TEXT;`);
@@ -2097,25 +2099,28 @@ router.post('/financial-accounts/transfer', authenticate, async (req: any, res) 
 router.post('/financial-accounts', authenticate, async (req: any, res) => {
   await ensurePortfolioTransactionsSchema();
   const storeId = resolveTransactionStoreId(req);
-  const { account_type, account_name, bank_name, account_number, currency, initial_balance } = req.body;
+  const { account_type, account_name, bank_name, account_number, currency, initial_balance, show_on_website } = req.body;
 
   if (!storeId || !account_name) {
     return res.status(400).json({ error: "Store ID and account name are required." });
   }
 
   try {
+    const acctType = account_type || 'bank';
+    const websiteFlag = acctType === 'bank' ? Boolean(show_on_website) : false;
     const result = await pool.query(
-      `INSERT INTO store_financial_accounts (store_id, account_type, account_name, bank_name, account_number, currency, initial_balance)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO store_financial_accounts (store_id, account_type, account_name, bank_name, account_number, currency, initial_balance, show_on_website)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
       [
         storeId,
-        account_type || 'bank',
+        acctType,
         String(account_name).trim(),
         bank_name ? String(bank_name).trim() : null,
         account_number ? String(account_number).trim() : null,
         currency || 'TRY',
-        Number(initial_balance) || 0
+        Number(initial_balance) || 0,
+        websiteFlag
       ]
     );
     res.json(result.rows[0]);
@@ -2132,7 +2137,7 @@ router.put('/financial-accounts/:id', authenticate, async (req: any, res) => {
     return res.status(403).json({ error: "Unauthorized store context." });
   }
   const { id } = req.params;
-  const { account_type, account_name, bank_name, account_number, currency, initial_balance } = req.body;
+  const { account_type, account_name, bank_name, account_number, currency, initial_balance, show_on_website } = req.body;
 
   try {
     const result = await pool.query(
@@ -2143,16 +2148,21 @@ router.put('/financial-accounts/:id', authenticate, async (req: any, res) => {
            account_number = $4,
            currency = COALESCE($5, currency),
            initial_balance = COALESCE($6, initial_balance),
+           show_on_website = CASE
+             WHEN COALESCE($1, account_type) = 'bank' THEN COALESCE($7, show_on_website, FALSE)
+             ELSE FALSE
+           END,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $7 AND store_id = $8
+       WHERE id = $8 AND store_id = $9
        RETURNING *`,
       [
-        account_type,
+        account_type ?? null,
         account_name ? String(account_name).trim() : null,
         bank_name ? String(bank_name).trim() : null,
         account_number ? String(account_number).trim() : null,
-        currency,
+        currency ?? null,
         initial_balance !== undefined ? Number(initial_balance) : null,
+        show_on_website !== undefined ? Boolean(show_on_website) : null,
         Number(id),
         storeId
       ]

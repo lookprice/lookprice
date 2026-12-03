@@ -408,6 +408,23 @@ export async function ensureTreasurySchema(db: DbConn = pool) {
     await db.query(`ALTER TABLE current_account_transactions ADD COLUMN IF NOT EXISTS cross_amount DECIMAL(12,2);`);
     await db.query(`ALTER TABLE current_account_transactions ADD COLUMN IF NOT EXISTS is_manual BOOLEAN DEFAULT FALSE;`);
 
+    // Multi-currency & treasury vault columns on FastPOS sale_payments
+    await db.query(`ALTER TABLE sale_payments ADD COLUMN IF NOT EXISTS currency VARCHAR(16) DEFAULT 'TRY';`);
+    await db.query(`ALTER TABLE sale_payments ADD COLUMN IF NOT EXISTS exchange_rate NUMERIC DEFAULT 1;`);
+    await db.query(`ALTER TABLE sale_payments ADD COLUMN IF NOT EXISTS base_amount NUMERIC;`);
+    await db.query(`ALTER TABLE sale_payments ADD COLUMN IF NOT EXISTS account_id INTEGER;`);
+    await db.query(`ALTER TABLE sale_payments ADD COLUMN IF NOT EXISTS account_name TEXT;`);
+
+    // Website bank visibility & bank transfer receipt confirmation columns
+    await db.query(`ALTER TABLE store_financial_accounts ADD COLUMN IF NOT EXISTS show_on_website BOOLEAN DEFAULT FALSE;`);
+    await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_receipt_url TEXT;`);
+    await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_receipt_name TEXT;`);
+    await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_receipt_status VARCHAR(32);`);
+    await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_receipt_uploaded_at TIMESTAMP;`);
+    await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS selected_bank_account_id INTEGER;`);
+    await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS selected_bank_account_name TEXT;`);
+    await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS bank_transfer_confirmed_at TIMESTAMP;`);
+
     treasurySchemaReady = true;
   } catch (err) {
     console.warn("ensureTreasurySchema warning:", err);
@@ -2121,3 +2138,279 @@ export async function healInvoicePaymentTransactions(db: DbConn = pool) {
     console.error("healInvoicePaymentTransactions error:", err);
   }
 }
+
+export interface PosSalePaymentTreasuryInput {
+  paymentMethod: string;
+  amount: number;
+  currency?: string;
+  exchangeRate?: number;
+  baseAmount?: number;
+  accountId?: number | null;
+  accountName?: string | null;
+}
+
+export async function resolvePosTreasuryAccount(
+  db: DbConn,
+  storeId: number,
+  paymentMethod: string,
+  currency: string,
+  explicitAccountId?: number | null,
+  explicitAccountName?: string | null
+): Promise<{ accountId: number | null; accountName: string }> {
+  const mappedMethod = mapTreasuryMethod(paymentMethod);
+  const curr = (currency || "TRY").toUpperCase();
+
+  // 1. Validate explicit account if supplied by operator
+  if (explicitAccountId && Number.isFinite(Number(explicitAccountId))) {
+    const accRes = await db.query(
+      "SELECT id, account_name, account_type, currency FROM store_financial_accounts WHERE id = $1 AND store_id = $2 LIMIT 1",
+      [Number(explicitAccountId), storeId]
+    );
+    if (accRes.rows.length > 0) {
+      const acc = accRes.rows[0];
+      const accType = String(acc.account_type || "").toLowerCase();
+      const compatible =
+        (mappedMethod === "cash" && accType === "cash") ||
+        (mappedMethod === "credit_card" && (accType === "credit_card" || accType === "bank"));
+      if (compatible) {
+        return { accountId: Number(acc.id), accountName: acc.account_name };
+      }
+    }
+  }
+
+  // 2. Auto-match store's defined cash box for this exact currency
+  if (mappedMethod === "cash") {
+    const cashAccRes = await db.query(
+      `SELECT id, account_name FROM store_financial_accounts
+       WHERE store_id = $1 AND LOWER(COALESCE(account_type, '')) = 'cash' AND UPPER(COALESCE(currency, 'TRY')) = $2
+       ORDER BY id ASC LIMIT 1`,
+      [storeId, curr]
+    );
+    if (cashAccRes.rows.length > 0) {
+      return {
+        accountId: Number(cashAccRes.rows[0].id),
+        accountName: cashAccRes.rows[0].account_name,
+      };
+    }
+    return {
+      accountId: null,
+      accountName: explicitAccountName?.trim() || `${curr} Nakit Kasa`,
+    };
+  }
+
+  // 3. Auto-match store's defined credit_card / POS account for this currency
+  if (mappedMethod === "credit_card") {
+    const cardAccRes = await db.query(
+      `SELECT id, account_name FROM store_financial_accounts
+       WHERE store_id = $1 AND LOWER(COALESCE(account_type, '')) = 'credit_card' AND UPPER(COALESCE(currency, 'TRY')) = $2
+       ORDER BY id ASC LIMIT 1`,
+      [storeId, curr]
+    );
+    if (cardAccRes.rows.length > 0) {
+      return {
+        accountId: Number(cardAccRes.rows[0].id),
+        accountName: cardAccRes.rows[0].account_name,
+      };
+    }
+    return {
+      accountId: null,
+      accountName: explicitAccountName?.trim() || "Kredi Kartı",
+    };
+  }
+
+  return {
+    accountId: null,
+    accountName: explicitAccountName?.trim() || `${curr} Nakit Kasa`,
+  };
+}
+
+export async function syncPosSaleTreasury(
+  db: DbConn,
+  params: {
+    storeId: number;
+    saleId: number;
+    saleDate?: any;
+    customerName?: string | null;
+    defaultCurrency?: string;
+    companyId?: number | null;
+    payments: PosSalePaymentTreasuryInput[];
+  }
+): Promise<Array<{ accountId: number | null; accountName: string; currency: string; amount: number; exchangeRate: number; baseAmount: number; paymentMethod: string }>> {
+  await ensureTreasurySchema(db);
+  await deletePortfolioTxForSource(db, params.storeId, "sale", params.saleId);
+
+  const baseCurr = (params.defaultCurrency || "TRY").toUpperCase();
+  let txDateIso: string;
+  try {
+    const d = params.saleDate ? new Date(params.saleDate) : new Date();
+    txDateIso = !isNaN(d.getTime()) ? d.toISOString() : new Date().toISOString();
+  } catch {
+    txDateIso = new Date().toISOString();
+  }
+
+  const syncedRows: Array<{ accountId: number | null; accountName: string; currency: string; amount: number; exchangeRate: number; baseAmount: number; paymentMethod: string }> = [];
+
+  for (const p of params.payments || []) {
+    const methodToken = normalizePaymentToken(p.paymentMethod);
+    if (!methodToken || isTermOrUnpaidMethod(methodToken) || methodToken === "room") continue;
+
+    const amount = Math.round((Number(p.amount) || 0) * 100) / 100;
+    if (amount <= 0) continue;
+
+    const curr = (p.currency || baseCurr).toUpperCase();
+    const rate = curr === baseCurr ? 1 : (Number(p.exchangeRate) > 0 ? Number(p.exchangeRate) : 1);
+    const baseAmount =
+      p.baseAmount !== undefined && p.baseAmount !== null && Number(p.baseAmount) > 0
+        ? Math.round(Number(p.baseAmount) * 100) / 100
+        : Math.round(amount * rate * 100) / 100;
+
+    const mappedMethod = mapTreasuryMethod(p.paymentMethod);
+    const resolved = await resolvePosTreasuryAccount(
+      db,
+      params.storeId,
+      mappedMethod,
+      curr,
+      p.accountId,
+      p.accountName
+    );
+
+    const custSuffix = params.customerName ? ` (${params.customerName})` : "";
+    const isForeign = curr !== baseCurr;
+    const description = isForeign
+      ? `Hızlı POS Dövizli Tahsilat · Net: ${amount.toFixed(2)} ${curr} (Kur: ${rate.toFixed(4)}, Karşılık: ${baseAmount.toFixed(2)} ${baseCurr})`
+      : `Hızlı POS Tahsilatı${custSuffix}`;
+
+    await db.query(
+      `INSERT INTO portfolio_transactions (
+        store_id, type, category, title, amount, currency, date, description,
+        payment_method, reference_no, contact_name, account_id, account_name,
+        source_type, source_id, exchange_rate, company_id
+      ) VALUES ($1, 'income', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'sale', $13, $14, $15)`,
+      [
+        params.storeId,
+        "Hızlı POS Satışı",
+        `Hızlı POS #${params.saleId}${custSuffix}`,
+        amount,
+        curr,
+        txDateIso,
+        description,
+        mappedMethod,
+        `POS-${params.saleId}`,
+        params.customerName || "Perakende Müşteri",
+        resolved.accountId,
+        resolved.accountName,
+        params.saleId,
+        rate,
+        params.companyId || null,
+      ]
+    );
+
+    syncedRows.push({
+      accountId: resolved.accountId,
+      accountName: resolved.accountName,
+      currency: curr,
+      amount,
+      exchangeRate: rate,
+      baseAmount,
+      paymentMethod: mappedMethod,
+    });
+  }
+
+  return syncedRows;
+}
+
+export async function syncBankTransferSaleTreasury(
+  db: DbConn,
+  params: {
+    storeId: number;
+    saleId: number;
+    amount: number;
+    currency?: string;
+    saleDate?: any;
+    customerName?: string | null;
+    companyId?: number | null;
+    bankAccountId?: number | null;
+    bankAccountName?: string | null;
+  }
+): Promise<{ accountId: number | null; accountName: string; currency: string; amount: number }> {
+  await ensureTreasurySchema(db);
+  await deletePortfolioTxForSource(db, params.storeId, "sale", params.saleId);
+
+  const amt = Math.round((Number(params.amount) || 0) * 100) / 100;
+  let resolvedAccountId: number | null = null;
+  let resolvedAccountName = params.bankAccountName?.trim() || "Banka Hesabı";
+  let resolvedCurrency = String(params.currency || "TRY").toUpperCase();
+
+  if (params.bankAccountId && Number.isFinite(Number(params.bankAccountId))) {
+    const accRes = await db.query(
+      `SELECT id, account_name, bank_name, currency
+       FROM store_financial_accounts
+       WHERE id = $1 AND store_id = $2 AND LOWER(COALESCE(account_type, '')) = 'bank'
+       LIMIT 1`,
+      [Number(params.bankAccountId), params.storeId]
+    );
+    if (accRes.rows.length > 0) {
+      resolvedAccountId = Number(accRes.rows[0].id);
+      resolvedAccountName = accRes.rows[0].account_name || resolvedAccountName;
+      if (accRes.rows[0].currency) {
+        resolvedCurrency = String(accRes.rows[0].currency).toUpperCase();
+      }
+    }
+  } else {
+    const fallbackBank = await db.query(
+      `SELECT id, account_name, currency
+       FROM store_financial_accounts
+       WHERE store_id = $1 AND LOWER(COALESCE(account_type, '')) = 'bank'
+       ORDER BY COALESCE(show_on_website, FALSE) DESC, id ASC
+       LIMIT 1`,
+      [params.storeId]
+    );
+    if (fallbackBank.rows.length > 0) {
+      resolvedAccountId = Number(fallbackBank.rows[0].id);
+      resolvedAccountName = fallbackBank.rows[0].account_name || resolvedAccountName;
+    }
+  }
+
+  let txDateIso: string;
+  try {
+    const d = params.saleDate ? new Date(params.saleDate) : new Date();
+    txDateIso = !isNaN(d.getTime()) ? d.toISOString() : new Date().toISOString();
+  } catch {
+    txDateIso = new Date().toISOString();
+  }
+
+  if (amt > 0) {
+    const custSuffix = params.customerName ? ` (${params.customerName})` : "";
+    await db.query(
+      `INSERT INTO portfolio_transactions (
+        store_id, type, category, title, amount, currency, date, description,
+        payment_method, reference_no, contact_name, account_id, account_name,
+        source_type, source_id, exchange_rate, company_id
+      ) VALUES ($1, 'income', $2, $3, $4, $5, $6, $7, 'bank_transfer', $8, $9, $10, $11, 'sale', $12, 1, $13)`,
+      [
+        params.storeId,
+        "Web Havale / EFT Tahsilatı",
+        `Web Siparişi #${params.saleId}${custSuffix}`,
+        amt,
+        resolvedCurrency,
+        txDateIso,
+        `Web Sepeti Banka Havalesi Onaylandı · Hesap: ${resolvedAccountName}`,
+        `WEB-${params.saleId}`,
+        params.customerName || "Web Müşterisi",
+        resolvedAccountId,
+        resolvedAccountName,
+        params.saleId,
+        params.companyId || null,
+      ]
+    );
+  }
+
+  return {
+    accountId: resolvedAccountId,
+    accountName: resolvedAccountName,
+    currency: resolvedCurrency,
+    amount: amt,
+  };
+}
+
+
