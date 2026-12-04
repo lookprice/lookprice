@@ -3343,6 +3343,27 @@ export async function processSaleAutomation(
       );
     }
 
+    // 5b. If paid via Iyzico, immediately book the web sale into "İyzico Kasası" in Gelir & Gider -> Kasalar
+    if (String(effectivePaymentMethod).toLowerCase() === 'iyzico') {
+      try {
+        const { syncMarketplaceOrderTreasury } = await import("../routes/store/treasurySync");
+        await syncMarketplaceOrderTreasury(client, {
+          storeId,
+          platform: "iyzico",
+          orderNumber: webInvoiceNumber,
+          salesInvoiceId: invoiceId || null,
+          saleId,
+          amount: paidAmountTotal,
+          currency: paymentCurrency || "TRY",
+          date: sale.created_at || new Date(),
+          customerName: fullCustName || "Web Müşterisi",
+          status: "completed",
+        });
+      } catch (iyzTreasuryErr) {
+        console.warn("[Web Sale Iyzico Vault Sync Warning]:", iyzTreasuryErr);
+      }
+    }
+
     if (affectedProductIds.length > 0) {
       try {
         const { syncProductStockToMarketplaces } = await import("../src/services/marketplaceSync");

@@ -11,7 +11,8 @@ export type MarketplacePlatform =
   | "trendyol"
   | "n11"
   | "amazon"
-  | "pazarama";
+  | "pazarama"
+  | "iyzico";
 
 export interface MarketplaceVaultDef {
   key: MarketplacePlatform;
@@ -57,6 +58,13 @@ export const MARKETPLACE_VAULT_DEFS: Record<MarketplacePlatform, MarketplaceVaul
     accountName: "Pazarama Kasası",
     bankName: "Pazarama (Topkapı Danışmanlık)",
   },
+  iyzico: {
+    key: "iyzico",
+    code: "IYZ",
+    brandLabel: "İyzico",
+    accountName: "İyzico Kasası",
+    bankName: "iyzico Sanal POS (Web Ödeme)",
+  },
 };
 
 export const MARKETPLACE_PLATFORMS: MarketplacePlatform[] = [
@@ -94,12 +102,15 @@ export function detectMarketplacePlatform(input: {
   if (taxDigits === "0680899838") return "amazon"; // Amazon Turkey Perakende Hizmetleri Ltd. Şti.
   if (taxDigits === "8570428629") return "pazarama"; // Topkapı Danışmanlık Elektronik Hizmetler A.Ş.
 
+  if (taxDigits === "4830343157") return "iyzico"; // İyzi Ödeme ve Elektronik Para Hizmetleri A.Ş.
+
   const src = foldTurkish(input.source);
   if (src === "hepsiburada" || src === "hb") return "hepsiburada";
   if (src === "trendyol" || src === "ty") return "trendyol";
   if (src === "n11") return "n11";
   if (src === "amazon" || src === "amz") return "amazon";
   if (src === "pazarama" || src === "pzr") return "pazarama";
+  if (src === "iyzico" || src === "iyz") return "iyzico";
 
   const inv = foldTurkish(input.invoiceNumber);
   if (inv.startsWith("hb-") || inv.startsWith("hb_")) return "hepsiburada";
@@ -107,6 +118,7 @@ export function detectMarketplacePlatform(input: {
   if (inv.startsWith("n11-") || inv.startsWith("n11_")) return "n11";
   if (inv.startsWith("amz-") || inv.startsWith("amz_")) return "amazon";
   if (inv.startsWith("pzr-") || inv.startsWith("pzr_") || inv.startsWith("pz-") || inv.startsWith("pz_")) return "pazarama";
+  if (inv.startsWith("iyz-") || inv.startsWith("iyz_")) return "iyzico";
 
   const combined = [
     foldTurkish(input.paymentMethod),
@@ -148,6 +160,13 @@ export function detectMarketplacePlatform(input: {
     combined.includes("topkapi danismanlik")
   ) {
     return "pazarama";
+  }
+  if (
+    combined.includes("iyzico") ||
+    combined.includes("iyzipay") ||
+    combined.includes("iyzi odeme")
+  ) {
+    return "iyzico";
   }
 
   return null;
@@ -218,7 +237,9 @@ export function isCancelledOrDraftStatus(status?: any): boolean {
     token === "returned" ||
     token === "iade" ||
     token === "rejected" ||
-    token === "unsupplied"
+    token === "unsupplied" ||
+    token === "checkout_initiated" ||
+    token === "payment_failed"
   );
 }
 
@@ -431,6 +452,52 @@ export async function ensureTreasurySchema(db: DbConn = pool) {
   }
 }
 
+export async function isStoreIyzicoEnabled(
+  db: DbConn,
+  storeId: number
+): Promise<boolean> {
+  if (!storeId) return false;
+  try {
+    const res = await db.query(
+      "SELECT payment_settings, branding FROM stores WHERE id = $1 LIMIT 1",
+      [storeId]
+    );
+    if (res.rows.length > 0) {
+      const row = res.rows[0];
+      let psCol: any = row.payment_settings;
+      if (typeof psCol === "string") {
+        try { psCol = JSON.parse(psCol); } catch { psCol = {}; }
+      }
+      let brObj: any = row.branding;
+      if (typeof brObj === "string") {
+        try { brObj = JSON.parse(brObj); } catch { brObj = {}; }
+      }
+      const psBr = brObj?.payment_settings && typeof brObj.payment_settings === "object"
+        ? brObj.payment_settings
+        : {};
+      if (
+        psCol?.iyzico_enabled === true ||
+        String(psCol?.iyzico_enabled).toLowerCase() === "true" ||
+        psBr?.iyzico_enabled === true ||
+        String(psBr?.iyzico_enabled).toLowerCase() === "true"
+      ) {
+        return true;
+      }
+    }
+    const saleCheck = await db.query(
+      `SELECT 1 FROM sales
+       WHERE store_id = $1
+         AND LOWER(COALESCE(payment_method, '')) = 'iyzico'
+         AND LOWER(COALESCE(status, '')) NOT IN ('checkout_initiated', 'payment_failed', 'cancelled', 'iptal')
+       LIMIT 1`,
+      [storeId]
+    );
+    return saleCheck.rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureMarketplaceVaultAccount(
   db: DbConn,
   storeId: number,
@@ -442,8 +509,10 @@ export async function ensureMarketplaceVaultAccount(
   platform: MarketplacePlatform;
 } | null> {
   if (!storeId) return null;
-  const shopLp = await isShopLPStore(db, storeId);
-  if (!shopLp) return null;
+  if (platform !== "iyzico") {
+    const shopLp = await isShopLPStore(db, storeId);
+    if (!shopLp) return null;
+  }
 
   await ensureTreasurySchema(db);
   const def = MARKETPLACE_VAULT_DEFS[platform];
@@ -1015,9 +1084,11 @@ export async function syncMarketplaceOrderTreasury(
   if (!params.storeId) {
     return { synced: false, accountId: null, accountName: null };
   }
-  const shopLp = await isShopLPStore(db, params.storeId);
-  if (!shopLp) {
-    return { synced: false, accountId: null, accountName: null };
+  if (params.platform !== "iyzico") {
+    const shopLp = await isShopLPStore(db, params.storeId);
+    if (!shopLp) {
+      return { synced: false, accountId: null, accountName: null };
+    }
   }
 
   await ensureTreasurySchema(db);
@@ -1093,13 +1164,23 @@ export async function syncMarketplaceOrderTreasury(
     await deletePortfolioTxForSource(db, params.storeId, "sale", Number(params.saleId));
   }
 
+  const isIyzico = params.platform === "iyzico";
+  const txTitle = isIyzico
+    ? `İyzico Web Satışı: #${orderRef}${params.saleId ? ` (Sipariş #${params.saleId})` : ""}`
+    : `${def.brandLabel} Siparişi: #${orderRef}`;
+  const txDesc = params.notes
+    ? String(params.notes).trim()
+    : isIyzico
+    ? `Web Sitesi İyzico Sanal POS Tahsilatı (#${orderRef})`
+    : `${def.brandLabel} Pazaryeri Sipariş Alacağı (#${orderRef})`;
+
   await upsertPortfolioTxForSource(db, {
     storeId: params.storeId,
     sourceType,
     sourceId,
     type: "income",
     category: "online_marketplace",
-    title: `${def.brandLabel} Siparişi: #${orderRef}`,
+    title: txTitle,
     amount: grandTotal,
     currency: curr,
     exchangeRate: 1,
@@ -1109,7 +1190,7 @@ export async function syncMarketplaceOrderTreasury(
     accountName: vault.account_name,
     referenceNo: orderRef,
     contactName: (params.customerName || def.brandLabel).trim(),
-    description: params.notes ? String(params.notes).trim() : `${def.brandLabel} Pazaryeri Sipariş Alacağı (#${orderRef})`,
+    description: txDesc,
     companyId: null,
   });
 
@@ -1568,7 +1649,8 @@ export async function backfillMarketplaceVaults(
     return { skipped: true, ensuredVaults: [], syncedOrders: 0, removedCancelledOrders: 0, syncedExpenseInvoices: 0 };
   }
   const shopLp = await isShopLPStore(db, storeId);
-  if (!shopLp) {
+  const iyzicoEnabled = await isStoreIyzicoEnabled(db, storeId);
+  if (!shopLp && !iyzicoEnabled) {
     return { skipped: true, ensuredVaults: [], syncedOrders: 0, removedCancelledOrders: 0, syncedExpenseInvoices: 0 };
   }
 
@@ -1578,7 +1660,7 @@ export async function backfillMarketplaceVaults(
   let removedCancelledOrders = 0;
   let syncedExpenseInvoices = 0;
 
-  // 0. Repair any legacy misclassified marketplace accounts & stray payment_method rows so non-cash rows never leak into Nakit Kasa
+  // 0. Repair any legacy misclassified marketplace/iyzico accounts & stray payment_method rows so non-cash rows never leak into Nakit Kasa
   try {
     await db.query(
       `UPDATE store_financial_accounts
@@ -1586,8 +1668,8 @@ export async function backfillMarketplaceVaults(
        WHERE store_id = $1
          AND LOWER(COALESCE(account_type, '')) <> 'marketplace'
          AND (
-           LOWER(COALESCE(account_number, '')) IN ('hepsiburada', 'trendyol', 'n11', 'amazon', 'pazarama', 'hb', 'ty', 'amz', 'pzr')
-           OR LOWER(COALESCE(account_name, '')) ~ '(hepsiburada|trendyol|n11|amazon|pazarama)\\s*kasas'
+           LOWER(COALESCE(account_number, '')) IN ('hepsiburada', 'trendyol', 'n11', 'amazon', 'pazarama', 'iyzico', 'hb', 'ty', 'amz', 'pzr', 'iyz')
+           OR LOWER(COALESCE(account_name, '')) ~ '(hepsiburada|trendyol|n11|amazon|pazarama|iyzico|İyzico)\\s*kasas'
          )`,
       [storeId]
     );
@@ -1610,15 +1692,26 @@ export async function backfillMarketplaceVaults(
     console.warn("[backfillMarketplaceVaults] account/method repair warning:", err);
   }
 
-  // 1. Ensure ALL 5 standard shopLP e-market vaults (Hepsiburada, Trendyol, N11, Amazon, Pazarama) exist
-  // (shopLP isolation is already guaranteed by the isShopLPStore check above per AGENTS.md Rule 0)
-  for (const platform of MARKETPLACE_PLATFORMS) {
-    try {
-      const v = await ensureMarketplaceVaultAccount(db, storeId, platform);
-      if (v) ensuredVaults.add(v.account_name);
-    } catch (err) {
-      console.warn(`[backfillMarketplaceVaults] ensure vault warning (${platform}):`, err);
+  // 1. Ensure ALL 5 standard shopLP e-market vaults (Hepsiburada, Trendyol, N11, Amazon, Pazarama) exist ONLY for shopLP stores (AGENTS.md Rule 0)
+  if (shopLp) {
+    for (const platform of MARKETPLACE_PLATFORMS) {
+      try {
+        const v = await ensureMarketplaceVaultAccount(db, storeId, platform);
+        if (v) ensuredVaults.add(v.account_name);
+      } catch (err) {
+        console.warn(`[backfillMarketplaceVaults] ensure vault warning (${platform}):`, err);
+      }
     }
+  }
+
+  // 1a. If Iyzico payment is enabled in store settings (or store has Iyzico web sales), ensure "İyzico Kasası" exists
+  try {
+    if (iyzicoEnabled) {
+      const iyzVault = await ensureMarketplaceVaultAccount(db, storeId, "iyzico");
+      if (iyzVault) ensuredVaults.add(iyzVault.account_name);
+    }
+  } catch (err) {
+    console.warn("[backfillMarketplaceVaults] ensure iyzico vault warning:", err);
   }
 
   // 1b. Build real order date & order number lookup from marketplace order tables so historical orders preserve true order dates
@@ -1661,12 +1754,13 @@ export async function backfillMarketplaceVaults(
     }
   }
 
-  // 2. Reconcile marketplace sales_invoices (+ orders & cancel cleanup)
+  // 2. Reconcile marketplace & iyzico sales_invoices (+ orders & cancel cleanup)
   try {
     const siRes = await db.query(
       `SELECT si.id, si.sale_id, si.invoice_number, si.invoice_date, si.created_at AS si_created_at, si.grand_total, si.total_amount,
-              si.currency, si.status, si.payment_method, si.customer_name,
-              s.source AS sale_source, s.status AS sale_status, s.created_at AS sale_created_at
+              si.currency, si.payment_amount, si.payment_currency, si.status, si.payment_method, si.customer_name,
+              s.source AS sale_source, s.status AS sale_status, s.payment_method AS sale_payment_method,
+              s.total_amount AS sale_total_amount, s.currency AS sale_currency, s.created_at AS sale_created_at
        FROM sales_invoices si
        LEFT JOIN sales s ON s.id = si.sale_id AND s.store_id = si.store_id
        WHERE si.store_id = $1`,
@@ -1676,20 +1770,32 @@ export async function backfillMarketplaceVaults(
     for (const row of siRes.rows) {
       const mp = detectMarketplacePlatform({
         source: row.sale_source,
-        paymentMethod: row.payment_method,
+        paymentMethod: row.payment_method || row.sale_payment_method,
         invoiceNumber: row.invoice_number,
       });
       if (!mp) continue;
+      if (!shopLp && mp !== "iyzico") continue;
 
       const isCancelled = isCancelledOrDraftStatus(row.status) || isCancelledOrDraftStatus(row.sale_status);
-      const amt = Number(row.grand_total || row.total_amount || 0);
+      const isIyz = mp === "iyzico";
+      const amt = isIyz && Number(row.payment_amount) > 0
+        ? Number(row.payment_amount)
+        : isIyz && Number(row.sale_total_amount) > 0 && String(row.sale_currency || "").toUpperCase() === "TRY"
+        ? Number(row.sale_total_amount)
+        : Number(row.grand_total || row.total_amount || 0);
+      const curr = isIyz && Number(row.payment_amount) > 0 && row.payment_currency
+        ? String(row.payment_currency).toUpperCase()
+        : isIyz && Number(row.sale_total_amount) > 0 && String(row.sale_currency || "").toUpperCase() === "TRY"
+        ? "TRY"
+        : String(row.currency || "TRY").toUpperCase();
+
       const mpMeta =
         mpMetaByInvoiceId.get(Number(row.id)) ||
         (row.sale_id ? mpMetaBySaleId.get(Number(row.sale_id)) : undefined);
       const resolvedOrderDate =
         mpMeta?.orderDate ||
-        parseMarketplaceRawDate(row.invoice_date) ||
         parseMarketplaceRawDate(row.sale_created_at) ||
+        parseMarketplaceRawDate(row.invoice_date) ||
         parseMarketplaceRawDate(row.si_created_at) ||
         new Date();
       const resolvedOrderNo =
@@ -1704,7 +1810,7 @@ export async function backfillMarketplaceVaults(
         salesInvoiceId: Number(row.id),
         saleId: row.sale_id ? Number(row.sale_id) : null,
         amount: amt,
-        currency: row.currency || "TRY",
+        currency: curr,
         date: resolvedOrderDate,
         customerName: row.customer_name || MARKETPLACE_VAULT_DEFS[mp].brandLabel,
         status: isCancelled ? "cancelled" : "approved",
@@ -1719,7 +1825,7 @@ export async function backfillMarketplaceVaults(
     console.warn("[backfillMarketplaceVaults] sales_invoices scan warning:", err);
   }
 
-  // 3. Reconcile standalone marketplace sales (that have no sales_invoice row)
+  // 3. Reconcile standalone marketplace & iyzico sales (that have no sales_invoice row)
   try {
     const saleRes = await db.query(
       `SELECT s.id, s.total_amount, s.currency, s.status, s.customer_name, s.payment_method, s.source, s.created_at
@@ -1737,6 +1843,7 @@ export async function backfillMarketplaceVaults(
         paymentMethod: s.payment_method,
       });
       if (!mp) continue;
+      if (!shopLp && mp !== "iyzico") continue;
 
       const mpMeta = mpMetaBySaleId.get(Number(s.id));
       const resolvedOrderDate = mpMeta?.orderDate || parseMarketplaceRawDate(s.created_at) || new Date();

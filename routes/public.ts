@@ -1327,6 +1327,7 @@ router.get("/store/:slug", async (req, res) => {
              AND LOWER(COALESCE(account_name, '')) NOT LIKE '%n11%'
              AND LOWER(COALESCE(account_name, '')) NOT LIKE '%amazon%'
              AND LOWER(COALESCE(account_name, '')) NOT LIKE '%pazarama%'
+             AND LOWER(COALESCE(account_name, '')) NOT LIKE '%iyzico%'
            ORDER BY id ASC`,
           [store.id]
         );

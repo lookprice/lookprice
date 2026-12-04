@@ -9,7 +9,9 @@ import {
   resolveFinancialAccountInfo,
   deletePortfolioTxForSource,
   mapTreasuryMethod,
-  backfillMarketplaceVaults
+  backfillMarketplaceVaults,
+  ensureMarketplaceVaultAccount,
+  isStoreIyzicoEnabled
 } from './store/treasurySync';
 import { isShopLPStore } from './store/invoiceMatching';
 import {
@@ -1861,10 +1863,25 @@ router.get('/financial-accounts', authenticate, async (req: any, res) => {
   }
   try {
     const shopLp = await isShopLPStore(pool, storeId);
+    const iyzicoEnabled = await isStoreIyzicoEnabled(pool, storeId);
+    if (iyzicoEnabled) {
+      try {
+        await ensureMarketplaceVaultAccount(pool, storeId, "iyzico");
+      } catch {
+        // non-fatal
+      }
+    }
     const result = await pool.query(
       shopLp
         ? `SELECT * FROM store_financial_accounts WHERE store_id = $1 ORDER BY account_type ASC, id ASC`
-        : `SELECT * FROM store_financial_accounts WHERE store_id = $1 AND LOWER(COALESCE(account_type, '')) <> 'marketplace' ORDER BY account_type ASC, id ASC`,
+        : `SELECT * FROM store_financial_accounts
+           WHERE store_id = $1
+             AND (
+               LOWER(COALESCE(account_type, '')) <> 'marketplace'
+               OR LOWER(COALESCE(account_number, '')) IN ('iyzico', 'iyz')
+               OR LOWER(COALESCE(account_name, '')) LIKE '%iyzico%'
+             )
+           ORDER BY account_type ASC, id ASC`,
       [storeId]
     );
     res.json(result.rows);
@@ -1874,7 +1891,7 @@ router.get('/financial-accounts', authenticate, async (req: any, res) => {
   }
 });
 
-// POST /financial-accounts/sync-marketplaces - Idempotent backfill & reconciliation of shopLP Marketplace Vaults
+// POST /financial-accounts/sync-marketplaces - Idempotent backfill & reconciliation of shopLP Marketplace Vaults & İyzico Kasası
 router.post('/financial-accounts/sync-marketplaces', authenticate, async (req: any, res) => {
   await ensurePortfolioTransactionsSchema();
   const storeId = resolveTransactionStoreId(req);
@@ -1883,7 +1900,8 @@ router.post('/financial-accounts/sync-marketplaces', authenticate, async (req: a
   }
   try {
     const shopLp = await isShopLPStore(pool, storeId);
-    if (!shopLp) {
+    const iyzicoEnabled = await isStoreIyzicoEnabled(pool, storeId);
+    if (!shopLp && !iyzicoEnabled) {
       return res.json({
         success: true,
         skipped: true,

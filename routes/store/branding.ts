@@ -569,6 +569,22 @@ router.post("/", async (req: any, res) => {
       resolvedDefaultTaxRate
     ]);
 
+    // If Iyzico payment is enabled in settings, immediately provision "İyzico Kasası" and reconcile any completed Iyzico web sales
+    if (
+      mergedPaymentSettings?.iyzico_enabled === true ||
+      String(mergedPaymentSettings?.iyzico_enabled).toLowerCase() === 'true'
+    ) {
+      try {
+        const { ensureMarketplaceVaultAccount, backfillMarketplaceVaults } = await import('./treasurySync');
+        await ensureMarketplaceVaultAccount(pool, Number(targetStoreId), 'iyzico');
+        backfillMarketplaceVaults(pool, Number(targetStoreId)).catch((err) =>
+          console.warn('[Branding Save] Iyzico vault backfill warning:', err)
+        );
+      } catch (iyzVaultErr) {
+        console.warn('[Branding Save] Iyzico vault ensure warning:', iyzVaultErr);
+      }
+    }
+
     // Synchronize product VAT rates with configured default_tax_rate and category_tax_rules
     try {
       const catRules = Array.isArray(updatedBranding.category_tax_rules)

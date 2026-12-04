@@ -249,8 +249,13 @@ export default function PortfolioFinancesTab({
     description: ""
   });
 
+  const isIyzicoEnabledInSettings = Boolean(
+    (branding as any)?.payment_settings?.iyzico_enabled === true ||
+    String((branding as any)?.payment_settings?.iyzico_enabled).toLowerCase() === "true"
+  );
+
   const handleSyncMarketplaces = useCallback(async (silent = false) => {
-    if (!storeId || !isShopLPSector) return;
+    if (!storeId || (!isShopLPSector && !isIyzicoEnabledInSettings)) return;
     setSyncingMarketplaces(true);
     try {
       const res = await api.syncMarketplaceVaults(storeId);
@@ -261,25 +266,25 @@ export default function PortfolioFinancesTab({
         const vaultsCount = Array.isArray(res?.ensuredVaults) ? res.ensuredVaults.length : Number(res?.vaultsCreated ?? 0);
         toast.success(
           isTr
-            ? `Pazaryeri kasaları güncellendi (${vaultsCount} kasa, ${orderSynced} sipariş, ${expSynced} gider faturası).`
-            : `Marketplace vaults synced (${vaultsCount} vaults, ${orderSynced} orders, ${expSynced} expenses).`
+            ? `Pazaryeri ve İyzico kasaları güncellendi (${vaultsCount} kasa, ${orderSynced} sipariş, ${expSynced} gider faturası).`
+            : `Marketplace & Iyzico vaults synced (${vaultsCount} vaults, ${orderSynced} orders, ${expSynced} expenses).`
         );
       }
     } catch (err: any) {
       if (!silent) {
-        toast.error(err?.message || (isTr ? "Pazaryeri kasaları senkronize edilemedi." : "Failed to sync marketplace vaults."));
+        toast.error(err?.message || (isTr ? "Kasalar senkronize edilemedi." : "Failed to sync vaults."));
       }
     } finally {
       setSyncingMarketplaces(false);
     }
-  }, [storeId, isShopLPSector, fetchAccounts, fetchTransactions, isTr]);
+  }, [storeId, isShopLPSector, isIyzicoEnabledInSettings, fetchAccounts, fetchTransactions, isTr]);
 
   useEffect(() => {
-    if (!storeId || !isShopLPSector) return;
+    if (!storeId || (!isShopLPSector && !isIyzicoEnabledInSettings)) return;
     if (marketplaceSyncedStoreRef.current === storeId) return;
     marketplaceSyncedStoreRef.current = storeId;
     handleSyncMarketplaces(true);
-  }, [storeId, isShopLPSector, handleSyncMarketplaces]);
+  }, [storeId, isShopLPSector, isIyzicoEnabledInSettings, handleSyncMarketplaces]);
 
   // Modal & Edit States
   const [showAddModal, setShowAddModal] = useState(false);
@@ -1131,15 +1136,22 @@ export default function PortfolioFinancesTab({
     return `${getCurrencySymbol(cur)}${formatted}`;
   };
 
+  const isIyzicoVaultAccount = useCallback((acc?: FinancialAccount | null): boolean => {
+    if (!acc) return false;
+    const num = String(acc.account_number || "").toLowerCase().trim();
+    if (["iyzico", "iyz"].includes(num)) return true;
+    return /(iyzico|İyzico)\s*kasas/i.test(String(acc.account_name || ""));
+  }, []);
+
   const isMarketplaceAccount = useCallback((acc?: FinancialAccount | null): boolean => {
     if (!acc) return false;
     const t = String(acc.account_type || "").toLowerCase().trim();
     if (t === "marketplace") return true;
     const num = String(acc.account_number || "").toLowerCase().trim();
-    if (["hepsiburada", "trendyol", "n11", "amazon", "pazarama", "hb", "ty", "amz", "pzr"].includes(num)) {
+    if (["hepsiburada", "trendyol", "n11", "amazon", "pazarama", "iyzico", "hb", "ty", "amz", "pzr", "iyz"].includes(num)) {
       return true;
     }
-    return /(hepsiburada|trendyol|n11|amazon|pazarama)\s*kasas/i.test(String(acc.account_name || ""));
+    return /(hepsiburada|trendyol|n11|amazon|pazarama|iyzico|İyzico)\s*kasas/i.test(String(acc.account_name || ""));
   }, []);
 
   const accountTypeMap = useMemo(() => {
@@ -1158,7 +1170,7 @@ export default function PortfolioFinancesTab({
       if (accType !== "cash") return false;
     }
     const rawAccName = String(t.account_name || "").toLowerCase();
-    if (/(hepsiburada|trendyol|n11|amazon|pazarama)\s*kasas/i.test(rawAccName)) return false;
+    if (/(hepsiburada|trendyol|n11|amazon|pazarama|iyzico|İyzico)\s*kasas/i.test(rawAccName)) return false;
     return true;
   }, [accountTypeMap, normalizePaymentMethod]);
 
@@ -1520,10 +1532,9 @@ export default function PortfolioFinancesTab({
   );
 
   const marketplaceVaultAccounts = useMemo(() => {
-    if (!isShopLPSector) return [];
-    const mpOrder: Record<string, number> = { hepsiburada: 0, trendyol: 1, n11: 2, amazon: 3, pazarama: 4 };
+    const mpOrder: Record<string, number> = { hepsiburada: 0, trendyol: 1, n11: 2, amazon: 3, pazarama: 4, iyzico: 5 };
     return accounts
-      .filter(a => isMarketplaceAccount(a))
+      .filter(a => isShopLPSector ? isMarketplaceAccount(a) : isIyzicoVaultAccount(a))
       .sort((a, b) => {
         const ka = String(a.account_number || a.account_name || "").toLowerCase();
         const kb = String(b.account_number || b.account_name || "").toLowerCase();
@@ -1531,7 +1542,7 @@ export default function PortfolioFinancesTab({
         const ob = Object.entries(mpOrder).find(([k]) => kb.includes(k))?.[1] ?? 99;
         return oa !== ob ? oa - ob : a.id - b.id;
       });
-  }, [accounts, isShopLPSector, isMarketplaceAccount]);
+  }, [accounts, isShopLPSector, isMarketplaceAccount, isIyzicoVaultAccount]);
 
   // Apply Search, Type, Category, Currency, Method, Cash Vault(s), Account(s), and Property filters on statement
   const filteredTransactions = useMemo(() => {
@@ -3115,8 +3126,8 @@ export default function PortfolioFinancesTab({
                       )}
                     </div>
 
-                    {/* 3C. E-Market Kasaları Dropdown - STRICTLY shopLP ONLY (AGENTS.md Rule 0) */}
-                    {isShopLPSector && (
+                    {/* 3C. E-Market & İyzico Kasaları Dropdown (Marketplaces strictly shopLP only per AGENTS.md Rule 0; İyzico Kasası shown when Iyzico is enabled) */}
+                    {(isShopLPSector || isIyzicoEnabledInSettings || marketplaceVaultAccounts.length > 0) && (
                       <div className="relative">
                         <button
                           type="button"
@@ -3128,7 +3139,7 @@ export default function PortfolioFinancesTab({
                           }`}
                         >
                           <Store className={`w-3.5 h-3.5 shrink-0 ${selectedMpIds.length > 0 ? "text-amber-300" : "text-amber-600"}`} />
-                          <span>{isTr ? "E-Market Kasaları" : "Marketplace Vaults"}</span>
+                          <span>{isShopLPSector ? (isTr ? "E-Market Kasaları" : "Marketplace Vaults") : (isTr ? "İyzico Kasası" : "Iyzico Vault")}</span>
                           {selectedMpIds.length === 1 ? (() => {
                             const acc = marketplaceVaultAccounts.find(a => String(a.id) === selectedMpIds[0]);
                             const bal = acc ? (statementAnalysis.summaryByAccount[String(acc.id)]?.closingBalance ?? Number(acc.initial_balance || 0)) : 0;

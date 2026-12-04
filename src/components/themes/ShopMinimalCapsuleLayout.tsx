@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   Search,
   ShoppingBag,
@@ -13,7 +13,11 @@ import {
   MapPin,
   Truck,
   MessageCircle,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 import { Product } from "../../types";
 import { useVisitorCurrency, CURRENCY_SYMBOLS } from "../../services/currencyService";
 import {
@@ -85,6 +89,19 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [quickShopProduct, setQuickShopProduct] = useState<Product | null>(null);
   const [selectedSwatches, setSelectedSwatches] = useState<Record<string | number, number>>({});
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+  const railRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const scrollCategoryRail = (categoryKey: string, dir: "left" | "right") => {
+    const el = railRefs.current[categoryKey];
+    if (!el) return;
+    const step = Math.max(320, Math.round(el.clientWidth * 0.75));
+    el.scrollBy({
+      left: dir === "left" ? -step : step,
+      behavior: "smooth",
+    });
+  };
 
   const facets = useMemo(() => extractStoreFacets(products, lang), [products, lang]);
   const filteredProducts = useMemo(
@@ -102,25 +119,75 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
   const heroConfig = useMemo(() => resolveStoreHeroConfig(store, lang), [store, lang]);
   const showWaSupport = useMemo(() => hasStoreWhatsAppSupport(store), [store]);
 
-  const heroProduct = useMemo(
-    () => products.find((p) => resolveProductImage(p)) || products[0],
-    [products]
-  );
+  // Curate up to 6 diverse products with images across different categories for animated Hero Slideshow
+  const heroProducts = useMemo(() => {
+    const withImages = products.filter((p) => Boolean(resolveProductImage(p)));
+    const poolList = withImages.length > 0 ? withImages : products;
+    if (poolList.length <= 1) return poolList;
+
+    const picked: Product[] = [];
+    const pickedIds = new Set<string | number>();
+    const seenCategories = new Set<string>();
+
+    // Pass 1: pick 1 flagship product per distinct category for maximum variety
+    for (const p of poolList) {
+      const catKey = String(p.category || "").trim().toLowerCase();
+      if (catKey && !seenCategories.has(catKey)) {
+        seenCategories.add(catKey);
+        picked.push(p);
+        pickedIds.add(p.id);
+        if (picked.length >= 6) break;
+      }
+    }
+
+    // Pass 2: fill remaining slots up to 6
+    if (picked.length < 6) {
+      for (const p of poolList) {
+        if (!pickedIds.has(p.id)) {
+          picked.push(p);
+          pickedIds.add(p.id);
+          if (picked.length >= 6) break;
+        }
+      }
+    }
+    return picked;
+  }, [products]);
+
+  useEffect(() => {
+    if (heroIndex >= heroProducts.length) {
+      setHeroIndex(0);
+    }
+  }, [heroProducts.length, heroIndex]);
+
+  useEffect(() => {
+    if (heroProducts.length <= 1 || isHeroPaused || activeFilterCount > 0) return;
+    const timer = window.setInterval(() => {
+      setHeroIndex((prev) => (prev + 1) % heroProducts.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [heroProducts.length, isHeroPaused, activeFilterCount]);
+
+  const heroProduct = heroProducts[heroIndex] || heroProducts[0] || products[0];
 
   const resolvedHeroTitle =
-    heroConfig.title ||
-    (heroProduct ? getLocalizedProductName(heroProduct, lang) : storeName);
+    heroProduct
+      ? getLocalizedProductName(heroProduct, lang)
+      : heroConfig.title || storeName;
   const resolvedHeroSubtitle =
+    (heroProduct ? getLocalizedProductDescription(heroProduct, lang) : "") ||
     heroConfig.subtitle ||
-    (heroProduct ? getLocalizedProductDescription(heroProduct, lang) : "");
+    "";
 
-  // Curated horizontal snap-scroll category rails (top 2 categories when browsing home)
+  // Curated horizontal snap-scroll category rails (top 4 categories when browsing home)
   const categoryRails = useMemo(() => {
     if (activeFilterCount > 0) return [];
-    return facets.categories.slice(0, 2).map((cat) => ({
-      category: cat,
-      items: products.filter((p) => p.category === cat.value).slice(0, 10),
-    }));
+    return facets.categories
+      .map((cat) => ({
+        category: cat,
+        items: products.filter((p) => p.category === cat.value).slice(0, 14),
+      }))
+      .filter((r) => r.items.length > 0)
+      .slice(0, 4);
   }, [facets.categories, products, activeFilterCount]);
 
   const renderCapsuleCard = (p: Product, horizontal = false) => {
@@ -407,61 +474,211 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
           <InlineOptInLocaleControls store={store} compact />
         </div>
 
-        {/* 1. Split Editorial Hero (Customizable, zero repetitive storeName or hardcoded 'Kapsül' spam) */}
+        {/* 1. Animated Multi-Product Split Editorial Hero Carousel */}
         {heroConfig.enabled && activeFilterCount === 0 && heroProduct && (
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch bg-white dark:bg-zinc-900/70 border border-stone-200/80 dark:border-zinc-800 rounded-3xl p-5 sm:p-8">
-            <div className="lg:col-span-6 flex flex-col justify-center space-y-4 py-2">
-              {heroConfig.badgeText && (
-                <p className="text-xs font-semibold uppercase tracking-widest text-stone-500 dark:text-zinc-400">
-                  {heroConfig.badgeText}
-                </p>
-              )}
-              <h1 className="font-serif text-2xl sm:text-4xl font-semibold leading-tight text-balance">
-                {resolvedHeroTitle}
-              </h1>
-              {resolvedHeroSubtitle && (
-                <p className="text-sm sm:text-base text-stone-600 dark:text-zinc-400 max-w-lg leading-relaxed line-clamp-3">
-                  {resolvedHeroSubtitle}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (heroConfig.title) {
-                      const el = document.getElementById("capsule-catalog");
-                      el?.scrollIntoView({ behavior: "smooth" });
-                    } else {
-                      onViewProduct(heroProduct, products);
-                    }
-                  }}
-                  style={{ backgroundColor: accentColor }}
-                  className="min-h-[44px] px-6 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center gap-2 hover:brightness-110 cursor-pointer"
-                >
-                  <span>{heroConfig.ctaText}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsFilterOpen(true)}
-                  className="min-h-[44px] px-5 rounded-xl border border-stone-300 dark:border-zinc-700 text-xs sm:text-sm font-semibold cursor-pointer hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center gap-2"
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                  <span>{isTr ? "Özelliklere Göre Filtrele" : "Filter Catalog"}</span>
-                </button>
+          <section
+            onMouseEnter={() => setIsHeroPaused(true)}
+            onMouseLeave={() => setIsHeroPaused(false)}
+            className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch bg-white dark:bg-zinc-900/70 border border-stone-200/80 dark:border-zinc-800 rounded-3xl p-5 sm:p-8 overflow-hidden"
+          >
+            {/* Left Editorial Content Column */}
+            <div className="lg:col-span-6 flex flex-col justify-between space-y-5 py-1">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 dark:bg-zinc-800 text-[11px] font-semibold uppercase tracking-widest text-stone-700 dark:text-zinc-300 truncate">
+                      <Sparkles className="w-3 h-3 shrink-0" style={{ color: accentColor }} />
+                      <span className="truncate">
+                        {heroConfig.badgeText ||
+                          [heroProduct.brand, getLocalizedProductCategory(heroProduct, lang)]
+                            .filter(Boolean)
+                            .join(" · ") ||
+                          (isTr ? "Öne Çıkan Seçki" : "Featured Selection")}
+                      </span>
+                    </span>
+                    {heroConfig.title && (
+                      <span className="hidden sm:inline text-xs font-medium text-stone-400 dark:text-zinc-500 truncate">
+                        {heroConfig.title}
+                      </span>
+                    )}
+                  </div>
+
+                  {heroProducts.length > 1 && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] font-mono font-semibold text-stone-400 dark:text-zinc-500 mr-1 tabular-nums">
+                        {String(heroIndex + 1).padStart(2, "0")} / {String(heroProducts.length).padStart(2, "0")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHeroIndex((prev) => (prev - 1 + heroProducts.length) % heroProducts.length)
+                        }
+                        aria-label={isTr ? "Önceki Ürün" : "Previous Product"}
+                        className="w-8 h-8 rounded-full border border-stone-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHeroIndex((prev) => (prev + 1) % heroProducts.length)}
+                        aria-label={isTr ? "Sonraki Ürün" : "Next Product"}
+                        className="w-8 h-8 rounded-full border border-stone-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={heroProduct.id}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -12 }}
+                    transition={{ duration: 0.35, ease: "easeOut" }}
+                    className="space-y-3"
+                  >
+                    <h1
+                      onClick={() => onViewProduct(heroProduct, products)}
+                      className="font-serif text-2xl sm:text-4xl font-semibold leading-tight text-balance cursor-pointer hover:opacity-85 transition-opacity"
+                    >
+                      {resolvedHeroTitle}
+                    </h1>
+
+                    {resolvedHeroSubtitle && (
+                      <p className="text-sm sm:text-base text-stone-600 dark:text-zinc-400 max-w-lg leading-relaxed line-clamp-2">
+                        {resolvedHeroSubtitle}
+                      </p>
+                    )}
+
+                    <div className="flex items-baseline gap-3 pt-1">
+                      <span className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight">
+                        {formatConvertedPrice(Number(heroProduct.price || 0), heroProduct.currency || "TRY")}
+                      </span>
+                      {heroProduct.old_price && Number(heroProduct.old_price) > Number(heroProduct.price || 0) && (
+                        <span className="text-sm text-stone-400 line-through tabular-nums">
+                          {formatConvertedPrice(Number(heroProduct.old_price), heroProduct.currency || "TRY")}
+                        </span>
+                      )}
+                    </div>
+                  </motion.div>
+                </AnimatePresence>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onViewProduct(heroProduct, products)}
+                    style={{ backgroundColor: accentColor }}
+                    className="min-h-[44px] px-6 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center gap-2 hover:brightness-110 transition-all cursor-pointer shadow-sm"
+                  >
+                    <span>{isTr ? "Ürünü İncele" : "Explore Product"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickShopProduct(heroProduct)}
+                    className="min-h-[44px] px-5 rounded-xl bg-stone-100 dark:bg-zinc-800 hover:bg-stone-200 dark:hover:bg-zinc-700 text-xs sm:text-sm font-semibold cursor-pointer flex items-center gap-2 transition-colors"
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>{isTr ? "Hızlı Sepete Ekle" : "Quick Add"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsFilterOpen(true)}
+                    className="min-h-[44px] px-4 rounded-xl border border-stone-300 dark:border-zinc-700 text-xs sm:text-sm font-semibold cursor-pointer hover:bg-stone-100 dark:hover:bg-zinc-800 flex items-center gap-2"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                    <span>{isTr ? "Filtrele" : "Filter"}</span>
+                  </button>
+                </div>
               </div>
+
+              {/* Interactive Product Thumbnail Strip for Multi-Slide Hero */}
+              {heroProducts.length > 1 && (
+                <div className="pt-3 border-t border-stone-200/70 dark:border-zinc-800/80 flex items-center gap-2 overflow-x-auto no-scrollbar">
+                  {heroProducts.map((hp, idx) => {
+                    const isActive = idx === heroIndex;
+                    const hpName = getLocalizedProductName(hp, lang);
+                    return (
+                      <button
+                        key={hp.id}
+                        type="button"
+                        onClick={() => setHeroIndex(idx)}
+                        className={`group flex items-center gap-2 p-1.5 pr-3 rounded-xl border text-left transition-all shrink-0 cursor-pointer ${
+                          isActive
+                            ? "bg-stone-900 text-white border-stone-900 dark:bg-white dark:text-zinc-950 dark:border-white shadow-sm"
+                            : "bg-stone-50 dark:bg-zinc-900/90 border-stone-200 dark:border-zinc-800 hover:border-stone-400"
+                        }`}
+                      >
+                        <div className="w-9 h-9 rounded-lg overflow-hidden bg-white dark:bg-zinc-950 shrink-0 flex items-center justify-center p-0.5">
+                          <ShopResilientImage
+                            src={resolveProductImage(hp)}
+                            alt={hpName}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <div className="max-w-[115px] min-w-0">
+                          <p className="text-[11px] font-semibold truncate">{hpName}</p>
+                          <p
+                            className={`text-[10px] font-bold tabular-nums truncate ${
+                              isActive ? "text-stone-200 dark:text-zinc-600" : "text-stone-500 dark:text-zinc-400"
+                            }`}
+                          >
+                            {formatConvertedPrice(Number(hp.price || 0), hp.currency || "TRY")}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
+            {/* Right Animated Product Showcase Stage */}
             <div
               onClick={() => onViewProduct(heroProduct, products)}
-              className="lg:col-span-6 aspect-[4/3] lg:h-full rounded-2xl overflow-hidden bg-stone-100 dark:bg-zinc-950 border border-stone-200/70 dark:border-zinc-800 cursor-pointer flex items-center justify-center p-4"
+              className="lg:col-span-6 relative aspect-[4/3] lg:min-h-[340px] rounded-2xl overflow-hidden bg-stone-100 dark:bg-zinc-950 border border-stone-200/70 dark:border-zinc-800 cursor-pointer flex items-center justify-center p-5 group"
             >
-              <ShopResilientImage
-                src={heroConfig.bannerUrl || resolveProductImage(heroProduct)}
-                alt={resolvedHeroTitle}
-                loading="eager"
-                className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto hover:scale-[1.02] transition-transform duration-700"
-              />
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={heroProduct.id}
+                  initial={{ opacity: 0, scale: 0.94, x: 18 }}
+                  animate={{ opacity: 1, scale: 1, x: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, x: -18 }}
+                  transition={{ duration: 0.4, ease: "easeOut" }}
+                  className="w-full h-full flex items-center justify-center"
+                >
+                  <ShopResilientImage
+                    src={resolveProductImage(heroProduct) || heroConfig.bannerUrl}
+                    alt={resolvedHeroTitle}
+                    loading="eager"
+                    className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto group-hover:scale-[1.04] transition-transform duration-700"
+                  />
+                </motion.div>
+              </AnimatePresence>
+
+              {/* Slide Progress Bar Pills on Image Bottom */}
+              {heroProducts.length > 1 && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md border border-stone-200/70 dark:border-zinc-700 shadow-sm"
+                >
+                  {heroProducts.map((hp, idx) => (
+                    <button
+                      key={hp.id}
+                      type="button"
+                      onClick={() => setHeroIndex(idx)}
+                      aria-label={`Slide ${idx + 1}`}
+                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                        idx === heroIndex
+                          ? "w-6 bg-zinc-900 dark:bg-white"
+                          : "w-1.5 bg-stone-300 dark:bg-zinc-600 hover:bg-stone-500"
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         )}
@@ -477,29 +694,84 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
           totalCount={filteredProducts.length}
         />
 
-        {/* 2. Curated Horizontal Snap-Scroll Rails */}
+        {/* 2. Curated Horizontal Snap-Scroll Category Rails with Web Left/Right Navigation */}
         {categoryRails.map((rail) => (
-          <section key={rail.category.value} className="space-y-4">
-            <div className="flex items-baseline justify-between border-b border-stone-200 dark:border-zinc-800 pb-3">
-              <h2 className="font-serif text-xl sm:text-2xl font-semibold">
-                {rail.category.label}
-              </h2>
-              <button
-                type="button"
-                onClick={() =>
-                  setFilterState({
-                    ...filterState,
-                    categories: [rail.category.value],
-                  })
-                }
-                className="text-xs font-semibold text-stone-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
-              >
-                {isTr ? "Tümünü Gör" : "View All"} ({rail.category.count})
-              </button>
+          <section key={rail.category.value} className="space-y-4 relative group/rail">
+            <div className="flex items-center justify-between border-b border-stone-200 dark:border-zinc-800 pb-3 gap-3">
+              <div className="flex items-baseline gap-2.5 min-w-0">
+                <h2 className="font-serif text-xl sm:text-2xl font-semibold truncate">
+                  {rail.category.label}
+                </h2>
+                <span className="text-xs font-medium text-stone-400 dark:text-zinc-500 tabular-nums shrink-0">
+                  ({rail.category.count} {isTr ? "ürün" : "items"})
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => scrollCategoryRail(rail.category.value, "left")}
+                    aria-label={isTr ? "Sola Kaydır" : "Scroll Left"}
+                    title={isTr ? "Sola Kaydır" : "Scroll Left"}
+                    className="w-8 h-8 rounded-full border border-stone-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-stone-100 dark:hover:bg-zinc-800 text-stone-700 dark:text-zinc-200 flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollCategoryRail(rail.category.value, "right")}
+                    aria-label={isTr ? "Sağa Kaydır" : "Scroll Right"}
+                    title={isTr ? "Sağa Kaydır" : "Scroll Right"}
+                    className="w-8 h-8 rounded-full border border-stone-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-stone-100 dark:hover:bg-zinc-800 text-stone-700 dark:text-zinc-200 flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFilterState({
+                      ...filterState,
+                      categories: [rail.category.value],
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-zinc-800 hover:bg-stone-200 dark:hover:bg-zinc-700 text-xs font-semibold text-stone-800 dark:text-zinc-200 transition-colors cursor-pointer"
+                >
+                  {isTr ? "Tümünü Gör" : "View All"} ({rail.category.count})
+                </button>
+              </div>
             </div>
 
-            <div className="flex gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-2">
-              {rail.items.map((item) => renderCapsuleCard(item, true))}
+            <div className="relative">
+              {/* Floating Desktop Left/Right Side Arrows on Rail Hover */}
+              <button
+                type="button"
+                onClick={() => scrollCategoryRail(rail.category.value, "left")}
+                aria-label={isTr ? "Sola Kaydır" : "Scroll Left"}
+                className="hidden md:flex absolute -left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white/95 dark:bg-zinc-900/95 border border-stone-200 dark:border-zinc-700 shadow-lg items-center justify-center text-stone-800 dark:text-zinc-100 opacity-0 group-hover/rail:opacity-100 transition-opacity hover:scale-105 cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+
+              <div
+                ref={(el) => {
+                  railRefs.current[rail.category.value] = el;
+                }}
+                className="flex gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-2 scroll-smooth"
+              >
+                {rail.items.map((item) => renderCapsuleCard(item, true))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => scrollCategoryRail(rail.category.value, "right")}
+                aria-label={isTr ? "Sağa Kaydır" : "Scroll Right"}
+                className="hidden md:flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white/95 dark:bg-zinc-900/95 border border-stone-200 dark:border-zinc-700 shadow-lg items-center justify-center text-stone-800 dark:text-zinc-100 opacity-0 group-hover/rail:opacity-100 transition-opacity hover:scale-105 cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
             </div>
           </section>
         ))}
