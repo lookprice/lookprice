@@ -898,7 +898,7 @@ export async function initDb() {
       DO $$ 
       BEGIN 
         ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_status_check;
-        ALTER TABLE sales ADD CONSTRAINT sales_status_check CHECK (status IN ('pending', 'processing', 'shipped', 'delivered', 'completed', 'cancelled', 'returned', 'checkout_initiated'));
+        ALTER TABLE sales ADD CONSTRAINT sales_status_check CHECK (status IN ('pending', 'processing', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled', 'returned', 'checkout_initiated', 'payment_failed'));
       END $$;
 
       CREATE TABLE IF NOT EXISTS service_items (

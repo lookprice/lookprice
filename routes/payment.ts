@@ -284,12 +284,28 @@ router.post("/initialize", async (req, res) => {
     const apiKey = s.apiKey || s.api_key || s.iyzico_api_key;
     const secretKey = s.secretKey || s.secret_key || s.iyzico_secret_key;
 
+    const markSalePaymentFailed = async (targetSaleId: any, noteText: string) => {
+      try {
+        await pool.query(
+          "UPDATE sales SET status = 'payment_failed', notes = COALESCE(notes, '') || $1 WHERE id = $2",
+          [noteText, targetSaleId]
+        );
+      } catch (dbErr: any) {
+        console.warn("[Iyzico] payment_failed status update fallback to cancelled:", dbErr?.message);
+        try {
+          await pool.query(
+            "UPDATE sales SET status = 'cancelled', notes = COALESCE(notes, '') || $1 WHERE id = $2",
+            [noteText, targetSaleId]
+          );
+        } catch (fallbackErr: any) {
+          console.error("[Iyzico] Failed to update sale status after payment failure:", fallbackErr?.message);
+        }
+      }
+    };
+
     if (!apiKey || !secretKey) {
       console.error(`Iyzico initialization failed for store #${store_id}: API keys missing.`);
-      await pool.query(
-        "UPDATE sales SET status = 'payment_failed', notes = COALESCE(notes, '') || ' [İyzico API anahtarları tanımlanmamış]' WHERE id = $1",
-        [saleId]
-      );
+      await markSalePaymentFailed(saleId, " [İyzico API anahtarları tanımlanmamış]");
       return res.status(400).json({ 
         success: false, 
         error: "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen diğer ödeme alternatiflerini (Banka Havalesi / Kapıda Ödeme) kullanınız.",
@@ -394,42 +410,57 @@ router.post("/initialize", async (req, res) => {
     console.log(`[Iyzico] Initializing checkout form for Sale #${saleId} (Total: ${formattedPrice} TRY)...`);
 
     iyzipay.checkoutFormInitialize.create(request, async (err, result: any) => {
-      if (err) {
-        console.error("[Iyzico] Error creating checkout form:", err);
-        await pool.query(
-          "UPDATE sales SET status = 'payment_failed', notes = COALESCE(notes, '') || ' [İyzico Hatası: ' || $1 || ']' WHERE id = $2",
-          [err.message || 'Teknik Hata', saleId]
-        );
-        return res.status(500).json({ 
-          success: false, 
-          error: "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen diğer ödeme alternatiflerini (Banka Havalesi / Kapıda Ödeme) kullanınız.",
-          isMaintenance: true 
-        });
-      }
+      try {
+        if (err) {
+          console.error("[Iyzico] Error creating checkout form:", err);
+          await markSalePaymentFailed(saleId, ` [İyzico Hatası: ${err.message || 'Teknik Hata'}]`);
+          if (!res.headersSent) {
+            return res.status(500).json({ 
+              success: false, 
+              error: "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen diğer ödeme alternatiflerini (Banka Havalesi / Kapıda Ödeme) kullanınız.",
+              isMaintenance: true 
+            });
+          }
+          return;
+        }
 
-      if (result.status !== 'success') {
-        console.error("[Iyzico] API Rejected Initialization:", result.errorMessage, result.errorCode);
-        await pool.query(
-          "UPDATE sales SET status = 'payment_failed', notes = COALESCE(notes, '') || ' [İyzico: ' || $1 || ']' WHERE id = $2",
-          [result.errorMessage || 'Iyzico başlatılamadı', saleId]
-        );
-        return res.status(400).json({ 
-          success: false, 
-          error: "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen diğer ödeme alternatiflerini (Banka Havalesi / Kapıda Ödeme) kullanınız.",
-          details: result.errorMessage,
-          isMaintenance: true 
-        });
-      }
+        if (!result || result.status !== 'success') {
+          const errMsg = result?.errorMessage || 'Iyzico başlatılamadı';
+          console.error("[Iyzico] API Rejected Initialization:", errMsg, result?.errorCode);
+          await markSalePaymentFailed(saleId, ` [İyzico: ${errMsg}]`);
+          if (!res.headersSent) {
+            return res.status(400).json({ 
+              success: false, 
+              error: "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen diğer ödeme alternatiflerini (Banka Havalesi / Kapıda Ödeme) kullanınız.",
+              details: errMsg,
+              isMaintenance: true 
+            });
+          }
+          return;
+        }
 
-      console.log(`[Iyzico] Checkout form created successfully for Sale #${saleId}. Payment URL generated.`);
-      const hostedCheckoutUrl = `${protocol}://${host}/api/payment/iyzico-checkout?token=${encodeURIComponent(result.token)}&saleId=${encodeURIComponent(String(saleId))}&lang=tr`;
-      res.json({ 
-        success: true, 
-        paymentPageUrl: hostedCheckoutUrl,
-        rawPaymentPageUrl: result.paymentPageUrl,
-        payWithIyzicoPageUrl: result.payWithIyzicoPageUrl,
-        token: result.token
-      });
+        console.log(`[Iyzico] Checkout form created successfully for Sale #${saleId}. Payment URL generated.`);
+        const hostedCheckoutUrl = `${protocol}://${host}/api/payment/iyzico-checkout?token=${encodeURIComponent(result.token)}&saleId=${encodeURIComponent(String(saleId))}&lang=tr`;
+        if (!res.headersSent) {
+          res.json({ 
+            success: true, 
+            paymentPageUrl: hostedCheckoutUrl,
+            rawPaymentPageUrl: result.paymentPageUrl,
+            payWithIyzicoPageUrl: result.payWithIyzicoPageUrl,
+            token: result.token
+          });
+        }
+      } catch (cbErr: any) {
+        console.error("[Iyzico] Callback Exception:", cbErr);
+        if (!res.headersSent) {
+          res.status(500).json({
+            success: false,
+            error: "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen diğer ödeme alternatiflerini (Banka Havalesi / Kapıda Ödeme) kullanınız.",
+            details: cbErr?.message,
+            isMaintenance: true
+          });
+        }
+      }
     });
   } catch (e: any) {
     console.error("[Iyzico] Initialization Exception:", e);

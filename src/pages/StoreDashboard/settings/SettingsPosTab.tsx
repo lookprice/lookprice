@@ -59,6 +59,7 @@ export const SettingsPosTab = ({
   const [isHotelUpgradeModalOpen, setIsHotelUpgradeModalOpen] = useState(false);
   const [copiedScanUrl, setCopiedScanUrl] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [copiedIyzicoCallback, setCopiedIyzicoCallback] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<'payment' | 'hotel' | 'kitchen_printers' | 'bridge' | 'kiosk'>('payment');
 
   const [bridgeStatus, setBridgeStatus] = useState<any>(null);
@@ -816,25 +817,84 @@ export const SettingsPosTab = ({
                 </button>
               </div>
               {branding.payment_settings?.iyzico_enabled && (
-                <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-blue-100">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-500 uppercase">API Key</label>
-                    <input
-                      type="text"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-900 outline-none"
-                      value={branding.payment_settings?.iyzico_api_key || ''}
-                      onChange={(e) => onBrandingChange('payment_settings', { ...(branding.payment_settings || {}), iyzico_api_key: e.target.value })}
-                    />
+                <div className="mt-3 space-y-3 pt-3 border-t border-blue-100">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase">API Key</label>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        data-lpignore="true"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-900 outline-none"
+                        value={branding.payment_settings?.iyzico_api_key || ''}
+                        onChange={(e) => onBrandingChange('payment_settings', { ...(branding.payment_settings || {}), iyzico_api_key: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase">Secret Key</label>
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-900 outline-none"
+                        value={branding.payment_settings?.iyzico_secret_key || ''}
+                        onChange={(e) => onBrandingChange('payment_settings', { ...(branding.payment_settings || {}), iyzico_secret_key: e.target.value })}
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-500 uppercase">Secret Key</label>
-                    <input
-                      type="password"
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-900 outline-none"
-                      value={branding.payment_settings?.iyzico_secret_key || ''}
-                      onChange={(e) => onBrandingChange('payment_settings', { ...(branding.payment_settings || {}), iyzico_secret_key: e.target.value })}
-                    />
-                  </div>
+
+                  {(() => {
+                    const slugLower = String(branding?.slug || '').trim().toLowerCase();
+                    const storeOrigin = branding?.custom_domain
+                      ? `https://${String(branding.custom_domain).replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`
+                      : slugLower === 'gap'
+                      ? 'https://gapbilisim.com'
+                      : slugLower === 'medikalist'
+                      ? 'https://medikalist.net'
+                      : slugLower === 'gunes' || slugLower === 'dgbooks'
+                      ? 'https://dgbooks.net'
+                      : slugLower
+                      ? `https://${slugLower}.lookprice.net`
+                      : window.location.origin;
+                    const iyzicoCallbackUrl = `${storeOrigin}/api/payment/webhook`;
+
+                    return (
+                      <div className="p-2.5 rounded-xl bg-white border border-blue-200/80 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[10px] font-black text-blue-800 uppercase tracking-wider">
+                            {txt('İyzico Panel Callback / Webhook URL (Bu Mağaza İçin)', 'Iyzico Panel Callback / Webhook URL (This Store)', 'URL Επιστροφής Iyzico')}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(iyzicoCallbackUrl).catch(() => {});
+                              setCopiedIyzicoCallback(true);
+                              toast.success(txt('Callback URL kopyalandı.', 'Callback URL copied.', 'Αντιγράφηκε.'));
+                              window.setTimeout(() => setCopiedIyzicoCallback(false), 2000);
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer shrink-0 ${
+                              copiedIyzicoCallback
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-blue-600 hover:bg-blue-700 text-white'
+                            }`}
+                          >
+                            {copiedIyzicoCallback ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedIyzicoCallback ? txt('Kopyalandı', 'Copied', 'Αντιγράφηκε') : txt('Linki Kopyala', 'Copy URL', 'Αντιγραφή')}</span>
+                          </button>
+                        </div>
+                        <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] font-bold text-slate-800 break-all select-all">
+                          {iyzicoCallbackUrl}
+                        </div>
+                        <p className="text-[10px] text-slate-500 leading-snug">
+                          {txt(
+                            'İyzico üye işyeri panelindeki Callback / Webhook alanına bu adresi yapıştırabilirsiniz. Ödeme başlatılırken sistem ayrıca sipariş numarasını da bu adrese otomatik ekler ve mağazanızı otomatik tanır.',
+                            'Paste this URL into your Iyzico merchant panel Callback / Webhook field. Checkout requests also attach the order ID automatically.',
+                            'Επικολλήστε αυτή τη διεύθυνση στον πίνακα Iyzico.'
+                          )}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>
