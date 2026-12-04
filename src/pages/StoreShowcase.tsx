@@ -34,6 +34,7 @@ import {
 import { AuthModal } from '../components/showcase/AuthModal';
 import { CustomerProfileModal } from '../components/showcase/CustomerProfileModal';
 import { CheckoutModal } from '../components/showcase/CheckoutModal';
+import { normalizeCurrencyCode } from '../utils/currencyConversion';
 import { BasketSidebar } from '../components/showcase/BasketSidebar';
 import { DiscoverModal } from '../components/showcase/DiscoverModal';
 import { FAQModal } from '../components/showcase/FAQModal';
@@ -156,13 +157,30 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
   const [sortBy, setSortBy] = useState<"default" | "priceAsc" | "priceDesc">("default");
   const [paymentMethod, setPaymentMethod] = useState<"credit_card" | "bank_transfer" | "cod" | "cash_on_delivery" | "payoneer" | "paypal" | "iyzico" | "store_reservation">("credit_card");
   const [selectedBankAccountId, setSelectedBankAccountId] = useState<number | null>(null);
+  const [checkoutPaymentCurrency, setCheckoutPaymentCurrency] = useState<string>("TRY");
   const [paymentReceiptData, setPaymentReceiptData] = useState<string | null>(null);
   const [paymentReceiptName, setPaymentReceiptName] = useState<string | null>(null);
   const [orderSummary, setOrderSummary] = useState<any>(null);
   const [iyzicoPaymentUrl, setIyzicoPaymentUrl] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
 
-  // Sync default payment method strictly with active payment_settings from store panel
+  const storeBaseCurrency = normalizeCurrencyCode(store?.default_currency || store?.currency || "TRY");
+  const availableWebPayCurrencies = React.useMemo(() => {
+    if (!store) return [storeBaseCurrency];
+    const ps = store.payment_settings || {};
+    const allowConv = ps.allow_web_currency_conversion !== false;
+    if (storeBaseCurrency === "TRY" || !allowConv) return [storeBaseCurrency];
+    const publicBanks = Array.isArray((store as any).public_bank_accounts) ? (store as any).public_bank_accounts : [];
+    return Array.from(
+      new Set([
+        storeBaseCurrency,
+        ...publicBanks.map((b: any) => normalizeCurrencyCode(b.currency || storeBaseCurrency)),
+        ...(ps.iyzico_enabled ? ["TRY"] : []),
+      ])
+    );
+  }, [store, storeBaseCurrency]);
+
+  // Sync default payment method & payment currency strictly with active payment_settings from store panel
   useEffect(() => {
     if (!store) return;
     const ps = store.payment_settings || {};
@@ -190,11 +208,15 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       else if (reservationEnabled) setPaymentMethod("store_reservation");
     }
 
+    if (!availableWebPayCurrencies.includes(checkoutPaymentCurrency)) {
+      setCheckoutPaymentCurrency(storeBaseCurrency);
+    }
+
     const publicBanks = Array.isArray((store as any).public_bank_accounts) ? (store as any).public_bank_accounts : [];
     if (publicBanks.length > 0 && (selectedBankAccountId === null || !publicBanks.some((b: any) => b.id === selectedBankAccountId))) {
       setSelectedBankAccountId(publicBanks[0].id);
     }
-  }, [store, paymentMethod, selectedBankAccountId]);
+  }, [store, paymentMethod, selectedBankAccountId, availableWebPayCurrencies, checkoutPaymentCurrency, storeBaseCurrency]);
   const [customer, setCustomer] = useState<any>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -967,13 +989,18 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
           ? (selectedBankAccountId ?? publicBanks[0]?.id ?? null)
           : null;
 
+      const effectiveCheckoutPayCurr =
+        paymentMethod === "credit_card" && Boolean(store?.payment_settings?.iyzico_enabled) && storeBaseCurrency !== "TRY"
+          ? "TRY"
+          : checkoutPaymentCurrency;
+
       const res = await api.createPublicSale({
         storeId: store.id, items: itemsWithConvertedPrices,
         customerName: `${customerInfo.name} ${customerInfo.surname}`.trim(),
         customerPhone: customerInfo.phone, customerEmail: customerInfo.email,
         customerAddress: paymentMethod === "store_reservation" ? `Mağazadan Teslim: ${selectedLocation}` : customerInfo.address,
         customerCity: customerInfo.city, customerCountry: customerInfo.country, customerTcId: customerInfo.tc_id,
-        total: basketTotal, currency: store.currency, paymentMethod: paymentMethod,
+        total: basketTotal, currency: storeBaseCurrency, paymentCurrency: effectiveCheckoutPayCurr, paymentMethod: paymentMethod,
         createAccount: customerInfo.createAccount, customerId: customer?.id,
         selectedBankAccountId: effectiveBankAccountId,
         paymentReceiptData: paymentMethod === "bank_transfer" ? paymentReceiptData : null,
@@ -1002,6 +1029,11 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         saleId: res.saleId,
         items: itemsWithConvertedPrices,
         totalAmount: basketTotal,
+        payableTotal: res.payableTotal ?? basketTotal,
+        payableCurrency: res.payableCurrency || effectiveCheckoutPayCurr,
+        originalTotal: res.originalTotal ?? basketTotal,
+        originalCurrency: res.originalCurrency || storeBaseCurrency,
+        appliedDisplayRate: res.appliedDisplayRate,
         paymentMethod,
         orderStatus: res.orderStatus || "pending",
         receiptStatus: res.receiptStatus || (paymentReceiptData ? "uploaded" : "none"),
@@ -1792,6 +1824,9 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
               iyzicoPaymentUrl={iyzicoPaymentUrl}
               selectedBankAccountId={selectedBankAccountId}
               setSelectedBankAccountId={setSelectedBankAccountId}
+              paymentCurrency={checkoutPaymentCurrency}
+              onChangePaymentCurrency={setCheckoutPaymentCurrency}
+              availablePaymentCurrencies={availableWebPayCurrencies}
               paymentReceiptData={paymentReceiptData}
               paymentReceiptName={paymentReceiptName}
               onReceiptChange={(data, name) => {

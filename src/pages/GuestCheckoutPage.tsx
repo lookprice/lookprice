@@ -6,6 +6,8 @@ import { useNavigate, useLocation, useParams } from "react-router-dom";
 import { ShieldCheck, CreditCard, Landmark, Truck, AlertCircle } from "lucide-react";
 import { IyzicoPaymentBadges } from "../components/showcase/IyzicoPaymentBadges";
 import { BankTransferCheckoutBox, PublicBankAccount } from "../components/showcase/BankTransferCheckoutBox";
+import { computeCurrencyConversion, normalizeCurrencyCode } from "../utils/currencyConversion";
+import { getCurrencySymbol } from "../utils/thermalPrinter";
 
 export default function GuestCheckoutPage() {
   const [name, setName] = useState("");
@@ -75,6 +77,46 @@ export default function GuestCheckoutPage() {
       ? "auto_complete_on_receipt"
       : "operator_approval";
 
+  const baseCurrency = normalizeCurrencyCode(storeConfig?.default_currency || currency || "TRY");
+  const allowWebConversion = ps.allow_web_currency_conversion !== false;
+  const storeRates = storeConfig?.currency_rates || storeConfig?.branding?.currency_rates || {};
+  const availablePayCurrencies = React.useMemo(() => {
+    if (baseCurrency === "TRY" || !allowWebConversion) return [baseCurrency];
+    return Array.from(
+      new Set([
+        baseCurrency,
+        ...publicBankAccounts.map((b) => normalizeCurrencyCode(b.currency || baseCurrency)),
+        ...(isIyzicoActive ? ["TRY"] : []),
+      ])
+    );
+  }, [baseCurrency, allowWebConversion, publicBankAccounts, isIyzicoActive]);
+
+  const [paymentCurrency, setPaymentCurrency] = useState<string>(baseCurrency);
+
+  const effectivePayCurrency =
+    paymentMethod === "credit_card" && isIyzicoActive && baseCurrency !== "TRY"
+      ? "TRY"
+      : normalizeCurrencyCode(paymentCurrency || baseCurrency);
+
+  const guestConversion = computeCurrencyConversion({
+    baseAmount: Number(total || 0),
+    baseCurrency,
+    paymentCurrency: effectivePayCurrency,
+    rates: storeRates,
+  });
+  const isGuestConverted = !guestConversion.isSameCurrency && Number(total || 0) > 0;
+  const showGuestCurrencyPicker =
+    baseCurrency !== "TRY" &&
+    allowWebConversion &&
+    availablePayCurrencies.length > 1 &&
+    paymentMethod !== "credit_card";
+
+  useEffect(() => {
+    if (!availablePayCurrencies.includes(paymentCurrency)) {
+      setPaymentCurrency(baseCurrency);
+    }
+  }, [availablePayCurrencies, paymentCurrency, baseCurrency]);
+
   useEffect(() => {
     if (!hasStoreConfig) return;
     const isCurrentValid =
@@ -130,7 +172,8 @@ export default function GuestCheckoutPage() {
         customerAddress: address,
         items: basket,
         total,
-        currency,
+        currency: baseCurrency,
+        paymentCurrency: effectivePayCurrency,
         paymentMethod,
         selectedBankAccountId:
           paymentMethod === "bank_transfer"
@@ -218,10 +261,25 @@ export default function GuestCheckoutPage() {
                 <span>
                   {Number(total).toLocaleString(lang === "tr" ? "tr-TR" : "en-US", {
                     style: "currency",
-                    currency: currency || "TRY",
+                    currency: baseCurrency || "TRY",
                   })}
                 </span>
               </div>
+              {isGuestConverted && (
+                <div className="mt-2 p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-emerald-300 uppercase">
+                      {lang === "tr" ? `Ödenecek (${guestConversion.paymentCurrency})` : `Payable (${guestConversion.paymentCurrency})`}
+                    </div>
+                    <div className="text-[11px] text-white/70">
+                      1 {guestConversion.quoteLeftCode} = {guestConversion.activeDisplayRate.toFixed(2)} {guestConversion.quoteRightCode}
+                    </div>
+                  </div>
+                  <div className="text-lg font-black text-emerald-300 tabular-nums">
+                    {guestConversion.convertedAmount.toLocaleString(lang === "tr" ? "tr-TR" : "en-US", { minimumFractionDigits: 2 })} {getCurrencySymbol(guestConversion.paymentCurrency)}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -340,12 +398,83 @@ export default function GuestCheckoutPage() {
               )}
             </div>
 
+            {showGuestCurrencyPicker && (
+              <div className="p-3 rounded-xl bg-white/5 border border-white/15 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-white/80 uppercase tracking-wider">
+                    {lang === "tr" ? "Ödeme Para Birimi Seçin" : "Select Payment Currency"}
+                  </span>
+                  {isGuestConverted && (
+                    <span className="text-[11px] font-semibold text-emerald-300">
+                      1 {guestConversion.quoteLeftCode} = {guestConversion.activeDisplayRate.toFixed(2)} {guestConversion.quoteRightCode}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {availablePayCurrencies.map((currCode) => {
+                    const optConv = computeCurrencyConversion({
+                      baseAmount: Number(total || 0),
+                      baseCurrency,
+                      paymentCurrency: currCode,
+                      rates: storeRates,
+                    });
+                    const active = effectivePayCurrency === currCode;
+                    return (
+                      <button
+                        key={currCode}
+                        type="button"
+                        onClick={() => {
+                          setPaymentCurrency(currCode);
+                          const matchBank = publicBankAccounts.find(
+                            (b) => normalizeCurrencyCode(b.currency || baseCurrency) === currCode
+                          );
+                          if (matchBank) setSelectedBankAccountId(matchBank.id);
+                        }}
+                        className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
+                          active
+                            ? "bg-white text-black border-white"
+                            : "bg-black/60 text-white border-white/15 hover:border-white/40"
+                        }`}
+                      >
+                        <div className="text-xs font-black">{getCurrencySymbol(currCode)} {currCode}</div>
+                        <div className={`text-[11px] font-semibold tabular-nums ${active ? "text-emerald-700" : "text-white/70"}`}>
+                          {optConv.convertedAmount.toLocaleString(lang === "tr" ? "tr-TR" : "en-US", { minimumFractionDigits: 2 })} {getCurrencySymbol(currCode)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {paymentMethod === "credit_card" && isIyzicoActive && isGuestConverted && (
+              <div className="p-3 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-xs flex items-center justify-between gap-2">
+                <span>
+                  {lang === "tr"
+                    ? `Kart tahsilatı güncel kur üzerinden (1 ${guestConversion.quoteLeftCode} = ${guestConversion.activeDisplayRate.toFixed(2)} ₺) TL olarak işlenecektir:`
+                    : `Card payment will be processed in TRY (1 ${guestConversion.quoteLeftCode} = ${guestConversion.activeDisplayRate.toFixed(2)} TRY):`}
+                </span>
+                <span className="font-black text-white whitespace-nowrap">
+                  {guestConversion.convertedAmount.toLocaleString("tr-TR", { minimumFractionDigits: 2 })} ₺
+                </span>
+              </div>
+            )}
+
             {paymentMethod === "bank_transfer" && isBankTransferActive && (
               <BankTransferCheckoutBox
                 accounts={publicBankAccounts}
                 fallbackBankDetails={ps.bank_details || ps.hotel_bank_details}
                 selectedBankAccountId={selectedBankAccountId ?? publicBankAccounts[0]?.id ?? null}
-                onSelectBankAccount={(id) => setSelectedBankAccountId(id)}
+                onSelectBankAccount={(id) => {
+                  setSelectedBankAccountId(id);
+                  const picked = publicBankAccounts.find((b) => b.id === id);
+                  if (picked && baseCurrency !== "TRY" && allowWebConversion) {
+                    const pickedCurr = normalizeCurrencyCode(picked.currency || baseCurrency);
+                    if (availablePayCurrencies.includes(pickedCurr)) {
+                      setPaymentCurrency(pickedCurr);
+                    }
+                  }
+                }}
                 receiptMode={receiptMode}
                 approvalMode={approvalMode}
                 receiptData={paymentReceiptData}
@@ -355,8 +484,9 @@ export default function GuestCheckoutPage() {
                   setPaymentReceiptName(fName);
                   if (data) setError("");
                 }}
-                totalAmount={Number(total || 0)}
-                currency={currency}
+                totalAmount={guestConversion.convertedAmount}
+                currency={guestConversion.paymentCurrency}
+                activePaymentCurrency={guestConversion.paymentCurrency}
                 lang={lang}
                 variant="dark"
               />

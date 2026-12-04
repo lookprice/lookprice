@@ -2214,7 +2214,7 @@ export async function resolvePosTreasuryAccount(
     }
     return {
       accountId: null,
-      accountName: explicitAccountName?.trim() || "Kredi Kartı",
+      accountName: explicitAccountName?.trim() || `${curr} POS / Kredi Kartı`,
     };
   }
 

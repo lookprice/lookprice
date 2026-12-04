@@ -31,6 +31,7 @@ interface BankTransferCheckoutBoxProps {
   onReceiptChange: (data: string | null, name: string | null) => void;
   totalAmount?: number;
   currency?: string;
+  activePaymentCurrency?: string;
   lang?: string;
   variant?: "light" | "dark";
   hideReceiptUpload?: boolean;
@@ -108,6 +109,7 @@ export const BankTransferCheckoutBox: React.FC<BankTransferCheckoutBoxProps> = (
   onReceiptChange,
   totalAmount,
   currency,
+  activePaymentCurrency,
   lang = "tr",
   variant = "light",
   hideReceiptUpload = false
@@ -117,6 +119,19 @@ export const BankTransferCheckoutBox: React.FC<BankTransferCheckoutBoxProps> = (
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const normalizedActiveCurr = activePaymentCurrency
+    ? (activePaymentCurrency.toUpperCase() === "TL" ? "TRY" : activePaymentCurrency.toUpperCase())
+    : null;
+  const sortedAccounts = normalizedActiveCurr
+    ? [...accounts].sort((a, b) => {
+        const ac = String(a.currency || "TRY").toUpperCase() === "TL" ? "TRY" : String(a.currency || "TRY").toUpperCase();
+        const bc = String(b.currency || "TRY").toUpperCase() === "TL" ? "TRY" : String(b.currency || "TRY").toUpperCase();
+        const aMatch = ac === normalizedActiveCurr ? 0 : 1;
+        const bMatch = bc === normalizedActiveCurr ? 0 : 1;
+        return aMatch - bMatch;
+      })
+    : accounts;
 
   const handleCopy = async (text: string, key: string) => {
     const cleanText = String(text || "").trim();
@@ -242,10 +257,12 @@ export const BankTransferCheckoutBox: React.FC<BankTransferCheckoutBoxProps> = (
       </div>
 
       {/* Structured Bank Account Cards */}
-      {accounts.length > 0 ? (
+      {sortedAccounts.length > 0 ? (
         <div className="space-y-2.5">
-          {accounts.map((acc) => {
-            const currCode = String(acc.currency || "TRY").toUpperCase();
+          {sortedAccounts.map((acc) => {
+            const rawCurrCode = String(acc.currency || "TRY").toUpperCase();
+            const currCode = rawCurrCode === "TL" ? "TRY" : rawCurrCode;
+            const isDifferentCurrency = Boolean(normalizedActiveCurr && currCode !== normalizedActiveCurr);
             const meta = CURRENCY_META[currCode] || {
               symbol: currCode,
               labelTr: currCode,
@@ -253,7 +270,7 @@ export const BankTransferCheckoutBox: React.FC<BankTransferCheckoutBoxProps> = (
               badgeClass: "bg-slate-800 text-white border-slate-900",
               ringClass: "border-slate-500"
             };
-            const isSelected = selectedBankAccountId === acc.id || (selectedBankAccountId === null && accounts.length === 1);
+            const isSelected = selectedBankAccountId === acc.id || (selectedBankAccountId === null && sortedAccounts.length === 1);
             const rawIban = String(acc.account_number || "").trim();
             const compactIban = rawIban.replace(/\s+/g, "");
             const formattedIban = formatIbanDisplay(rawIban);
@@ -269,6 +286,10 @@ export const BankTransferCheckoutBox: React.FC<BankTransferCheckoutBoxProps> = (
                     ? isDark
                       ? "bg-white/10 border-indigo-400 shadow-md"
                       : "bg-white border-indigo-600 shadow-sm ring-1 ring-indigo-600/20"
+                    : isDifferentCurrency
+                    ? isDark
+                      ? "bg-black/30 border-white/10 opacity-65 hover:opacity-100 hover:border-white/30"
+                      : "bg-white/75 border-slate-200 opacity-70 hover:opacity-100 hover:border-slate-300"
                     : isDark
                     ? "bg-black/40 border-white/15 hover:border-white/30"
                     : "bg-white border-slate-200 hover:border-slate-300"

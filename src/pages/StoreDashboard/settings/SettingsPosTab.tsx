@@ -753,6 +753,58 @@ export const SettingsPosTab = ({
               );
             })()}
 
+            {/* Web Checkout Multi-Currency Conversion (for USD / EUR / GBP default stores) */}
+            {(() => {
+              const storeDefCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+              const isForeignStore = storeDefCurr !== 'TRY' && storeDefCurr !== 'TL';
+              if (!isForeignStore) return null;
+              const isConvActive = branding.payment_settings?.allow_web_currency_conversion !== false;
+              return (
+                <div className={`p-4 rounded-xl border transition-all ${isConvActive ? 'bg-emerald-50/40 border-emerald-200/80' : 'bg-slate-50/50 border-slate-200'}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className={`p-2 rounded-lg border shrink-0 ${isConvActive ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-white text-slate-400 border-slate-200'}`}>
+                        <Globe className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-xs font-bold text-slate-900">
+                            {txt(
+                              `Web Sepetinde Alternatif Para Birimi ile Ödeme (${storeDefCurr} → TL / Diğer)`,
+                              `Multi-Currency Web Checkout Conversion (${storeDefCurr} → TRY / Other)`,
+                              `Πληρωμή σε Εναλλακτικό Νόμισμα (${storeDefCurr})`
+                            )}
+                          </h4>
+                          <span className={`text-[9px] font-black px-1.5 py-0.5 rounded ${isConvActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                            {isConvActive ? txt('Aktif', 'Active', 'Ενεργό') : txt('Sadece Baz Kur', 'Base Only', 'Μόνο Βασικό')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 font-medium mt-0.5 leading-snug">
+                          {txt(
+                            `Müşterileriniz ${storeDefCurr} fiyatlı sepeti, web'de aktif banka hesaplarınızın para birimine (örn. TL) veya İyzico üzerinden TL'ye güncel mağaza kuruyla çevirerek ödeyebilir. Global satışta sadece ${storeDefCurr} tahsilat istiyorsanız kapatabilirsiniz.`,
+                            `Allows web customers to pay a ${storeDefCurr} basket in your website-enabled bank currencies (e.g. TRY) using live store exchange rates. Disable for global-only ${storeDefCurr} checkout.`,
+                            `Επιτρέπει πληρωμή σε εναλλακτικό νόμισμα.`
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBrandingChange('payment_settings', {
+                          ...(branding.payment_settings || {}),
+                          allow_web_currency_conversion: !isConvActive
+                        });
+                      }}
+                      className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors cursor-pointer shrink-0 ${isConvActive ? 'bg-emerald-600' : 'bg-slate-300'}`}
+                    >
+                      <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${isConvActive ? 'translate-x-[1.3rem]' : 'translate-x-[0.2rem]'}`} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Direct Credit Card */}
             {(() => {
               const isCardActive = branding.payment_settings?.credit_card_enabled !== false && branding.payment_settings?.hotel_credit_card_enabled !== false;

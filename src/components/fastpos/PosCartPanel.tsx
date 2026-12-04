@@ -75,6 +75,8 @@ export interface PosCartPanelProps {
   onChangePaymentCurrency?: (curr: string) => void;
   activePaymentRate?: number;
   defaultPaymentRate?: number;
+  quoteLeftCode?: string;
+  quoteRightCode?: string;
   customRateInput?: string;
   onChangeCustomRateInput?: (val: string) => void;
   onResetCustomRate?: () => void;
@@ -122,11 +124,13 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
   sendFiscalOnClose = true,
   onToggleSendFiscalOnClose,
   baseCurrency = 'TRY',
-  availableCashCurrencies = ['TRY'],
+  availableCashCurrencies = ['TRY', 'USD', 'EUR', 'GBP'],
   paymentCurrency = 'TRY',
   onChangePaymentCurrency,
   activePaymentRate = 1,
   defaultPaymentRate = 1,
+  quoteLeftCode,
+  quoteRightCode,
   customRateInput = '',
   onChangeCustomRateInput,
   onResetCustomRate,
@@ -137,9 +141,11 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
 }) => {
   const baseCurrSym = getCurrencySymbol(baseCurrency);
   const payCurrSym = getCurrencySymbol(paymentCurrency);
-  const isForeignCash = paymentMethod === 'cash' && paymentCurrency !== baseCurrency;
+  const isForeignPayment = (paymentMethod === 'cash' || paymentMethod === 'credit_card') && paymentCurrency !== baseCurrency;
   const displayNetAmount = netPaymentAmount !== undefined ? netPaymentAmount : total;
   const hasCustomRateOverride = Boolean(customRateInput && customRateInput.trim() !== '' && Math.abs((parseFloat(customRateInput.replace(',', '.')) || 0) - defaultPaymentRate) > 0.0001);
+  const rateLeftLabel = quoteLeftCode || paymentCurrency;
+  const rateRightSym = getCurrencySymbol(quoteRightCode || baseCurrency);
   return (
     <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
       {/* Header */}
@@ -326,12 +332,16 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                 </div>
               </div>
 
-              {/* Item level special request/note input */}
+              {/* Item level special request/note input (sector-isolated placeholder) */}
               <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-md px-2 py-0.5 shadow-2xs">
                 <MessageSquare className="w-3 h-3 text-slate-400 shrink-0" />
                 <input
                   type="text"
-                  placeholder={lang === 'tr' ? 'Özel istek / Mutfağa not (örn: Demli, Açık)' : 'Special note for kitchen (e.g. strong, light)'}
+                  placeholder={
+                    isCafeRestaurant
+                      ? (lang === 'tr' ? 'Özel istek / Mutfağa not (örn: Demli, Açık)' : 'Special note for kitchen (e.g. strong, light)')
+                      : (lang === 'tr' ? 'Satır notu / Seri no / Açıklama (opsiyonel)' : 'Line note / Serial no / Remark (optional)')
+                  }
                   value={item.note || ''}
                   onChange={(e) => updateNote(index, e.target.value)}
                   className="w-full bg-transparent border-none text-[11px] font-medium text-slate-600 outline-none placeholder-slate-400"
@@ -406,14 +416,18 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
           )}
         </div>
 
-        {/* Compact Multi-Currency Cash Box & Per-Transaction Exchange Rate Strip */}
-        {activeStaffRole !== 'waiter' && paymentMethod === 'cash' && availableCashCurrencies.length > 1 && onChangePaymentCurrency && (
-          <div className="bg-white rounded-xl border border-emerald-200/80 px-2.5 py-2 space-y-1.5 shadow-2xs">
+        {/* Always-Visible Multi-Currency Collection Strip (Cash & Card) + Per-Transaction Rate */}
+        {activeStaffRole !== 'waiter' && (paymentMethod === 'cash' || paymentMethod === 'credit_card') && availableCashCurrencies.length > 1 && onChangePaymentCurrency && (
+          <div className={`bg-white rounded-xl border px-2.5 py-2 space-y-1.5 shadow-2xs ${paymentMethod === 'credit_card' ? 'border-sky-200/90' : 'border-emerald-200/90'}`}>
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-1 flex-wrap">
-                <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider mr-0.5 flex items-center gap-1">
-                  <Wallet className="w-3 h-3 text-emerald-600" />
-                  {lang === 'tr' ? 'Kasa:' : 'Vault:'}
+                <span className="text-[10px] font-black text-slate-600 uppercase tracking-wider mr-0.5 flex items-center gap-1">
+                  {paymentMethod === 'credit_card' ? (
+                    <CreditCard className="w-3 h-3 text-blue-600" />
+                  ) : (
+                    <Wallet className="w-3 h-3 text-emerald-600" />
+                  )}
+                  {lang === 'tr' ? 'Tahsilat:' : 'Collect:'}
                 </span>
                 {availableCashCurrencies.map((curr) => {
                   const isActive = paymentCurrency === curr;
@@ -425,8 +439,10 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       onClick={() => onChangePaymentCurrency(curr)}
                       className={`px-2 py-0.5 rounded-lg text-[11px] font-black transition-all cursor-pointer border ${
                         isActive
-                          ? 'bg-emerald-700 text-white border-emerald-800 shadow-2xs'
-                          : 'bg-slate-100 hover:bg-emerald-50 text-slate-800 border-slate-200'
+                          ? paymentMethod === 'credit_card'
+                            ? 'bg-blue-700 text-white border-blue-800 shadow-2xs'
+                            : 'bg-emerald-700 text-white border-emerald-800 shadow-2xs'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
                       }`}
                     >
                       {sym} {curr}
@@ -435,32 +451,42 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                 })}
               </div>
 
-              {/* Vault selector if multiple cash boxes exist for the active currency, else vault name chip */}
-              {matchingCashAccounts.length > 1 && onSelectCashAccountId ? (
-                <select
-                  value={selectedCashAccountId ?? ''}
-                  onChange={(e) => onSelectCashAccountId(e.target.value ? Number(e.target.value) : null)}
-                  className="max-w-[140px] bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] font-bold text-slate-800 outline-none focus:border-emerald-500"
-                >
-                  {matchingCashAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.account_name}
-                    </option>
-                  ))}
-                </select>
-              ) : matchingCashAccounts.length === 1 ? (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 truncate max-w-[140px]">
-                  {matchingCashAccounts[0].account_name}
+              {/* Vault selector for Cash (or general vault chip when no custom vault defined) */}
+              {paymentMethod === 'cash' ? (
+                matchingCashAccounts.length > 1 && onSelectCashAccountId ? (
+                  <select
+                    value={selectedCashAccountId ?? ''}
+                    onChange={(e) => onSelectCashAccountId(e.target.value ? Number(e.target.value) : null)}
+                    className="max-w-[140px] bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] font-bold text-slate-800 outline-none focus:border-emerald-500"
+                  >
+                    {matchingCashAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.account_name}
+                      </option>
+                    ))}
+                  </select>
+                ) : matchingCashAccounts.length === 1 ? (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 truncate max-w-[145px]">
+                    {matchingCashAccounts[0].account_name}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 truncate max-w-[145px]">
+                    {lang === 'tr' ? `Nakit Kasa (${paymentCurrency})` : `Cash (${paymentCurrency})`}
+                  </span>
+                )
+              ) : (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 truncate max-w-[145px]">
+                  {lang === 'tr' ? `POS / Kart (${paymentCurrency})` : `Card (${paymentCurrency})`}
                 </span>
-              ) : null}
+              )}
             </div>
 
-            {isForeignCash && (
+            {isForeignPayment && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
-                {/* Per-transaction editable exchange rate (bounded compact input) */}
+                {/* Per-transaction editable exchange rate (bounded compact input, human-readable quote) */}
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-extrabold text-slate-500 whitespace-nowrap">
-                    1 {paymentCurrency} =
+                  <span className="text-[10px] font-extrabold text-slate-600 whitespace-nowrap">
+                    1 {rateLeftLabel} =
                   </span>
                   <div className="relative flex items-center">
                     <input
@@ -476,7 +502,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       }`}
                       title={lang === 'tr' ? 'Sadece bu satış için serbest kur tanımlayabilirsiniz' : 'Editable rate for this transaction only'}
                     />
-                    <span className="ml-1 text-[10px] font-black text-slate-500">{baseCurrSym}</span>
+                    <span className="ml-1 text-[10px] font-black text-slate-600">{rateRightSym}</span>
                   </div>
                   {hasCustomRateOverride && onResetCustomRate && (
                     <button
@@ -493,10 +519,10 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                 {/* Net Foreign Currency Collection Display */}
                 <div className="flex items-center gap-1.5 bg-slate-900 text-white px-2.5 py-1 rounded-lg shadow-2xs">
                   <span className="text-[10px] font-bold text-slate-300 uppercase">
-                    {lang === 'tr' ? 'Net Tahsilat:' : 'Net:'}
+                    {lang === 'tr' ? 'Tahsilat:' : 'Collect:'}
                   </span>
                   <span className="text-xs font-black text-emerald-300 tabular-nums">
-                    {displayNetAmount.toFixed(2)} {payCurrSym}
+                    {displayNetAmount.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {payCurrSym}
                   </span>
                 </div>
               </div>

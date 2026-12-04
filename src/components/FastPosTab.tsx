@@ -58,6 +58,7 @@ import { PosTableGridView } from "./fastpos/PosTableGridView";
 import { PosProductGridView } from "./fastpos/PosProductGridView";
 import { PosOpenBillsPanel } from "./fastpos/PosOpenBillsPanel";
 import { PosCartPanel } from "./fastpos/PosCartPanel";
+import { CORE_POS_CURRENCIES, computeCurrencyConversion, normalizeCurrencyCode } from "../utils/currencyConversion";
 import type { SplitPaymentRow } from "./fastpos/PosSplitPaymentModal";
 import { PosModalsContainer } from "./fastpos/PosModalsContainer";
 import { normalizeDepartments, resolveDepartmentForTaxRate } from "../data/posDevices";
@@ -346,7 +347,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   const [selectedSplitItems, setSelectedSplitItems] = useState<Record<number, number>>({});
   const [partialPayMethod, setPartialPayMethod] = useState<'cash' | 'credit_card'>('cash');
   // Multi-currency Cash Boxes (from Gelir & Gider / Kasalar) & Per-Transaction Exchange Rate Override
-  const baseCurrency = String(branding?.default_currency || 'TRY').toUpperCase();
+  const baseCurrency = normalizeCurrencyCode(branding?.default_currency || 'TRY');
   const [storeFinancialAccounts, setStoreFinancialAccounts] = useState<Array<{ id: number; account_type: string; account_name: string; currency: string }>>([]);
   const [paymentCurrency, setPaymentCurrency] = useState<string>(baseCurrency);
   const [customExchangeRates, setCustomExchangeRates] = useState<Record<string, string>>({});
@@ -1657,13 +1658,13 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   }, [selectedCategory, selectedSubCategory, storeId, includeBranchCatalog, searchTerm]);
 
   const getExchangeRate = (currency: string) => {
-    const curr = String(currency || baseCurrency).toUpperCase();
-    if (!curr || curr === baseCurrency) return 1;
-    if (branding?.currency_rates && branding.currency_rates[curr]) {
-      const parsed = parseFloat(String(branding.currency_rates[curr]));
-      if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    }
-    return 1;
+    const conv = computeCurrencyConversion({
+      baseAmount: 1,
+      baseCurrency,
+      paymentCurrency: currency,
+      rates: branding?.currency_rates,
+    });
+    return conv.defaultDisplayRate;
   };
 
   // Load Store Financial Accounts (Cash Boxes / Döviz Kasaları) for FastPOS
@@ -1687,20 +1688,22 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     (a) => String(a.account_type || '').toLowerCase() === 'cash'
   );
 
+  // Always offer store's base currency + core POS currencies (TRY, USD, EUR, GBP) + any extra cash box currency
   const availableCashCurrencies = Array.from(
     new Set([
       baseCurrency,
-      ...cashAccounts.map((a) => String(a.currency || baseCurrency).toUpperCase()).filter(Boolean)
+      ...CORE_POS_CURRENCIES,
+      ...cashAccounts.map((a) => normalizeCurrencyCode(a.currency || baseCurrency)).filter(Boolean)
     ])
   );
 
   const matchingCashAccounts = cashAccounts.filter(
-    (a) => String(a.currency || baseCurrency).toUpperCase() === paymentCurrency.toUpperCase()
+    (a) => normalizeCurrencyCode(a.currency || baseCurrency) === normalizeCurrencyCode(paymentCurrency)
   );
 
-  // Keep paymentCurrency aligned to baseCurrency when switching away from Cash
+  // Only force baseCurrency back for Room transfers; both Cash and Credit Card support multi-currency collection
   useEffect(() => {
-    if (paymentMethod !== 'cash' && paymentCurrency !== baseCurrency) {
+    if (paymentMethod === 'room' && paymentCurrency !== baseCurrency) {
       setPaymentCurrency(baseCurrency);
     }
   }, [paymentMethod, baseCurrency, paymentCurrency]);
@@ -1708,7 +1711,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   // Auto-select matching cash account when paymentCurrency or cashAccounts change
   useEffect(() => {
     const matching = cashAccounts.filter(
-      (a) => String(a.currency || baseCurrency).toUpperCase() === paymentCurrency.toUpperCase()
+      (a) => normalizeCurrencyCode(a.currency || baseCurrency) === normalizeCurrencyCode(paymentCurrency)
     );
     if (matching.length > 0) {
       if (!selectedCashAccountId || !matching.some((m) => m.id === selectedCashAccountId)) {
@@ -1726,15 +1729,6 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
       setCustomExchangeRates({});
     }
   }, [cart.length, baseCurrency]);
-
-  const defaultPaymentRate = paymentCurrency === baseCurrency ? 1 : getExchangeRate(paymentCurrency);
-  const activePaymentRate = (() => {
-    if (paymentCurrency === baseCurrency) return 1;
-    const rawCustom = customExchangeRates[paymentCurrency];
-    const parsedCustom = parseFloat(String(rawCustom || '').replace(',', '.'));
-    if (Number.isFinite(parsedCustom) && parsedCustom > 0) return parsedCustom;
-    return defaultPaymentRate;
-  })();
 
   const resetTransactionCurrencyState = () => {
     setPaymentCurrency(baseCurrency);
@@ -2029,9 +2023,16 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   };
 
   const total = cart.reduce((sum, item) => sum + ((parseFloat(item.price) || 0) * item.quantity), 0);
-  const netPaymentAmount = paymentMethod === 'cash' && paymentCurrency !== baseCurrency && activePaymentRate > 0
-    ? Math.round((total / activePaymentRate) * 100) / 100
-    : total;
+  const activeConversion = computeCurrencyConversion({
+    baseAmount: total,
+    baseCurrency,
+    paymentCurrency: (paymentMethod === 'cash' || paymentMethod === 'credit_card') ? paymentCurrency : baseCurrency,
+    rates: branding?.currency_rates,
+    customDisplayRate: customExchangeRates[paymentCurrency],
+  });
+  const defaultPaymentRate = activeConversion.defaultDisplayRate;
+  const activePaymentRate = activeConversion.activeDisplayRate;
+  const netPaymentAmount = activeConversion.convertedAmount;
 
   const getCardOkcMode = (): 'integrated_eft_pos' | 'fiscal_only_external_card' | 'no_fiscal_on_card' => {
     const settings = branding?.pos_bridge_settings || {};
@@ -2320,19 +2321,30 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
         price: parseFloat(item.price) || 0
       }));
 
-      const effectivePayCurrency = paymentMethod === 'cash' ? paymentCurrency : baseCurrency;
-      const effectivePayRate = paymentMethod === 'cash' && effectivePayCurrency !== baseCurrency ? activePaymentRate : 1;
-      const effectivePayAmount = paymentMethod === 'cash' && effectivePayCurrency !== baseCurrency
-        ? (effectivePayRate > 0 ? Math.round((total / effectivePayRate) * 100) / 100 : total)
-        : total;
+      const isMultiCurrMethod = paymentMethod === 'cash' || paymentMethod === 'credit_card';
+      const effectivePayCurrency = isMultiCurrMethod ? normalizeCurrencyCode(paymentCurrency) : baseCurrency;
+      const saleConv = computeCurrencyConversion({
+        baseAmount: total,
+        baseCurrency,
+        paymentCurrency: effectivePayCurrency,
+        rates: branding?.currency_rates,
+        customDisplayRate: customExchangeRates[effectivePayCurrency],
+      });
+      const effectivePayRate = saleConv.accountingBasePerPay;
+      const effectivePayAmount = saleConv.convertedAmount;
       const activeCashAcc = paymentMethod === 'cash'
         ? matchingCashAccounts.find((a) => a.id === selectedCashAccountId) || matchingCashAccounts[0] || null
         : null;
+      const formattedRateQuote = `1 ${saleConv.quoteLeftCode}=${saleConv.activeDisplayRate.toFixed(2)} ${saleConv.quoteRightCode}`;
       const receiptPayLabel = paymentMethod === 'cash'
         ? (effectivePayCurrency !== baseCurrency
-            ? `NAKİT (${effectivePayAmount.toFixed(2)} ${getCurrencySymbol(effectivePayCurrency)} @ ${effectivePayRate})`
+            ? `NAKİT (${effectivePayAmount.toFixed(2)} ${getCurrencySymbol(effectivePayCurrency)} · ${formattedRateQuote})`
             : 'NAKİT')
-        : (paymentMethod === 'credit_card' ? 'KREDİ KARTI' : 'SİPARİŞ');
+        : (paymentMethod === 'credit_card'
+            ? (effectivePayCurrency !== baseCurrency
+                ? `KREDİ KARTI (${effectivePayAmount.toFixed(2)} ${getCurrencySymbol(effectivePayCurrency)} · ${formattedRateQuote})`
+                : 'KREDİ KARTI')
+            : 'SİPARİŞ');
 
       await runOkcTransaction({
         command: 'SALE',
@@ -2646,25 +2658,30 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     try {
       setCompleting(true);
 
-      const effItemCurr = partialPayMethod === 'cash' ? (itemSplitCurrency || baseCurrency).toUpperCase() : baseCurrency;
-      const defItemRate = effItemCurr === baseCurrency ? 1 : getExchangeRate(effItemCurr);
-      const parsedItemCustomRate = parseFloat(String(itemSplitRateInput || '').replace(',', '.'));
-      const effItemRate = effItemCurr === baseCurrency
-        ? 1
-        : (Number.isFinite(parsedItemCustomRate) && parsedItemCustomRate > 0 ? parsedItemCustomRate : defItemRate);
-      const effItemNetAmount = effItemCurr === baseCurrency
-        ? paidTotal
-        : (effItemRate > 0 ? Math.round((paidTotal / effItemRate) * 100) / 100 : paidTotal);
+      const effItemCurr = (partialPayMethod === 'cash' || partialPayMethod === 'credit_card')
+        ? normalizeCurrencyCode(itemSplitCurrency || baseCurrency)
+        : baseCurrency;
+      const itemConv = computeCurrencyConversion({
+        baseAmount: paidTotal,
+        baseCurrency,
+        paymentCurrency: effItemCurr,
+        rates: branding?.currency_rates,
+        customDisplayRate: itemSplitRateInput,
+      });
+      const effItemRate = itemConv.accountingBasePerPay;
+      const effItemNetAmount = itemConv.convertedAmount;
       const matchedItemCashAcc = partialPayMethod === 'cash'
-        ? cashAccounts.find((a) => a.id === itemSplitAccountId && String(a.currency || baseCurrency).toUpperCase() === effItemCurr) ||
-          cashAccounts.find((a) => String(a.currency || baseCurrency).toUpperCase() === effItemCurr) ||
+        ? cashAccounts.find((a) => a.id === itemSplitAccountId && normalizeCurrencyCode(a.currency || baseCurrency) === effItemCurr) ||
+          cashAccounts.find((a) => normalizeCurrencyCode(a.currency || baseCurrency) === effItemCurr) ||
           null
         : null;
       const partialReceiptLabel = partialPayMethod === 'cash'
         ? (effItemCurr !== baseCurrency
-            ? `NAKİT (${effItemNetAmount.toFixed(2)} ${getCurrencySymbol(effItemCurr)} @ ${effItemRate})`
+            ? `NAKİT (${effItemNetAmount.toFixed(2)} ${getCurrencySymbol(effItemCurr)} @ ${itemConv.activeDisplayRate})`
             : 'NAKİT')
-        : 'KREDİ KARTI';
+        : (effItemCurr !== baseCurrency
+            ? `KREDİ KARTI (${effItemNetAmount.toFixed(2)} ${getCurrencySymbol(effItemCurr)} @ ${itemConv.activeDisplayRate})`
+            : 'KREDİ KARTI');
 
       await runOkcTransaction({
         command: 'PARTIAL_PAYMENT',
@@ -2789,15 +2806,19 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     const rows = splitPayments
       .map((p) => {
         const rawAmt = parseFloat(p.amount) || 0;
-        const curr = p.method === 'credit_card' ? baseCurrency : String(p.currency || baseCurrency).toUpperCase();
-        const parsedRate = parseFloat(String(p.exchangeRate || '').replace(',', '.'));
-        const rate = curr === baseCurrency
-          ? 1
-          : (Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : getExchangeRate(curr));
+        const curr = normalizeCurrencyCode(p.currency || baseCurrency);
+        const rowConv = computeCurrencyConversion({
+          baseAmount: 1,
+          baseCurrency,
+          paymentCurrency: curr,
+          rates: branding?.currency_rates,
+          customDisplayRate: p.exchangeRate,
+        });
+        const rate = rowConv.accountingBasePerPay;
         const baseAmount = Math.round(rawAmt * rate * 100) / 100;
         const acc = p.method === 'cash'
-          ? cashAccounts.find((a) => a.id === p.accountId && String(a.currency || baseCurrency).toUpperCase() === curr) ||
-            cashAccounts.find((a) => String(a.currency || baseCurrency).toUpperCase() === curr) ||
+          ? cashAccounts.find((a) => a.id === p.accountId && normalizeCurrencyCode(a.currency || baseCurrency) === curr) ||
+            cashAccounts.find((a) => normalizeCurrencyCode(a.currency || baseCurrency) === curr) ||
             null
           : null;
         return {
@@ -3385,6 +3406,8 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
                 onChangePaymentCurrency={(curr) => setPaymentCurrency(curr)}
                 activePaymentRate={activePaymentRate}
                 defaultPaymentRate={defaultPaymentRate}
+                quoteLeftCode={activeConversion.quoteLeftCode}
+                quoteRightCode={activeConversion.quoteRightCode}
                 customRateInput={customExchangeRates[paymentCurrency] ?? ''}
                 onChangeCustomRateInput={(val) =>
                   setCustomExchangeRates((prev) => ({ ...prev, [paymentCurrency]: val }))

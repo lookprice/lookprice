@@ -4,7 +4,8 @@ import crypto from "crypto";
 import { authenticate, JWT_SECRET } from "../middleware/auth";
 import { resolveLegalDocumentContent, resolveStoreLegalProfile } from "../src/utils/shopLegalGenerator";
 import { dispatchHorecaOrderTickets, HorecaTicketItem } from "../src/services/backend/horecaPrinterService";
-import { ensureTreasurySchema } from "./store/treasurySync";
+import { ensureTreasurySchema, syncBankTransferSaleTreasury } from "./store/treasurySync";
+import { computeCurrencyConversion, normalizeCurrencyCode } from "../src/utils/currencyConversion";
 
 const router = express.Router();
 
@@ -1303,6 +1304,7 @@ router.get("/store/:slug", async (req, res) => {
         bank_details: ps.bank_details || ps.hotel_bank_details || '',
         bank_transfer_receipt_mode: ps.bank_transfer_receipt_mode === 'required' ? 'required' : 'optional',
         bank_transfer_approval_mode: ps.bank_transfer_approval_mode === 'auto_complete_on_receipt' ? 'auto_complete_on_receipt' : 'operator_approval',
+        allow_web_currency_conversion: ps.allow_web_currency_conversion !== false,
         cod_enabled: ps.cod_enabled !== false && ps.hotel_pay_at_hotel_enabled !== false,
         credit_card_enabled: ps.credit_card_enabled !== false && ps.hotel_credit_card_enabled !== false,
         hotel_pay_at_hotel_enabled: ps.hotel_pay_at_hotel_enabled !== false && ps.cod_enabled !== false,
@@ -3252,7 +3254,7 @@ router.get("/stores/:slug/products/:barcode/branch-stock", handleBranchStock);
 // Update Public Sales to handle customer_id & bank transfer receipts
 router.post("/sales", async (req, res) => {
   const { 
-    storeId, items, total, currency, customerName, customerPhone, 
+    storeId, items, total, currency, paymentCurrency, customerName, customerPhone, 
     customerAddress, customerCity, customerCountry, customerEmail, 
     customerTcId, notes, paymentMethod, customerId, createAccount,
     paymentReceiptData, paymentReceiptName, selectedBankAccountId
@@ -3275,8 +3277,11 @@ router.post("/sales", async (req, res) => {
     await ensureTreasurySchema(client);
     await client.query("BEGIN");
 
-    // Load store payment_settings up front to enforce active methods & bank transfer rules
-    const preStoreRes = await client.query("SELECT name, payment_settings, branding, default_currency FROM stores WHERE id = $1", [storeId]);
+    // Load store payment_settings & currency_rates up front to enforce active methods, bank rules & authoritative currency conversion
+    const preStoreRes = await client.query(
+      "SELECT name, payment_settings, branding, default_currency, currency_rates FROM stores WHERE id = $1",
+      [storeId]
+    );
     const preStoreData = preStoreRes.rows[0];
     if (!preStoreData) {
       await client.query("ROLLBACK");
@@ -3287,6 +3292,17 @@ router.post("/sales", async (req, res) => {
       const r1 = typeof preStoreData.payment_settings === 'string' ? JSON.parse(preStoreData.payment_settings) : (preStoreData.payment_settings || {});
       const r2 = typeof preStoreData.branding?.payment_settings === 'string' ? JSON.parse(preStoreData.branding.payment_settings) : (preStoreData.branding?.payment_settings || {});
       effectivePS = { ...r1, ...r2 };
+    } catch {}
+
+    let storeCurrencyRates: Record<string, any> = {};
+    try {
+      const crBrand = typeof preStoreData.branding?.currency_rates === 'string'
+        ? JSON.parse(preStoreData.branding.currency_rates)
+        : (preStoreData.branding?.currency_rates || {});
+      const crCol = typeof preStoreData.currency_rates === 'string'
+        ? JSON.parse(preStoreData.currency_rates)
+        : (preStoreData.currency_rates || {});
+      storeCurrencyRates = { ...crBrand, ...crCol };
     } catch {}
 
     const pmLower = String(paymentMethod).toLowerCase();
@@ -3322,6 +3338,7 @@ router.post("/sales", async (req, res) => {
 
     let resolvedBankId: number | null = null;
     let resolvedBankName: string | null = null;
+    let resolvedBankCurrency: string | null = null;
     if (isBankOrder && selectedBankAccountId && Number.isFinite(Number(selectedBankAccountId))) {
       const bankCheck = await client.query(
         `SELECT id, account_name, bank_name, currency FROM store_financial_accounts
@@ -3331,8 +3348,58 @@ router.post("/sales", async (req, res) => {
       if (bankCheck.rows.length > 0) {
         resolvedBankId = Number(bankCheck.rows[0].id);
         resolvedBankName = bankCheck.rows[0].account_name || bankCheck.rows[0].bank_name || null;
+        resolvedBankCurrency = normalizeCurrencyCode(bankCheck.rows[0].currency || preStoreData.default_currency || 'TRY');
       }
     }
+
+    // Authoritative Server-Side Web Currency Conversion (never trust client-submitted rates or converted totals)
+    const baseCurrency = normalizeCurrencyCode(currency || preStoreData.default_currency || 'TRY');
+    const allowWebConversion = effectivePS.allow_web_currency_conversion !== false;
+    const allowedPayCurrencies = new Set<string>([baseCurrency]);
+
+    if (baseCurrency !== 'TRY' && allowWebConversion) {
+      const webBankCurrRes = await client.query(
+        `SELECT DISTINCT UPPER(COALESCE(currency, 'TRY')) AS currency
+         FROM store_financial_accounts
+         WHERE store_id = $1 AND LOWER(COALESCE(account_type, '')) = 'bank' AND COALESCE(show_on_website, FALSE) = TRUE`,
+        [storeId]
+      );
+      for (const row of webBankCurrRes.rows) {
+        if (row.currency) allowedPayCurrencies.add(normalizeCurrencyCode(row.currency));
+      }
+      if (resolvedBankCurrency) {
+        allowedPayCurrencies.add(resolvedBankCurrency);
+      }
+      if (effectivePS.iyzico_enabled) {
+        allowedPayCurrencies.add('TRY');
+      }
+    } else if (baseCurrency !== 'TRY' && isCardOrder && effectivePS.iyzico_enabled) {
+      // Iyzico gateway exclusively settles in TRY; always protect foreign-base stores from 1:1 TRY under-charging
+      allowedPayCurrencies.add('TRY');
+    }
+
+    const requestedPayCurr = paymentCurrency ? normalizeCurrencyCode(paymentCurrency) : null;
+    let targetPayCurrency = baseCurrency;
+    if (isCardOrder && effectivePS.iyzico_enabled && baseCurrency !== 'TRY') {
+      targetPayCurrency = 'TRY';
+    } else if (requestedPayCurr && allowedPayCurrencies.has(requestedPayCurr)) {
+      targetPayCurrency = requestedPayCurr;
+    } else if (isBankOrder && resolvedBankCurrency && allowedPayCurrencies.has(resolvedBankCurrency)) {
+      targetPayCurrency = resolvedBankCurrency;
+    }
+
+    const rawBaseTotal = Math.round((Number(total) || 0) * 100) / 100;
+    const webConversion = computeCurrencyConversion({
+      baseAmount: rawBaseTotal,
+      baseCurrency,
+      paymentCurrency: targetPayCurrency,
+      rates: storeCurrencyRates,
+    });
+    const effectiveTotal = webConversion.convertedAmount;
+    const effectiveCurrency = webConversion.paymentCurrency;
+    const effectiveExchangeRate = webConversion.accountingBasePerPay;
+    const isCurrencyConverted = !webConversion.isSameCurrency && rawBaseTotal > 0;
+    const priceScaleFactor = isCurrencyConverted ? (effectiveTotal / rawBaseTotal) : 1;
 
     const bankApprovalMode = effectivePS.bank_transfer_approval_mode === 'auto_complete_on_receipt'
       ? 'auto_complete_on_receipt'
@@ -3458,8 +3525,13 @@ router.post("/sales", async (req, res) => {
       finalCompanyId = newComp.rows[0].id;
     }
 
+    const conversionNote = isCurrencyConverted
+      ? `Orijinal Sepet: ${rawBaseTotal.toFixed(2)} ${baseCurrency} | Ödeme: ${effectiveTotal.toFixed(2)} ${effectiveCurrency} (Kur: 1 ${webConversion.quoteLeftCode} = ${webConversion.activeDisplayRate.toFixed(2)} ${webConversion.quoteRightCode})`
+      : '';
+
     const orderNotes = [
       notes || '',
+      conversionNote,
       customerEmail ? `E-posta: ${customerEmail}` : '',
       customerCity ? `İl: ${customerCity}` : '',
       customerCountry ? `Ülke: ${customerCountry}` : ''
@@ -3467,15 +3539,16 @@ router.post("/sales", async (req, res) => {
 
     const saleRes = await client.query(
       `INSERT INTO sales (
-        store_id, total_amount, currency, customer_name, customer_phone, customer_address,
+        store_id, total_amount, currency, exchange_rate, customer_name, customer_phone, customer_address,
         notes, payment_method, status, customer_id, company_id,
         payment_receipt_url, payment_receipt_name, payment_receipt_status, payment_receipt_uploaded_at,
         selected_bank_account_id, selected_bank_account_name
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
       [
         storeId,
-        total || 0,
-        currency || 'TRY',
+        effectiveTotal,
+        effectiveCurrency,
+        effectiveExchangeRate,
         fullNameVal,
         customerPhone || '',
         customerAddress || '',
@@ -3498,14 +3571,35 @@ router.post("/sales", async (req, res) => {
       throw new Error("Sipariş içeriği geçersiz.");
     }
 
-    for (const item of items) {
+    // Prepare converted line items so SUM(total_price) matches effectiveTotal (critical for Iyzico & invoices)
+    const convertedItems = items.map((item: any) => {
+      const qty = Number(item.quantity || 1);
+      const baseUnit = Number(item.price || 0);
+      const unitPrice = isCurrencyConverted
+        ? Math.round(baseUnit * priceScaleFactor * 100) / 100
+        : baseUnit;
+      const lineTotal = Math.round(unitPrice * qty * 100) / 100;
+      return { ...item, _qty: qty, _unitPrice: unitPrice, _lineTotal: lineTotal };
+    });
+
+    if (isCurrencyConverted && convertedItems.length > 0 && effectiveTotal > 0) {
+      const sumLines = convertedItems.reduce((s: number, it: any) => s + it._lineTotal, 0);
+      const diff = Math.round((effectiveTotal - sumLines) * 100) / 100;
+      if (Math.abs(diff) > 0 && Math.abs(diff) <= 5) {
+        const last = convertedItems[convertedItems.length - 1];
+        last._lineTotal = Math.round((last._lineTotal + diff) * 100) / 100;
+        last._unitPrice = last._qty > 0 ? Math.round((last._lineTotal / last._qty) * 100) / 100 : last._lineTotal;
+      }
+    }
+
+    for (const item of convertedItems) {
       const taxRate = Number(item.tax_rate || 20);
-      const itemTotal = (item.price || 0) * (item.quantity || 1);
+      const itemTotal = item._lineTotal;
       const taxAmount = itemTotal - (itemTotal / (1 + taxRate / 100));
 
       await client.query(
         "INSERT INTO sale_items (sale_id, product_id, product_name, barcode, quantity, unit_price, tax_rate, tax_amount, total_price, currency, branch_id, branch_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-        [saleId, item.productId || item.id || null, item.name || 'Bilinmeyen Ürün', item.barcode || '', item.quantity || 1, item.price || 0, taxRate, taxAmount, itemTotal, currency || 'TRY', item.branch_id || null, item.branch_name || null]
+        [saleId, item.productId || item.id || null, item.name || 'Bilinmeyen Ürün', item.barcode || '', item._qty, item._unitPrice, taxRate, taxAmount, itemTotal, effectiveCurrency, item.branch_id || null, item.branch_name || null]
       );
 
       const pId = item.productId || item.id;
@@ -3576,13 +3670,13 @@ router.post("/sales", async (req, res) => {
       let calculatedGrandTotal = 0;
       const processedWebItems: any[] = [];
 
-      for (const item of items) {
-        const q = parseFloat(item.quantity) || 1;
-        const price = parseFloat(item.price) || 0;
+      for (const item of convertedItems) {
+        const q = item._qty || 1;
+        const lineTotalInclusive = item._lineTotal;
+        const unitInclusive = q > 0 ? lineTotalInclusive / q : lineTotalInclusive;
         let taxRate = parseFloat(item.tax_rate);
         if (isNaN(taxRate) || taxRate < 0) taxRate = 20;
 
-        const lineTotalInclusive = (q * price);
         const lineMatrah = lineTotalInclusive / (1 + (taxRate / 100));
         const lineTaxAmount = lineTotalInclusive - lineMatrah;
 
@@ -3595,7 +3689,7 @@ router.post("/sales", async (req, res) => {
           product_name: item.name || 'Bilinmeyen Ürün',
           barcode: item.barcode || '',
           quantity: q,
-          unit_price: price / (1 + (taxRate / 100)),
+          unit_price: unitInclusive / (1 + (taxRate / 100)),
           tax_rate: taxRate,
           tax_amount: lineTaxAmount,
           total_price: lineMatrah
@@ -3603,7 +3697,7 @@ router.post("/sales", async (req, res) => {
       }
 
       const storeDisplayName = storeData?.branding?.store_name || storeData?.branding?.name || storeData?.name || 'Mağaza';
-      const professionalWebNote = `İrsaliye Yerine Geçer.\n\nBu fatura ${storeDisplayName} web sitesinden verilen #${saleId} nolu siparişe aittir.`;
+      const professionalWebNote = `İrsaliye Yerine Geçer.\n\nBu fatura ${storeDisplayName} web sitesinden verilen #${saleId} nolu siparişe aittir.${conversionNote ? `\n${conversionNote}` : ''}`;
 
       const webInvRes = await client.query(
         `INSERT INTO sales_invoices (
@@ -3619,8 +3713,8 @@ router.post("/sales", async (req, res) => {
           webInvoiceNumber,
           calculatedTotalMatrah,
           calculatedTotalTax,
-          calculatedGrandTotal || total || 0,
-          currency || 'TRY',
+          calculatedGrandTotal || effectiveTotal || 0,
+          effectiveCurrency,
           paymentMethod || 'Web Satışı',
           professionalWebNote,
           invoiceTimeStr,
@@ -3682,8 +3776,8 @@ router.post("/sales", async (req, res) => {
           integration: "HOSTED_CHECKOUT",
           operation: "CHARGE",
           payment: {
-            amount: total,
-            currency: currency || storeData.default_currency || 'TRY',
+            amount: effectiveTotal,
+            currency: effectiveCurrency,
             reference: `Order #${saleId}`
           },
           style: {
@@ -3713,7 +3807,9 @@ router.post("/sales", async (req, res) => {
               success: true, 
               saleId, 
               redirectUrl: result.links.redirect,
-              paymentProvider: 'payoneer'
+              paymentProvider: 'payoneer',
+              payableTotal: effectiveTotal,
+              payableCurrency: effectiveCurrency
             });
           }
         } catch (payoneerErr) {
@@ -3730,7 +3826,14 @@ router.post("/sales", async (req, res) => {
         success: true, 
         saleId, 
         paymentProvider: 'iyzico',
-        initializeUrl: '/api/payment/initialize'
+        initializeUrl: '/api/payment/initialize',
+        payableTotal: effectiveTotal,
+        payableCurrency: effectiveCurrency,
+        originalTotal: rawBaseTotal,
+        originalCurrency: baseCurrency,
+        appliedDisplayRate: webConversion.activeDisplayRate,
+        quoteLeftCode: webConversion.quoteLeftCode,
+        quoteRightCode: webConversion.quoteRightCode
       });
     }
 
@@ -3747,8 +3850,8 @@ router.post("/sales", async (req, res) => {
             purchase_units: [{
               reference_id: saleId.toString(),
               amount: {
-                currency_code: currency || storeData.default_currency || 'USD',
-                value: total.toString()
+                currency_code: effectiveCurrency,
+                value: effectiveTotal.toString()
               }
             }],
             application_context: {
@@ -3775,12 +3878,32 @@ router.post("/sales", async (req, res) => {
               success: true, 
               saleId, 
               redirectUrl: approveLink.href,
-              paymentProvider: 'paypal'
+              paymentProvider: 'paypal',
+              payableTotal: effectiveTotal,
+              payableCurrency: effectiveCurrency
             });
           }
         } catch (paypalErr) {
           console.error("PayPal Fetch Error:", paypalErr);
         }
+      }
+    }
+
+    // If bank transfer was auto-completed on receipt upload, immediately sync bank treasury in the paid currency
+    if (isBankOrder && initialSaleStatus === 'completed' && effectiveTotal > 0) {
+      try {
+        await syncBankTransferSaleTreasury(client, {
+          storeId: Number(storeId),
+          saleId: Number(saleId),
+          amount: effectiveTotal,
+          currency: effectiveCurrency,
+          customerName: fullNameVal,
+          companyId: finalCompanyId || null,
+          bankAccountId: resolvedBankId,
+          bankAccountName: resolvedBankName,
+        });
+      } catch (treasuryErr) {
+        console.error("Auto-completed bank transfer treasury sync warning:", treasuryErr);
       }
     }
 
@@ -3790,7 +3913,14 @@ router.post("/sales", async (req, res) => {
       saleId,
       orderStatus: initialSaleStatus,
       receiptStatus: initialReceiptStatus,
-      bankTransferApprovalMode: bankApprovalMode
+      bankTransferApprovalMode: bankApprovalMode,
+      payableTotal: effectiveTotal,
+      payableCurrency: effectiveCurrency,
+      originalTotal: rawBaseTotal,
+      originalCurrency: baseCurrency,
+      appliedDisplayRate: webConversion.activeDisplayRate,
+      quoteLeftCode: webConversion.quoteLeftCode,
+      quoteRightCode: webConversion.quoteRightCode
     });
   } catch (e: any) {
     await client.query("ROLLBACK");

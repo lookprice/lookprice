@@ -10,6 +10,8 @@ import { BankTransferCheckoutBox, PublicBankAccount } from './BankTransferChecko
 import { api } from '../../services/api';
 import { LegalDocType } from '../../utils/shopLegalGenerator';
 import { getLocalizedProductName } from '../../utils/storefrontTranslation';
+import { computeCurrencyConversion, normalizeCurrencyCode } from '../../utils/currencyConversion';
+import { getCurrencySymbol } from '../../utils/thermalPrinter';
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -37,6 +39,9 @@ interface CheckoutModalProps {
   paymentReceiptName?: string | null;
   onReceiptChange?: (data: string | null, name: string | null) => void;
   onPostOrderReceiptUploaded?: (updated: { orderStatus?: string; receiptStatus?: string }) => void;
+  paymentCurrency?: string;
+  onChangePaymentCurrency?: (curr: string) => void;
+  availablePaymentCurrencies?: string[];
   theme?: {
     primaryColor?: string;
     borderFocusColor?: string;
@@ -69,6 +74,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   paymentReceiptName = null,
   onReceiptChange,
   onPostOrderReceiptUploaded,
+  paymentCurrency,
+  onChangePaymentCurrency,
+  availablePaymentCurrencies,
   theme
 }) => {
   const [postReceiptData, setPostReceiptData] = useState<string | null>(null);
@@ -102,6 +110,37 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     ps.bank_transfer_approval_mode === 'auto_complete_on_receipt'
       ? 'auto_complete_on_receipt'
       : 'operator_approval';
+
+  const baseCurrency = normalizeCurrencyCode(store?.default_currency || currency || 'TRY');
+  const storeRates = store?.currency_rates || store?.branding?.currency_rates || {};
+  const allowWebConversion = ps.allow_web_currency_conversion !== false;
+  const derivedPayCurrencies = availablePaymentCurrencies && availablePaymentCurrencies.length > 0
+    ? availablePaymentCurrencies
+    : (baseCurrency !== 'TRY' && allowWebConversion
+        ? Array.from(new Set([
+            baseCurrency,
+            ...publicBankAccounts.map((b) => normalizeCurrencyCode(b.currency || baseCurrency)),
+            ...(isIyzicoActive ? ['TRY'] : [])
+          ]))
+        : [baseCurrency]);
+
+  const effectivePayCurrency =
+    paymentMethod === 'credit_card' && isIyzicoActive && baseCurrency !== 'TRY'
+      ? 'TRY'
+      : normalizeCurrencyCode(paymentCurrency || baseCurrency);
+
+  const checkoutConversion = computeCurrencyConversion({
+    baseAmount: basketTotal,
+    baseCurrency,
+    paymentCurrency: effectivePayCurrency,
+    rates: storeRates,
+  });
+  const isConverted = !checkoutConversion.isSameCurrency && basketTotal > 0;
+  const showCurrencyPicker =
+    baseCurrency !== 'TRY' &&
+    allowWebConversion &&
+    derivedPayCurrencies.length > 1 &&
+    paymentMethod !== 'credit_card';
 
   const handlePostOrderReceiptSubmit = async () => {
     if (!orderSummary?.saleId || !postReceiptData) return;
@@ -254,10 +293,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                      ))}
                    </div>
                    <div className="mt-3 pt-3 border-t border-slate-100 flex justify-between items-center">
-                     <span className="text-xs font-black text-slate-900">{lang === 'tr' ? 'TOPLAM' : 'TOTAL'}</span>
-                     <span className="font-black text-base" style={{ color: theme?.primaryColor || '#0ea5e9' }}>
-                       {currency} {Number(orderSummary?.totalAmount || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
-                     </span>
+                     <span className="text-xs font-black text-slate-900">{lang === 'tr' ? 'ÖDENECEK TOPLAM' : 'TOTAL PAYABLE'}</span>
+                     <div className="text-right">
+                       <span className="font-black text-base block" style={{ color: theme?.primaryColor || '#0ea5e9' }}>
+                         {getCurrencySymbol(orderSummary?.payableCurrency || currency)} {Number(orderSummary?.payableTotal ?? orderSummary?.totalAmount ?? 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {orderSummary?.payableCurrency || currency}
+                       </span>
+                       {orderSummary?.originalCurrency && orderSummary?.payableCurrency && orderSummary.originalCurrency !== orderSummary.payableCurrency && (
+                         <span className="text-[10px] font-semibold text-slate-500">
+                           {lang === 'tr' ? 'Sepet:' : 'Cart:'} {Number(orderSummary?.originalTotal ?? orderSummary?.totalAmount ?? 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {orderSummary.originalCurrency}
+                         </span>
+                       )}
+                     </div>
                    </div>
                  </div>
 
@@ -282,8 +328,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                            setPostReceiptName(name);
                            setPostReceiptError(null);
                          }}
-                         totalAmount={Number(orderSummary?.totalAmount || 0)}
-                         currency={currency}
+                         totalAmount={Number(orderSummary?.payableTotal ?? orderSummary?.totalAmount ?? 0)}
+                         currency={orderSummary?.payableCurrency || currency}
+                         activePaymentCurrency={orderSummary?.payableCurrency || currency}
                          lang={lang}
                          variant="light"
                        />
@@ -629,20 +676,103 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                             )}
                          </div>
 
+                         {/* Multi-Currency Payment Selector for Foreign-Currency Stores (USD/EUR/GBP -> TRY etc.) */}
+                         {showCurrencyPicker && (
+                           <div className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                             <div className="flex items-center justify-between gap-2 flex-wrap">
+                               <span className="text-[10px] font-black uppercase tracking-wider text-slate-700">
+                                 {lang === 'tr' ? 'Ödeme Para Birimi Seçin' : 'Choose Payment Currency'}
+                               </span>
+                               {isConverted && (
+                                 <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
+                                   1 {checkoutConversion.quoteLeftCode} = {checkoutConversion.activeDisplayRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {checkoutConversion.quoteRightCode}
+                                 </span>
+                               )}
+                             </div>
+                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                               {derivedPayCurrencies.map((currCode) => {
+                                 const optConv = computeCurrencyConversion({
+                                   baseAmount: basketTotal,
+                                   baseCurrency,
+                                   paymentCurrency: currCode,
+                                   rates: storeRates,
+                                 });
+                                 const active = effectivePayCurrency === currCode;
+                                 return (
+                                   <button
+                                     key={currCode}
+                                     type="button"
+                                     onClick={() => {
+                                       onChangePaymentCurrency?.(currCode);
+                                       const matchBank = publicBankAccounts.find(
+                                         (b) => normalizeCurrencyCode(b.currency || baseCurrency) === currCode
+                                       );
+                                       if (matchBank && setSelectedBankAccountId) {
+                                         setSelectedBankAccountId(matchBank.id);
+                                       }
+                                     }}
+                                     className={`px-2.5 py-2 rounded-lg border text-left transition-all cursor-pointer ${
+                                       active
+                                         ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                         : 'bg-white text-slate-800 border-slate-200 hover:border-slate-400'
+                                     }`}
+                                   >
+                                     <div className="text-[11px] font-black flex items-center justify-between">
+                                       <span>{getCurrencySymbol(currCode)} {currCode}</span>
+                                       {currCode === baseCurrency && (
+                                         <span className={`text-[8px] font-bold uppercase px-1 rounded ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                                           {lang === 'tr' ? 'Baz' : 'Base'}
+                                         </span>
+                                       )}
+                                     </div>
+                                     <div className={`text-[10px] font-bold mt-0.5 tabular-nums ${active ? 'text-emerald-300' : 'text-slate-600'}`}>
+                                       {optConv.convertedAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {getCurrencySymbol(currCode)}
+                                     </div>
+                                   </button>
+                                 );
+                               })}
+                             </div>
+                           </div>
+                         )}
+
+                         {/* Iyzico Automatic TRY Settlement Notice for Foreign-Currency Stores */}
+                         {paymentMethod === 'credit_card' && isIyzicoActive && isConverted && (
+                           <div className="mt-3 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-semibold flex items-center justify-between gap-2 flex-wrap">
+                             <span>
+                               {lang === 'tr'
+                                 ? `Kart ödemeniz güncel kur üzerinden (1 ${checkoutConversion.quoteLeftCode} = ${checkoutConversion.activeDisplayRate.toFixed(2)} ₺) TL olarak tahsil edilecektir:`
+                                 : `Your card will be charged in TRY at the store rate (1 ${checkoutConversion.quoteLeftCode} = ${checkoutConversion.activeDisplayRate.toFixed(2)} TRY):`}
+                             </span>
+                             <span className="font-black text-indigo-950 text-xs tabular-nums">
+                               {checkoutConversion.convertedAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺ (TRY)
+                             </span>
+                           </div>
+                         )}
+
                          {/* Structured Bank Account Cards, Copy IBAN & Receipt Upload */}
                          {paymentMethod === 'bank_transfer' && isBankTransferActive && (
                            <BankTransferCheckoutBox
                              accounts={publicBankAccounts}
                              fallbackBankDetails={ps.bank_details || ps.hotel_bank_details}
                              selectedBankAccountId={selectedBankAccountId ?? publicBankAccounts[0]?.id ?? null}
-                             onSelectBankAccount={(id) => setSelectedBankAccountId?.(id)}
+                             onSelectBankAccount={(id) => {
+                               setSelectedBankAccountId?.(id);
+                               const picked = publicBankAccounts.find((b) => b.id === id);
+                               if (picked && baseCurrency !== 'TRY' && allowWebConversion) {
+                                 const pickedCurr = normalizeCurrencyCode(picked.currency || baseCurrency);
+                                 if (derivedPayCurrencies.includes(pickedCurr)) {
+                                   onChangePaymentCurrency?.(pickedCurr);
+                                 }
+                               }
+                             }}
                              receiptMode={receiptMode}
                              approvalMode={approvalMode}
                              receiptData={paymentReceiptData}
                              receiptName={paymentReceiptName}
                              onReceiptChange={(data, name) => onReceiptChange?.(data, name)}
-                             totalAmount={basketTotal}
-                             currency={currency}
+                             totalAmount={checkoutConversion.convertedAmount}
+                             currency={checkoutConversion.paymentCurrency}
+                             activePaymentCurrency={checkoutConversion.paymentCurrency}
                              lang={lang}
                              variant="light"
                            />
@@ -759,6 +889,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                              <span className="text-xs uppercase tracking-wider">{lang === 'tr' ? 'Genel Toplam' : 'Total'}</span>
                              <span className="text-base" style={{ color: theme?.primaryColor || '#0ea5e9' }}>{currency} {basketTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
                            </div>
+                           {isConverted && (
+                             <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 space-y-0.5">
+                               <div className="flex items-center justify-between gap-2">
+                                 <span className="text-[11px] font-black uppercase tracking-wider text-emerald-900">
+                                   {lang === 'tr' ? `Ödenecek (${checkoutConversion.paymentCurrency})` : `Payable (${checkoutConversion.paymentCurrency})`}
+                                 </span>
+                                 <span className="text-sm font-black text-emerald-700 tabular-nums">
+                                   {checkoutConversion.convertedAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {getCurrencySymbol(checkoutConversion.paymentCurrency)}
+                                 </span>
+                               </div>
+                               <div className="text-[10px] font-semibold text-emerald-700/90 text-right">
+                                 {lang === 'tr' ? 'Uygulanan Kur:' : 'Applied Rate:'} 1 {checkoutConversion.quoteLeftCode} = {checkoutConversion.activeDisplayRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {checkoutConversion.quoteRightCode}
+                               </div>
+                             </div>
+                           )}
                          </div>
 
                          {/* Statutory Legal Agreements & Policies Notice */}
@@ -886,7 +1031,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                    </>
                  ) : (
                    <div className="flex items-center justify-between w-full px-2">
-                     <span>{currency} {basketTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
+                     <span>
+                       {isConverted
+                         ? `${checkoutConversion.convertedAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${getCurrencySymbol(checkoutConversion.paymentCurrency)}`
+                         : `${currency} ${basketTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}`}
+                     </span>
                      <span>{lang === 'tr' ? 'Siparişi Tamamla' : 'Pay Now'}</span>
                    </div>
                  )}
