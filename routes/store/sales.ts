@@ -19,16 +19,20 @@ router.get("/", async (req: any, res) => {
   const search = req.query.search;
 
   let query = `
-    SELECT s.*, si.id as sales_invoice_id, si.invoice_number as sales_invoice_number 
+    SELECT s.*, si.id as sales_invoice_id, si.invoice_number as sales_invoice_number, si.status as sales_invoice_status
     FROM sales s
     LEFT JOIN sales_invoices si ON si.sale_id = s.id
-    WHERE s.store_id = $1 AND s.status != 'checkout_initiated'
+    WHERE s.store_id = $1
   `;
   const params: any[] = [storeId];
 
   if (status && status !== 'all') {
-    params.push(status);
-    query += ` AND s.status = $${params.length}`;
+    if (status === 'payment_failed') {
+      query += ` AND s.status IN ('payment_failed', 'checkout_initiated')`;
+    } else {
+      params.push(status);
+      query += ` AND s.status = $${params.length}`;
+    }
   }
   if (search) {
     const searchTerms = search.split(/\s+/).filter(Boolean);
@@ -122,7 +126,7 @@ router.get("/export", async (req: any, res) => {
   let query = `
     SELECT s.created_at, s.customer_name, s.total_amount, s.currency, s.payment_method, s.status
     FROM sales s
-    WHERE s.store_id = $1 AND s.status != 'checkout_initiated'
+    WHERE s.store_id = $1 AND s.status NOT IN ('checkout_initiated', 'payment_failed')
   `;
   const params: any[] = [storeId];
 

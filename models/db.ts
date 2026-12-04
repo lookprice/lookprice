@@ -1143,6 +1143,26 @@ export async function initDb() {
       ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS e_document_type TEXT;
       ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS integration_status TEXT;
       ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS integration_message TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_district TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_city TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_country TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_currency TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15,2);
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_exchange_rate DECIMAL(12,6);
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_district TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_city TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_country TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS base_currency TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS original_total DECIMAL(15,2);
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_currency TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15,2);
+      ALTER TABLE customers ADD COLUMN IF NOT EXISTS district TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS district TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS city TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS country TEXT;
+      ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_unit_price DECIMAL(15,4);
+      ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_total_price DECIMAL(15,4);
+      ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_currency TEXT;
       ALTER TABLE sales_invoices DROP CONSTRAINT IF EXISTS fk_invoice_sale;
       ALTER TABLE sales_invoices ADD CONSTRAINT fk_invoice_sale FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE SET NULL;
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS currency_rates JSONB DEFAULT '{"USD": 1, "EUR": 1, "GBP": 1}';
@@ -2828,125 +2848,432 @@ export async function addStockMovement(
   }
 }
 
-export async function processSaleAutomation(client: any, saleId: number, storeId: number) {
+export async function processSaleAutomation(
+  client: any,
+  saleId: number,
+  storeId: number,
+  options?: { paymentMethodOverride?: string; skipStockDeduction?: boolean; variantSelections?: Array<{ productId: any; variantId?: any; variantName?: any; qty?: number }> }
+) {
   try {
-    // 1. Fetch sale and items
+    // 1. Lock sale and load items + store metadata
     const saleRes = await client.query("SELECT * FROM sales WHERE id = $1 AND store_id = $2 FOR UPDATE", [saleId, storeId]);
-    if (saleRes.rows.length === 0) return;
+    if (saleRes.rows.length === 0) return null;
     const sale = saleRes.rows[0];
 
-    const itemsRes = await client.query("SELECT * FROM sale_items WHERE sale_id = $1", [saleId]);
+    const itemsRes = await client.query("SELECT * FROM sale_items WHERE sale_id = $1 ORDER BY id ASC", [saleId]);
     const items = itemsRes.rows;
 
-    // 2. Deduct Stock and Log Movements
-    const affectedProductIds: number[] = [];
-    for (const item of items) {
-      if (item.product_id) {
-        affectedProductIds.push(Number(item.product_id));
-        const productRes = await client.query("SELECT product_type, tax_rate FROM products WHERE id = $1", [item.product_id]);
-        const product = productRes.rows[0];
-        const productType = product?.product_type || 'product';
+    const storeRes = await client.query("SELECT id, name, branding, default_currency, currency_rates FROM stores WHERE id = $1", [storeId]);
+    const store = storeRes.rows[0] || {};
+    let brandingObj: any = {};
+    try {
+      brandingObj = typeof store.branding === 'string' ? JSON.parse(store.branding) : (store.branding || {});
+    } catch {}
+    let storeRates: Record<string, any> = {};
+    try {
+      const crBrand = typeof brandingObj?.currency_rates === 'string' ? JSON.parse(brandingObj.currency_rates) : (brandingObj?.currency_rates || {});
+      const crCol = typeof store.currency_rates === 'string' ? JSON.parse(store.currency_rates) : (store.currency_rates || {});
+      storeRates = { ...crBrand, ...crCol };
+    } catch {}
 
-        if (productType !== 'service') {
-          // Check if this product has a recipe
-          const recipeRes = await client.query(
-            "SELECT ingredient_id, amount, unit FROM product_recipes WHERE product_id = $1 AND store_id = $2",
-            [item.product_id, storeId]
+    // Extract customer contact & structured address (explicit columns > customer record > notes fallback)
+    let custEmail = '';
+    let custTcId = '';
+    let custDistrict = (sale.customer_district || '').trim();
+    let custCity = (sale.customer_city || '').trim();
+    let custCountry = (sale.customer_country || '').trim();
+    let custAddress = (sale.customer_address || '').trim();
+
+    if (sale.notes) {
+      const emailM = String(sale.notes).match(/E-posta:\s*([^\s|]+)/i);
+      if (emailM) custEmail = emailM[1].trim();
+      const tcM = String(sale.notes).match(/TC\/VKN:\s*([^\s|]+)/i);
+      if (tcM) custTcId = tcM[1].trim();
+      if (!custDistrict) {
+        const dM = String(sale.notes).match(/İlçe:\s*([^|]+)/i);
+        if (dM) custDistrict = dM[1].trim();
+      }
+      if (!custCity) {
+        const cM = String(sale.notes).match(/İl:\s*([^|]+)/i);
+        if (cM) custCity = cM[1].trim();
+      }
+      if (!custCountry) {
+        const coM = String(sale.notes).match(/Ülke:\s*([^|]+)/i);
+        if (coM) custCountry = coM[1].trim();
+      }
+    }
+
+    if (sale.customer_id) {
+      const custRes = await client.query(
+        "SELECT email, tc_id, tax_number, address, district, city, country FROM customers WHERE id = $1",
+        [sale.customer_id]
+      );
+      if (custRes.rows.length > 0) {
+        const c = custRes.rows[0];
+        if (!custEmail && c.email && !String(c.email).endsWith('.local')) custEmail = c.email;
+        if (!custTcId) custTcId = c.tc_id || c.tax_number || '';
+        if (!custAddress) custAddress = c.address || '';
+        if (!custDistrict) custDistrict = c.district || '';
+        if (!custCity) custCity = c.city || '';
+        if (!custCountry) custCountry = c.country || '';
+      }
+    }
+    if (!custTcId || (custTcId.replace(/\D/g, '').length !== 10 && custTcId.replace(/\D/g, '').length !== 11)) {
+      custTcId = '11111111111';
+    }
+    if (!custCountry) custCountry = 'Türkiye';
+
+    const fullCustName = (sale.customer_name || '').trim() || 'Bireysel Web Müşterisi';
+
+    // 2. Ensure Cari (companies) exists ONLY on confirmed settlement (never on failed/unpaid checkout)
+    let resolvedCompanyId: number | null = sale.company_id ? Number(sale.company_id) : null;
+    if (!resolvedCompanyId) {
+      const cleanTc = custTcId.replace(/\D/g, '').trim();
+      const compCheck = await client.query(
+        `SELECT id FROM companies 
+         WHERE store_id = $1 
+           AND (
+             ($2 != '' AND $2 != '11111111111' AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2)
+             OR (LOWER(TRIM(title)) = LOWER(TRIM($3)) AND $3 != 'Bireysel Web Müşterisi')
+           ) 
+         LIMIT 1`,
+        [storeId, cleanTc, fullCustName]
+      );
+      if (compCheck.rows.length > 0) {
+        resolvedCompanyId = Number(compCheck.rows[0].id);
+        await client.query(
+          `UPDATE companies
+           SET address = COALESCE(NULLIF(address, ''), $1),
+               district = COALESCE(NULLIF(district, ''), $2),
+               city = COALESCE(NULLIF(city, ''), $3),
+               country = COALESCE(NULLIF(country, ''), $4),
+               phone = COALESCE(NULLIF(phone, ''), $5),
+               email = COALESCE(NULLIF(email, ''), $6)
+           WHERE id = $7`,
+          [custAddress || null, custDistrict || null, custCity || null, custCountry || null, sale.customer_phone || null, custEmail || null, resolvedCompanyId]
+        );
+      } else {
+        const newComp = await client.query(
+          `INSERT INTO companies (store_id, title, tax_number, tax_office, address, district, city, country, phone, email, contact_person)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+          [
+            storeId,
+            fullCustName,
+            custTcId,
+            custCity ? `${custCity} Vergi Dairesi` : 'Bireysel Web Satışı',
+            custAddress || '',
+            custDistrict || null,
+            custCity || null,
+            custCountry || 'Türkiye',
+            sale.customer_phone || '',
+            custEmail || '',
+            fullCustName
+          ]
+        );
+        resolvedCompanyId = Number(newComp.rows[0].id);
+      }
+      await client.query("UPDATE sales SET company_id = $1 WHERE id = $2", [resolvedCompanyId, saleId]);
+    }
+
+    // 3. Determine Authoritative Order Currency vs Payment Currency
+    const normCurr = (c: any) => {
+      const s = String(c || 'TRY').trim().toUpperCase();
+      return (s === 'TL' || s === '₺') ? 'TRY' : s;
+    };
+    const baseCurrency = normCurr(sale.base_currency || store.default_currency || sale.currency || 'TRY');
+    const paymentCurrency = normCurr(sale.payment_currency || sale.currency || baseCurrency);
+    const paidAmountTotal = Number(sale.payment_amount ?? sale.total_amount ?? 0);
+    const hasOriginalTotal = Number(sale.original_total) > 0;
+    const origOrderTotal = hasOriginalTotal ? Number(sale.original_total) : (baseCurrency === paymentCurrency ? paidAmountTotal : 0);
+    const effectivePaymentMethod = options?.paymentMethodOverride || sale.payment_method || 'iyzico';
+
+    // Check idempotency: does a non-cancelled sales invoice already exist for this sale?
+    const existingInvRes = await client.query(
+      "SELECT id, invoice_number FROM sales_invoices WHERE sale_id = $1 AND store_id = $2 AND LOWER(COALESCE(status, '')) NOT IN ('cancelled', 'iptal') ORDER BY id ASC LIMIT 1",
+      [saleId, storeId]
+    );
+
+    let invoiceId: number;
+    let webInvoiceNumber: string;
+
+    if (existingInvRes.rows.length > 0) {
+      invoiceId = Number(existingInvRes.rows[0].id);
+      webInvoiceNumber = existingInvRes.rows[0].invoice_number;
+    } else {
+      const webPrefix = 'WEB-';
+      const numberRes = await client.query(
+        "SELECT invoice_number FROM sales_invoices WHERE store_id = $1 AND invoice_number LIKE $2 ORDER BY id DESC LIMIT 1",
+        [storeId, `${webPrefix}%`]
+      );
+      let nextWebNum = 1;
+      if (numberRes.rows.length > 0) {
+        const m = String(numberRes.rows[0].invoice_number || '').match(/\d+$/);
+        if (m) nextWebNum = parseInt(m[0], 10) + 1;
+      }
+      webInvoiceNumber = `${webPrefix}${nextWebNum.toString().padStart(6, '0')}`;
+      const invoiceTimeStr = new Date().toLocaleTimeString('tr-TR', { hour12: false });
+
+      // Compute items in Order Base Currency (e.g. USD) — never altered by customer payment currency
+      const salePaidSum = Number(sale.total_amount || 0);
+      const scaleToBase = (baseCurrency !== paymentCurrency && origOrderTotal > 0 && salePaidSum > 0)
+        ? (origOrderTotal / salePaidSum)
+        : 1;
+
+      let calculatedTotalMatrah = 0;
+      let calculatedTotalTax = 0;
+      let calculatedGrandTotal = 0;
+      const processedWebItems: any[] = [];
+
+      for (const item of items) {
+        const q = Number(item.quantity) || 1;
+        let lineTotalInclusive = Number(item.total_price || 0);
+        if (item.original_total_price != null && Number(item.original_total_price) > 0 && normCurr(item.original_currency || baseCurrency) === baseCurrency) {
+          lineTotalInclusive = Number(item.original_total_price);
+        } else if (baseCurrency !== paymentCurrency && scaleToBase !== 1) {
+          lineTotalInclusive = Math.round(lineTotalInclusive * scaleToBase * 100) / 100;
+        }
+
+        let taxRate = parseFloat(item.tax_rate);
+        if (isNaN(taxRate) || taxRate < 0) taxRate = 20;
+
+        const unitInclusive = q > 0 ? lineTotalInclusive / q : lineTotalInclusive;
+        const lineMatrah = lineTotalInclusive / (1 + (taxRate / 100));
+        const lineTaxAmount = lineTotalInclusive - lineMatrah;
+
+        calculatedTotalMatrah += lineMatrah;
+        calculatedTotalTax += lineTaxAmount;
+        calculatedGrandTotal += lineTotalInclusive;
+
+        processedWebItems.push({
+          product_id: item.product_id || null,
+          product_name: item.product_name || 'Bilinmeyen Ürün',
+          barcode: item.barcode || '',
+          quantity: q,
+          unit_price: unitInclusive / (1 + (taxRate / 100)),
+          tax_rate: taxRate,
+          tax_amount: lineTaxAmount,
+          total_price: lineMatrah
+        });
+      }
+
+      if (origOrderTotal > 0 && processedWebItems.length > 0) {
+        const grandDiff = Math.round((origOrderTotal - calculatedGrandTotal) * 100) / 100;
+        if (Math.abs(grandDiff) > 0 && Math.abs(grandDiff) <= 0.5) {
+          const last = processedWebItems[processedWebItems.length - 1];
+          const oldLineGross = last.total_price + last.tax_amount;
+          const newLineGross = Math.round((oldLineGross + grandDiff) * 100) / 100;
+          const newMatrah = newLineGross / (1 + (last.tax_rate / 100));
+          const newTax = newLineGross - newMatrah;
+          calculatedTotalMatrah += (newMatrah - last.total_price);
+          calculatedTotalTax += (newTax - last.tax_amount);
+          calculatedGrandTotal = origOrderTotal;
+          last.total_price = newMatrah;
+          last.tax_amount = newTax;
+          last.unit_price = last.quantity > 0 ? newMatrah / last.quantity : newMatrah;
+        }
+      }
+
+      // Calculate exchange_rate on sales_invoices: TRY equivalent per 1 invoice currency unit (or 1 if TRY)
+      let invoiceExchangeRate = 1;
+      if (baseCurrency !== 'TRY') {
+        if (paymentCurrency === 'TRY' && calculatedGrandTotal > 0 && paidAmountTotal > 0) {
+          invoiceExchangeRate = Number((paidAmountTotal / calculatedGrandTotal).toFixed(4));
+        } else {
+          const rFromRates = Number(storeRates?.[baseCurrency] || storeRates?.[baseCurrency.toLowerCase()] || 0);
+          if (rFromRates > 0) invoiceExchangeRate = rFromRates;
+          else if (Number(sale.exchange_rate) > 1) invoiceExchangeRate = Number(sale.exchange_rate);
+        }
+      }
+
+      const paymentExchangeRate = (baseCurrency !== paymentCurrency && calculatedGrandTotal > 0 && paidAmountTotal > 0)
+        ? Number((paidAmountTotal / calculatedGrandTotal).toFixed(6))
+        : 1;
+
+      const storeDisplayName = brandingObj?.store_name || brandingObj?.name || store.name || 'Mağaza';
+      const convLine = baseCurrency !== paymentCurrency && paidAmountTotal > 0
+        ? `\nFatura Toplamı: ${calculatedGrandTotal.toFixed(2)} ${baseCurrency} | Tahsil Edilen: ${paidAmountTotal.toFixed(2)} ${paymentCurrency} (Kur: 1 ${baseCurrency === 'TRY' ? paymentCurrency : baseCurrency} = ${(baseCurrency === 'TRY' && paymentExchangeRate > 0 ? (1 / paymentExchangeRate) : paymentExchangeRate).toFixed(4)} ${baseCurrency === 'TRY' ? 'TRY' : paymentCurrency})`
+        : '';
+      const professionalWebNote = `İrsaliye Yerine Geçer.\n\nBu fatura ${storeDisplayName} web sitesinden verilen #${saleId} nolu siparişe aittir.${convLine}`;
+
+      const webInvRes = await client.query(
+        `INSERT INTO sales_invoices (
+          store_id, customer_id, company_id, sale_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total,
+          currency, exchange_rate, payment_currency, payment_amount, payment_exchange_rate,
+          payment_method, notes, invoice_type, status, e_document_type, invoice_profile, gi_invoice_type,
+          invoice_time, customer_name, company_title, customer_email, tax_number, tax_office,
+          address, customer_district, customer_city, customer_country, is_tax_inclusive
+        ) VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'web_order', 'completed', 'E-ARSIV', 'EARSIVFATURA', 'SATIS', $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, false) RETURNING id`,
+        [
+          storeId,
+          sale.customer_id || null,
+          resolvedCompanyId,
+          saleId,
+          webInvoiceNumber,
+          Math.round(calculatedTotalMatrah * 100) / 100,
+          Math.round(calculatedTotalTax * 100) / 100,
+          Math.round(calculatedGrandTotal * 100) / 100,
+          baseCurrency,
+          invoiceExchangeRate,
+          paymentCurrency,
+          paidAmountTotal,
+          paymentExchangeRate,
+          effectivePaymentMethod,
+          professionalWebNote,
+          invoiceTimeStr,
+          fullCustName,
+          fullCustName,
+          custEmail || null,
+          custTcId,
+          custCity ? `${custCity} Vergi Dairesi` : 'Bireysel Web Satışı',
+          custAddress || null,
+          custDistrict || null,
+          custCity || null,
+          custCountry || 'Türkiye'
+        ]
+      );
+      invoiceId = Number(webInvRes.rows[0].id);
+
+      for (const pItem of processedWebItems) {
+        await client.query(
+          `INSERT INTO sales_invoice_items (
+            sales_invoice_id, product_id, product_name, barcode, quantity, unit_price, tax_rate, tax_amount, total_price, unit_code
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Adet')`,
+          [
+            invoiceId,
+            pItem.product_id,
+            pItem.product_name,
+            pItem.barcode,
+            pItem.quantity,
+            pItem.unit_price,
+            pItem.tax_rate,
+            pItem.tax_amount,
+            pItem.total_price
+          ]
+        );
+      }
+    }
+
+    // 4. Deduct Stock ONCE and record ONE single stock_movements row linked to BOTH sale_id and invoice_id
+    const existingMovCheck = await client.query(
+      "SELECT id FROM stock_movements WHERE store_id = $1 AND type = 'out' AND (sale_id = $2 OR invoice_id = $3) LIMIT 1",
+      [storeId, saleId, invoiceId]
+    );
+    const affectedProductIds: number[] = [];
+
+    if (!options?.skipStockDeduction && existingMovCheck.rows.length === 0) {
+      const variantMap = new Map<number, any>();
+      if (Array.isArray(options?.variantSelections)) {
+        for (const vs of options.variantSelections) {
+          if (vs?.productId) variantMap.set(Number(vs.productId), vs);
+        }
+      }
+
+      for (const item of items) {
+        if (!item.product_id) continue;
+        const pId = Number(item.product_id);
+        affectedProductIds.push(pId);
+        const productRes = await client.query("SELECT product_type, variants FROM products WHERE id = $1 AND store_id = $2", [pId, storeId]);
+        const product = productRes.rows[0];
+        if (!product || product.product_type === 'service') continue;
+
+        const recipeRes = await client.query(
+          "SELECT ingredient_id, amount, unit FROM product_recipes WHERE product_id = $1 AND store_id = $2",
+          [pId, storeId]
+        );
+
+        if (recipeRes.rows.length > 0) {
+          for (const recItem of recipeRes.rows) {
+            if (recItem.ingredient_id) affectedProductIds.push(Number(recItem.ingredient_id));
+            const baseAmount = convertRecipeAmountToMl(Number(recItem.amount), recItem.unit);
+            const totalIngredientQtyMl = Number(item.quantity) * baseAmount;
+            const ingRes = await client.query("SELECT volume_ml, unit FROM products WHERE id = $1", [recItem.ingredient_id]);
+            const volMl = Number(ingRes.rows[0]?.volume_ml) || 0;
+            const ingUnit = ingRes.rows[0]?.unit;
+            let finalDeduction = totalIngredientQtyMl;
+            let descriptionExtra = "";
+            if (volMl > 0 && !['ml', 'gr', 'g', 'cc'].includes(ingUnit?.toLowerCase())) {
+              finalDeduction = totalIngredientQtyMl / volMl;
+              descriptionExtra = ` (${totalIngredientQtyMl}ml / ${volMl}ml)`;
+            }
+            await client.query(
+              "UPDATE products SET stock_quantity = GREATEST(0, stock_quantity - $1) WHERE id = $2 AND store_id = $3",
+              [finalDeduction, recItem.ingredient_id, storeId]
+            );
+            await addStockMovement(
+              client,
+              storeId,
+              recItem.ingredient_id,
+              'out',
+              finalDeduction,
+              'web_sale',
+              `Reçete Çıkışı (Web Siparişi #${saleId}, Fatura: ${webInvoiceNumber}, Ürün: ${item.product_name})${descriptionExtra}`,
+              0,
+              fullCustName,
+              baseCurrency,
+              saleId,
+              invoiceId,
+              'sales',
+              webInvoiceNumber
+            );
+          }
+        } else {
+          const qty = Number(item.quantity || 1);
+          await client.query(
+            "UPDATE products SET stock_quantity = GREATEST(0, stock_quantity - $1) WHERE id = $2 AND store_id = $3",
+            [qty, pId, storeId]
           );
 
-          if (recipeRes.rows.length > 0) {
-            for (const recItem of recipeRes.rows) {
-              if (recItem.ingredient_id) affectedProductIds.push(Number(recItem.ingredient_id));
-              const baseAmount = convertRecipeAmountToMl(Number(recItem.amount), recItem.unit);
-              const totalIngredientQtyMl = Number(item.quantity) * baseAmount;
-              
-              const ingRes = await client.query("SELECT volume_ml, unit FROM products WHERE id = $1", [recItem.ingredient_id]);
-              const volMl = Number(ingRes.rows[0]?.volume_ml) || 0;
-              const ingUnit = ingRes.rows[0]?.unit;
-              
-              let finalDeduction = totalIngredientQtyMl;
-              let descriptionExtra = "";
-              
-              if (volMl > 0 && !['ml', 'gr', 'g', 'cc'].includes(ingUnit?.toLowerCase())) {
-                finalDeduction = totalIngredientQtyMl / volMl;
-                descriptionExtra = ` (${totalIngredientQtyMl}ml / ${volMl}ml)`;
+          // Variant stock deduction if selected
+          const vs = variantMap.get(pId);
+          let vars = product.variants;
+          if (typeof vars === 'string') { try { vars = JSON.parse(vars); } catch { vars = []; } }
+          if (vs && Array.isArray(vars) && vars.length > 0 && (vs.variantId || vs.variantName)) {
+            let vUpdated = false;
+            const updatedVars = vars.map((v: any) => {
+              const mId = vs.variantId && String(v.id) === String(vs.variantId);
+              const mName = vs.variantName && String(v.name).trim().toLowerCase() === String(vs.variantName).trim().toLowerCase();
+              if (mId || mName) {
+                vUpdated = true;
+                const currV = Number(v.stock_quantity ?? v.stock ?? 0);
+                return { ...v, stock_quantity: Math.max(0, currV - qty) };
               }
-
-              await client.query(
-                "UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2 AND store_id = $3",
-                [finalDeduction, recItem.ingredient_id, storeId]
-              );
-              await addStockMovement(
-                client, 
-                storeId, 
-                recItem.ingredient_id, 
-                'out', 
-                finalDeduction, 
-                'web', 
-                `Reçete Çıkışı (Web Satışı #${saleId}, Ürün: ${item.product_name})${descriptionExtra}`, 
-                0, 
-                sale.customer_name,
-                'TRY',
-                saleId
-              );
+              return v;
+            });
+            if (vUpdated) {
+              await client.query("UPDATE products SET variants = $1 WHERE id = $2 AND store_id = $3", [JSON.stringify(updatedVars), pId, storeId]);
             }
-          } else {
-            await client.query(
-              "UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2 AND store_id = $3",
-              [item.quantity, item.product_id, storeId]
-            );
-            await addStockMovement(client, storeId, item.product_id, 'out', item.quantity, 'web', `Web Satışı #${saleId}`, item.unit_price, sale.customer_name, 'TRY', saleId);
           }
+
+          const unitBase = item.original_unit_price != null && Number(item.original_unit_price) > 0
+            ? Number(item.original_unit_price)
+            : Number(item.unit_price || 0);
+
+          await addStockMovement(
+            client,
+            storeId,
+            pId,
+            'out',
+            qty,
+            'web_sale',
+            `Web Siparişi #${saleId} / ${webInvoiceNumber} (${item.product_name || 'Ürün'})`,
+            unitBase,
+            fullCustName,
+            baseCurrency,
+            saleId,
+            invoiceId,
+            'sales',
+            webInvoiceNumber
+          );
         }
       }
     }
 
-    // 3. Create Sales Invoice
-    const prefix = 'WEB';
-    const year = new Date().getFullYear();
-    const countRes = await client.query("SELECT COUNT(*) FROM sales_invoices WHERE store_id = $1 AND invoice_number LIKE $2", [storeId, `${prefix}${year}%`]);
-    const invoiceNumber = `${prefix}${year}${(Number(countRes.rows[0].count) + 1).toString().padStart(6, '0')}`;
-
-    let totalAmount = 0;
-    let totalTax = 0;
-
-    for (const item of items) {
-       const itemTotal = Number(item.total_price);
-       const taxRate = Number(item.tax_rate || 20);
-       const taxAmount = itemTotal - (itemTotal / (1 + taxRate / 100));
-       totalAmount += (itemTotal - taxAmount);
-       totalTax += taxAmount;
-    }
-
-    const invoiceRes = await client.query(
-      `INSERT INTO sales_invoices 
-       (store_id, sale_id, customer_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, status, payment_method, invoice_type) 
-       VALUES ($1, $2, $3, $4, NOW(), $5, $6, $7, $8, 'final', $9, 'automatic') RETURNING id`,
-      [storeId, saleId, sale.customer_id || null, invoiceNumber, totalAmount, totalTax, Number(sale.total_amount), sale.currency || 'TRY', sale.payment_method || 'iyzico']
-    );
-    const invoiceId = invoiceRes.rows[0].id;
-
-    // 4. Create Invoice Items
-    for (const item of items) {
-      const itemTotal = Number(item.total_price);
-      const taxRate = Number(item.tax_rate || 20);
-      const taxAmount = itemTotal - (itemTotal / (1 + taxRate / 100));
-      const netPrice = itemTotal - taxAmount;
-
-      await client.query(
-        `INSERT INTO sales_invoice_items 
-         (sales_invoice_id, product_id, product_name, barcode, quantity, unit_price, tax_rate, tax_amount, total_price) 
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [invoiceId, item.product_id, item.product_name, item.barcode || '', item.quantity, (netPrice / item.quantity), taxRate, taxAmount, itemTotal]
-      );
-    }
-
-    // 5. Create Sale Payment record
+    // 5. Create Sale Payment record (idempotent)
     const paymentCheck = await client.query("SELECT id FROM sale_payments WHERE sale_id = $1", [saleId]);
-    if (paymentCheck.rows.length === 0) {
+    if (paymentCheck.rows.length === 0 && ['iyzico', 'credit_card', 'paypal', 'payoneer', 'paytr'].includes(String(effectivePaymentMethod).toLowerCase())) {
       await client.query(
-        "INSERT INTO sale_payments (sale_id, payment_method, amount) VALUES ($1, $2, $3)",
-        [saleId, sale.payment_method || 'iyzico', sale.total_amount]
+        "INSERT INTO sale_payments (sale_id, payment_method, amount, currency, exchange_rate, base_amount) VALUES ($1, $2, $3, $4, $5, $6)",
+        [saleId, effectivePaymentMethod, paidAmountTotal, paymentCurrency, Number(sale.exchange_rate || 1), origOrderTotal || paidAmountTotal]
       );
     }
 
@@ -2961,8 +3288,8 @@ export async function processSaleAutomation(client: any, saleId: number, storeId
       }
     }
 
-    await logAction(storeId, null, "sale_automation", "sales", saleId, `Web siparişi otomatik işlendi: Stok düşüldü, fatura #${invoiceNumber} oluşturuldu.`);
-
+    await logAction(storeId, null, "sale_automation", "sales", saleId, `Web siparişi #${saleId} işlendi: Stok düşüldü, fatura #${webInvoiceNumber} (${baseCurrency}) oluşturuldu.`);
+    return { invoiceId, invoiceNumber: webInvoiceNumber, baseCurrency, paymentCurrency, companyId: resolvedCompanyId };
   } catch (error) {
     console.error("Sale Automation Error:", error);
     throw error;

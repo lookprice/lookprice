@@ -285,6 +285,7 @@ const PosTab = ({
               <option value="all">{t.all}</option>
               <option value="pending">{t.pending}</option>
               <option value="completed">{t.completed}</option>
+              <option value="payment_failed">{isTr ? 'Sepet Ödemesi Gerçekleşmedi' : 'Payment Failed'}</option>
               <option value="cancelled">{t.cancelled}</option>
             </select>
             <ChevronRight className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-slate-400 rotate-90 pointer-events-none" />
@@ -362,10 +363,15 @@ const PosTab = ({
                       {renderPaymentMethod(s, branding, isTr)}
                     </td>
                     <td className="px-2 py-4 text-center">
-                      <div className="flex justify-center" title={t[s.status] || s.status}>
+                      <div
+                        className="flex justify-center"
+                        title={(s.status === 'payment_failed' || s.status === 'checkout_initiated')
+                          ? (isTr ? 'Sepet Ödemesi Gerçekleşmedi' : 'Basket Payment Not Completed')
+                          : (t[s.status] || s.status)}
+                      >
                         {s.status === 'completed' ? (
                           <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                        ) : s.status === 'cancelled' ? (
+                        ) : (s.status === 'cancelled' || s.status === 'payment_failed' || s.status === 'checkout_initiated') ? (
                           <XCircle className="w-5 h-5 text-rose-500" />
                         ) : s.status === 'processing' ? (
                           <Clock className="w-5 h-5 text-blue-500 animate-pulse" />
@@ -384,7 +390,13 @@ const PosTab = ({
                       )}
                     </td>
                     <td className="px-3.5 py-4 max-w-[200px]">
-                      {s.status === 'cancelled' ? (
+                      {(s.status === 'payment_failed' || s.status === 'checkout_initiated') ? (
+                        <div title={s.notes || ''}>
+                          <p className="text-[10.5px] font-bold text-rose-700 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200 leading-tight">
+                            {isTr ? 'Sepet Ödemesi Gerçekleşmedi' : 'Basket Payment Failed'}
+                          </p>
+                        </div>
+                      ) : s.status === 'cancelled' ? (
                         <div title={s.cancellation_reason || s.cancel_reason || s.notes || ''}>
                           <p className="text-[11px] font-bold text-rose-600 truncate bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-100">
                             {s.cancellation_reason || s.cancel_reason || s.notes || (lang === 'tr' ? 'Belirtilmedi' : 'N/A')}
@@ -421,7 +433,7 @@ const PosTab = ({
                     </td>
                     <td className="px-3.5 py-4 text-right">
                       <div className="flex justify-end items-center space-x-1.5">
-                        {!s.sales_invoice_id && s.status !== 'cancelled' && (
+                        {!s.sales_invoice_id && !['cancelled', 'payment_failed', 'checkout_initiated'].includes(s.status) && (
                           (s.notes?.toLowerCase()?.includes('hızlı pos') || s.customer_name === 'Hızlı Satış') ? (
                             <span 
                               className="px-2 py-0.5 bg-slate-100 text-slate-600 text-[10px] font-semibold rounded-md border border-slate-200"

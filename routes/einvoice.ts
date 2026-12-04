@@ -449,10 +449,10 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
       invoice = invRes.rows[0];
     }
 
-    // Dynamically fallback to linked companies or customers details if blank or placeholder on the invoice itself
+    // Dynamically fallback to linked companies or customers or sales details if blank or placeholder on the invoice itself
     if (invoice.company_id) {
       const compRes = await pool.query(
-        "SELECT title, tax_number, tax_office, address, email FROM companies WHERE id = $1",
+        "SELECT title, tax_number, tax_office, address, district, city, country, email FROM companies WHERE id = $1",
         [invoice.company_id]
       );
       if (compRes.rows.length > 0) {
@@ -460,6 +460,9 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
         invoice.tax_number = invoice.tax_number || comp.tax_number;
         invoice.tax_office = invoice.tax_office || comp.tax_office;
         invoice.address = invoice.address || comp.address;
+        invoice.customer_district = invoice.customer_district || comp.district;
+        invoice.customer_city = invoice.customer_city || comp.city;
+        invoice.customer_country = invoice.customer_country || comp.country;
         if (comp.title && (isPlaceholderCustomerTitle(invoice.company_title) || isPlaceholderCustomerTitle(invoice.customer_name))) {
           invoice.company_title = comp.title;
           invoice.customer_name = comp.title;
@@ -470,7 +473,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     
     if (invoice.customer_id) {
       const custRes = await pool.query(
-        "SELECT name, surname, full_name, tax_number, tax_office, address, city, email FROM customers WHERE id = $1",
+        "SELECT name, surname, full_name, tax_number, tax_office, address, district, city, country, email FROM customers WHERE id = $1",
         [invoice.customer_id]
       );
       if (custRes.rows.length > 0) {
@@ -478,7 +481,9 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
         invoice.tax_number = invoice.tax_number || cust.tax_number;
         invoice.tax_office = invoice.tax_office || cust.tax_office;
         invoice.address = invoice.address || cust.address;
-        invoice.customer_city = cust.city;
+        invoice.customer_district = invoice.customer_district || cust.district;
+        invoice.customer_city = invoice.customer_city || cust.city;
+        invoice.customer_country = invoice.customer_country || cust.country;
         const realName = cust.full_name || `${cust.name || ''} ${cust.surname || ''}`.trim();
         if (realName && !isPlaceholderCustomerTitle(realName)) {
           if (isPlaceholderCustomerTitle(invoice.customer_name)) {
@@ -489,6 +494,20 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
           }
         }
         invoice.customer_email = invoice.customer_email || cust.email;
+      }
+    }
+
+    if (invoice.sale_id) {
+      const saleAddrRes = await pool.query(
+        "SELECT customer_address, customer_district, customer_city, customer_country FROM sales WHERE id = $1",
+        [invoice.sale_id]
+      );
+      if (saleAddrRes.rows.length > 0) {
+        const sRow = saleAddrRes.rows[0];
+        invoice.address = invoice.address || sRow.customer_address;
+        invoice.customer_district = invoice.customer_district || sRow.customer_district;
+        invoice.customer_city = invoice.customer_city || sRow.customer_city;
+        invoice.customer_country = invoice.customer_country || sRow.customer_country;
       }
     }
 
@@ -1506,7 +1525,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
        customerTaxOffice: taxOffice || "",
        customerAddress: (cleanAddress || "Girilmemiş Adres").substring(0, 250),
        customerCity: cityName || "İSTANBUL",
-       customerCountry: "Türkiye",
+       customerCountry: (invoice.customer_country || "Türkiye").toString().trim(),
 
        buyerInformation: {
           vknTckn: taxNumber,
@@ -1514,7 +1533,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
           taxOffice: taxOffice || "",
           address: (cleanAddress || "Girilmemiş Adres").substring(0, 250),
           city: cityName || "İSTANBUL",
-          country: "Türkiye"
+          country: (invoice.customer_country || "Türkiye").toString().trim()
        },
        
        invoiceAccount: {
@@ -1522,7 +1541,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
           accountName: (customerTitle || (isCorporate ? customerTitle : `${name} ${surname}`)).substring(0, 100),
           taxOfficeName: taxOffice || "",
           email1: customerEmail || "",
-          countryName: "Türkiye",
+          countryName: (invoice.customer_country || "Türkiye").toString().trim(),
           cityName: cityName || "İSTANBUL",
           citySubdivision: districtName || "MERKEZ",
           streetName: (cleanAddress || "Girilmemiş Adres").substring(0, 250)
@@ -2394,43 +2413,72 @@ export function cleanInvoiceHtmlVatRows(html: string): string {
 
 export function injectSalesExchangeRateBlockIfNeeded(html: string, inv: any): string {
   if (!html || typeof html !== 'string') return html;
-  const curr = (inv.currency || 'TRY').toUpperCase();
-  if (curr === 'TRY' || curr === 'TL') return html;
+  const norm = (c: any) => {
+    const s = String(c || 'TRY').trim().toUpperCase();
+    return (s === 'TL' || s === '₺') ? 'TRY' : s;
+  };
+  const curr = norm(inv.currency || 'TRY');
+  const payCurr = inv.payment_currency ? norm(inv.payment_currency) : null;
+  const payAmt = Number(inv.payment_amount || 0);
+  const hasDifferentPayment = Boolean(payCurr && payCurr !== curr && payAmt > 0);
+  const isForeignCurr = curr !== 'TRY';
+  if (!isForeignCurr && !hasDifferentPayment) return html;
 
-  let exRate = Number(inv.exchange_rate) || 1.0;
-  if (exRate <= 0) exRate = 1.0;
+  const targetCurr = hasDifferentPayment ? payCurr! : 'TRY';
+  const targetLabel = targetCurr === 'TRY' ? 'TL' : targetCurr;
 
   const finalSubtotal = Number(inv.total_amount) || 0;
   const finalTotalVat = Number(inv.tax_amount) || 0;
   const finalGrandTotal = Number(inv.grand_total) || (finalSubtotal + finalTotalVat);
 
-  const trySubtotalNum = finalSubtotal * exRate;
-  const tryVatNum = finalTotalVat * exRate;
-  const tryGrandTotalNum = finalGrandTotal * exRate;
+  let targetSubtotalNum: number;
+  let targetVatNum: number;
+  let targetGrandTotalNum: number;
+  let rateBadgeText: string;
 
-  const trySubtotal = trySubtotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const tryVat = tryVatNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const tryGrandTotal = tryGrandTotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (hasDifferentPayment && finalGrandTotal > 0) {
+    const factor = payAmt / finalGrandTotal;
+    targetGrandTotalNum = payAmt;
+    targetSubtotalNum = finalSubtotal * factor;
+    targetVatNum = targetGrandTotalNum - targetSubtotalNum;
+    const payExRate = Number(inv.payment_exchange_rate || 0) || factor;
+    if (curr === 'TRY' && payExRate > 0 && payExRate < 1) {
+      rateBadgeText = `1 ${targetCurr} = ${(1 / payExRate).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} TRY`;
+    } else {
+      rateBadgeText = `1 ${curr} = ${payExRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${targetCurr}`;
+    }
+  } else {
+    let exRate = Number(inv.exchange_rate) || 1.0;
+    if (exRate <= 0) exRate = 1.0;
+    targetSubtotalNum = finalSubtotal * exRate;
+    targetVatNum = finalTotalVat * exRate;
+    targetGrandTotalNum = finalGrandTotal * exRate;
+    rateBadgeText = `1 ${curr} = ${exRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} TRY`;
+  }
+
+  const targetSubtotal = targetSubtotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const targetVat = targetVatNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const targetGrandTotal = targetGrandTotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const exchangeRateBlock = `
     <div style="margin-top: 16px; border: 1.5px solid #0f172a; border-radius: 6px; overflow: hidden; background: #ffffff; page-break-inside: avoid;">
       <div style="background: #0f172a; color: #ffffff; padding: 6px 12px; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; display: flex; justify-content: space-between; align-items: center;">
-        <span>DÖVİZ KARŞILIKLARI (TRY)</span>
-        <span style="font-size: 10.5px; font-weight: 700; background: #22c55e; color: #000000; padding: 2px 6px; border-radius: 4px;">1 ${curr} = ${exRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} TRY</span>
+        <span>DÖVİZ KARŞILIKLARI (${targetCurr})</span>
+        <span style="font-size: 10.5px; font-weight: 700; background: #22c55e; color: #000000; padding: 2px 6px; border-radius: 4px;">${rateBadgeText}</span>
       </div>
       <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
         <tbody>
           <tr>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: 600; color: #334155;">Mal Hizmet Toplam Tutarı (TL)</td>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; font-weight: 700; font-family: monospace;">${trySubtotal} TL</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: 600; color: #334155;">Mal Hizmet Toplam Tutarı (${targetLabel})</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; font-weight: 700; font-family: monospace;">${targetSubtotal} ${targetLabel}</td>
           </tr>
           <tr>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: 600; color: #334155;">Hesaplanan KDV (TL)</td>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; font-weight: 700; font-family: monospace;">${tryVat} TL</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: 600; color: #334155;">Hesaplanan KDV (${targetLabel})</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; font-weight: 700; font-family: monospace;">${targetVat} ${targetLabel}</td>
           </tr>
           <tr style="background-color: #f8fafc;">
-            <td style="border: 1px solid #cbd5e1; padding: 6px 8px; font-weight: 800; color: #0f172a; font-size: 11.5px;">Vergiler Dahil Toplam Tutar (TL)</td>
-            <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; font-weight: 900; font-size: 12px; font-family: monospace; color: #0f172a;">${tryGrandTotal} TL</td>
+            <td style="border: 1px solid #cbd5e1; padding: 6px 8px; font-weight: 800; color: #0f172a; font-size: 11.5px;">Vergiler Dahil Toplam Tutar (${targetLabel})</td>
+            <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; font-weight: 900; font-size: 12px; font-family: monospace; color: #0f172a;">${targetGrandTotal} ${targetLabel}</td>
           </tr>
         </tbody>
       </table>
@@ -2446,7 +2494,20 @@ export function injectSalesExchangeRateBlockIfNeeded(html: string, inv: any): st
 
 // 6. Get Invoice HTML
 export async function generateLocalSalesInvoiceHtml(invoiceId: number, storeId: number): Promise<string> {
-  const invRes = await pool.query("SELECT * FROM sales_invoices WHERE id = $1", [invoiceId]);
+  const invRes = await pool.query(
+    `SELECT si.*,
+            c.address AS company_address, c.district AS company_district, c.city AS company_city, c.country AS company_country,
+            cust.address AS cust_address, cust.district AS cust_district, cust.city AS cust_city, cust.country AS cust_country,
+            s.customer_address AS sale_customer_address, s.customer_district AS sale_customer_district, s.customer_city AS sale_customer_city, s.customer_country AS sale_customer_country,
+            COALESCE(NULLIF(si.payment_currency, ''), NULLIF(s.payment_currency, ''), si.currency) AS resolved_payment_currency,
+            COALESCE(si.payment_amount, s.payment_amount) AS resolved_payment_amount
+     FROM sales_invoices si
+     LEFT JOIN companies c ON si.company_id = c.id
+     LEFT JOIN customers cust ON si.customer_id = cust.id
+     LEFT JOIN sales s ON si.sale_id = s.id
+     WHERE si.id = $1`,
+    [invoiceId]
+  );
   if (invRes.rows.length === 0) throw new Error("Fatura bulunamadı");
   const inv = invRes.rows[0];
 
@@ -2474,11 +2535,21 @@ export async function generateLocalSalesInvoiceHtml(invoiceId: number, storeId: 
   const supplierWeb = einvoiceSettings.web_address || branding.website || '';
   const logoUrl = branding.logo_url || branding.logo || '';
 
-  // Buyer info
+  // Buyer info with full İlçe / İl / Ülke composition
   const customerName = inv.customer_name || inv.company_title || inv.sale_customer_name || 'Cari Müşteri';
   const customerVkn = inv.tax_number || '-';
   const customerTaxOffice = inv.tax_office || '-';
-  const customerAddress = inv.address || inv.customer_address || '-';
+  const rawBuyerAddr = inv.address || inv.customer_address || inv.sale_customer_address || inv.company_address || inv.cust_address || '';
+  const buyerDist = inv.customer_district || inv.sale_customer_district || inv.company_district || inv.cust_district || '';
+  const buyerCity = inv.customer_city || inv.sale_customer_city || inv.company_city || inv.cust_city || '';
+  const buyerCountry = inv.customer_country || inv.sale_customer_country || inv.company_country || inv.cust_country || '';
+  const addrParts: string[] = [];
+  if (rawBuyerAddr) addrParts.push(String(rawBuyerAddr).trim());
+  const rawLower = String(rawBuyerAddr || '').toLowerCase();
+  if (buyerDist && !rawLower.includes(String(buyerDist).toLowerCase())) addrParts.push(String(buyerDist).trim());
+  if (buyerCity && !rawLower.includes(String(buyerCity).toLowerCase())) addrParts.push(String(buyerCity).trim());
+  if (buyerCountry && !rawLower.includes(String(buyerCountry).toLowerCase())) addrParts.push(String(buyerCountry).trim());
+  const customerAddress = addrParts.filter(Boolean).join(', ') || '-';
   const customerEmail = inv.customer_email || inv.email || '';
   const customerPhone = inv.customer_phone || inv.phone || '';
 
@@ -2646,21 +2717,38 @@ export async function generateLocalSalesInvoiceHtml(invoiceId: number, storeId: 
   }
 
   let exchangeRateBlock = '';
-  if (curr !== 'TRY' && curr !== 'TL') {
-    let exRate = Number(inv.exchange_rate) || 0;
-    if (exRate <= 0) {
-      let currRates = store.currency_rates || {};
-      if (typeof currRates === 'string') { try { currRates = JSON.parse(currRates); } catch (e) {} }
-      exRate = Number(currRates[curr]) || 1.0;
+  const normCode = (c: any) => {
+    const s = String(c || 'TRY').trim().toUpperCase();
+    return (s === 'TL' || s === '₺') ? 'TRY' : s;
+  };
+  const invCurrCode = normCode(curr);
+  const resolvedPayCurr = inv.resolved_payment_currency ? normCode(inv.resolved_payment_currency) : null;
+  const resolvedPayAmt = Number(inv.resolved_payment_amount || 0);
+  const hasDiffPayment = Boolean(resolvedPayCurr && resolvedPayCurr !== invCurrCode && resolvedPayAmt > 0);
+
+  if (invCurrCode !== 'TRY' || hasDiffPayment) {
+    const targetCurr = hasDiffPayment ? resolvedPayCurr! : 'TRY';
+    const targetLabel = targetCurr === 'TRY' ? 'TL' : targetCurr;
+
+    let exRate = 1.0;
+    if (hasDiffPayment && finalGrandTotal > 0) {
+      exRate = resolvedPayAmt / finalGrandTotal;
+    } else {
+      exRate = Number(inv.exchange_rate) || 0;
+      if (exRate <= 0) {
+        let currRates = store.currency_rates || {};
+        if (typeof currRates === 'string') { try { currRates = JSON.parse(currRates); } catch (e) {} }
+        exRate = Number(currRates[invCurrCode]) || 1.0;
+      }
     }
 
-    const trySubtotalNum = finalSubtotal * exRate;
-    const tryVatNum = finalTotalVat * exRate;
-    const tryGrandTotalNum = finalGrandTotal * exRate;
-
-    const trySubtotal = trySubtotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const tryVat = tryVatNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const tryGrandTotal = tryGrandTotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const convSubtotalNum = finalSubtotal * exRate;
+    const convGrandTotalNum = hasDiffPayment ? resolvedPayAmt : (finalGrandTotal * exRate);
+    const convSubtotal = convSubtotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const convGrandTotal = convGrandTotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const badgeText = (invCurrCode === 'TRY' && exRate > 0 && exRate < 1)
+      ? `1 ${targetCurr} = ${(1 / exRate).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} TRY`
+      : `1 ${invCurrCode} = ${exRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${targetCurr}`;
 
     const tryVatRows = Object.entries(vatMap)
       .sort((a, b) => Number(a[0]) - Number(b[0]))
@@ -2668,8 +2756,8 @@ export async function generateLocalSalesInvoiceHtml(invoiceId: number, storeId: 
         const tryAmt = (amt * exRate).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         return `
           <tr>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: 600; font-size: 11px; color: #334155;">Hesaplanan KDV (%${rate}) (TL)</td>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; font-weight: 700; font-size: 11px; font-family: monospace; color: #0f172a;">${tryAmt} TL</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: 600; font-size: 11px; color: #334155;">Hesaplanan KDV (%${rate}) (${targetLabel})</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; font-weight: 700; font-size: 11px; font-family: monospace; color: #0f172a;">${tryAmt} ${targetLabel}</td>
           </tr>
         `;
       }).join('');
@@ -2677,19 +2765,19 @@ export async function generateLocalSalesInvoiceHtml(invoiceId: number, storeId: 
     exchangeRateBlock = `
       <div style="margin-top: 12px; border: 1.5px solid #0f172a; border-radius: 6px; overflow: hidden; background: #ffffff;">
         <div style="background: #0f172a; color: #ffffff; padding: 6px 12px; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; display: flex; justify-content: space-between; align-items: center;">
-          <span>DÖVİZ KARŞILIKLARI (TRY)</span>
-          <span style="font-size: 10.5px; font-weight: 700; background: #22c55e; color: #000000; padding: 2px 6px; border-radius: 4px;">1 ${curr} = ${exRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} TRY</span>
+          <span>DÖVİZ KARŞILIKLARI (${targetCurr})</span>
+          <span style="font-size: 10.5px; font-weight: 700; background: #22c55e; color: #000000; padding: 2px 6px; border-radius: 4px;">${badgeText}</span>
         </div>
         <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
           <tbody>
             <tr>
-              <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: 600; color: #334155;">Mal Hizmet Toplam Tutarı (TL)</td>
-              <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; font-weight: 700; font-family: monospace;">${trySubtotal} TL</td>
+              <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: 600; color: #334155;">Mal Hizmet Toplam Tutarı (${targetLabel})</td>
+              <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; font-weight: 700; font-family: monospace;">${convSubtotal} ${targetLabel}</td>
             </tr>
             ${tryVatRows}
             <tr style="background-color: #f8fafc;">
-              <td style="border: 1px solid #cbd5e1; padding: 6px 8px; font-weight: 800; color: #0f172a; font-size: 11.5px;">Vergiler Dahil Toplam Tutar (TL)</td>
-              <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; font-weight: 900; font-size: 12px; font-family: monospace; color: #0f172a;">${tryGrandTotal} TL</td>
+              <td style="border: 1px solid #cbd5e1; padding: 6px 8px; font-weight: 800; color: #0f172a; font-size: 11.5px;">Vergiler Dahil Toplam Tutar (${targetLabel})</td>
+              <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; font-weight: 900; font-size: 12px; font-family: monospace; color: #0f172a;">${convGrandTotal} ${targetLabel}</td>
             </tr>
           </tbody>
         </table>

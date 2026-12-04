@@ -493,27 +493,43 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none resize-none"
                                 />
                               </div>
-                              <div className="space-y-1">
-                                <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
-                                  {lang === 'tr' ? 'İL/ŞEHİR' : 'CITY'} *
-                                </label>
-                                <input 
-                                  type="text" required={paymentMethod !== 'store_reservation'}
-                                  value={customerInfo.city}
-                                  onChange={e => setCustomerInfo({...customerInfo, city: e.target.value})}
-                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
-                                />
-                              </div>
-                              <div className="space-y-1">
-                                <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
-                                  {lang === 'tr' ? 'ÜLKE' : 'COUNTRY'} *
-                                </label>
-                                <input 
-                                  type="text" required={paymentMethod !== 'store_reservation'}
-                                  value={customerInfo.country}
-                                  onChange={e => setCustomerInfo({...customerInfo, country: e.target.value})}
-                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
-                                />
+                              <div className="space-y-1 md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                    {lang === 'tr' ? 'İLÇE' : 'DISTRICT'} *
+                                  </label>
+                                  <input 
+                                    type="text" required={paymentMethod !== 'store_reservation'}
+                                    value={customerInfo.district || ''}
+                                    onChange={e => setCustomerInfo({...customerInfo, district: e.target.value})}
+                                    placeholder={lang === 'tr' ? "İlçe" : "District"}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                    {lang === 'tr' ? 'İL/ŞEHİR' : 'CITY'} *
+                                  </label>
+                                  <input 
+                                    type="text" required={paymentMethod !== 'store_reservation'}
+                                    value={customerInfo.city}
+                                    onChange={e => setCustomerInfo({...customerInfo, city: e.target.value})}
+                                    placeholder={lang === 'tr' ? "İl" : "City"}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                    {lang === 'tr' ? 'ÜLKE' : 'COUNTRY'} *
+                                  </label>
+                                  <input 
+                                    type="text" required={paymentMethod !== 'store_reservation'}
+                                    value={customerInfo.country}
+                                    onChange={e => setCustomerInfo({...customerInfo, country: e.target.value})}
+                                    placeholder={lang === 'tr' ? "Türkiye" : "Country"}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                  />
+                                </div>
                               </div>
 
                               <div className="space-y-1 md:col-span-2 pt-1">

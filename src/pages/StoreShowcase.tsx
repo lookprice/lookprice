@@ -143,7 +143,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
   const [portfolioMinM2, setPortfolioMinM2] = useState("");
 
   const [customerInfo, setCustomerInfo] = useState({
-    name: "", surname: "", phone: "", address: "", email: "", password: "", passwordConfirm: "",
+    name: "", surname: "", phone: "", address: "", district: "", email: "", password: "", passwordConfirm: "",
     country: "", city: "", tc_id: "", is_corporate: false, marketing_email: false, marketing_sms: false,
     accept_terms: false, createAccount: false,
   });
@@ -999,6 +999,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         customerName: `${customerInfo.name} ${customerInfo.surname}`.trim(),
         customerPhone: customerInfo.phone, customerEmail: customerInfo.email,
         customerAddress: paymentMethod === "store_reservation" ? `Mağazadan Teslim: ${selectedLocation}` : customerInfo.address,
+        customerDistrict: customerInfo.district,
         customerCity: customerInfo.city, customerCountry: customerInfo.country, customerTcId: customerInfo.tc_id,
         total: basketTotal, currency: storeBaseCurrency, paymentCurrency: effectiveCheckoutPayCurr, paymentMethod: paymentMethod,
         createAccount: customerInfo.createAccount, customerId: customer?.id,

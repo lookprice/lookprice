@@ -1,7 +1,7 @@
 import express from "express";
 import Iyzipay from "iyzipay";
 import axios from "axios";
-import { pool } from "../models/db";
+import { pool, processSaleAutomation } from "../models/db";
 
 const router = express.Router();
 const getIyzipay = (s: any) => new Iyzipay({
@@ -544,11 +544,26 @@ const webhookHandler = async (req: express.Request, res: express.Response) => {
     const result: any = await checkPayment(token as string);
     console.log("Iyzico Auth Result Full Object:", JSON.stringify(result));
 
-    if (result && result.status !== 'success') {
-        const msg = result.errorMessage || `Ödeme Durumu: ${result.status}`;
-        console.error("Iyzico Verification Failed:", msg);
-        
-        // Instead of throwing 500, redirect to failure page with error message
+    const payStatus = String(result?.paymentStatus || '').toUpperCase();
+    const fraudOk = Number(result?.fraudStatus ?? 1) !== -1;
+
+    if (!result || result.status !== 'success' || payStatus !== 'SUCCESS' || !fraudOk) {
+        const msg = result?.errorMessage || `Ödeme tamamlanmadı (Durum: ${result?.paymentStatus || result?.status || 'FAIL'})`;
+        console.error("Iyzico Verification Failed / Incomplete 3DS:", msg, { status: result?.status, paymentStatus: result?.paymentStatus, fraudStatus: result?.fraudStatus });
+
+        try {
+          await pool.query(
+            "UPDATE sales SET status = 'payment_failed', notes = COALESCE(notes, '') || $1 WHERE id = $2 AND status NOT IN ('processing', 'shipped', 'completed')",
+            [` | [Ödeme Tamamlanmadı: ${msg}]`, saleId]
+          );
+        } catch {
+          await pool.query(
+            "UPDATE sales SET status = 'cancelled', notes = COALESCE(notes, '') || $1 WHERE id = $2 AND status NOT IN ('processing', 'shipped', 'completed')",
+            [` | [Ödeme Tamamlanmadı: ${msg}]`, saleId]
+          ).catch(() => {});
+        }
+
+        // Redirect to failure page without creating cari, stock movements, or invoice
         const protocol = req.headers['x-forwarded-proto'] || 'https';
         const failUrl = `${protocol}://${req.headers.host}/checkout/cancel?saleId=${saleId}&error=${encodeURIComponent(msg)}`;
         return res.redirect(failUrl);
@@ -563,8 +578,22 @@ const webhookHandler = async (req: express.Request, res: express.Response) => {
         }
     }
 
-    console.log("Payment Verified Successfully. Updating DB for SaleId:", saleId);
-    await pool.query("UPDATE sales SET status = 'processing', payment_method = 'iyzico' WHERE id = $1", [saleId]);
+    console.log("Payment Verified Successfully (status=success & paymentStatus=SUCCESS). Updating DB & executing automation for SaleId:", saleId);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "UPDATE sales SET status = 'processing', payment_method = 'iyzico' WHERE id = $1 AND status NOT IN ('processing', 'shipped', 'completed')",
+        [saleId]
+      );
+      await processSaleAutomation(client, Number(saleId), Number(saleRes.rows[0].store_id), { paymentMethodOverride: 'iyzico' });
+      await client.query("COMMIT");
+    } catch (autoErr) {
+      await client.query("ROLLBACK").catch(() => {});
+      console.error("[Iyzico Webhook] processSaleAutomation error:", autoErr);
+    } finally {
+      client.release();
+    }
     
     const protocol = req.headers['x-forwarded-proto'] || 'https';
     const redirectUrl = `${protocol}://${req.headers.host}/checkout/success?saleId=${saleId}`;

@@ -132,6 +132,15 @@ interface SalesInvoiceFormModalProps {
   setCustomerEmail: (val: string) => void;
   editAddress: string;
   setEditAddress: (val: string) => void;
+  customerDistrict?: string;
+  setCustomerDistrict?: (val: string) => void;
+  customerCity?: string;
+  setCustomerCity?: (val: string) => void;
+  customerCountry?: string;
+  setCustomerCountry?: (val: string) => void;
+  paymentCurrency?: string;
+  paymentAmount?: string;
+  paymentExchangeRate?: string;
   selectedCompany: any;
   selectedCustomer: any;
   isNewCustomer: boolean;
@@ -247,6 +256,15 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
   setCustomerEmail,
   editAddress,
   setEditAddress,
+  customerDistrict = "",
+  setCustomerDistrict,
+  customerCity = "",
+  setCustomerCity,
+  customerCountry = "",
+  setCustomerCountry,
+  paymentCurrency = "",
+  paymentAmount = "",
+  paymentExchangeRate = "",
   selectedCompany,
   selectedCustomer,
   isNewCustomer,
@@ -328,9 +346,34 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
   };
 
   const suggestedRate = getSuggestedTcmbRate(activeCurrency);
-  const convertedSubtotalNum = isForeignCurrency && numericExchangeRate > 0 ? totals.subtotal * numericExchangeRate : 0;
-  const convertedTaxNum = isForeignCurrency && numericExchangeRate > 0 ? totals.taxTotal * numericExchangeRate : 0;
-  const convertedGrandTotalNum = isForeignCurrency && numericExchangeRate > 0 ? totals.grandTotal * numericExchangeRate : 0;
+  const paidCurr = String(paymentCurrency || '').toUpperCase().trim();
+  const paidAmtNum = Number(String(paymentAmount || '').replace(',', '.')) || 0;
+  const hasAltPaymentCurrency = Boolean(paidCurr && paidCurr !== activeCurrency && paidAmtNum > 0);
+  const paidRateRaw = Number(String(paymentExchangeRate || '').replace(',', '.')) || 0;
+  const effectivePaidRate = paidRateRaw > 0
+    ? paidRateRaw
+    : (totals.grandTotal > 0 && paidAmtNum > 0 ? Number((paidAmtNum / totals.grandTotal).toFixed(4)) : 0);
+
+  const equivalentCurrency = hasAltPaymentCurrency ? paidCurr : defaultCurrency;
+  const equivalentSymbol = getCurrencySymbol(equivalentCurrency);
+  const equivalentUnitLabel = equivalentCurrency === 'TRY' ? 'TL' : equivalentCurrency;
+  const showEquivalentBox = isForeignCurrency || hasAltPaymentCurrency;
+  const effectiveEqRate = hasAltPaymentCurrency ? effectivePaidRate : numericExchangeRate;
+  const hasValidEqRate = hasAltPaymentCurrency ? effectivePaidRate > 0 : hasValidExchangeRate;
+
+  const convertedGrandTotalNum = showEquivalentBox && effectiveEqRate > 0
+    ? (hasAltPaymentCurrency && totals.grandTotal > 0 && Math.abs(totals.grandTotal * effectiveEqRate - paidAmtNum) < 0.05
+        ? paidAmtNum
+        : totals.grandTotal * effectiveEqRate)
+    : 0;
+  const convertedSubtotalNum = showEquivalentBox && effectiveEqRate > 0
+    ? (totals.grandTotal > 0
+        ? totals.subtotal * (convertedGrandTotalNum / totals.grandTotal)
+        : totals.subtotal * effectiveEqRate)
+    : 0;
+  const convertedTaxNum = showEquivalentBox && effectiveEqRate > 0
+    ? Math.max(0, convertedGrandTotalNum - convertedSubtotalNum)
+    : 0;
 
   return (
     <AnimatePresence>
@@ -433,6 +476,9 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                         setEditTaxNumber('');
                         setEditTaxOffice('');
                         setEditAddress('');
+                        setCustomerDistrict?.('');
+                        setCustomerCity?.('');
+                        setCustomerCountry?.('');
                         setCustomerEmail('');
                         return;
                       }
@@ -442,6 +488,9 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                         setEditTaxNumber(item.tax_number || item.tc_id || '');
                         setEditTaxOffice(item.tax_office || '');
                         setEditAddress(item.address || '');
+                        setCustomerDistrict?.(item.district || '');
+                        setCustomerCity?.(item.city || '');
+                        setCustomerCountry?.(item.country || '');
                         setCustomerEmail(item.email || '');
                       } else {
                         setCompanyId(String(item.id));
@@ -449,6 +498,9 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                         setEditTaxNumber(item.tax_number || '');
                         setEditTaxOffice(item.tax_office || '');
                         setEditAddress(item.address || '');
+                        setCustomerDistrict?.(item.district || '');
+                        setCustomerCity?.(item.city || '');
+                        setCustomerCountry?.(item.country || '');
                         setCustomerEmail(item.email || '');
                       }
                       setCustomerSearch(item.display);
@@ -611,8 +663,41 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                         className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-indigo-500 transition-all"
                         value={editAddress}
                         onChange={(e) => setEditAddress(e.target.value)}
-                        placeholder={isTr ? "Cadde, Mahalle, İlçe, Şehir..." : "Street, District, City..."}
+                        placeholder={isTr ? "Cadde, Mahalle, Bina / Daire No..." : "Street, Neighborhood, Building..."}
                       />
+                    </div>
+
+                    <div className="col-span-2 sm:col-span-3 grid grid-cols-3 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">{isTr ? 'İlçe' : 'District'}</label>
+                        <input
+                          type="text"
+                          className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-indigo-500 transition-all"
+                          value={customerDistrict}
+                          onChange={(e) => setCustomerDistrict?.(e.target.value)}
+                          placeholder={isTr ? "İlçe" : "District"}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">{isTr ? 'İl / Şehir' : 'City'}</label>
+                        <input
+                          type="text"
+                          className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-indigo-500 transition-all"
+                          value={customerCity}
+                          onChange={(e) => setCustomerCity?.(e.target.value)}
+                          placeholder={isTr ? "İl / Şehir" : "City"}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">{isTr ? 'Ülke' : 'Country'}</label>
+                        <input
+                          type="text"
+                          className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-indigo-500 transition-all"
+                          value={customerCountry}
+                          onChange={(e) => setCustomerCountry?.(e.target.value)}
+                          placeholder={isTr ? "Ülke" : "Country"}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1226,9 +1311,9 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                                       {lineGross.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
                                       <span className="text-[9px] text-slate-400 font-sans font-normal">{currency}</span>
                                     </div>
-                                    {isForeignCurrency && numericExchangeRate > 0 && (
+                                    {showEquivalentBox && effectiveEqRate > 0 && (
                                       <div className="text-[9px] text-slate-500 font-normal leading-tight">
-                                        ({(lineGross * numericExchangeRate).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {defaultSymbol})
+                                        ({(lineGross * effectiveEqRate).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {equivalentSymbol})
                                       </div>
                                     )}
                                   </>
@@ -1256,7 +1341,7 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                {/* 5. FINANCIAL SUMMARY, FOREIGN CURRENCY EQUIVALENT & NOTES */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
                 {/* Financial Summary */}
-                <div className={`${isForeignCurrency ? 'lg:col-span-4' : 'lg:col-span-5'} bg-slate-900 rounded-xl p-3 text-white shadow-md border border-slate-800 flex flex-col justify-between space-y-2`}>
+                <div className={`${showEquivalentBox ? 'lg:col-span-4' : 'lg:col-span-5'} bg-slate-900 rounded-xl p-3 text-white shadow-md border border-slate-800 flex flex-col justify-between space-y-2`}>
                   <div className="grid grid-cols-2 gap-2 text-xs opacity-80 pb-1.5 border-b border-slate-800">
                     <div className="flex justify-between gap-1">
                       <span className="font-semibold text-slate-400">{isTr ? 'Ara Toplam:' : 'Subtotal:'}</span>
@@ -1284,16 +1369,16 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                   </div>
                 </div>
 
-                {/* Live Default Currency Equivalent Box (mirrors HTML E-Invoice "Döviz Karşılıkları" table) */}
-                {isForeignCurrency && (
+                {/* Live Default / Paid Currency Equivalent Box (mirrors HTML E-Invoice "Döviz Karşılıkları" table) */}
+                {showEquivalentBox && (
                   <div className="lg:col-span-4 rounded-xl border border-slate-900 overflow-hidden bg-white shadow-sm flex flex-col justify-between">
                     <div className="bg-slate-900 text-white px-3 py-1.5 flex items-center justify-between gap-2">
                       <span className="text-[10px] font-semibold uppercase tracking-wider">
-                        {isTr ? `DÖVİZ KARŞILIKLARI (${defaultCurrency})` : `EQUIVALENT (${defaultCurrency})`}
+                        {isTr ? `DÖVİZ KARŞILIKLARI (${equivalentCurrency})` : `EQUIVALENT (${equivalentCurrency})`}
                       </span>
-                      {hasValidExchangeRate ? (
+                      {hasValidEqRate ? (
                         <span className="text-[10px] font-bold bg-emerald-400 text-slate-950 px-1.5 py-0.5 rounded font-mono whitespace-nowrap">
-                          1 {activeCurrency} = {numericExchangeRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {defaultCurrency}
+                          1 {activeCurrency} = {effectiveEqRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {equivalentCurrency}
                         </span>
                       ) : (
                         <span className="text-[10px] font-bold bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded whitespace-nowrap">
@@ -1305,41 +1390,41 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                     <div className="divide-y divide-slate-200 text-[11px] flex-1">
                       <div className="px-3 py-1.5 flex items-center justify-between">
                         <span className="text-slate-600 font-medium">
-                          {isTr ? `Mal Hizmet Toplam Tutarı (${defaultUnitLabel})` : `Subtotal (${defaultUnitLabel})`}
+                          {isTr ? `Mal Hizmet Toplam Tutarı (${equivalentUnitLabel})` : `Subtotal (${equivalentUnitLabel})`}
                         </span>
                         <span className="font-mono tabular-nums font-semibold text-slate-900">
-                          {convertedSubtotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {defaultUnitLabel}
+                          {convertedSubtotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {equivalentUnitLabel}
                         </span>
                       </div>
                       <div className="px-3 py-1.5 flex items-center justify-between">
                         <span className="text-slate-600 font-medium">
-                          {isTr ? `Hesaplanan KDV (${defaultUnitLabel})` : `Calculated VAT (${defaultUnitLabel})`}
+                          {isTr ? `Hesaplanan KDV (${equivalentUnitLabel})` : `Calculated VAT (${equivalentUnitLabel})`}
                         </span>
                         <span className="font-mono tabular-nums font-semibold text-slate-900">
-                          {convertedTaxNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {defaultUnitLabel}
+                          {convertedTaxNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {equivalentUnitLabel}
                         </span>
                       </div>
                       <div className="px-3 py-1.5 bg-slate-50 flex items-center justify-between">
                         <span className="text-slate-900 font-semibold">
-                          {isTr ? `Vergiler Dahil Toplam Tutar (${defaultUnitLabel})` : `Grand Total (${defaultUnitLabel})`}
+                          {isTr ? `Vergiler Dahil Toplam Tutar (${equivalentUnitLabel})` : `Grand Total (${equivalentUnitLabel})`}
                         </span>
                         <span className="font-mono tabular-nums font-bold text-indigo-700 text-xs">
-                          {convertedGrandTotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {defaultUnitLabel}
+                          {convertedGrandTotalNum.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {equivalentUnitLabel}
                         </span>
                       </div>
                     </div>
 
-                    {hasValidExchangeRate && convertedGrandTotalNum > 0 && (
+                    {hasValidEqRate && convertedGrandTotalNum > 0 && (
                       <div className="px-3 py-1 bg-slate-50 border-t border-slate-200 text-[9px] text-slate-500 italic truncate">
                         {isTr ? 'Yalnız: ' : 'Only: '}
-                        {numberToTurkishWords(Number(convertedGrandTotalNum.toFixed(2)), defaultCurrency)}
+                        {numberToTurkishWords(Number(convertedGrandTotalNum.toFixed(2)), equivalentCurrency)}
                       </div>
                     )}
                   </div>
                 )}
 
                 {/* Notes Section */}
-                <div className={`${isForeignCurrency ? 'lg:col-span-4' : 'lg:col-span-7'} bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-1 flex flex-col`}>
+                <div className={`${showEquivalentBox ? 'lg:col-span-4' : 'lg:col-span-7'} bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-1 flex flex-col`}>
                   <label className="text-[10px] font-medium text-slate-500 uppercase tracking-wider">{isTr ? 'Fatura Açıklaması / Notlar' : 'Invoice Notes'}</label>
                   <textarea 
                     className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-indigo-500 transition-all min-h-[65px] max-h-[110px] resize-y"

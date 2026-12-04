@@ -3809,7 +3809,27 @@ export async function ensureProductMovements(
     if (prodRes.rows.length === 0) return;
     const prod = prodRes.rows[0];
 
-    // 1. Remove any stock_movements linked to cancelled/rejected sales_invoices
+    // 1. Remove any stock_movements linked to cancelled/rejected sales_invoices or unpaid/failed web checkouts
+    await pool.query(`
+      UPDATE stock_movements sm
+      SET sale_id = si.sale_id
+      FROM sales_invoices si
+      WHERE sm.product_id = $1
+        AND sm.invoice_id = si.id
+        AND sm.sale_id IS NULL
+        AND si.sale_id IS NOT NULL
+    `, [productId]);
+
+    await pool.query(`
+      UPDATE stock_movements
+      SET sale_id = (substring(description FROM '(?:Web Siparişi|Web Satışı)\\s*#([0-9]+)'))::int
+      WHERE product_id = $1
+        AND type = 'out'
+        AND source IN ('web_sale', 'web')
+        AND sale_id IS NULL
+        AND description ~* '(?:Web Siparişi|Web Satışı)\\s*#[0-9]+'
+    `, [productId]);
+
     await pool.query(`
       DELETE FROM stock_movements sm
       USING sales_invoices si
@@ -3903,12 +3923,18 @@ export async function ensureProductMovements(
         WHERE sii.product_id = $1
           AND LOWER(COALESCE(si.status, '')) NOT IN ('cancelled', 'iptal', 'canceled', 'rejected', 'reddedildi', 'draft')
           AND NOT EXISTS (
+            SELECT 1 FROM sales sx
+            WHERE sx.id = si.sale_id
+              AND sx.status IN ('checkout_initiated', 'payment_failed')
+          )
+          AND NOT EXISTS (
             SELECT 1 FROM stock_movements sm
             WHERE sm.product_id = $1
               AND sm.type = 'out'
               AND (
                 (sm.invoice_id = si.id AND (sm.invoice_type = 'sales' OR sm.source = 'sales_invoice' OR sm.invoice_type IS NULL))
                 OR (si.sale_id IS NOT NULL AND sm.sale_id = si.sale_id)
+                OR (si.sale_id IS NOT NULL AND sm.description ~* ('#' || si.sale_id::text || '([^0-9]|$)'))
                 OR (
                   NULLIF(TRIM(COALESCE(NULLIF(si.document_number, ''), si.invoice_number)), '') IS NOT NULL
                   AND (
@@ -3924,7 +3950,39 @@ export async function ensureProductMovements(
     }
 
     // 4. Deduplicate existing redundant movements for this product:
-    // a) Deduplicate multiple 'out' movements for the exact same sales invoice_id (keep earliest record per invoice)
+    // a) Preserve invoice_id/invoice_number on earliest 'out' row when deduplicating same-sale web_sale + sales_invoice rows
+    await pool.query(`
+      UPDATE stock_movements sm2
+      SET invoice_id = COALESCE(sm2.invoice_id, sm1.invoice_id),
+          invoice_number = COALESCE(NULLIF(sm2.invoice_number, ''), sm1.invoice_number),
+          invoice_type = COALESCE(sm2.invoice_type, sm1.invoice_type)
+      FROM stock_movements sm1
+      WHERE sm2.product_id = $1
+        AND sm1.product_id = $1
+        AND sm2.type = 'out'
+        AND sm1.type = 'out'
+        AND sm2.sale_id IS NOT NULL
+        AND sm1.sale_id = sm2.sale_id
+        AND sm2.id < sm1.id
+        AND (sm2.invoice_id IS NULL OR NULLIF(sm2.invoice_number, '') IS NULL)
+        AND (sm1.invoice_id IS NOT NULL OR NULLIF(sm1.invoice_number, '') IS NOT NULL)
+    `, [productId]);
+
+    await pool.query(`
+      DELETE FROM stock_movements sm1
+      WHERE sm1.product_id = $1
+        AND sm1.type = 'out'
+        AND sm1.sale_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM stock_movements sm2
+          WHERE sm2.product_id = sm1.product_id
+            AND sm2.type = 'out'
+            AND sm2.sale_id = sm1.sale_id
+            AND sm2.id < sm1.id
+        )
+    `, [productId]);
+
+    // b) Deduplicate multiple 'out' movements for the exact same sales invoice_id (keep earliest record per invoice)
     await pool.query(`
       DELETE FROM stock_movements sm1
       WHERE sm1.product_id = $1
@@ -4691,7 +4749,18 @@ setTimeout(async function runStockRepair() {
           OR COALESCE(description, '') ILIKE '%Envanter Stok Senkronizasyonu%'
           OR COALESCE(description, '') ILIKE '%Envanter Stok Mutabakatı%'
           OR COALESCE(description, '') ILIKE 'Stok Miktarı Güncellendi (Manuel%'
+          OR (source IN ('web_sale', 'web') AND sale_id IS NULL)
         )
+      UNION
+      SELECT DISTINCT sm.product_id, sm.store_id
+      FROM stock_movements sm
+      LEFT JOIN sales_invoices si ON sm.invoice_id = si.id
+      WHERE sm.product_id IS NOT NULL
+        AND sm.product_id > 0
+        AND sm.type = 'out'
+        AND COALESCE(sm.sale_id, si.sale_id) IS NOT NULL
+      GROUP BY sm.product_id, sm.store_id, COALESCE(sm.sale_id, si.sale_id)
+      HAVING COUNT(*) > 1
     `);
     if (poisonedRes.rows.length > 0) {
       console.log(`[StockRepair] Cleaning phantom auto-virman movements for ${poisonedRes.rows.length} product(s)...`);

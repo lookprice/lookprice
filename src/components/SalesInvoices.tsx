@@ -373,6 +373,12 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   const [editTaxNumber, setEditTaxNumber] = useState("");
   const [editTaxOffice, setEditTaxOffice] = useState("");
   const [editAddress, setEditAddress] = useState("");
+  const [customerDistrict, setCustomerDistrict] = useState("");
+  const [customerCity, setCustomerCity] = useState("");
+  const [customerCountry, setCustomerCountry] = useState("");
+  const [paymentCurrency, setPaymentCurrency] = useState("");
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentExchangeRate, setPaymentExchangeRate] = useState("");
   const [isNewCustomer, setIsNewCustomer] = useState(false);
   const [customerSearch, setCustomerSearch] = useState("");
   const deferredCustomerSearch = useDeferredValue(customerSearch);
@@ -624,6 +630,13 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       setEDocumentType(initialData.e_document_type || null);
       setGiInvoiceType(initialData.gi_invoice_type || 'SATIS');
       setCustomerEmail(initialData.customer_email || "");
+      setEditAddress(initialData.address || initialData.customer_address || "");
+      setCustomerDistrict(initialData.customer_district || initialData.district || "");
+      setCustomerCity(initialData.customer_city || initialData.city || "");
+      setCustomerCountry(initialData.customer_country || initialData.country || "");
+      setPaymentCurrency(initialData.payment_currency || "");
+      setPaymentAmount(initialData.payment_amount ? String(initialData.payment_amount) : "");
+      setPaymentExchangeRate(initialData.payment_exchange_rate ? String(initialData.payment_exchange_rate) : "");
       setExemptionReasonCode(initialData.gi_exemption_reason_code || "");
       setWithholdingTaxCode(initialData.gi_withholding_tax_code || "");
       setReturnInvoiceNumber(initialData.return_invoice_number || "");
@@ -686,6 +699,9 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         setEditTaxNumber(selectedCompany.tax_number || "");
         setEditTaxOffice(selectedCompany.tax_office || "");
         setEditAddress(selectedCompany.address || "");
+        setCustomerDistrict(selectedCompany.district || "");
+        setCustomerCity(selectedCompany.city || "");
+        setCustomerCountry(selectedCompany.country || "");
         setCustomerEmail(selectedCompany.email || "");
         setCustomerSearch(selectedCompany.title || selectedCompany.company_title || "");
 
@@ -709,6 +725,9 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         setEditTaxNumber(selectedCustomer.tax_number || "");
         setEditTaxOffice(selectedCustomer.tax_office || "");
         setEditAddress(selectedCustomer.address || "");
+        setCustomerDistrict(selectedCustomer.district || "");
+        setCustomerCity(selectedCustomer.city || "");
+        setCustomerCountry(selectedCustomer.country || "");
         setCustomerEmail(selectedCustomer.email || "");
         setCustomerSearch(selectedCustomer.name || selectedCustomer.customer_name || "");
         lastSyncedIdRef.current = currentId;
@@ -718,6 +737,9 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
           setEditTaxNumber("");
           setEditTaxOffice("");
           setEditAddress("");
+          setCustomerDistrict("");
+          setCustomerCity("");
+          setCustomerCountry("");
           setCustomerEmail("");
           lastSyncedIdRef.current = "";
         }
@@ -868,6 +890,12 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
     setEditTaxNumber("");
     setEditTaxOffice("");
     setEditAddress("");
+    setCustomerDistrict("");
+    setCustomerCity("");
+    setCustomerCountry("");
+    setPaymentCurrency("");
+    setPaymentAmount("");
+    setPaymentExchangeRate("");
     setIsNewCustomer(false);
   };
 
@@ -969,7 +997,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       is_tax_inclusive: isTaxInclusive,
       tax_number: editTaxNumber,
       tax_office: editTaxOffice,
-      address: editAddress
+      address: editAddress,
+      customer_district: customerDistrict,
+      customer_city: customerCity,
+      customer_country: customerCountry
     };
 
     setShowModal(false);
@@ -1063,16 +1094,22 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
 
       let resolvedTaxNumber = data.tax_number || "";
       let resolvedTaxOffice = data.tax_office || "";
-      let resolvedAddress = data.address || "";
+      let resolvedAddress = data.address || data.customer_address || "";
+      let resolvedDistrict = data.customer_district || data.district || "";
+      let resolvedCity = data.customer_city || data.city || "";
+      let resolvedCountry = data.customer_country || data.country || "";
       let resolvedEmail = data.customer_email || "";
 
-      if (!resolvedTaxNumber || !resolvedTaxOffice || !resolvedAddress || !resolvedEmail) {
+      if (!resolvedTaxNumber || !resolvedTaxOffice || !resolvedAddress || !resolvedDistrict || !resolvedCity || !resolvedCountry || !resolvedEmail) {
         if (data.customer_id) {
           const matchedCari = (customers as any[]).find(c => String(c.id) === String(data.customer_id));
           if (matchedCari) {
             resolvedTaxNumber = resolvedTaxNumber || matchedCari.tax_number || "";
             resolvedTaxOffice = resolvedTaxOffice || matchedCari.tax_office || "";
             resolvedAddress = resolvedAddress || matchedCari.address || "";
+            resolvedDistrict = resolvedDistrict || matchedCari.district || "";
+            resolvedCity = resolvedCity || matchedCari.city || "";
+            resolvedCountry = resolvedCountry || matchedCari.country || "";
             resolvedEmail = resolvedEmail || matchedCari.email || "";
           }
         } else if (data.company_id) {
@@ -1081,6 +1118,9 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
             resolvedTaxNumber = resolvedTaxNumber || matchedCari.tax_number || "";
             resolvedTaxOffice = resolvedTaxOffice || matchedCari.tax_office || "";
             resolvedAddress = resolvedAddress || matchedCari.address || "";
+            resolvedDistrict = resolvedDistrict || matchedCari.district || "";
+            resolvedCity = resolvedCity || matchedCari.city || "";
+            resolvedCountry = resolvedCountry || matchedCari.country || "";
             resolvedEmail = resolvedEmail || matchedCari.email || "";
           }
         }
@@ -1089,6 +1129,12 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       setEditTaxNumber(resolvedTaxNumber);
       setEditTaxOffice(resolvedTaxOffice);
       setEditAddress(resolvedAddress);
+      setCustomerDistrict(resolvedDistrict);
+      setCustomerCity(resolvedCity);
+      setCustomerCountry(resolvedCountry);
+      setPaymentCurrency(data.payment_currency || "");
+      setPaymentAmount(data.payment_amount ? String(data.payment_amount) : "");
+      setPaymentExchangeRate(data.payment_exchange_rate ? String(data.payment_exchange_rate) : "");
       setCustomerEmail(resolvedEmail);
       setIsTaxInclusive(data.is_tax_inclusive !== undefined ? Boolean(data.is_tax_inclusive) : false);
       setItems((data.items || []).map((item: any) => ({
@@ -1816,6 +1862,15 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         setCustomerEmail={setCustomerEmail}
         editAddress={editAddress}
         setEditAddress={setEditAddress}
+        customerDistrict={customerDistrict}
+        setCustomerDistrict={setCustomerDistrict}
+        customerCity={customerCity}
+        setCustomerCity={setCustomerCity}
+        customerCountry={customerCountry}
+        setCustomerCountry={setCustomerCountry}
+        paymentCurrency={paymentCurrency}
+        paymentAmount={paymentAmount}
+        paymentExchangeRate={paymentExchangeRate}
         selectedCompany={selectedCompany}
         selectedCustomer={selectedCustomer}
         isNewCustomer={isNewCustomer}
@@ -2011,7 +2066,19 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
                 <div>
                   <p className="font-medium text-slate-400 uppercase tracking-widest mb-1">{isTr ? 'ALICI (MÜŞTERİ)' : 'CUSTOMER'}</p>
                   <p className="font-medium text-slate-800 text-sm">{invoice.customer_name || invoice.company_title || invoice.sale_customer_name}</p>
-                  <p className="text-slate-500 mt-1">{invoice.customer_address || invoice.company_address || '-'}</p>
+                  <p className="text-slate-500 mt-1">
+                    {(() => {
+                      const base = (invoice.customer_address || invoice.company_address || invoice.address || '').trim();
+                      const parts = [
+                        invoice.customer_district || invoice.district,
+                        invoice.customer_city || invoice.city,
+                        invoice.customer_country || invoice.country
+                      ]
+                        .map((p: any) => String(p || '').trim())
+                        .filter((p: string) => p && !base.toLowerCase().includes(p.toLowerCase()));
+                      return [base, parts.join(' / ')].filter(Boolean).join(base && parts.length > 0 ? ' — ' : '') || '-';
+                    })()}
+                  </p>
                   {invoice.tax_number && <p className="text-slate-500 mt-1">{isTr ? "VKN/TCKN:" : "Tax ID:"} {invoice.tax_number}</p>}
                 </div>
                 <div className="text-right">

@@ -3255,7 +3255,7 @@ router.get("/stores/:slug/products/:barcode/branch-stock", handleBranchStock);
 router.post("/sales", async (req, res) => {
   const { 
     storeId, items, total, currency, paymentCurrency, customerName, customerPhone, 
-    customerAddress, customerCity, customerCountry, customerEmail, 
+    customerAddress, customerDistrict, customerCity, customerCountry, customerEmail, 
     customerTcId, notes, paymentMethod, customerId, createAccount,
     paymentReceiptData, paymentReceiptName, selectedBankAccountId
   } = req.body;
@@ -3307,6 +3307,9 @@ router.post("/sales", async (req, res) => {
 
     const pmLower = String(paymentMethod).toLowerCase();
     const isCardOrder = pmLower === 'credit_card' || pmLower === 'iyzico';
+    const isPayoneerOrder = pmLower === 'payoneer';
+    const isPayPalOrder = pmLower === 'paypal';
+    const isDeferredGateway = isCardOrder || isPayoneerOrder || isPayPalOrder;
     const isBankOrder = pmLower === 'bank_transfer';
     const isCodOrder = pmLower === 'cod' || pmLower === 'cash_on_delivery';
     const isPickupOrder = pmLower === 'store_reservation';
@@ -3465,65 +3468,50 @@ router.post("/sales", async (req, res) => {
            SET full_name = COALESCE(NULLIF($1, ''), full_name),
                name = COALESCE(NULLIF($2, ''), name),
                surname = COALESCE(NULLIF($3, ''), surname),
-               tc_id = COALESCE(NULLIF(tc_id, ''), $4),
-               tax_number = COALESCE(NULLIF(tax_number, ''), $4)
-           WHERE id = $5`,
-          [fullNameVal, firstNameVal, surnameVal, effectiveTcId, finalCustomerId]
+               address = COALESCE(NULLIF($4, ''), address),
+               district = COALESCE(NULLIF($5, ''), district),
+               city = COALESCE(NULLIF($6, ''), city),
+               country = COALESCE(NULLIF($7, ''), country),
+               tc_id = COALESCE(NULLIF(tc_id, ''), $8),
+               tax_number = COALESCE(NULLIF(tax_number, ''), $8)
+           WHERE id = $9`,
+          [
+            fullNameVal,
+            firstNameVal,
+            surnameVal,
+            customerAddress || '',
+            customerDistrict || '',
+            customerCity || '',
+            customerCountry || '',
+            effectiveTcId,
+            finalCustomerId
+          ]
         );
       } else {
         const effectiveCustomerEmail = (customerEmail && customerEmail.trim()) || `web_${storeId}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}@lookprice.local`;
         const newCustomer = await client.query(
-          `INSERT INTO customers (store_id, full_name, name, surname, email, password, phone, address, city, country, tax_number, tc_id) 
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) 
+          `INSERT INTO customers (store_id, full_name, name, surname, email, password, phone, address, district, city, country, tax_number, tc_id) 
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) 
            ON CONFLICT (store_id, email) DO UPDATE SET
              full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), customers.full_name),
              name = COALESCE(NULLIF(EXCLUDED.name, ''), customers.name),
              surname = COALESCE(NULLIF(EXCLUDED.surname, ''), customers.surname),
              phone = COALESCE(NULLIF(EXCLUDED.phone, ''), customers.phone),
              address = COALESCE(NULLIF(EXCLUDED.address, ''), customers.address),
+             district = COALESCE(NULLIF(EXCLUDED.district, ''), customers.district),
              city = COALESCE(NULLIF(EXCLUDED.city, ''), customers.city),
              country = COALESCE(NULLIF(EXCLUDED.country, ''), customers.country),
              tax_number = COALESCE(NULLIF(EXCLUDED.tax_number, ''), customers.tax_number),
              tc_id = COALESCE(NULLIF(EXCLUDED.tc_id, ''), customers.tc_id)
            RETURNING id`,
-          [storeId, fullNameVal, firstNameVal, surnameVal, effectiveCustomerEmail, 'no_password_guest', customerPhone || '', customerAddress || '', customerCity || '', customerCountry || 'Türkiye', effectiveTcId, effectiveTcId]
+          [storeId, fullNameVal, firstNameVal, surnameVal, effectiveCustomerEmail, 'no_password_guest', customerPhone || '', customerAddress || '', customerDistrict || '', customerCity || '', customerCountry || 'Türkiye', effectiveTcId, effectiveTcId]
         );
         finalCustomerId = newCustomer.rows[0]?.id;
       }
     }
 
-    // Auto-create / link Company (Cari Hesap) for web sale customer
+    // Never create Company (Cari Hesap), deduct stock, or issue a WEB invoice before online gateway payment is verified
     let finalCompanyId: number | null = null;
-    const cleanTc = effectiveTcId ? String(effectiveTcId).replace(/\D/g, '').trim() : '';
-    const compCheck = await client.query(
-      `SELECT id FROM companies 
-       WHERE store_id = $1 
-         AND (
-           ($2 != '' AND $2 != '11111111111' AND regexp_replace(COALESCE(tax_number, ''), '\\D', '', 'g') = $2)
-           OR (LOWER(TRIM(title)) = LOWER(TRIM($3)) AND $3 != 'Bireysel Web Müşterisi')
-         ) 
-       LIMIT 1`,
-      [storeId, cleanTc, fullNameVal]
-    );
-    if (compCheck.rows.length > 0) {
-      finalCompanyId = compCheck.rows[0].id;
-    } else {
-      const newComp = await client.query(
-        `INSERT INTO companies (store_id, title, tax_number, tax_office, address, phone, email, contact_person)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-        [
-          storeId,
-          fullNameVal,
-          effectiveTcId,
-          customerCity ? `${customerCity} Vergi Dairesi` : 'Bireysel Web Satışı',
-          customerAddress || '',
-          customerPhone || '',
-          customerEmail || '',
-          fullNameVal
-        ]
-      );
-      finalCompanyId = newComp.rows[0].id;
-    }
 
     const conversionNote = isCurrencyConverted
       ? `Orijinal Sepet: ${rawBaseTotal.toFixed(2)} ${baseCurrency} | Ödeme: ${effectiveTotal.toFixed(2)} ${effectiveCurrency} (Kur: 1 ${webConversion.quoteLeftCode} = ${webConversion.activeDisplayRate.toFixed(2)} ${webConversion.quoteRightCode})`
@@ -3533,6 +3521,7 @@ router.post("/sales", async (req, res) => {
       notes || '',
       conversionNote,
       customerEmail ? `E-posta: ${customerEmail}` : '',
+      customerDistrict ? `İlçe: ${customerDistrict}` : '',
       customerCity ? `İl: ${customerCity}` : '',
       customerCountry ? `Ülke: ${customerCountry}` : ''
     ].filter(Boolean).join(' | ');
@@ -3540,10 +3529,12 @@ router.post("/sales", async (req, res) => {
     const saleRes = await client.query(
       `INSERT INTO sales (
         store_id, total_amount, currency, exchange_rate, customer_name, customer_phone, customer_address,
+        customer_district, customer_city, customer_country,
+        base_currency, original_total, payment_currency, payment_amount,
         notes, payment_method, status, customer_id, company_id,
         payment_receipt_url, payment_receipt_name, payment_receipt_status, payment_receipt_uploaded_at,
         selected_bank_account_id, selected_bank_account_name
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) RETURNING id`,
       [
         storeId,
         effectiveTotal,
@@ -3552,11 +3543,18 @@ router.post("/sales", async (req, res) => {
         fullNameVal,
         customerPhone || '',
         customerAddress || '',
+        customerDistrict || null,
+        customerCity || null,
+        customerCountry || 'Türkiye',
+        baseCurrency,
+        rawBaseTotal,
+        effectiveCurrency,
+        effectiveTotal,
         orderNotes,
         paymentMethod,
         initialSaleStatus,
         finalCustomerId || null,
-        finalCompanyId || null,
+        null,
         validatedReceipt?.dataUrl || null,
         validatedReceipt?.fileName || null,
         initialReceiptStatus,
@@ -3571,7 +3569,7 @@ router.post("/sales", async (req, res) => {
       throw new Error("Sipariş içeriği geçersiz.");
     }
 
-    // Prepare converted line items so SUM(total_price) matches effectiveTotal (critical for Iyzico & invoices)
+    // Prepare converted line items so SUM(total_price) matches effectiveTotal (critical for Iyzico & PayPal)
     const convertedItems = items.map((item: any) => {
       const qty = Number(item.quantity || 1);
       const baseUnit = Number(item.price || 0);
@@ -3579,7 +3577,7 @@ router.post("/sales", async (req, res) => {
         ? Math.round(baseUnit * priceScaleFactor * 100) / 100
         : baseUnit;
       const lineTotal = Math.round(unitPrice * qty * 100) / 100;
-      return { ...item, _qty: qty, _unitPrice: unitPrice, _lineTotal: lineTotal };
+      return { ...item, _qty: qty, _unitPrice: unitPrice, _lineTotal: lineTotal, _baseUnit: baseUnit, _baseLineTotal: Math.round(baseUnit * qty * 100) / 100 };
     });
 
     if (isCurrencyConverted && convertedItems.length > 0 && effectiveTotal > 0) {
@@ -3592,159 +3590,49 @@ router.post("/sales", async (req, res) => {
       }
     }
 
+    const variantSelections: Array<{ productId: number; variantId?: string | number | null; variantName?: string | null }> = [];
     for (const item of convertedItems) {
       const taxRate = Number(item.tax_rate || 20);
       const itemTotal = item._lineTotal;
       const taxAmount = itemTotal - (itemTotal / (1 + taxRate / 100));
 
       await client.query(
-        "INSERT INTO sale_items (sale_id, product_id, product_name, barcode, quantity, unit_price, tax_rate, tax_amount, total_price, currency, branch_id, branch_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-        [saleId, item.productId || item.id || null, item.name || 'Bilinmeyen Ürün', item.barcode || '', item._qty, item._unitPrice, taxRate, taxAmount, itemTotal, effectiveCurrency, item.branch_id || null, item.branch_name || null]
+        `INSERT INTO sale_items (
+          sale_id, product_id, product_name, barcode, quantity, unit_price, tax_rate, tax_amount, total_price, currency,
+          original_unit_price, original_total_price, original_currency, branch_id, branch_name
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [
+          saleId,
+          item.productId || item.id || null,
+          item.name || 'Bilinmeyen Ürün',
+          item.barcode || '',
+          item._qty,
+          item._unitPrice,
+          taxRate,
+          taxAmount,
+          itemTotal,
+          effectiveCurrency,
+          item._baseUnit,
+          item._baseLineTotal,
+          baseCurrency,
+          item.branch_id || null,
+          item.branch_name || null
+        ]
       );
 
-      const pId = item.productId || item.id;
-      if (pId) {
-        const qty = Number(item.quantity || 1);
-        await client.query(
-          "UPDATE products SET stock_quantity = GREATEST(0, stock_quantity - $1) WHERE id = $2 AND store_id = $3",
-          [qty, pId, storeId]
-        );
-
-        const pRes = await client.query("SELECT variants FROM products WHERE id = $1 AND store_id = $2", [pId, storeId]);
-        if (pRes.rows.length > 0) {
-          let vars = pRes.rows[0].variants;
-          if (typeof vars === 'string') {
-            try { vars = JSON.parse(vars); } catch (e) { vars = []; }
-          }
-          const varId = item.selected_variant_id || item.variant_id;
-          const varName = item.selected_variant_name || item.variant_name;
-
-          if (Array.isArray(vars) && vars.length > 0 && (varId || varName)) {
-            let updated = false;
-            const updatedVars = vars.map((v: any) => {
-              const matchId = varId && String(v.id) === String(varId);
-              const matchName = varName && String(v.name).trim().toLowerCase() === String(varName).trim().toLowerCase();
-              if (matchId || matchName) {
-                updated = true;
-                const currentStock = Number(v.stock_quantity ?? v.stock ?? 0);
-                return { ...v, stock_quantity: Math.max(0, currentStock - qty) };
-              }
-              return v;
-            });
-
-            if (updated) {
-              await client.query("UPDATE products SET variants = $1 WHERE id = $2 AND store_id = $3", [JSON.stringify(updatedVars), pId, storeId]);
-            }
-          }
-        }
-
-        await client.query(
-          "INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, customer_info) VALUES ($1, $2, 'out', $3, 'web_sale', $4, $5, $6)",
-          [storeId, pId, qty, `Web Siparişi #${saleId} (${item.name || 'Ürün'})`, item.price || 0, customerName || 'Web Müşterisi']
-        );
+      const pId = Number(item.productId || item.id || 0);
+      if (pId > 0) {
+        variantSelections.push({
+          productId: pId,
+          variantId: item.selected_variant_id || item.variant_id || null,
+          variantName: item.selected_variant_name || item.variant_name || null
+        });
       }
     }
 
     // Handle Payment Gateways
     const storeRes = await client.query("SELECT name, payment_settings, branding, default_currency FROM stores WHERE id = $1", [storeId]);
     const storeData = storeRes.rows[0];
-
-    // Auto-generate Sales Invoice for Web Store Order (Web orders contain full customer/cari info)
-    try {
-      const webPrefix = 'WEB-';
-      const numberRes = await client.query(
-        "SELECT invoice_number FROM sales_invoices WHERE store_id = $1 AND invoice_number LIKE $2 ORDER BY id DESC LIMIT 1",
-        [storeId, `${webPrefix}%`]
-      );
-      let nextWebNum = 1;
-      if (numberRes.rows.length > 0) {
-        const match = numberRes.rows[0].invoice_number.match(/\d+$/);
-        if (match) nextWebNum = parseInt(match[0]) + 1;
-      }
-      const webInvoiceNumber = `${webPrefix}${nextWebNum.toString().padStart(6, '0')}`;
-      const now = new Date();
-      const invoiceTimeStr = now.toLocaleTimeString('tr-TR', { hour12: false });
-
-      let calculatedTotalMatrah = 0;
-      let calculatedTotalTax = 0;
-      let calculatedGrandTotal = 0;
-      const processedWebItems: any[] = [];
-
-      for (const item of convertedItems) {
-        const q = item._qty || 1;
-        const lineTotalInclusive = item._lineTotal;
-        const unitInclusive = q > 0 ? lineTotalInclusive / q : lineTotalInclusive;
-        let taxRate = parseFloat(item.tax_rate);
-        if (isNaN(taxRate) || taxRate < 0) taxRate = 20;
-
-        const lineMatrah = lineTotalInclusive / (1 + (taxRate / 100));
-        const lineTaxAmount = lineTotalInclusive - lineMatrah;
-
-        calculatedTotalMatrah += lineMatrah;
-        calculatedTotalTax += lineTaxAmount;
-        calculatedGrandTotal += lineTotalInclusive;
-
-        processedWebItems.push({
-          product_id: item.productId || item.id || null,
-          product_name: item.name || 'Bilinmeyen Ürün',
-          barcode: item.barcode || '',
-          quantity: q,
-          unit_price: unitInclusive / (1 + (taxRate / 100)),
-          tax_rate: taxRate,
-          tax_amount: lineTaxAmount,
-          total_price: lineMatrah
-        });
-      }
-
-      const storeDisplayName = storeData?.branding?.store_name || storeData?.branding?.name || storeData?.name || 'Mağaza';
-      const professionalWebNote = `İrsaliye Yerine Geçer.\n\nBu fatura ${storeDisplayName} web sitesinden verilen #${saleId} nolu siparişe aittir.${conversionNote ? `\n${conversionNote}` : ''}`;
-
-      const webInvRes = await client.query(
-        `INSERT INTO sales_invoices (
-          store_id, customer_id, company_id, sale_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total,
-          currency, payment_method, notes, invoice_type, status, e_document_type, invoice_profile, gi_invoice_type,
-          invoice_time, customer_name, company_title
-        ) VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, $6, $7, $8, $9, $10, $11, 'web_order', 'completed', 'E-ARSIV', 'EARSIVFATURA', 'SATIS', $12, $13, $14) RETURNING id`,
-        [
-          storeId,
-          finalCustomerId || null,
-          finalCompanyId || null,
-          saleId,
-          webInvoiceNumber,
-          calculatedTotalMatrah,
-          calculatedTotalTax,
-          calculatedGrandTotal || effectiveTotal || 0,
-          effectiveCurrency,
-          paymentMethod || 'Web Satışı',
-          professionalWebNote,
-          invoiceTimeStr,
-          fullNameVal,
-          fullNameVal
-        ]
-      );
-      const newSalesInvoiceId = webInvRes.rows[0].id;
-
-      for (const pItem of processedWebItems) {
-        await client.query(
-          `INSERT INTO sales_invoice_items (
-            sales_invoice_id, product_id, product_name, barcode, quantity, unit_price, tax_rate, tax_amount, total_price, unit_code
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Adet')`,
-          [
-            newSalesInvoiceId,
-            pItem.product_id,
-            pItem.product_name,
-            pItem.barcode,
-            pItem.quantity,
-            pItem.unit_price,
-            pItem.tax_rate,
-            pItem.tax_amount,
-            pItem.total_price
-          ]
-        );
-      }
-    } catch (invErr) {
-      console.error("Auto sales invoice creation for web order warning:", invErr);
-    }
     const rawPayment = storeData?.payment_settings;
     const brandingPayment = storeData?.branding?.payment_settings;
 
@@ -3888,6 +3776,19 @@ router.post("/sales", async (req, res) => {
         }
       }
     }
+
+    if (isDeferredGateway) {
+      await client.query("UPDATE sales SET status = 'payment_failed', notes = COALESCE(notes, '') || ' | [Ödeme sağlayıcısı başlatılamadı]' WHERE id = $1", [saleId]);
+      await client.query("COMMIT");
+      return res.status(400).json({ error: "Seçilen online ödeme sağlayıcısı şu anda başlatılamadı. Lütfen mağaza ödeme ayarlarını kontrol edin veya başka bir yöntem seçin." });
+    }
+
+    // Non-deferred order (Bank Transfer, COD, Store Reservation): execute unified cari, single stock deduction & WEB- invoice
+    const autoRes = await processSaleAutomation(client, Number(saleId), Number(storeId), {
+      paymentMethodOverride: paymentMethod,
+      variantSelections
+    });
+    finalCompanyId = autoRes?.companyId || finalCompanyId;
 
     // If bank transfer was auto-completed on receipt upload, immediately sync bank treasury in the paid currency
     if (isBankOrder && initialSaleStatus === 'completed' && effectiveTotal > 0) {
@@ -4999,20 +4900,22 @@ router.post("/webhooks/iyzico", async (req, res) => {
     const host = req.headers.host;
     const baseUrlForRedirect = `${protocol}://${host}`;
 
-    if (result.status === 'success' && result.paymentStatus === 'SUCCESS') {
+    const payStatus = String(result.paymentStatus || '').toUpperCase();
+    const fraudOk = Number(result.fraudStatus ?? 1) !== -1;
+
+    if (result.status === 'success' && payStatus === 'SUCCESS' && fraudOk) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
         await client.query("UPDATE sales SET status = 'processing', payment_method = 'iyzico' WHERE id = $1", [numericSaleId]);
         
-        // --- AUTOMATION: Stock Deduction and Invoice Creation ---
-        await processSaleAutomation(client, numericSaleId, storeId);
+        // --- AUTOMATION: Cari, Stock Deduction and WEB- Invoice Creation ---
+        await processSaleAutomation(client, numericSaleId, storeId, { paymentMethodOverride: 'iyzico' });
         
         await client.query("COMMIT");
       } catch (automationError) {
         await client.query("ROLLBACK");
         console.error("Iyzico Webhook Automation Error:", automationError);
-        // We still redirect to success because payment WAS successful, but we log the error
       } finally {
         client.release();
       }
@@ -5020,9 +4923,9 @@ router.post("/webhooks/iyzico", async (req, res) => {
       // Redirect back to success page
       res.redirect(`${baseUrlForRedirect}/checkout/success?saleId=${numericSaleId}`);
     } else {
-      const errorMsg = result.errorMessage || "Unknown payment error";
+      const errorMsg = result.errorMessage || `Ödeme tamamlanmadı (${result.paymentStatus || result.status || 'FAIL'})`;
       await pool.query(
-        "UPDATE sales SET status = 'cancelled', notes = COALESCE(notes, '') || '\n[Iyzico Error]: ' || $1 WHERE id = $2",
+        "UPDATE sales SET status = 'payment_failed', notes = COALESCE(notes, '') || '\n[Ödeme Başarısız]: ' || $1 WHERE id = $2",
         [errorMsg, numericSaleId]
       );
       res.redirect(`${baseUrlForRedirect}/checkout/cancel?saleId=${numericSaleId}`);
@@ -5044,23 +4947,35 @@ router.post("/webhooks/payoneer", async (req, res) => {
 
   // transactionId format: SALE-{saleId}-{timestamp}
   const parts = transactionId.split("-");
-  const saleId = parts[1];
+  const saleId = Number(parts[1]);
 
-  if (!saleId) {
+  if (!Number.isFinite(saleId) || saleId <= 0) {
     return res.status(400).json({ error: "Invalid transactionId format" });
   }
 
   try {
-    // Status can be 'PROCESSED', 'PENDING', 'FAILED', etc.
-    // Result code can be '00000' for success
-    let newStatus = 'pending';
     if (result && result.code === '00000') {
-      newStatus = 'processing'; // Or 'completed' depending on workflow
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const saleUpd = await client.query(
+          "UPDATE sales SET status = 'processing', payment_method = 'payoneer' WHERE id = $1 RETURNING store_id",
+          [saleId]
+        );
+        if (saleUpd.rows.length > 0) {
+          await processSaleAutomation(client, saleId, Number(saleUpd.rows[0].store_id), { paymentMethodOverride: 'payoneer' });
+        }
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
     } else if (status === 'FAILED') {
-      newStatus = 'cancelled';
+      await pool.query("UPDATE sales SET status = 'payment_failed' WHERE id = $1", [saleId]);
     }
 
-    await pool.query("UPDATE sales SET status = $1 WHERE id = $2", [newStatus, saleId]);
     res.json({ success: true });
   } catch (e: any) {
     console.error("Webhook Error:", e.message);
@@ -5081,9 +4996,9 @@ router.post("/paypal/capture", async (req, res) => {
     const saleRes = await pool.query("SELECT store_id FROM sales WHERE id = $1", [saleId]);
     if (saleRes.rows.length === 0) return res.status(404).json({ error: "Sale not found" });
     
-    const storeId = saleRes.rows[0].store_id;
+    const storeId = Number(saleRes.rows[0].store_id);
     const storeRes = await pool.query("SELECT payment_settings FROM stores WHERE id = $1", [storeId]);
-    const settings = storeRes.rows[0].payment_settings;
+    const settings = storeRes.rows[0].payment_settings || {};
 
     const accessToken = await getPayPalAccessToken(settings.paypal_client_id, settings.paypal_secret, settings.paypal_sandbox);
     const baseUrl = settings.paypal_sandbox ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com';
@@ -5098,9 +5013,21 @@ router.post("/paypal/capture", async (req, res) => {
 
     const result = await response.json();
     if (result.status === 'COMPLETED') {
-      await pool.query("UPDATE sales SET status = 'processing' WHERE id = $1", [saleId]);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("UPDATE sales SET status = 'processing', payment_method = 'paypal' WHERE id = $1", [Number(saleId)]);
+        await processSaleAutomation(client, Number(saleId), storeId, { paymentMethodOverride: 'paypal' });
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
       res.json({ success: true });
     } else {
+      await pool.query("UPDATE sales SET status = 'payment_failed' WHERE id = $1 AND status = 'checkout_initiated'", [saleId]);
       res.status(400).json({ error: "Payment not completed", details: result });
     }
   } catch (e: any) {

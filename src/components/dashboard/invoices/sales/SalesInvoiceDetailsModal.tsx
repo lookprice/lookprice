@@ -85,12 +85,15 @@ export const SalesInvoiceDetailsModal: React.FC<SalesInvoiceDetailsModalProps> =
                 <p className="text-sm font-medium text-slate-400 uppercase tracking-wider">{isTr ? 'Müşteri / Cari' : 'Customer / Company'}</p>
                 <p className="text-base font-medium text-slate-900">{invoice.customer_name || invoice.company_title || invoice.sale_customer_name || '-'}</p>
                 {(() => {
-                  const addr = invoice.customer_address || invoice.company_address || invoice.address || '';
-                  const city = invoice.customer_city || invoice.company_city || invoice.city || '';
-                  let fullAddr = addr;
-                  if (city && !addr.toLowerCase().includes(city.toLowerCase())) {
-                    fullAddr = addr ? `${addr} / ${city.toUpperCase()}` : city.toUpperCase();
-                  }
+                  const addr = (invoice.customer_address || invoice.company_address || invoice.address || '').trim();
+                  const district = (invoice.customer_district || invoice.company_district || invoice.district || '').trim();
+                  const city = (invoice.customer_city || invoice.company_city || invoice.city || '').trim();
+                  const country = (invoice.customer_country || invoice.company_country || invoice.country || '').trim();
+                  const lowerAddr = addr.toLowerCase();
+                  const suffixParts = [district, city, country].filter(
+                    (part) => Boolean(part) && !lowerAddr.includes(part.toLowerCase())
+                  );
+                  const fullAddr = [addr, suffixParts.join(' / ')].filter(Boolean).join(addr && suffixParts.length > 0 ? ' — ' : '');
                   if (!fullAddr) return null;
                   return <p className="text-xs text-slate-600 leading-relaxed">{fullAddr}</p>;
                 })()}
@@ -184,10 +187,20 @@ export const SalesInvoiceDetailsModal: React.FC<SalesInvoiceDetailsModalProps> =
               </div>
               <div className="w-full md:w-64 space-y-2">
                 {(() => {
-                  const defaultCurr = branding?.default_currency || 'TRY';
-                  const defaultSymbol = defaultCurr === 'TRY' ? '₺' : defaultCurr === 'USD' ? '$' : defaultCurr === 'EUR' ? '€' : defaultCurr === 'GBP' ? '£' : defaultCurr;
-                  const rate = Number(invoice.exchange_rate) || 1;
-                  const isForeign = invoice.currency && invoice.currency !== defaultCurr;
+                  const defaultCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+                  const invCurr = String(invoice.currency || defaultCurr).toUpperCase();
+                  const paidCurr = String(invoice.payment_currency || '').toUpperCase().trim();
+                  const paidAmt = Number(invoice.payment_amount || 0);
+                  const hasAltPaid = Boolean(paidCurr && paidCurr !== invCurr && paidAmt > 0);
+                  const targetCurr = hasAltPaid ? paidCurr : defaultCurr;
+                  const targetSymbol = targetCurr === 'TRY' ? '₺' : targetCurr === 'USD' ? '$' : targetCurr === 'EUR' ? '€' : targetCurr === 'GBP' ? '£' : targetCurr;
+                  const invGrand = Number(invoice.grand_total || 0);
+                  const paidRate = Number(invoice.payment_exchange_rate || 0) || (invGrand > 0 && paidAmt > 0 ? paidAmt / invGrand : 1);
+                  const rate = hasAltPaid ? paidRate : (Number(invoice.exchange_rate) || 1);
+                  const showEquiv = hasAltPaid || (invCurr && invCurr !== defaultCurr && rate > 0);
+                  const equivGrand = hasAltPaid ? paidAmt : invGrand * rate;
+                  const equivSub = hasAltPaid && invGrand > 0 ? Number(invoice.total_amount || 0) * (paidAmt / invGrand) : Number(invoice.total_amount || 0) * rate;
+                  const equivTax = hasAltPaid ? Math.max(0, equivGrand - equivSub) : Number(invoice.tax_amount || 0) * rate;
 
                   return (
                     <>
@@ -195,9 +208,9 @@ export const SalesInvoiceDetailsModal: React.FC<SalesInvoiceDetailsModalProps> =
                         <span className="text-slate-500">{isTr ? 'Ara Toplam' : 'Subtotal'}</span>
                         <div className="text-right">
                           <span className="font-medium">{Number(invoice.total_amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {invoice.currency}</span>
-                          {isForeign && (
+                          {showEquiv && (
                             <span className="block text-[11px] text-slate-500 font-normal">
-                              ({(Number(invoice.total_amount) * rate).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {defaultSymbol})
+                              ({equivSub.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {targetSymbol})
                             </span>
                           )}
                         </div>
@@ -206,9 +219,9 @@ export const SalesInvoiceDetailsModal: React.FC<SalesInvoiceDetailsModalProps> =
                         <span className="text-slate-500">{isTr ? 'KDV Toplam' : 'VAT Total'}</span>
                         <div className="text-right">
                           <span className="font-medium">{Number(invoice.tax_amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {invoice.currency}</span>
-                          {isForeign && (
+                          {showEquiv && (
                             <span className="block text-[11px] text-slate-500 font-normal">
-                              ({(Number(invoice.tax_amount) * rate).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {defaultSymbol})
+                              ({equivTax.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {targetSymbol})
                             </span>
                           )}
                         </div>
@@ -217,9 +230,9 @@ export const SalesInvoiceDetailsModal: React.FC<SalesInvoiceDetailsModalProps> =
                         <span>{isTr ? 'Genel Toplam' : 'Grand Total'}</span>
                         <div className="text-right">
                           <span className="text-indigo-600 font-semibold">{Number(invoice.grand_total).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {invoice.currency}</span>
-                          {isForeign && (
-                            <span className="block text-[11px] text-slate-500 font-normal">
-                              ({(Number(invoice.grand_total) * rate).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {defaultSymbol})
+                          {showEquiv && (
+                            <span className="block text-[11px] text-slate-600 font-medium">
+                              ({equivGrand.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {targetSymbol}{hasAltPaid ? ` • ${isTr ? 'Tahsilat' : 'Paid'}` : ''})
                             </span>
                           )}
                         </div>

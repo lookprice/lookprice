@@ -64,6 +64,12 @@ export async function initPurchaseInvoiceSchema() {
     await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_name VARCHAR(255);`);
     await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS company_title VARCHAR(255);`);
     await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS gi_exemption_reason_text TEXT;`);
+    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_district VARCHAR(120);`);
+    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_city VARCHAR(120);`);
+    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_country VARCHAR(120);`);
+    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_currency VARCHAR(10);`);
+    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15, 2);`);
+    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_exchange_rate DECIMAL(15, 6);`);
     await pool.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS company_id INT;`);
     await pool.query(`
       UPDATE sales_invoices
@@ -77,6 +83,45 @@ export async function initPurchaseInvoiceSchema() {
       WHERE (invoice_number IS NULL OR TRIM(invoice_number) = '')
         AND document_number IS NOT NULL AND TRIM(document_number) != '';
     `);
+
+    // 0. Clean up premature unpaid WEB- invoices / stock_movements left behind by incomplete online gateway (3DS) attempts
+    try {
+      const staleRes = await pool.query(`
+        SELECT si.id AS invoice_id, si.sale_id, si.store_id
+        FROM sales_invoices si
+        JOIN sales s ON si.sale_id = s.id
+        WHERE si.invoice_number LIKE 'WEB-%'
+          AND (si.ettn IS NULL OR TRIM(si.ettn) = '')
+          AND s.status IN ('checkout_initiated', 'payment_failed')
+          AND LOWER(COALESCE(s.payment_method, '')) IN ('credit_card', 'iyzico', 'paypal', 'payoneer')
+      `);
+      if (staleRes.rows.length > 0) {
+        const staleInvIds = staleRes.rows.map((r: any) => Number(r.invoice_id)).filter(Boolean);
+        const staleSaleIds = staleRes.rows.map((r: any) => Number(r.sale_id)).filter(Boolean);
+        const affectedProdsRes = await pool.query(
+          `SELECT DISTINCT product_id, store_id FROM stock_movements
+           WHERE product_id IS NOT NULL AND product_id > 0
+             AND (invoice_id = ANY($1) OR sale_id = ANY($2))`,
+          [staleInvIds, staleSaleIds]
+        );
+        await pool.query(`DELETE FROM stock_movements WHERE invoice_id = ANY($1) OR sale_id = ANY($2)`, [staleInvIds, staleSaleIds]);
+        await pool.query(`DELETE FROM current_account_transactions WHERE sales_invoice_id = ANY($1) OR sale_id = ANY($2)`, [staleInvIds, staleSaleIds]);
+        await pool.query(`DELETE FROM sales_invoice_items WHERE sales_invoice_id = ANY($1)`, [staleInvIds]);
+        await pool.query(`DELETE FROM sales_invoices WHERE id = ANY($1)`, [staleInvIds]);
+        await pool.query(`UPDATE sales SET company_id = NULL WHERE id = ANY($1)`, [staleSaleIds]);
+        for (const pr of affectedProdsRes.rows) {
+          await pool.query(
+            `UPDATE products p
+             SET stock_quantity = GREATEST(0, COALESCE((SELECT SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END) FROM stock_movements sm WHERE sm.product_id = p.id), 0))
+             WHERE p.id = $1 AND p.store_id = $2`,
+            [Number(pr.product_id), Number(pr.store_id)]
+          );
+        }
+        console.log(`[StartupCleanup] Cleaned ${staleInvIds.length} premature unpaid WEB invoice(s) & restored stock ledger.`);
+      }
+    } catch (cleanupErr) {
+      console.warn("[StartupCleanup] Premature WEB invoice cleanup warning:", (cleanupErr as any)?.message || cleanupErr);
+    }
   } catch (e) {
     console.error("Failed to alter purchase_invoice_items / sales_invoices table columns:", e);
   }
@@ -705,11 +750,17 @@ router.get("/sales", async (req: any, res) => {
              s.customer_name as sale_customer_name,
              s.status as sale_status,
              s.cancellation_reason as sale_cancellation_reason,
+             s.notes as sale_notes,
              COALESCE(NULLIF(si.tax_number, ''), c.tax_number, comp_match.tax_number, cust.tc_id, cust.tax_number, '11111111111') as resolved_tax_number,
              COALESCE(NULLIF(si.tax_office, ''), c.tax_office, cust.tax_office) as tax_office,
-             COALESCE(NULLIF(si.address, ''), c.address, cust.address) as address,
+             COALESCE(NULLIF(si.address, ''), NULLIF(s.customer_address, ''), c.address, cust.address) as address,
+             COALESCE(NULLIF(si.customer_district, ''), NULLIF(s.customer_district, ''), NULLIF(c.district, ''), cust.district) as customer_district,
+             COALESCE(NULLIF(si.customer_city, ''), NULLIF(s.customer_city, ''), NULLIF(c.city, ''), cust.city) as customer_city,
+             COALESCE(NULLIF(si.customer_country, ''), NULLIF(s.customer_country, ''), NULLIF(c.country, ''), cust.country) as customer_country,
+             COALESCE(NULLIF(si.payment_currency, ''), NULLIF(s.payment_currency, ''), si.currency) as payment_currency,
+             COALESCE(si.payment_amount, s.payment_amount) as payment_amount,
+             COALESCE(si.payment_exchange_rate, NULLIF(si.exchange_rate, 1), 1) as payment_exchange_rate,
              cust.address as customer_address,
-             cust.city as customer_city,
              cust.phone as customer_phone,
              cust.email as customer_email,
              cust.tax_number as customer_tax_number,
@@ -882,7 +933,9 @@ router.get("/sales/:id", async (req: any, res) => {
               c.tax_number as company_tax_number,
               c.tax_office as company_tax_office,
               c.address as company_address,
-              NULL::text as company_city,
+              c.district as company_district,
+              c.city as company_city,
+              c.country as company_country,
               c.email as company_email,
               COALESCE(
                 NULLIF(NULLIF(TRIM(CONCAT_WS(' ', cust.name, cust.surname)), ''), 'Amazon Müşterisi'),
@@ -894,9 +947,19 @@ router.get("/sales/:id", async (req: any, res) => {
               cust.tax_number as customer_tax_number,
               cust.tax_office as customer_tax_office,
               cust.address as customer_address,
-              cust.city as customer_city,
+              cust.district as cust_district,
+              cust.city as cust_city,
+              cust.country as cust_country,
               cust.email as customer_email_fallback,
               s.customer_name as sale_customer_name,
+              s.customer_address as sale_customer_address,
+              s.customer_district as sale_customer_district,
+              s.customer_city as sale_customer_city,
+              s.customer_country as sale_customer_country,
+              s.notes as sale_notes,
+              COALESCE(NULLIF(si.payment_currency, ''), NULLIF(s.payment_currency, ''), si.currency) as payment_currency,
+              COALESCE(si.payment_amount, s.payment_amount) as payment_amount,
+              COALESCE(si.payment_exchange_rate, NULLIF(si.exchange_rate, 1), 1) as payment_exchange_rate,
               s.status as sale_status,
               s.cancellation_reason as sale_cancellation_reason,
               COALESCE(NULLIF(TRIM(si.waybill_driver_name), ''), NULLIF(TRIM(ew.driver_name), '')) as waybill_driver_name,
@@ -952,16 +1015,44 @@ router.get("/sales/:id", async (req: any, res) => {
       invoice.company_title = invoice.company_title;
       invoice.tax_number = invoice.tax_number || invoice.company_tax_number;
       invoice.tax_office = invoice.tax_office || invoice.company_tax_office;
-      invoice.address = invoice.address || invoice.company_address;
-      invoice.customer_email = invoice.customer_email || invoice.company_email;
+      invoice.address = invoice.address || invoice.company_address || invoice.sale_customer_address || invoice.customer_address;
+      invoice.customer_email = invoice.customer_email || invoice.company_email || invoice.customer_email_fallback;
     } else if (invoice.customer_id) {
       invoice.customer_name = resolvedCustomer;
       invoice.company_title = resolvedCustomer;
       invoice.tax_number = invoice.tax_number || invoice.customer_tax_number;
       invoice.tax_office = invoice.tax_office || invoice.customer_tax_office;
-      invoice.address = invoice.address || invoice.customer_address;
+      invoice.address = invoice.address || invoice.customer_address || invoice.sale_customer_address;
       invoice.customer_email = invoice.customer_email || invoice.customer_email_fallback;
+    } else {
+      invoice.address = invoice.address || invoice.sale_customer_address || invoice.customer_address;
     }
+
+    const combinedNotes = `${invoice.sale_notes || ''} | ${invoice.notes || ''}`;
+    const noteDistMatch = combinedNotes.match(/İlçe:\s*([^|\n]+)/i);
+    const noteCityMatch = combinedNotes.match(/İl:\s*([^|\n]+)/i);
+    const noteCountryMatch = combinedNotes.match(/Ülke:\s*([^|\n]+)/i);
+
+    invoice.customer_district =
+      invoice.customer_district ||
+      invoice.sale_customer_district ||
+      invoice.company_district ||
+      invoice.cust_district ||
+      (noteDistMatch ? noteDistMatch[1].trim() : null);
+
+    invoice.customer_city =
+      invoice.customer_city ||
+      invoice.sale_customer_city ||
+      invoice.company_city ||
+      invoice.cust_city ||
+      (noteCityMatch ? noteCityMatch[1].trim() : null);
+
+    invoice.customer_country =
+      invoice.customer_country ||
+      invoice.sale_customer_country ||
+      invoice.company_country ||
+      invoice.cust_country ||
+      (noteCountryMatch ? noteCountryMatch[1].trim() : null);
 
     invoice.customer_name = resolvedCustomer;
     invoice.company_title = resolvedCustomer;
@@ -1150,8 +1241,8 @@ router.post("/sales", async (req: any, res) => {
     const salesPaidOnCreate = isSettlementPaid(payment_method || 'cash', null, status || 'draft');
     const invoiceResult = await client.query(
       `INSERT INTO sales_invoices 
-        (store_id, sale_id, company_id, customer_id, invoice_number, waybill_number, invoice_date, invoice_time, total_amount, tax_amount, grand_total, currency, exchange_rate, notes, invoice_type, status, payment_method, quotation_id, e_document_type, invoice_profile, is_tax_inclusive, customer_email, tax_number, tax_office, address, gi_invoice_type, gi_exemption_reason_code, gi_withholding_tax_code, return_invoice_number, return_invoice_date, gi_exemption_reason_text, due_date, due_days, late_interest_rate, financial_account_id, financial_account_name, check_note_no, check_due_date, check_instrument_type, check_bank_name) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40) RETURNING id`,
+        (store_id, sale_id, company_id, customer_id, invoice_number, waybill_number, invoice_date, invoice_time, total_amount, tax_amount, grand_total, currency, exchange_rate, notes, invoice_type, status, payment_method, quotation_id, e_document_type, invoice_profile, is_tax_inclusive, customer_email, tax_number, tax_office, address, customer_district, customer_city, customer_country, gi_invoice_type, gi_exemption_reason_code, gi_withholding_tax_code, return_invoice_number, return_invoice_date, gi_exemption_reason_text, due_date, due_days, late_interest_rate, financial_account_id, financial_account_name, check_note_no, check_due_date, check_instrument_type, check_bank_name) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43) RETURNING id`,
       [
         storeId, 
         sale_id || null, 
@@ -1178,6 +1269,9 @@ router.post("/sales", async (req: any, res) => {
         req.body.tax_number || tax_number || null,
         req.body.tax_office || null,
         req.body.address || null,
+        req.body.customer_district || null,
+        req.body.customer_city || null,
+        req.body.customer_country || null,
         req.body.gi_invoice_type || 'SATIS',
         req.body.gi_exemption_reason_code || null,
         req.body.gi_withholding_tax_code || null,
@@ -1201,6 +1295,9 @@ router.post("/sales", async (req: any, res) => {
     const currentTaxNum = req.body.tax_number || null;
     const currentTaxOffice = req.body.tax_office || null;
     const currentAddress = req.body.address || null;
+    const currentDistrict = req.body.customer_district || null;
+    const currentCity = req.body.customer_city || null;
+    const currentCountry = req.body.customer_country || null;
     const currentEmail = req.body.customer_email || null;
 
     if (company_id) {
@@ -1222,6 +1319,18 @@ router.post("/sales", async (req: any, res) => {
         if (currentAddress && (!comp.address || comp.address.trim() === "")) {
           updateFields.push(`address = $${valIdx++}`);
           updateValues.push(currentAddress);
+        }
+        if (currentDistrict && (!comp.district || comp.district.trim() === "")) {
+          updateFields.push(`district = $${valIdx++}`);
+          updateValues.push(currentDistrict);
+        }
+        if (currentCity && (!comp.city || comp.city.trim() === "")) {
+          updateFields.push(`city = $${valIdx++}`);
+          updateValues.push(currentCity);
+        }
+        if (currentCountry && (!comp.country || comp.country.trim() === "")) {
+          updateFields.push(`country = $${valIdx++}`);
+          updateValues.push(currentCountry);
         }
         if (currentEmail && (!comp.email || comp.email.trim() === "")) {
           updateFields.push(`email = $${valIdx++}`);
@@ -1255,6 +1364,18 @@ router.post("/sales", async (req: any, res) => {
         if (currentAddress && (!cust.address || cust.address.trim() === "")) {
           updateFields.push(`address = $${valIdx++}`);
           updateValues.push(currentAddress);
+        }
+        if (currentDistrict && (!cust.district || cust.district.trim() === "")) {
+          updateFields.push(`district = $${valIdx++}`);
+          updateValues.push(currentDistrict);
+        }
+        if (currentCity && (!cust.city || cust.city.trim() === "")) {
+          updateFields.push(`city = $${valIdx++}`);
+          updateValues.push(currentCity);
+        }
+        if (currentCountry && (!cust.country || cust.country.trim() === "")) {
+          updateFields.push(`country = $${valIdx++}`);
+          updateValues.push(currentCountry);
         }
         if (currentEmail && (!cust.email || cust.email.trim() === "")) {
           updateFields.push(`email = $${valIdx++}`);
@@ -1618,25 +1739,28 @@ router.put("/sales/:id", async (req: any, res) => {
            invoice_profile = $16, is_tax_inclusive = $17,
         customer_email = $18,
         tax_number = $19, tax_office = $20, address = $21,
-        gi_invoice_type = $22, gi_exemption_reason_code = $23, gi_withholding_tax_code = $24,
-        invoice_time = $25,
-        return_invoice_number = $26,
-        return_invoice_date = $27,
-        gi_exemption_reason_text = $28,
+        customer_district = COALESCE($22, customer_district),
+        customer_city = COALESCE($23, customer_city),
+        customer_country = COALESCE($24, customer_country),
+        gi_invoice_type = $25, gi_exemption_reason_code = $26, gi_withholding_tax_code = $27,
+        invoice_time = $28,
+        return_invoice_number = $29,
+        return_invoice_date = $30,
+        gi_exemption_reason_text = $31,
         integration_status = CASE WHEN integration_status = 'HATALI' THEN 'DRAFT' ELSE integration_status END,
         integration_message = CASE WHEN integration_status = 'HATALI' THEN NULL ELSE integration_message END,
-        due_date = $29,
-        due_days = $30,
-        late_interest_rate = $31,
-        customer_name = $32,
-        company_title = $33,
-        financial_account_id = $34,
-        financial_account_name = $35,
-        check_note_no = $36,
-        check_due_date = $37,
-        check_instrument_type = $38,
-        check_bank_name = $39
-    WHERE id = $40 AND store_id = $41`,
+        due_date = $32,
+        due_days = $33,
+        late_interest_rate = $34,
+        customer_name = $35,
+        company_title = $36,
+        financial_account_id = $37,
+        financial_account_name = $38,
+        check_note_no = $39,
+        check_due_date = $40,
+        check_instrument_type = $41,
+        check_bank_name = $42
+    WHERE id = $43 AND store_id = $44`,
     [
       company_id || null, customer_id || null, invoice_number, waybill_number || null, invoice_date, 
       total_amount, tax_amount, grand_total, currency || 'TRY', exchange_rate || 1, 
@@ -1645,6 +1769,9 @@ router.put("/sales/:id", async (req: any, res) => {
       finalIsTaxInclusive,
       req.body.customer_email || null,
       req.body.tax_number || null, tax_office || null, address || null,
+      req.body.customer_district !== undefined ? (req.body.customer_district || null) : null,
+      req.body.customer_city !== undefined ? (req.body.customer_city || null) : null,
+      req.body.customer_country !== undefined ? (req.body.customer_country || null) : null,
       gi_invoice_type || 'SATIS', gi_exemption_reason_code || null, gi_withholding_tax_code || null,
       invoice_time || null,
       req.body.return_invoice_number ? String(req.body.return_invoice_number).toUpperCase().replace(/[^A-Z0-9]/g, '').trim() : null,
@@ -1668,6 +1795,9 @@ router.put("/sales/:id", async (req: any, res) => {
     const currentTaxNum = tax_number || null;
     const currentTaxOffice = tax_office || null;
     const currentAddress = address || null;
+    const currentDistrict = req.body.customer_district || null;
+    const currentCity = req.body.customer_city || null;
+    const currentCountry = req.body.customer_country || null;
     const currentEmail = req.body.customer_email || null;
 
     if (company_id) {
@@ -1693,6 +1823,18 @@ router.put("/sales/:id", async (req: any, res) => {
         if (currentAddress && (!comp.address || comp.address.trim() === "")) {
           updateFields.push(`address = $${valIdx++}`);
           updateValues.push(currentAddress);
+        }
+        if (currentDistrict && (!comp.district || comp.district.trim() === "")) {
+          updateFields.push(`district = $${valIdx++}`);
+          updateValues.push(currentDistrict);
+        }
+        if (currentCity && (!comp.city || comp.city.trim() === "")) {
+          updateFields.push(`city = $${valIdx++}`);
+          updateValues.push(currentCity);
+        }
+        if (currentCountry && (!comp.country || comp.country.trim() === "")) {
+          updateFields.push(`country = $${valIdx++}`);
+          updateValues.push(currentCountry);
         }
         if (currentEmail && (!comp.email || comp.email.trim() === "")) {
           updateFields.push(`email = $${valIdx++}`);
@@ -1730,6 +1872,18 @@ router.put("/sales/:id", async (req: any, res) => {
         if (currentAddress && (!cust.address || cust.address.trim() === "")) {
           updateFields.push(`address = $${valIdx++}`);
           updateValues.push(currentAddress);
+        }
+        if (currentDistrict && (!cust.district || cust.district.trim() === "")) {
+          updateFields.push(`district = $${valIdx++}`);
+          updateValues.push(currentDistrict);
+        }
+        if (currentCity && (!cust.city || cust.city.trim() === "")) {
+          updateFields.push(`city = $${valIdx++}`);
+          updateValues.push(currentCity);
+        }
+        if (currentCountry && (!cust.country || cust.country.trim() === "")) {
+          updateFields.push(`country = $${valIdx++}`);
+          updateValues.push(currentCountry);
         }
         if (currentEmail && (!cust.email || cust.email.trim() === "")) {
           updateFields.push(`email = $${valIdx++}`);
@@ -1857,6 +2011,11 @@ router.post("/sales/:id/create-from-sale", async (req: any, res) => {
     if (saleRes.rows.length === 0) throw new Error("Sale not found");
     const sale = saleRes.rows[0];
 
+    if (['checkout_initiated', 'payment_failed', 'cancelled'].includes(String(sale.status || '').toLowerCase())) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Ödemesi tamamlanmamış veya iptal edilmiş sipariş için fatura oluşturulamaz." });
+    }
+
     // Check if invoice already exists for this sale
     const existingInv = await client.query("SELECT id, invoice_number FROM sales_invoices WHERE sale_id = $1 AND store_id = $2", [id, storeId]);
     if (existingInv.rows.length > 0) {
@@ -1868,6 +2027,9 @@ router.post("/sales/:id/create-from-sale", async (req: any, res) => {
     let customerTaxNumber = '';
     let customerTaxOffice = '';
     let customerAddress = sale.customer_address || '';
+    let customerDistrict = sale.customer_district || '';
+    let customerCity = sale.customer_city || '';
+    let customerCountry = sale.customer_country || '';
 
     // Extract details from notes if formatted
     if (sale.notes) {
@@ -1877,6 +2039,12 @@ router.post("/sales/:id/create-from-sale", async (req: any, res) => {
       if (tcMatch) customerTaxNumber = tcMatch[1].trim();
       const taxOfficeMatch = sale.notes.match(/Vergi Dairesi:\s*([^|]+)/i);
       if (taxOfficeMatch) customerTaxOffice = taxOfficeMatch[1].trim();
+      const distMatch = sale.notes.match(/İlçe:\s*([^|]+)/i);
+      if (distMatch && !customerDistrict) customerDistrict = distMatch[1].trim();
+      const cityMatch = sale.notes.match(/İl:\s*([^|]+)/i);
+      if (cityMatch && !customerCity) customerCity = cityMatch[1].trim();
+      const countryMatch = sale.notes.match(/Ülke:\s*([^|]+)/i);
+      if (countryMatch && !customerCountry) customerCountry = countryMatch[1].trim();
     }
 
     if (sale.customer_id) {
@@ -1887,8 +2055,25 @@ router.post("/sales/:id/create-from-sale", async (req: any, res) => {
         if (!customerTaxNumber) customerTaxNumber = c.tax_number || c.tc_id || '';
         if (!customerTaxOffice) customerTaxOffice = c.tax_office || '';
         if (!customerAddress) customerAddress = c.address || '';
+        if (!customerDistrict) customerDistrict = c.district || '';
+        if (!customerCity) customerCity = c.city || '';
+        if (!customerCountry) customerCountry = c.country || '';
       }
     }
+
+    const stRes = await client.query("SELECT default_currency FROM stores WHERE id = $1", [storeId]);
+    const storeDefaultCurr = (stRes.rows[0]?.default_currency || 'TRY').toUpperCase();
+    const normCurr = (c: any) => {
+      const s = String(c || 'TRY').trim().toUpperCase();
+      return (s === 'TL' || s === '₺') ? 'TRY' : s;
+    };
+    const baseCurrency = normCurr(sale.base_currency || storeDefaultCurr || sale.currency || 'TRY');
+    const paymentCurrency = normCurr(sale.payment_currency || sale.currency || baseCurrency);
+    const paidAmountTotal = Number(sale.payment_amount ?? sale.total_amount ?? 0);
+    const origOrderTotal = Number(sale.original_total || 0);
+    const scaleToBase = (baseCurrency !== paymentCurrency && origOrderTotal > 0 && Number(sale.total_amount || 0) > 0)
+      ? (origOrderTotal / Number(sale.total_amount))
+      : 1;
 
     const itemsRes = await client.query("SELECT * FROM sale_items WHERE sale_id = $1", [id]);
     
@@ -1908,7 +2093,14 @@ router.post("/sales/:id/create-from-sale", async (req: any, res) => {
         taxRate = Number(item.tax_rate);
       }
 
-      const kdvDahilTotal = Number(item.quantity) * Number(item.unit_price);
+      const qty = Number(item.quantity) || 1;
+      let kdvDahilTotal = Number(item.total_price || (qty * Number(item.unit_price || 0)));
+      if (item.original_total_price != null && Number(item.original_total_price) > 0 && normCurr(item.original_currency || baseCurrency) === baseCurrency) {
+        kdvDahilTotal = Number(item.original_total_price);
+      } else if (baseCurrency !== paymentCurrency && scaleToBase !== 1) {
+        kdvDahilTotal = Math.round(kdvDahilTotal * scaleToBase * 100) / 100;
+      }
+
       const kdvHaricTotal = kdvDahilTotal / (1 + taxRate / 100);
       const itemTax = kdvDahilTotal - kdvHaricTotal;
       
@@ -1916,13 +2108,13 @@ router.post("/sales/:id/create-from-sale", async (req: any, res) => {
       tax_amount += itemTax;
       grand_total += kdvDahilTotal;
 
-      const kdvHaricPrice = Number(item.unit_price) / (1 + taxRate / 100);
+      const kdvHaricPrice = qty > 0 ? kdvHaricTotal / qty : kdvHaricTotal;
 
       invoiceItems.push({
         product_id: item.product_id,
         product_name: item.product_name,
         barcode: item.barcode,
-        quantity: item.quantity,
+        quantity: qty,
         unit_price: kdvHaricPrice,
         tax_rate: taxRate,
         tax_amount: itemTax,
@@ -1931,16 +2123,28 @@ router.post("/sales/:id/create-from-sale", async (req: any, res) => {
     }
 
     const invoiceNumber = `INV-${new Date().getFullYear()}${String(sale.id).padStart(6, '0')}`;
+    const paymentExchangeRate = (baseCurrency !== paymentCurrency && grand_total > 0 && paidAmountTotal > 0)
+      ? Number((paidAmountTotal / grand_total).toFixed(6))
+      : 1;
+    const invoiceExRate = (baseCurrency !== 'TRY' && paymentCurrency === 'TRY' && grand_total > 0 && paidAmountTotal > 0)
+      ? Number((paidAmountTotal / grand_total).toFixed(4))
+      : (sale.exchange_rate || 1);
 
     const invoiceResult = await client.query(
       `INSERT INTO sales_invoices 
-        (store_id, sale_id, company_id, customer_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, exchange_rate, notes, invoice_type, status, payment_method, is_tax_inclusive, customer_email, tax_number, tax_office, address) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id, invoice_number`,
+        (store_id, sale_id, company_id, customer_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total,
+         currency, exchange_rate, payment_currency, payment_amount, payment_exchange_rate,
+         notes, invoice_type, status, payment_method, is_tax_inclusive, customer_email, tax_number, tax_office,
+         address, customer_district, customer_city, customer_country, customer_name, company_title) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28) RETURNING id, invoice_number`,
       [
         storeId, id, sale.company_id || null, sale.customer_id || null, invoiceNumber, new Date(),
-        total_amount, tax_amount, grand_total, sale.currency || 'TRY', sale.exchange_rate || 1,
+        Math.round(total_amount * 100) / 100, Math.round(tax_amount * 100) / 100, Math.round(grand_total * 100) / 100,
+        baseCurrency, invoiceExRate, paymentCurrency, paidAmountTotal, paymentExchangeRate,
         `Web Satışı #${id} üzerinden otomatik oluşturuldu.`, 'manual', 'draft', sale.payment_method || 'credit_card',
-        true, customerEmail, customerTaxNumber, customerTaxOffice, customerAddress
+        false, customerEmail, customerTaxNumber || '11111111111', customerTaxOffice,
+        customerAddress, customerDistrict || null, customerCity || null, customerCountry || 'Türkiye',
+        sale.customer_name || 'Müşteri', sale.customer_name || 'Müşteri'
       ]
     );
 
