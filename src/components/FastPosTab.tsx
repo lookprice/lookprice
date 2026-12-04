@@ -1759,8 +1759,14 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
         ? selectedVariant.price 
         : baseProductPrice;
 
-      const rate = getExchangeRate(product.currency || 'TRY');
-      const convertedPrice = (parseFloat(rawPrice || 0) * rate).toFixed(2);
+      const prodCurr = normalizeCurrencyCode(product.currency || baseCurrency);
+      const prodConv = computeCurrencyConversion({
+        baseAmount: parseFloat(rawPrice || 0),
+        baseCurrency: prodCurr,
+        paymentCurrency: baseCurrency,
+        rates: branding?.currency_rates,
+      });
+      const convertedPrice = prodConv.convertedAmount.toFixed(2);
 
       if (existingIndex > -1) {
         return prev.map((item, idx) => 
@@ -2207,7 +2213,9 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
 
     if (!bridgeRes || bridgeRes.success !== true) {
       const errCode = bridgeRes?.error_code || 'OKC_CONNECTION_ERROR';
-      const errMsg = bridgeRes?.message || bridgeRes?.error || (lang === 'tr' ? 'ÖKC cihazından onay alınamadı. Adisyon açık bırakıldı.' : 'POS terminal did not approve. Order kept open.');
+      const errMsg = bridgeRes?.message || bridgeRes?.error || (isCafeRestaurant
+        ? (lang === 'tr' ? 'ÖKC cihazından onay alınamadı. Adisyon açık bırakıldı.' : 'POS terminal did not approve. Order kept open.')
+        : (lang === 'tr' ? 'ÖKC cihazından onay alınamadı. Sepet korundu.' : 'POS terminal did not approve. Cart kept open.'));
       setPendingPosRecovery({
         clientTxId: txId,
         commandPayload: { command, items, payments, totalAmount, tableNumber, saleId },
@@ -2593,29 +2601,45 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
 
   const openSplitPaymentModal = () => {
     if (cart.length === 0) return;
-    const half = (total / 2).toFixed(2);
-    const defaultCashAcc = cashAccounts.find((a) => String(a.currency || baseCurrency).toUpperCase() === baseCurrency);
+    const initCurr = (paymentMethod === 'cash' || paymentMethod === 'credit_card')
+      ? normalizeCurrencyCode(paymentCurrency || baseCurrency)
+      : normalizeCurrencyCode(baseCurrency);
+    const initConv = computeCurrencyConversion({
+      baseAmount: total,
+      baseCurrency,
+      paymentCurrency: initCurr,
+      rates: branding?.currency_rates,
+      customDisplayRate: customExchangeRates[initCurr],
+    });
+    const convertedTotal = initConv.convertedAmount;
+    const half = (Math.floor((convertedTotal / 2) * 100) / 100).toFixed(2);
+    const secondHalf = (Math.round((convertedTotal - parseFloat(half)) * 100) / 100).toFixed(2);
+    const rateStr = initCurr === normalizeCurrencyCode(baseCurrency) ? '1' : String(initConv.activeDisplayRate);
+    const defaultCashAcc =
+      cashAccounts.find((a) => a.id === selectedCashAccountId && normalizeCurrencyCode(a.currency || baseCurrency) === initCurr) ||
+      cashAccounts.find((a) => normalizeCurrencyCode(a.currency || baseCurrency) === initCurr);
+
     setSplitPayments([
       {
         method: 'cash',
         amount: half,
-        currency: baseCurrency,
-        exchangeRate: '1',
+        currency: initCurr,
+        exchangeRate: rateStr,
         accountId: defaultCashAcc?.id ?? null,
         accountName: defaultCashAcc?.account_name
       },
       {
         method: 'credit_card',
-        amount: (total - parseFloat(half)).toFixed(2),
-        currency: baseCurrency,
-        exchangeRate: '1'
+        amount: secondHalf,
+        currency: initCurr,
+        exchangeRate: rateStr
       }
     ]);
     setSelectedSplitItems({});
-    setSplitTab('item_split');
-    setPartialPayMethod('cash');
-    setItemSplitCurrency(baseCurrency);
-    setItemSplitRateInput('');
+    setSplitTab(isCafeRestaurant ? 'item_split' : 'amount_split');
+    setPartialPayMethod(paymentMethod === 'credit_card' ? 'credit_card' : 'cash');
+    setItemSplitCurrency(initCurr);
+    setItemSplitRateInput(customExchangeRates[initCurr] ?? '');
     setItemSplitAccountId(defaultCashAcc?.id ?? null);
     setShowSplitModal(true);
   };
@@ -2980,18 +3004,31 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
 
   const handleEqualSplit = (parts: number) => {
     if (parts <= 0) return;
-    const partAmount = (total / parts).toFixed(2);
-    const defaultCashAcc = cashAccounts.find((a) => String(a.currency || baseCurrency).toUpperCase() === baseCurrency);
+    const activeCurr = splitPayments[0]?.currency
+      ? normalizeCurrencyCode(splitPayments[0].currency)
+      : normalizeCurrencyCode(paymentCurrency || baseCurrency);
+    const activeRate = splitPayments[0]?.exchangeRate || customExchangeRates[activeCurr];
+    const conv = computeCurrencyConversion({
+      baseAmount: total,
+      baseCurrency,
+      paymentCurrency: activeCurr,
+      rates: branding?.currency_rates,
+      customDisplayRate: activeRate,
+    });
+    const convertedTotal = conv.convertedAmount;
+    const partAmount = (Math.floor((convertedTotal / parts) * 100) / 100).toFixed(2);
+    const rateStr = activeCurr === normalizeCurrencyCode(baseCurrency) ? '1' : String(conv.activeDisplayRate);
+    const defaultCashAcc = cashAccounts.find((a) => normalizeCurrencyCode(a.currency || baseCurrency) === activeCurr);
     const newPayments: SplitPaymentRow[] = [];
     for (let i = 0; i < parts; i++) {
       const isLast = i === parts - 1;
-      const amt = isLast ? (total - (parseFloat(partAmount) * (parts - 1))).toFixed(2) : partAmount;
+      const amt = isLast ? (Math.round((convertedTotal - (parseFloat(partAmount) * (parts - 1))) * 100) / 100).toFixed(2) : partAmount;
       const isCash = i % 2 === 0;
       newPayments.push({
         method: isCash ? 'cash' : 'credit_card',
         amount: amt,
-        currency: baseCurrency,
-        exchangeRate: '1',
+        currency: activeCurr,
+        exchangeRate: rateStr,
         accountId: isCash ? (defaultCashAcc?.id ?? null) : null,
         accountName: isCash ? defaultCashAcc?.account_name : undefined
       });

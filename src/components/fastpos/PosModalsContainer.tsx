@@ -309,6 +309,7 @@ export const PosModalsContainer: React.FC<PosModalsContainerProps> = ({
         onRetry={onRetryPosTx}
         onQueryLastTx={onQueryLastPosTx}
         lang={lang}
+        isCafeRestaurant={isCafeRestaurant}
         onClose={() => setPosStatus('idle')}
       />
 
@@ -351,6 +352,7 @@ export const PosModalsContainer: React.FC<PosModalsContainerProps> = ({
         isOpen={showSplitModal}
         onClose={() => setShowSplitModal(false)}
         lang={lang}
+        isCafeRestaurant={isCafeRestaurant}
         selectedTable={selectedTable}
         splitTab={splitTab}
         setSplitTab={setSplitTab}
@@ -370,6 +372,7 @@ export const PosModalsContainer: React.FC<PosModalsContainerProps> = ({
         touchNumpadEnabled={touchNumpadEnabled}
         onOpenNumpad={(cfg) => setNumpadConfig(cfg)}
         baseCurrency={baseCurrency}
+        currencyRates={branding?.currency_rates}
         availableCashCurrencies={availableCashCurrencies}
         cashAccounts={cashAccounts}
         getDefaultRate={getDefaultRate}

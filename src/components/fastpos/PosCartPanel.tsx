@@ -181,14 +181,16 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                   <span>{lang === 'tr' ? "Beklet" : "Park"}</span>
                 </button>
               )}
-              <button 
-                onClick={markCartAsIkram} 
-                className="text-xs font-bold text-amber-500 hover:text-amber-700 hover:bg-amber-50 px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer" 
-                title={lang === 'tr' ? "Tüm Sepeti İkram Yap" : "Mark Cart as Complimentary"}
-              >
-                <Gift className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{lang === 'tr' ? "İkram Yap" : "Gift All"}</span>
-              </button>
+              {isCafeRestaurant && (
+                <button 
+                  onClick={markCartAsIkram} 
+                  className="text-xs font-bold text-amber-500 hover:text-amber-700 hover:bg-amber-50 px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer" 
+                  title={lang === 'tr' ? "Tüm Sepeti İkram Yap" : "Mark Cart as Complimentary"}
+                >
+                  <Gift className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{lang === 'tr' ? "İkram Yap" : "Gift All"}</span>
+                </button>
+              )}
               <button 
                 onClick={() => setCart([])} 
                 className="text-xs font-bold text-rose-500 hover:text-rose-700 hover:bg-rose-50 px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer" 
@@ -316,13 +318,15 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       <Plus className="h-3 w-3" />
                     </button>
                   </div>
-                  <button
-                    onClick={() => markAsIkram(index)}
-                    className="p-1.5 text-amber-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all cursor-pointer"
-                    title={lang === 'tr' ? 'İkram Olarak İşaretle' : 'Mark as Complimentary'}
-                  >
-                    <Gift className="h-3.5 w-3.5" />
-                  </button>
+                  {isCafeRestaurant && (
+                    <button
+                      onClick={() => markAsIkram(index)}
+                      className="p-1.5 text-amber-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all cursor-pointer"
+                      title={lang === 'tr' ? 'İkram Olarak İşaretle' : 'Mark as Complimentary'}
+                    >
+                      <Gift className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <button 
                     onClick={() => removeFromCart(index)}
                     className="p-1.5 text-rose-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
@@ -539,7 +543,9 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
             <span>
               {cardOkcMode === 'fiscal_only_external_card'
                 ? (lang === 'tr' ? 'Harici Banka POS Modu: Kart çekimini dış POS’tan yapın; ÖKC kart beklemeden direkt mali fiş keser.' : 'External POS: ÖKC prints fiscal receipt without waiting for card.')
-                : (lang === 'tr' ? 'Kartlı Satışta ÖKC Kapalı: Yalnızca sistem fişi/adisyon kapanır.' : 'ÖKC skipped for card payments.')}
+                : (isCafeRestaurant
+                    ? (lang === 'tr' ? 'Kartlı Satışta ÖKC Kapalı: Yalnızca sistem fişi/adisyon kapanır.' : 'ÖKC skipped for card payments.')
+                    : (lang === 'tr' ? 'Kartlı Satışta ÖKC Kapalı: Yalnızca sistem satış kaydı oluşturulur.' : 'ÖKC skipped for card payments.'))}
             </span>
           </div>
         )}
@@ -655,7 +661,11 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                   className="py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer active:scale-95"
                 >
                   <Split className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                  <span>{lang === 'tr' ? 'Alman Usulü / Parçalı Ödeme' : 'Split / Partial Payment'}</span>
+                  <span>
+                    {isCafeRestaurant
+                      ? (lang === 'tr' ? 'Alman Usulü / Parçalı Ödeme' : 'Split / Partial Payment')
+                      : (lang === 'tr' ? 'Parçalı Ödeme' : 'Partial Payment')}
+                  </span>
                 </button>
                 {isHotelActive && (
                   <button 

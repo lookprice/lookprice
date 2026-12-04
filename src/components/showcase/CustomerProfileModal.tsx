@@ -207,7 +207,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
 
   const handleOpenReview = (item: any, order: any) => {
     const prodId = item.product_id || item.id;
-    const name = item.product_name || item.name || 'Kitap';
+    const name = item.product_name || item.name || 'Ürün';
     setReviewingItem({
       productId: prodId,
       productName: name,
@@ -224,7 +224,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
 
     const author = profile?.name 
       ? `${profile.name} ${profile.surname ? profile.surname.charAt(0) + '.' : ''}` 
-      : 'Doğrulanmış Okur';
+      : 'Doğrulanmış Müşteri';
 
     bookstoreInteraction.addReview({
       productId: reviewingItem.productId,
@@ -335,7 +335,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
               onClick={() => setActiveTab('favorites')}
             >
               <Heart className="w-4 h-4" />
-              <span>{isTr ? 'Favori Kitaplarım' : 'My Favorites'}</span>
+              <span>{isTr ? 'Favorilerim' : 'My Favorites'}</span>
               {favoriteIds.length > 0 && (
                 <span className="px-1.5 py-0.5 text-[10px] bg-red-100 text-red-700 rounded-full font-bold">
                   {favoriteIds.length}
@@ -641,12 +641,12 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
                             {/* Items List with Review/Rating Actions */}
                             {orderItems.length > 0 ? (
                               <div className="space-y-1.5">
-                                <span className="text-[10px] uppercase font-bold text-slate-400">{isTr ? 'Sipariş Kalemleri & Eser Değerlendirme' : 'Order Items & Reviews'}</span>
+                                <span className="text-[10px] uppercase font-bold text-slate-400">{isTr ? 'Sipariş Kalemleri & Ürün Değerlendirme' : 'Order Items & Reviews'}</span>
                                 <div className="bg-slate-50 rounded-xl border border-slate-200 divide-y divide-slate-200 overflow-hidden">
                                   {orderItems.map((item: any, iIdx: number) => (
                                     <div key={`ord-item-${item.id || iIdx}`} className="p-3 flex flex-col sm:flex-row justify-between sm:items-center gap-2 text-xs bg-white">
                                       <div>
-                                        <p className="font-bold text-slate-900">{item.product_name || item.name || `Eser ${iIdx + 1}`}</p>
+                                        <p className="font-bold text-slate-900">{item.product_name || item.name || `Ürün ${iIdx + 1}`}</p>
                                         <p className="text-[11px] text-slate-400">{item.quantity} adet x {Number(item.unit_price || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {order.currency || 'TL'}</p>
                                       </div>
                                       
@@ -660,7 +660,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
                                           type="button"
                                           onClick={() => handleOpenReview(item, order)}
                                           className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
-                                          title="Kitabı Puanla & Yorum Yap"
+                                          title={isTr ? "Ürünü Puanla & Yorum Yap" : "Rate & Review Product"}
                                         >
                                           <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
                                           <span>{isTr ? 'Yorum Yap & Puanla' : 'Review & Rate'}</span>
@@ -720,14 +720,14 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
               </div>
             )}
 
-            {/* TAB 3: FAVORI KITAPLARIM */}
+            {/* TAB 3: FAVORILERIM */}
             {activeTab === 'favorites' && (
               <div className="space-y-3">
                 {favoriteProducts.length === 0 ? (
                   <div className="text-center py-12">
                     <Heart className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                    <p className="text-slate-700 font-bold text-sm">{isTr ? 'Henüz favori kitap eklemediniz.' : 'No favorite books yet.'}</p>
-                    <p className="text-slate-400 text-xs mt-1 max-w-sm mx-auto">{isTr ? 'Beğendiğiniz kitapların üzerindeki kalp ikonuna tıklayarak favorilerinize ekleyebilir, buradan hızlıca sipariş verebilirsiniz.' : 'Click the heart icon on any book to add it to your favorites.'}</p>
+                    <p className="text-slate-700 font-bold text-sm">{isTr ? 'Henüz favori ürün eklemediniz.' : 'No favorite products yet.'}</p>
+                    <p className="text-slate-400 text-xs mt-1 max-w-sm mx-auto">{isTr ? 'Beğendiğiniz ürünlerin üzerindeki kalp ikonuna tıklayarak favorilerinize ekleyebilir, buradan hızlıca sipariş verebilirsiniz.' : 'Click the heart icon on any product to add it to your favorites.'}</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -807,7 +807,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs font-black text-amber-900">
                   <MessageSquare className="w-4 h-4 text-amber-600" />
-                  <span>{isTr ? 'Kitap Değerlendirme & Yorumu' : 'Review Book'}: {reviewingItem.productName}</span>
+                  <span>{isTr ? 'Ürün Değerlendirme & Yorumu' : 'Review Product'}: {reviewingItem.productName}</span>
                 </div>
                 <button
                   type="button"
@@ -859,7 +859,7 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
                     rows={2}
                     value={reviewComment}
                     onChange={(e) => setReviewComment(e.target.value)}
-                    placeholder={isTr ? "Kitabın anlatımı, karakterleri ve baskı kalitesi hakkında düşünceleriniz..." : "Your review about the book..."}
+                    placeholder={isTr ? "Ürün kalitesi, teslimat ve deneyiminiz hakkında düşünceleriniz..." : "Your review about the product..."}
                     className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-amber-500 font-medium"
                   />
 

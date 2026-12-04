@@ -203,19 +203,27 @@ export const PosPrinterDiagnosticModal: React.FC<PosPrinterDiagnosticModalProps>
 
               <div className="pt-2 border-t border-amber-200/60 space-y-2">
                 <span className="text-[10px] font-black text-amber-900 uppercase tracking-wider block">
-                  Otomatik Adisyon & Ödeme Fişi Ayarları:
+                  {branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'horeca'
+                    ? 'Otomatik Adisyon & Ödeme Fişi Ayarları:'
+                    : 'Otomatik Satış & Ödeme Fişi Ayarları:'}
                 </span>
+                {(branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'horeca') && (
+                  <label className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-amber-200/80 cursor-pointer hover:bg-amber-50/50 transition-all">
+                    <span className="text-xs font-bold text-slate-700">Adisyona Kaydet dediğimde otomatik yazdır</span>
+                    <input
+                      type="checkbox"
+                      checked={autoPrintOnOrder}
+                      onChange={onToggleAutoPrintOrder}
+                      className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500 cursor-pointer"
+                    />
+                  </label>
+                )}
                 <label className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-amber-200/80 cursor-pointer hover:bg-amber-50/50 transition-all">
-                  <span className="text-xs font-bold text-slate-700">Adisyona Kaydet dediğimde otomatik yazdır</span>
-                  <input
-                    type="checkbox"
-                    checked={autoPrintOnOrder}
-                    onChange={onToggleAutoPrintOrder}
-                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500 cursor-pointer"
-                  />
-                </label>
-                <label className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-amber-200/80 cursor-pointer hover:bg-amber-50/50 transition-all">
-                  <span className="text-xs font-bold text-slate-700">Hesabı Kapat / Öde dediğimde otomatik yazdır</span>
+                  <span className="text-xs font-bold text-slate-700">
+                    {branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'horeca'
+                      ? 'Hesabı Kapat / Öde dediğimde otomatik yazdır'
+                      : 'Satışı Tamamla dediğimde otomatik yazdır'}
+                  </span>
                   <input
                     type="checkbox"
                     checked={autoPrintOnPay}
@@ -228,7 +236,7 @@ export const PosPrinterDiagnosticModal: React.FC<PosPrinterDiagnosticModalProps>
 
             <p className="text-xs text-slate-500 leading-relaxed">
               {lang === 'tr' 
-                ? 'Aşağıdaki panel, mutfaktaki yazıcıların IP çakışmaları, kablo bağlantı hataları veya yazıcı çevrimdışı durumlarını tespit edip yönlendirme sunar.' 
+                ? 'Aşağıdaki panel, kasa ve ağ yazıcılarının IP çakışmaları, kablo bağlantı hataları veya yazıcı çevrimdışı durumlarını tespit edip yönlendirme sunar.' 
                 : 'This panel detects printer IP conflicts, cable disconnected errors, or offline status and provides user-friendly instructions.'}
             </p>
 
@@ -292,7 +300,7 @@ export const PosPrinterDiagnosticModal: React.FC<PosPrinterDiagnosticModalProps>
           <div className="space-y-4">
             <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
               <div className="flex items-center justify-between text-xs font-bold">
-                <span className="text-slate-500">{lang === 'tr' ? 'Mutfak Yazıcı IP Adresi' : 'Kitchen Printer IP'}</span>
+                <span className="text-slate-500">{lang === 'tr' ? 'Termal Yazıcı IP Adresi' : 'Thermal Printer IP'}</span>
                 <span className="text-slate-700">192.168.1.102</span>
               </div>
               <div className="flex items-center justify-between text-xs font-bold">
@@ -313,7 +321,7 @@ export const PosPrinterDiagnosticModal: React.FC<PosPrinterDiagnosticModalProps>
               <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-2xl text-emerald-800 text-xs font-medium leading-relaxed">
                 <h4 className="font-bold text-sm mb-1">✅ {lang === 'tr' ? 'Yazıcı Sağlıklı Çalışıyor' : 'Printer is Healthy'}</h4>
                 {lang === 'tr' 
-                  ? 'Yazıcınız yerel ağda başarıyla tespit edildi. Kağıt rulosu yeterli ve herhangi bir IP çakışması saptanmadı. Sipariş çıktısı alabilirsiniz.' 
+                  ? 'Yazıcınız yerel ağda başarıyla tespit edildi. Kağıt rulosu yeterli ve herhangi bir IP çakışması saptanmadı. Fiş çıktısı alabilirsiniz.' 
                   : 'Your printer is successfully detected. Paper is sufficient and no IP conflict found. You can print orders.'}
               </div>
             )}
@@ -323,12 +331,12 @@ export const PosPrinterDiagnosticModal: React.FC<PosPrinterDiagnosticModalProps>
                 <h4 className="font-bold text-sm mb-1 text-amber-800">⚠️ {lang === 'tr' ? 'IP Adresi Çakışması Tespit Edildi!' : 'IP Address Conflict Detected!'}</h4>
                 <p className="mb-2">
                   {lang === 'tr'
-                    ? 'Mutfak Yazıcısının IP adresi (192.168.1.102) yerel ağdaki başka bir akıllı cihaz veya cep telefonu tarafından işgal edilmiş durumda!'
-                    : 'The Kitchen Printer IP address (192.168.1.102) is being used by another device (like a smartphone or TV) on your network.'}
+                    ? 'Termal Yazıcının IP adresi (192.168.1.102) yerel ağdaki başka bir akıllı cihaz veya cep telefonu tarafından işgal edilmiş durumda!'
+                    : 'The Printer IP address (192.168.1.102) is being used by another device (like a smartphone or TV) on your network.'}
                 </p>
                 <span className="font-bold block mt-2 text-amber-900">{lang === 'tr' ? 'Çözüm Önerisi:' : 'Solution:'}</span>
                 <ul className="list-disc list-inside space-y-1 mt-1 font-semibold text-amber-800">
-                  <li>{lang === 'tr' ? 'Mutfak yazıcısını kapatıp tekrar açın.' : 'Turn the printer off and on again.'}</li>
+                  <li>{lang === 'tr' ? 'Termal yazıcıyı kapatıp tekrar açın.' : 'Turn the printer off and on again.'}</li>
                   <li>{lang === 'tr' ? 'Yazıcınıza modem arayüzünden statik (sabit) bir IP adresi atayın.' : 'Assign a static IP address to the printer via your router settings.'}</li>
                   <li>{lang === 'tr' ? 'Yerel ağdaki diğer cihazların DHCP üzerinden çakışma yapmasını önlemek için modemi yeniden başlatın.' : 'Restart the router to clear DHCP IP allocation conflicts.'}</li>
                 </ul>

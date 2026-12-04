@@ -355,7 +355,9 @@ export const SettingsPosTab = ({
                 )}
               </div>
               <h2 className="text-lg font-black text-white leading-tight tracking-tight mt-0.5">
-                {txt('Adisyon, Tahsilat & Üniversal ÖKC Yapılandırması', 'POS, Payment & Universal Fiscal OKC Configuration', 'Ρυθμίσεις POS & Ταμειακής')}
+                {isCafeRestaurant
+                  ? txt('Adisyon, Tahsilat & Üniversal ÖKC Yapılandırması', 'POS, Payment & Universal Fiscal OKC Configuration', 'Ρυθμίσεις POS & Ταμειακής')
+                  : txt('POS, Tahsilat & Üniversal ÖKC Yapılandırması', 'POS, Payment & Universal Fiscal OKC Configuration', 'Ρυθμίσεις POS & Ταμειακής')}
               </h2>
             </div>
           </div>
@@ -1786,7 +1788,9 @@ export const SettingsPosTab = ({
                     <span className="text-[10px] text-slate-500">
                       {hasSeparateThermal
                         ? `Aktif: ÖKC (${selectedDevice.defaultPaperWidthMm}mm) yanında ayrı ${resolvedPaperWidth}mm normal termal yazıcı kullanılır.`
-                        : 'ÖKC yanında masaüstü 80mm/58mm adisyon veya bilgi fişi yazıcısı varsa açın.'}
+                        : (isCafeRestaurant
+                            ? 'ÖKC yanında masaüstü 80mm/58mm adisyon veya bilgi fişi yazıcısı varsa açın.'
+                            : 'ÖKC yanında masaüstü 80mm/58mm bilgi fişi yazıcısı varsa açın.')}
                     </span>
                   </div>
                   <input

@@ -579,7 +579,7 @@ export const BookstoreNetflixLayout: React.FC<BookstoreNetflixLayoutProps> = ({
                 }
               }}
               className="relative p-2 rounded-full bg-slate-900 border border-slate-800 text-slate-300 hover:text-rose-500 hover:border-rose-500/40 transition-all cursor-pointer"
-              title={isTr ? "Favori Kitaplarım" : "My Favorites"}
+              title={isTr ? "Favorilerim" : "My Favorites"}
             >
               <Heart className={`w-4 h-4 ${favCount > 0 ? 'text-rose-500 fill-rose-500/30' : ''}`} />
               {favCount > 0 && (

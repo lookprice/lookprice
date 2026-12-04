@@ -11,6 +11,7 @@ interface PosStatusModalProps {
   onRetry?: () => void;
   onQueryLastTx?: () => void;
   lang: string;
+  isCafeRestaurant?: boolean;
   onClose: () => void;
 }
 
@@ -23,6 +24,7 @@ export const PosStatusModal: React.FC<PosStatusModalProps> = ({
   onRetry,
   onQueryLastTx,
   lang,
+  isCafeRestaurant = false,
   onClose,
 }) => {
   if (!isOpen) return null;
@@ -58,7 +60,9 @@ export const PosStatusModal: React.FC<PosStatusModalProps> = ({
         <h2 className="text-lg font-black text-slate-900 mb-1.5 uppercase tracking-tight">
           {posStatus === 'waiting' ? (lang === 'tr' ? 'ÖKC İŞLEMİ SÜRÜYOR' : 'POS TRANSACTION') :
            posStatus === 'approved' ? (lang === 'tr' ? 'MALİ ONAY ALINDI' : 'FISCAL APPROVED') :
-           (lang === 'tr' ? 'ÖKC İŞLEM HATASI (ADİSYON AÇIK)' : 'POS ERROR (ORDER HELD OPEN)')}
+           (isCafeRestaurant
+             ? (lang === 'tr' ? 'ÖKC İŞLEM HATASI (ADİSYON AÇIK)' : 'POS ERROR (ORDER HELD OPEN)')
+             : (lang === 'tr' ? 'ÖKC İŞLEM HATASI (SEPET KORUNDU)' : 'POS ERROR (CART PROTECTED)'))}
         </h2>
 
         {posStatus === 'failed' && posErrorCode && (
@@ -75,11 +79,17 @@ export const PosStatusModal: React.FC<PosStatusModalProps> = ({
           <div className="mt-4 p-3 bg-amber-50 rounded-xl border border-amber-200 text-left space-y-1">
             <div className="flex items-center gap-1.5 text-[10px] font-black text-amber-800 uppercase tracking-wider">
               <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span>{lang === 'tr' ? 'Adisyon & Stok Güvende' : 'Order & Stock Protected'}</span>
+              <span>
+                {isCafeRestaurant
+                  ? (lang === 'tr' ? 'Adisyon & Stok Güvende' : 'Order & Stock Protected')
+                  : (lang === 'tr' ? 'Sepet & Stok Güvende' : 'Cart & Stock Protected')}
+              </span>
             </div>
             <p className="text-[11px] text-amber-900 font-medium leading-relaxed">
               {lang === 'tr'
-                ? 'Mali onay alınamadığı için adisyon kapatılmadı ve stok düşülmedi. Cihaz fişi kestiyse "Son İşlemi Sorgula" ile mükerrer fiş kesmeden senkronize edebilirsiniz.'
+                ? (isCafeRestaurant
+                    ? 'Mali onay alınamadığı için adisyon kapatılmadı ve stok düşülmedi. Cihaz fişi kestiyse "Son İşlemi Sorgula" ile mükerrer fiş kesmeden senkronize edebilirsiniz.'
+                    : 'Mali onay alınamadığı için satış tamamlanmadı ve stok düşülmedi. Cihaz fişi kestiyse "Son İşlemi Sorgula" ile mükerrer fiş kesmeden senkronize edebilirsiniz.')
                 : 'Sale was NOT closed and stock was NOT deducted. If the device already printed a receipt, click Last TX Query to recover without duplicating receipts.'}
             </p>
           </div>
@@ -112,7 +122,9 @@ export const PosStatusModal: React.FC<PosStatusModalProps> = ({
                 onClick={onClose}
                 className="flex-1 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-all cursor-pointer"
               >
-                {lang === 'tr' ? 'Adisyona Dön' : 'Back to Order'}
+                {isCafeRestaurant
+                  ? (lang === 'tr' ? 'Adisyona Dön' : 'Back to Order')
+                  : (lang === 'tr' ? 'Sepete Dön' : 'Back to Cart')}
               </button>
             </div>
           </div>
