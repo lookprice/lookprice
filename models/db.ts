@@ -3046,25 +3046,78 @@ export async function processSaleAutomation(
       const s = String(c || 'TRY').trim().toUpperCase();
       return (s === 'TL' || s === '₺') ? 'TRY' : s;
     };
-    const baseCurrency = normCurr(sale.base_currency || store.default_currency || sale.currency || 'TRY');
-    const paymentCurrency = normCurr(sale.payment_currency || sale.currency || baseCurrency);
-    const paidAmountTotal = Number(sale.payment_amount ?? sale.total_amount ?? 0);
+
+    // Parse fallback from notes if "Orijinal Sepet: 180.00 USD | Ödeme: 9142.85 TRY" exists
+    let noteBaseCurr = '';
+    let noteBaseTotal = 0;
+    let notePayCurr = '';
+    let notePayTotal = 0;
+    if (sale.notes) {
+      const mOrig = String(sale.notes).match(/Orijinal Sepet:\s*([0-9.,]+)\s*([A-Za-z]+)/i);
+      if (mOrig) {
+        noteBaseTotal = parseFloat(mOrig[1].replace(',', '.')) || 0;
+        noteBaseCurr = normCurr(mOrig[2]);
+      }
+      const mPay = String(sale.notes).match(/Ödeme:\s*([0-9.,]+)\s*([A-Za-z]+)/i);
+      if (mPay) {
+        notePayTotal = parseFloat(mPay[1].replace(',', '.')) || 0;
+        notePayCurr = normCurr(mPay[2]);
+      }
+    }
+
+    const baseCurrency = normCurr(noteBaseCurr || sale.base_currency || store.default_currency || sale.currency || 'TRY');
+    const paymentCurrency = normCurr(notePayCurr || sale.payment_currency || (noteBaseCurr && normCurr(sale.currency) !== noteBaseCurr ? sale.currency : '') || sale.currency || baseCurrency);
+    const paidAmountTotal = notePayTotal > 0
+      ? notePayTotal
+      : Number(sale.payment_amount ?? (normCurr(sale.currency) === paymentCurrency ? sale.total_amount : 0) ?? 0);
     const hasOriginalTotal = Number(sale.original_total) > 0;
-    const origOrderTotal = hasOriginalTotal ? Number(sale.original_total) : (baseCurrency === paymentCurrency ? paidAmountTotal : 0);
+    const origOrderTotal = noteBaseTotal > 0
+      ? noteBaseTotal
+      : (hasOriginalTotal ? Number(sale.original_total) : (normCurr(sale.currency) === baseCurrency ? Number(sale.total_amount || 0) : (baseCurrency === paymentCurrency ? paidAmountTotal : 0)));
     const effectivePaymentMethod = options?.paymentMethodOverride || sale.payment_method || 'iyzico';
+
+    const storeDefaultTaxRate = store?.default_tax_rate != null && store?.default_tax_rate !== ''
+      ? Number(store.default_tax_rate)
+      : (brandingObj?.default_tax_rate != null && brandingObj?.default_tax_rate !== ''
+        ? Number(brandingObj.default_tax_rate)
+        : 20);
+    const categoryTaxRules = Array.isArray(brandingObj?.category_tax_rules) ? brandingObj.category_tax_rules : [];
+
+    // Ensure the sales record itself always reflects the authoritative baseCurrency & origOrderTotal
+    if (origOrderTotal > 0 && (normCurr(sale.currency) !== baseCurrency || Math.abs(Number(sale.total_amount || 0) - origOrderTotal) > 0.01)) {
+      const effSaleRate = (baseCurrency !== paymentCurrency && origOrderTotal > 0 && paidAmountTotal > 0)
+        ? Number((paidAmountTotal / origOrderTotal).toFixed(6))
+        : Number(sale.exchange_rate || 1);
+      await client.query(
+        `UPDATE sales
+         SET total_amount = $1,
+             currency = $2,
+             base_currency = $2,
+             original_total = $1,
+             payment_currency = $3,
+             payment_amount = $4,
+             exchange_rate = $5
+         WHERE id = $6`,
+        [origOrderTotal, baseCurrency, paymentCurrency, paidAmountTotal > 0 ? paidAmountTotal : origOrderTotal, effSaleRate, saleId]
+      );
+    }
 
     // Check idempotency: does a non-cancelled sales invoice already exist for this sale?
     const existingInvRes = await client.query(
-      "SELECT id, invoice_number FROM sales_invoices WHERE sale_id = $1 AND store_id = $2 AND LOWER(COALESCE(status, '')) NOT IN ('cancelled', 'iptal') ORDER BY id ASC LIMIT 1",
+      "SELECT id, invoice_number, grand_total, currency, exchange_rate, payment_currency, payment_amount FROM sales_invoices WHERE sale_id = $1 AND store_id = $2 AND LOWER(COALESCE(status, '')) NOT IN ('cancelled', 'iptal') ORDER BY id ASC LIMIT 1",
       [saleId, storeId]
     );
 
     let invoiceId: number;
     let webInvoiceNumber: string;
+    let finalInvoiceGrandTotal = origOrderTotal > 0 ? origOrderTotal : paidAmountTotal;
+    let finalInvoiceExchangeRate = 1;
 
     if (existingInvRes.rows.length > 0) {
       invoiceId = Number(existingInvRes.rows[0].id);
       webInvoiceNumber = existingInvRes.rows[0].invoice_number;
+      finalInvoiceGrandTotal = Number(existingInvRes.rows[0].grand_total || finalInvoiceGrandTotal);
+      finalInvoiceExchangeRate = Number(existingInvRes.rows[0].exchange_rate || 1);
     } else {
       const webPrefix = 'WEB-';
       const numberRes = await client.query(
@@ -3080,9 +3133,9 @@ export async function processSaleAutomation(
       const invoiceTimeStr = new Date().toLocaleTimeString('tr-TR', { hour12: false });
 
       // Compute items in Order Base Currency (e.g. USD) — never altered by customer payment currency
-      const salePaidSum = Number(sale.total_amount || 0);
-      const scaleToBase = (baseCurrency !== paymentCurrency && origOrderTotal > 0 && salePaidSum > 0)
-        ? (origOrderTotal / salePaidSum)
+      const rawItemsSum = items.reduce((s: number, it: any) => s + Number(it.total_price || 0), 0);
+      const scaleToBase = (baseCurrency !== paymentCurrency && origOrderTotal > 0 && rawItemsSum > 0 && Math.abs(rawItemsSum - origOrderTotal) > 0.5)
+        ? (origOrderTotal / rawItemsSum)
         : 1;
 
       let calculatedTotalMatrah = 0;
@@ -3099,8 +3152,42 @@ export async function processSaleAutomation(
           lineTotalInclusive = Math.round(lineTotalInclusive * scaleToBase * 100) / 100;
         }
 
-        let taxRate = parseFloat(item.tax_rate);
-        if (isNaN(taxRate) || taxRate < 0) taxRate = 20;
+        // Authoritative tax rate lookup: Product DB -> Category Tax Rule -> item.tax_rate (if non-default) -> Store Default Tax Rate
+        let resolvedTaxRate: number | null = null;
+        if (item.product_id || item.barcode) {
+          const prodLookup = await client.query(
+            `SELECT tax_rate, category FROM products
+             WHERE store_id = $1 AND (
+               ($2::int IS NOT NULL AND id = $2)
+               OR ($3::text != '' AND barcode = $3)
+             )
+             ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END
+             LIMIT 1`,
+            [storeId, item.product_id ? Number(item.product_id) : null, String(item.barcode || '').trim()]
+          );
+          if (prodLookup.rows.length > 0) {
+            const pRow = prodLookup.rows[0];
+            if (pRow.tax_rate !== null && pRow.tax_rate !== undefined && pRow.tax_rate !== '') {
+              resolvedTaxRate = Number(pRow.tax_rate);
+            } else if (pRow.category && categoryTaxRules.length > 0) {
+              const matchedRule = categoryTaxRules.find((r: any) =>
+                String(r?.category || '').trim().toLowerCase() === String(pRow.category || '').trim().toLowerCase()
+              );
+              if (matchedRule && matchedRule.rate !== undefined && matchedRule.rate !== null) {
+                resolvedTaxRate = Number(matchedRule.rate);
+              }
+            }
+          }
+        }
+        if (resolvedTaxRate === null || isNaN(resolvedTaxRate)) {
+          const itemRateNum = parseFloat(item.tax_rate);
+          if (!isNaN(itemRateNum) && itemRateNum >= 0 && !(itemRateNum === 20 && storeDefaultTaxRate !== 20)) {
+            resolvedTaxRate = itemRateNum;
+          } else {
+            resolvedTaxRate = storeDefaultTaxRate;
+          }
+        }
+        const taxRate = (!isNaN(resolvedTaxRate) && resolvedTaxRate >= 0) ? resolvedTaxRate : storeDefaultTaxRate;
 
         const unitInclusive = q > 0 ? lineTotalInclusive / q : lineTotalInclusive;
         const lineMatrah = lineTotalInclusive / (1 + (taxRate / 100));
@@ -3109,6 +3196,23 @@ export async function processSaleAutomation(
         calculatedTotalMatrah += lineMatrah;
         calculatedTotalTax += lineTaxAmount;
         calculatedGrandTotal += lineTotalInclusive;
+
+        // Also keep sale_items synchronized with the authoritative baseCurrency & taxRate
+        if (item.id) {
+          await client.query(
+            `UPDATE sale_items
+             SET unit_price = $1,
+                 total_price = $2,
+                 currency = $3,
+                 tax_rate = $4,
+                 tax_amount = $5,
+                 original_unit_price = COALESCE(NULLIF(original_unit_price, 0), $1),
+                 original_total_price = COALESCE(NULLIF(original_total_price, 0), $2),
+                 original_currency = COALESCE(NULLIF(original_currency, ''), $3)
+             WHERE id = $6`,
+            [unitInclusive, lineTotalInclusive, baseCurrency, taxRate, lineTaxAmount, item.id]
+          );
+        }
 
         processedWebItems.push({
           product_id: item.product_id || null,
@@ -3155,9 +3259,12 @@ export async function processSaleAutomation(
         ? Number((paidAmountTotal / calculatedGrandTotal).toFixed(6))
         : 1;
 
+      finalInvoiceGrandTotal = Math.round(calculatedGrandTotal * 100) / 100;
+      finalInvoiceExchangeRate = invoiceExchangeRate;
+
       const storeDisplayName = brandingObj?.store_name || brandingObj?.name || store.name || 'Mağaza';
       const convLine = baseCurrency !== paymentCurrency && paidAmountTotal > 0
-        ? `\nFatura Toplamı: ${calculatedGrandTotal.toFixed(2)} ${baseCurrency} | Tahsil Edilen: ${paidAmountTotal.toFixed(2)} ${paymentCurrency} (Kur: 1 ${baseCurrency === 'TRY' ? paymentCurrency : baseCurrency} = ${(baseCurrency === 'TRY' && paymentExchangeRate > 0 ? (1 / paymentExchangeRate) : paymentExchangeRate).toFixed(4)} ${baseCurrency === 'TRY' ? 'TRY' : paymentCurrency})`
+        ? `\nOrijinal Sepet: ${calculatedGrandTotal.toFixed(2)} ${baseCurrency} | Ödeme: ${paidAmountTotal.toFixed(2)} ${paymentCurrency} (Kur: 1 ${baseCurrency === 'TRY' ? paymentCurrency : baseCurrency} = ${(baseCurrency === 'TRY' && paymentExchangeRate > 0 ? (1 / paymentExchangeRate) : paymentExchangeRate).toFixed(2)} ${baseCurrency === 'TRY' ? 'TRY' : paymentCurrency})`
         : '';
       const professionalWebNote = `İrsaliye Yerine Geçer.\n\nBu fatura ${storeDisplayName} web sitesinden verilen #${saleId} nolu siparişe aittir.${convLine}`;
 
@@ -3177,11 +3284,11 @@ export async function processSaleAutomation(
           webInvoiceNumber,
           Math.round(calculatedTotalMatrah * 100) / 100,
           Math.round(calculatedTotalTax * 100) / 100,
-          Math.round(calculatedGrandTotal * 100) / 100,
+          finalInvoiceGrandTotal,
           baseCurrency,
           invoiceExchangeRate,
           paymentCurrency,
-          paidAmountTotal,
+          paidAmountTotal > 0 ? paidAmountTotal : finalInvoiceGrandTotal,
           paymentExchangeRate,
           effectivePaymentMethod,
           professionalWebNote,
@@ -3216,6 +3323,74 @@ export async function processSaleAutomation(
             pItem.total_price
           ]
         );
+      }
+    }
+
+    // 3b. Record Customer Cari Hesap (current_account_transactions) in Payment Currency (e.g. TRY) with exact Order Base Currency equivalent (e.g. 180.00 USD)
+    if (resolvedCompanyId && invoiceId) {
+      const cariCurrency = paymentCurrency || baseCurrency;
+      const cariAmount = (cariCurrency === paymentCurrency && paidAmountTotal > 0)
+        ? Math.round(paidAmountTotal * 100) / 100
+        : finalInvoiceGrandTotal;
+      const isCrossOrder = cariCurrency !== baseCurrency && finalInvoiceGrandTotal > 0 && cariAmount > 0;
+      const exactCrossRate = isCrossOrder
+        ? Number((cariAmount / finalInvoiceGrandTotal).toFixed(4))
+        : (finalInvoiceExchangeRate > 0 ? finalInvoiceExchangeRate : 1);
+
+      const existingDebtCheck = await client.query(
+        "SELECT id FROM current_account_transactions WHERE store_id = $1 AND type = 'debt' AND (sales_invoice_id = $2 OR sale_id = $3) LIMIT 1",
+        [storeId, invoiceId, saleId]
+      );
+      if (existingDebtCheck.rows.length === 0 && cariAmount > 0) {
+        await client.query(
+          `INSERT INTO current_account_transactions (
+            store_id, company_id, sale_id, sales_invoice_id, type, amount, currency, exchange_rate,
+            cross_currency, cross_amount, cross_rate, description, transaction_date
+          ) VALUES ($1, $2, $3, $4, 'debt', $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)`,
+          [
+            storeId,
+            resolvedCompanyId,
+            saleId,
+            invoiceId,
+            cariAmount,
+            cariCurrency,
+            exactCrossRate,
+            isCrossOrder ? baseCurrency : null,
+            isCrossOrder ? finalInvoiceGrandTotal : null,
+            isCrossOrder ? exactCrossRate : null,
+            `Satış Faturası: ${webInvoiceNumber} (Web Siparişi #${saleId})`
+          ]
+        );
+      }
+
+      // For immediately settled online payments (iyzico, credit_card, paypal, payoneer, paytr), also book the matching cari credit (Alacak)
+      if (['iyzico', 'credit_card', 'paypal', 'payoneer', 'paytr'].includes(String(effectivePaymentMethod).toLowerCase()) && cariAmount > 0) {
+        const existingCreditCheck = await client.query(
+          "SELECT id FROM current_account_transactions WHERE store_id = $1 AND type = 'credit' AND (sales_invoice_id = $2 OR sale_id = $3) LIMIT 1",
+          [storeId, invoiceId, saleId]
+        );
+        if (existingCreditCheck.rows.length === 0) {
+          await client.query(
+            `INSERT INTO current_account_transactions (
+              store_id, company_id, sale_id, sales_invoice_id, type, amount, currency, exchange_rate,
+              cross_currency, cross_amount, cross_rate, description, payment_method, transaction_date
+            ) VALUES ($1, $2, $3, $4, 'credit', $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP)`,
+            [
+              storeId,
+              resolvedCompanyId,
+              saleId,
+              invoiceId,
+              cariAmount,
+              cariCurrency,
+              exactCrossRate,
+              isCrossOrder ? baseCurrency : null,
+              isCrossOrder ? finalInvoiceGrandTotal : null,
+              isCrossOrder ? exactCrossRate : null,
+              `Online Ödeme Tahsilatı: ${webInvoiceNumber} (${effectivePaymentMethod})`,
+              effectivePaymentMethod
+            ]
+          );
+        }
       }
     }
 

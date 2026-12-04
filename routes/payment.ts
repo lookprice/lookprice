@@ -369,7 +369,8 @@ router.post("/initialize", async (req, res) => {
     }
 
     const iyzipay = getIyzipay(s);
-    const formattedPrice = Number(total_amount || 0).toFixed(2);
+    const payableTryTotal = Number(sale.payment_amount) > 0 ? Number(sale.payment_amount) : Number(total_amount || 0);
+    const formattedPrice = payableTryTotal.toFixed(2);
     const uniqueOrderId = `${saleId}-${Date.now()}`;
     
     // Split & sanitize customer name
@@ -405,8 +406,11 @@ router.post("/initialize", async (req, res) => {
     const itemsRes = await pool.query("SELECT * FROM sale_items WHERE sale_id = $1", [saleId]);
     let basketItems: any[] = [];
     if (itemsRes.rows.length > 0) {
+      const rawItemsSum = itemsRes.rows.reduce((acc: number, it: any) => acc + Number(it.total_price || (Number(it.unit_price || 0) * Number(it.quantity || 1)) || 0), 0);
+      const itemScale = (rawItemsSum > 0 && Math.abs(rawItemsSum - payableTryTotal) > 0.05) ? (payableTryTotal / rawItemsSum) : 1;
       basketItems = itemsRes.rows.map((it: any, idx: number) => {
-        const itemPrice = Number(it.total_price || (Number(it.unit_price || 0) * Number(it.quantity || 1)) || 0).toFixed(2);
+        const rawLine = Number(it.total_price || (Number(it.unit_price || 0) * Number(it.quantity || 1)) || 0);
+        const itemPrice = (rawLine * itemScale).toFixed(2);
         return {
           id: String(it.product_id || it.id || (idx + 1)),
           name: (it.product_name || `Ürün ${idx + 1}`).replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ\s\-_.,]/g, '').substring(0, 80) || `Urun ${idx + 1}`,

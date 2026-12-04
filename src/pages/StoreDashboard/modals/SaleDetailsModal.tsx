@@ -411,7 +411,27 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
                   );
                 })()}
               </div>
-              <span className="text-xl font-medium">{Number(selectedSale.total_amount).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US')} {selectedSale.currency?.slice(0, 3)}</span>
+              <div className="text-right">
+                {(() => {
+                  const baseCurr = (selectedSale.base_currency || selectedSale.currency || 'TRY').slice(0, 3).toUpperCase();
+                  const baseAmt = Number(selectedSale.original_total) > 0 ? Number(selectedSale.original_total) : Number(selectedSale.total_amount || 0);
+                  const payCurr = (selectedSale.payment_currency || selectedSale.currency || baseCurr).slice(0, 3).toUpperCase();
+                  const payAmt = Number(selectedSale.payment_amount) > 0 ? Number(selectedSale.payment_amount) : Number(selectedSale.total_amount || 0);
+                  const hasDiffPay = payCurr !== baseCurr && payAmt > 0;
+                  return (
+                    <>
+                      <span className="text-xl font-medium block">
+                        {baseAmt.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {baseCurr}
+                      </span>
+                      {hasDiffPay && (
+                        <span className="text-[11px] font-semibold text-white/85 block mt-0.5 font-mono">
+                          {lang === 'tr' ? 'Tahsilat:' : 'Paid:'} {payAmt.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {payCurr}
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
             </div>
           </div>
 

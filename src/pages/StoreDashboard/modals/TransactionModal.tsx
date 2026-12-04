@@ -958,22 +958,28 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     }
 
                     if (isCrossToFX) {
-                      const effTryRate = rawCrossRate > 1.05 ? rawCrossRate : getTryRate(txCrossCurr, tx.exchange_rate);
+                      const effTryRate = rawCrossRate > 1.05
+                        ? rawCrossRate
+                        : (rawCrossAmt > 0 && rawAmt > 0
+                          ? Number((rawAmt / rawCrossAmt).toFixed(4))
+                          : getTryRate(txCrossCurr, tx.exchange_rate));
                       const fxAmt = rawCrossAmt > 0 ? rawCrossAmt : (effTryRate > 0 ? Number((rawAmt / effTryRate).toFixed(2)) : null);
-                      const baseConv = fxAmt ? convertCurrency(fxAmt, txCrossCurr, defaultCurr, effTryRate) : convertCurrency(rawAmt, 'TRY', defaultCurr, effTryRate);
+                      const baseConv = (fxAmt && txCrossCurr === defaultCurr)
+                        ? { amount: fxAmt, rate: effTryRate }
+                        : (fxAmt ? convertCurrency(fxAmt, txCrossCurr, defaultCurr, effTryRate) : convertCurrency(rawAmt, 'TRY', defaultCurr, effTryRate));
                       enrichedTransactions.push({
                         ...tx,
-                        statementCurr: txCrossCurr,
-                        statementAmt: fxAmt || 0,
+                        statementCurr: 'TRY',
+                        statementAmt: rawAmt,
                         statementRate: effTryRate > 0 ? effTryRate : 1,
-                        fxCurr: 'TRY',
-                        fxAmt: rawAmt,
+                        fxCurr: txCrossCurr,
+                        fxAmt: fxAmt || 0,
                         fxRate: effTryRate,
                         baseAmt: baseConv.amount,
-                        targetBalCurr: txCrossCurr,
-                        targetBalAmt: fxAmt || 0,
+                        targetBalCurr: 'TRY',
+                        targetBalAmt: rawAmt,
                         isCross: true,
-                        crossNote: `${rawAmt.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ₺ ile Mahsup Edildi (Kur: ${effTryRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })})`
+                        crossNote: `${(fxAmt || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${txCrossCurr} Karşılığı (Kur: ${effTryRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })})`
                       });
                       return;
                     }
@@ -1019,12 +1025,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   const activeTabCurr = selectedCurrency.toUpperCase();
 
                   // Determine the definitive ledger currency of this transaction:
-                  // - If recorded in a foreign currency (e.g. USD, EUR, GBP), it belongs to that currency ledger.
-                  // - If recorded in TRY, but cross-offsetting a foreign currency, it belongs to that foreign currency ledger.
-                  // - Otherwise, it belongs to TRY.
-                  const targetLedgerCurr = (txCurr !== 'TRY')
-                    ? txCurr
-                    : (txCrossCurr && txCrossCurr !== 'TRY' ? txCrossCurr : 'TRY');
+                  // It belongs to its recorded currency (txCurr) so it matches the company.balances[currency] pill!
+                  const targetLedgerCurr = txCurr || 'TRY';
 
                   // If transaction belongs to another currency ledger, NEVER include it in this statement!
                   if (targetLedgerCurr !== activeTabCurr) {
@@ -1038,10 +1040,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     
                     if (hasCrossOffset) {
                       const offsetCurr = (txCrossCurr && txCrossCurr !== activeTabCurr) ? txCrossCurr : 'TRY';
-                      const convOffset = convertCurrency(rawAmt, activeTabCurr, offsetCurr, rawCrossRate > 1.05 ? rawCrossRate : tx.exchange_rate);
+                      const explicitRate = rawCrossRate > 1.05
+                        ? rawCrossRate
+                        : (rawCrossAmt > 0 && rawAmt > 0
+                          ? Number((activeTabCurr === 'TRY' ? (rawAmt / rawCrossAmt) : (rawCrossAmt / rawAmt)).toFixed(4))
+                          : 0);
+                      const convOffset = convertCurrency(rawAmt, activeTabCurr, offsetCurr, explicitRate > 0 ? explicitRate : tx.exchange_rate);
                       const offsetAmt = rawCrossAmt > 0 ? rawCrossAmt : convOffset.amount;
-                      const offsetRate = rawCrossRate > 1.05 ? rawCrossRate : convOffset.rate;
-                      const baseConv = convertCurrency(rawAmt, activeTabCurr, defaultCurr, offsetRate);
+                      const offsetRate = explicitRate > 0 ? explicitRate : convOffset.rate;
+                      const baseConv = (offsetAmt > 0 && offsetCurr === defaultCurr)
+                        ? { amount: offsetAmt, rate: offsetRate }
+                        : convertCurrency(rawAmt, activeTabCurr, defaultCurr, offsetRate);
                       enrichedTransactions.push({
                         ...tx,
                         statementCurr: activeTabCurr,
@@ -1054,7 +1063,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         targetBalCurr: activeTabCurr,
                         targetBalAmt: rawAmt,
                         isCross: true,
-                        crossNote: `${offsetAmt.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${offsetCurr === 'TRY' ? '₺' : offsetCurr} ile Mahsup Edildi (Kur: ${offsetRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })})`
+                        crossNote: `${offsetAmt.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} ${offsetCurr === 'TRY' ? '₺' : offsetCurr} Karşılığı (Kur: ${offsetRate.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })})`
                       });
                       return;
                     }

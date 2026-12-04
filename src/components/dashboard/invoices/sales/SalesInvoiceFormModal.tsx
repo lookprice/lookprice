@@ -327,7 +327,7 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
   const defaultUnitLabel = defaultCurrency === 'TRY' ? 'TL' : defaultCurrency;
   const numericExchangeRate = Number(String(exchangeRate || '').replace(',', '.')) || 0;
   const hasValidExchangeRate =
-    numericExchangeRate > 0 && (defaultCurrency !== 'TRY' || numericExchangeRate > 1);
+    numericExchangeRate > 0 && Math.abs(numericExchangeRate - 1) > 0.0001;
 
   const getSuggestedTcmbRate = (targetCurr: string): number | null => {
     const cleanTarget = String(targetCurr || defaultCurrency).toUpperCase();

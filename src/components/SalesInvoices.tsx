@@ -1073,8 +1073,25 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       setCheckNoteNo(data.check_note_no || "");
       setCheckDueDate(data.check_due_date ? String(data.check_due_date).split('T')[0] : "");
       setCheckBankName(data.check_bank_name || "");
-      setCurrency(data.currency);
-      setExchangeRate(String(data.exchange_rate || 1));
+      const defaultCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+      const invCurr = String(data.currency || defaultCurr).toUpperCase();
+      setCurrency(invCurr);
+      const rawRateNum = Number(data.exchange_rate || 1);
+      if (invCurr === defaultCurr) {
+        setExchangeRate(String(rawRateNum > 0 ? rawRateNum : 1));
+      } else {
+        const rates = branding?.currency_rates || {};
+        const targetTry = invCurr === 'TRY' ? 1 : (rawRateNum > 1.05 ? rawRateNum : Number(rates[invCurr] || 0));
+        const defTry = defaultCurr === 'TRY' ? 1 : Number(rates[defaultCurr] || 0);
+        const crossRate = (targetTry > 0 && defTry > 0) ? Number((targetTry / defTry).toFixed(4)) : 0;
+        if (defaultCurr !== 'TRY' && (Math.abs(rawRateNum - 1) < 0.001 || (invCurr === 'TRY' && rawRateNum >= 1))) {
+          setExchangeRate(crossRate > 0 ? String(crossRate) : "");
+        } else if (rawRateNum > 0 && Math.abs(rawRateNum - 1) > 0.0001) {
+          setExchangeRate(String(rawRateNum));
+        } else {
+          setExchangeRate(crossRate > 0 ? String(crossRate) : "");
+        }
+      }
       const rawSt = (data.status || '').toLowerCase().trim();
       const normStatus = ['cancelled', 'iptal', 'iptal edildi'].includes(rawSt) || data.sale_status === 'cancelled'
         ? 'cancelled'
@@ -1126,6 +1143,23 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         }
       }
 
+      const combinedNotes = `${data.sale_notes || ''} | ${data.notes || ''}`;
+      if (!resolvedDistrict) {
+        const dM = combinedNotes.match(/İlçe:\s*([^|\n]+)/i);
+        if (dM) resolvedDistrict = dM[1].trim();
+      }
+      if (!resolvedCity) {
+        const cM = combinedNotes.match(/İl:\s*([^|\n]+)/i);
+        if (cM) resolvedCity = cM[1].trim();
+      }
+      if (!resolvedCountry) {
+        const coM = combinedNotes.match(/Ülke:\s*([^|\n]+)/i);
+        if (coM) resolvedCountry = coM[1].trim();
+      }
+      if (!resolvedCountry && (resolvedCity || resolvedAddress)) {
+        resolvedCountry = "Türkiye";
+      }
+
       setEditTaxNumber(resolvedTaxNumber);
       setEditTaxOffice(resolvedTaxOffice);
       setEditAddress(resolvedAddress);
@@ -1136,8 +1170,20 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       setPaymentAmount(data.payment_amount ? String(data.payment_amount) : "");
       setPaymentExchangeRate(data.payment_exchange_rate ? String(data.payment_exchange_rate) : "");
       setCustomerEmail(resolvedEmail);
-      setIsTaxInclusive(data.is_tax_inclusive !== undefined ? Boolean(data.is_tax_inclusive) : false);
-      setItems((data.items || []).map((item: any) => ({
+
+      // Guard against double tax deduction if is_tax_inclusive was true on an invoice whose item unit_price is already net Matrah
+      const rawItems = Array.isArray(data.items) ? data.items : [];
+      const sumNetItems = rawItems.reduce((acc: number, it: any) => acc + (Number(it.quantity || 1) * Number(it.unit_price || 0)), 0);
+      const sumTaxItems = rawItems.reduce((acc: number, it: any) => acc + Number(it.tax_amount || 0), 0);
+      const invMatrah = Number(data.total_amount || 0);
+      const invGrand = Number(data.grand_total || 0);
+      const itemsAreAlreadyNetMatrah = rawItems.length > 0 && sumTaxItems > 0 && Math.abs(sumNetItems - invMatrah) < 0.1 && Math.abs((sumNetItems + sumTaxItems) - invGrand) < 0.1 && Math.abs(invGrand - invMatrah) > 0.05;
+      const effectiveIsTaxInclusive = itemsAreAlreadyNetMatrah
+        ? false
+        : (data.is_tax_inclusive !== undefined ? Boolean(data.is_tax_inclusive) : false);
+
+      setIsTaxInclusive(effectiveIsTaxInclusive);
+      setItems(rawItems.map((item: any) => ({
         product_id: item.product_id,
         product_name: item.product_name,
         barcode: item.barcode,
@@ -1376,9 +1422,21 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   const safePage = Math.min(page, totalFilteredPages);
 
   const activeValidInvoices = invoices.filter((inv: any) => !isInvoiceCancelled(inv));
-  const totalCalculatedTax = activeValidInvoices.reduce((sum: number, inv: any) => sum + (Number(inv.tax_amount || 0) * (Number(inv.exchange_rate) || 1)), 0);
-  const totalSalesAmount = activeValidInvoices.reduce((sum: number, inv: any) => sum + (Number(inv.total_amount || 0) * (Number(inv.exchange_rate) || 1)), 0);
-  const totalGrandTotal = activeValidInvoices.reduce((sum: number, inv: any) => sum + (Number(inv.grand_total || 0) * (Number(inv.exchange_rate) || 1)), 0);
+  const convertInvoiceAmountToDefault = (amount: any, inv: any): number => {
+    const num = Number(amount) || 0;
+    const defCurr = String(branding?.default_currency || 'TRY').toUpperCase();
+    const invCurr = String(inv?.currency || defCurr).toUpperCase();
+    if (invCurr === defCurr) return num;
+    const rates = branding?.currency_rates || {};
+    const rawRate = Number(inv?.exchange_rate) || 0;
+    const invToTry = invCurr === 'TRY' ? 1 : (rawRate > 1.05 ? rawRate : (Number(rates[invCurr] || rates[invCurr.toLowerCase()] || 0) || 1));
+    const defToTry = defCurr === 'TRY' ? 1 : (Number(rates[defCurr] || rates[defCurr.toLowerCase()] || 0) || 1);
+    const inTry = invCurr === 'TRY' ? num : (num * invToTry);
+    return defCurr === 'TRY' ? inTry : (defToTry > 0 ? (inTry / defToTry) : inTry);
+  };
+  const totalCalculatedTax = activeValidInvoices.reduce((sum: number, inv: any) => sum + convertInvoiceAmountToDefault(inv.tax_amount, inv), 0);
+  const totalSalesAmount = activeValidInvoices.reduce((sum: number, inv: any) => sum + convertInvoiceAmountToDefault(inv.total_amount, inv), 0);
+  const totalGrandTotal = activeValidInvoices.reduce((sum: number, inv: any) => sum + convertInvoiceAmountToDefault(inv.grand_total, inv), 0);
 
   const filteredProducts = products.filter((p: any) => matchProductSearch(p, deferredProductSearch));
 

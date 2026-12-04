@@ -357,9 +357,25 @@ const PosTab = ({
                       )}
                     </td>
                     <td className="px-3.5 py-4 whitespace-nowrap">
-                      <div className="text-xs font-bold text-slate-900 font-mono tabular-nums">
-                        {Number(s.total_amount).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-[10px] text-slate-500 font-medium ml-0.5">{(s.currency || 'TRY').substring(0, 3)}</span>
-                      </div>
+                      {(() => {
+                        const baseCurr = (s.base_currency || s.currency || 'TRY').substring(0, 3).toUpperCase();
+                        const baseAmt = Number(s.original_total) > 0 ? Number(s.original_total) : Number(s.total_amount || 0);
+                        const payCurr = (s.payment_currency || s.currency || baseCurr).substring(0, 3).toUpperCase();
+                        const payAmt = Number(s.payment_amount) > 0 ? Number(s.payment_amount) : Number(s.total_amount || 0);
+                        const hasDiffPayCurr = payCurr !== baseCurr && payAmt > 0;
+                        return (
+                          <>
+                            <div className="text-xs font-bold text-slate-900 font-mono tabular-nums">
+                              {baseAmt.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-[10px] text-slate-500 font-medium ml-0.5">{baseCurr}</span>
+                            </div>
+                            {hasDiffPayCurr && (
+                              <div className="text-[10px] font-medium text-slate-500 font-mono tabular-nums mt-0.5">
+                                {isTr ? 'Tahsilat:' : 'Paid:'} {payAmt.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {payCurr}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                       {renderPaymentMethod(s, branding, isTr)}
                     </td>
                     <td className="px-2 py-4 text-center">

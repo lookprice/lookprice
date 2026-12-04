@@ -767,25 +767,45 @@ export const SettingsStoreOpsTab = ({
                 </div>
 
                 {/* Rates inputs */}
-                {['USD', 'EUR', 'GBP'].map(curr => (
-                  <div key={curr} className="space-y-1">
-                    <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">{curr} {t.rate || 'Kuru (₺)'}</label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₺</span>
-                      <input 
-                        type="number" 
-                        step="0.01"
-                        className="w-full pl-7 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-xl font-semibold text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
-                        value={branding.currency_rates?.[curr] || ""}
-                        onChange={(e) => {
-                          const rates = { ...(branding.currency_rates || {}) };
-                          rates[curr] = parseFloat(e.target.value);
-                          onBrandingChange('currency_rates', rates);
-                        }}
-                      />
+                {['USD', 'EUR', 'GBP'].map(curr => {
+                  const rateVal = Number(branding.currency_rates?.[curr] || 0);
+                  const defCurr = String(branding.default_currency || 'TRY').toUpperCase();
+                  const defRateVal = defCurr === 'TRY' ? 1 : Number(branding.currency_rates?.[defCurr] || 0);
+                  const inverseToDef = (defCurr !== 'TRY' && curr === defCurr && rateVal > 0)
+                    ? (1 / rateVal)
+                    : (defCurr !== 'TRY' && rateVal > 0 && defRateVal > 0 ? (rateVal / defRateVal) : 0);
+                  return (
+                    <div key={curr} className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">{curr} {t.rate || 'Kuru (₺)'}</label>
+                        {defCurr !== 'TRY' && curr === defCurr && rateVal > 0 && (
+                          <span className="text-[9.5px] font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                            1 TRY = {(1 / rateVal).toFixed(4)} {defCurr}
+                          </span>
+                        )}
+                        {defCurr !== 'TRY' && curr !== defCurr && inverseToDef > 0 && (
+                          <span className="text-[9.5px] font-mono font-bold text-slate-500">
+                            1 {curr} = {inverseToDef.toFixed(4)} {defCurr}
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₺</span>
+                        <input 
+                          type="number" 
+                          step="0.01"
+                          className="w-full pl-7 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-xl font-semibold text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                          value={branding.currency_rates?.[curr] || ""}
+                          onChange={(e) => {
+                            const rates = { ...(branding.currency_rates || {}) };
+                            rates[curr] = parseFloat(e.target.value);
+                            onBrandingChange('currency_rates', rates);
+                          }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </motion.div>
           )}

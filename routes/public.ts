@@ -4034,6 +4034,10 @@ router.post("/sales", async (req, res) => {
       );
     }
 
+    const saleExchangeRate = isCurrencyConverted && rawBaseTotal > 0
+      ? Number((effectiveTotal / rawBaseTotal).toFixed(6))
+      : (baseCurrency !== 'TRY' && Number(storeCurrencyRates?.[baseCurrency]) > 0 ? Number(storeCurrencyRates[baseCurrency]) : 1);
+
     const saleRes = await client.query(
       `INSERT INTO sales (
         store_id, total_amount, currency, exchange_rate, customer_name, customer_phone, customer_address,
@@ -4045,9 +4049,9 @@ router.post("/sales", async (req, res) => {
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) RETURNING id`,
       [
         storeId,
-        effectiveTotal,
-        effectiveCurrency,
-        effectiveExchangeRate,
+        rawBaseTotal,
+        baseCurrency,
+        saleExchangeRate,
         fullNameVal,
         customerPhone || '',
         customerAddress || '',
@@ -4077,15 +4081,24 @@ router.post("/sales", async (req, res) => {
       throw new Error("Sipariş içeriği geçersiz.");
     }
 
-    // Prepare converted line items so SUM(total_price) matches effectiveTotal (critical for Iyzico & PayPal)
+    // Resolve store default tax rate and category tax rules for accurate product VAT
+    const storeDefaultTaxRate = preStoreData?.default_tax_rate != null && preStoreData?.default_tax_rate !== ''
+      ? Number(preStoreData.default_tax_rate)
+      : (preBranding?.default_tax_rate != null && preBranding?.default_tax_rate !== ''
+        ? Number(preBranding.default_tax_rate)
+        : 20);
+    const categoryTaxRules = Array.isArray(preBranding?.category_tax_rules) ? preBranding.category_tax_rules : [];
+
+    // Prepare line items in baseCurrency (e.g. USD) so order & invoice stay in product/base currency
     const convertedItems = items.map((item: any) => {
       const qty = Number(item.quantity || 1);
       const baseUnit = Number(item.price || 0);
-      const unitPrice = isCurrencyConverted
+      const baseLineTotal = Math.round(baseUnit * qty * 100) / 100;
+      const paidUnitPrice = isCurrencyConverted
         ? Math.round(baseUnit * priceScaleFactor * 100) / 100
         : baseUnit;
-      const lineTotal = Math.round(unitPrice * qty * 100) / 100;
-      return { ...item, _qty: qty, _unitPrice: unitPrice, _lineTotal: lineTotal, _baseUnit: baseUnit, _baseLineTotal: Math.round(baseUnit * qty * 100) / 100 };
+      const paidLineTotal = Math.round(paidUnitPrice * qty * 100) / 100;
+      return { ...item, _qty: qty, _unitPrice: paidUnitPrice, _lineTotal: paidLineTotal, _baseUnit: baseUnit, _baseLineTotal: baseLineTotal };
     });
 
     if (isCurrencyConverted && convertedItems.length > 0 && effectiveTotal > 0) {
@@ -4100,8 +4113,38 @@ router.post("/sales", async (req, res) => {
 
     const variantSelections: Array<{ productId: number; variantId?: string | number | null; variantName?: string | null }> = [];
     for (const item of convertedItems) {
-      const taxRate = Number(item.tax_rate || 20);
-      const itemTotal = item._lineTotal;
+      const pId = Number(item.productId || item.id || 0);
+      let resolvedTaxRate: number | null = null;
+
+      if (pId > 0) {
+        const prodTaxRes = await client.query(
+          "SELECT tax_rate, category FROM products WHERE id = $1 AND store_id = $2 LIMIT 1",
+          [pId, storeId]
+        );
+        if (prodTaxRes.rows.length > 0) {
+          const pRow = prodTaxRes.rows[0];
+          if (pRow.tax_rate !== null && pRow.tax_rate !== undefined && pRow.tax_rate !== '') {
+            resolvedTaxRate = Number(pRow.tax_rate);
+          } else if (pRow.category && categoryTaxRules.length > 0) {
+            const matchedRule = categoryTaxRules.find((r: any) =>
+              String(r?.category || '').trim().toLowerCase() === String(pRow.category || '').trim().toLowerCase()
+            );
+            if (matchedRule && matchedRule.rate !== undefined && matchedRule.rate !== null) {
+              resolvedTaxRate = Number(matchedRule.rate);
+            }
+          }
+        }
+      }
+
+      if (resolvedTaxRate === null || isNaN(resolvedTaxRate)) {
+        if (item.tax_rate !== undefined && item.tax_rate !== null && item.tax_rate !== '') {
+          resolvedTaxRate = Number(item.tax_rate);
+        } else {
+          resolvedTaxRate = storeDefaultTaxRate;
+        }
+      }
+      const taxRate = (!isNaN(resolvedTaxRate) && resolvedTaxRate >= 0) ? resolvedTaxRate : storeDefaultTaxRate;
+      const itemTotal = item._baseLineTotal;
       const taxAmount = itemTotal - (itemTotal / (1 + taxRate / 100));
 
       await client.query(
@@ -4111,15 +4154,15 @@ router.post("/sales", async (req, res) => {
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
         [
           saleId,
-          item.productId || item.id || null,
+          pId > 0 ? pId : null,
           item.name || 'Bilinmeyen Ürün',
           item.barcode || '',
           item._qty,
-          item._unitPrice,
+          item._baseUnit,
           taxRate,
           taxAmount,
           itemTotal,
-          effectiveCurrency,
+          baseCurrency,
           item._baseUnit,
           item._baseLineTotal,
           baseCurrency,
@@ -4128,7 +4171,6 @@ router.post("/sales", async (req, res) => {
         ]
       );
 
-      const pId = Number(item.productId || item.id || 0);
       if (pId > 0) {
         variantSelections.push({
           productId: pId,
@@ -4299,7 +4341,7 @@ router.post("/sales", async (req, res) => {
     });
     finalCompanyId = autoRes?.companyId || finalCompanyId;
 
-    // If bank transfer was auto-completed on receipt upload, immediately sync bank treasury in the paid currency
+    // If bank transfer was auto-completed on receipt upload, immediately sync bank treasury in the paid currency and close cari debt in paid currency
     if (isBankOrder && initialSaleStatus === 'completed' && effectiveTotal > 0) {
       try {
         await syncBankTransferSaleTreasury(client, {
@@ -4312,6 +4354,38 @@ router.post("/sales", async (req, res) => {
           bankAccountId: resolvedBankId,
           bankAccountName: resolvedBankName,
         });
+        await client.query(
+          "UPDATE sales SET bank_transfer_confirmed_at = CURRENT_TIMESTAMP, payment_receipt_status = 'verified' WHERE id = $1",
+          [saleId]
+        );
+        if (finalCompanyId) {
+          const existingCreditCheck = await client.query(
+            "SELECT id FROM current_account_transactions WHERE store_id = $1 AND type = 'credit' AND (sale_id = $2 OR sales_invoice_id = $3) LIMIT 1",
+            [storeId, saleId, autoRes?.invoiceId || -1]
+          );
+          if (existingCreditCheck.rows.length === 0) {
+            const crossRateVal = isCurrencyConverted && rawBaseTotal > 0 ? Number((effectiveTotal / rawBaseTotal).toFixed(6)) : 1;
+            await client.query(
+              `INSERT INTO current_account_transactions (
+                store_id, company_id, sale_id, sales_invoice_id, type, amount, currency, exchange_rate,
+                cross_currency, cross_amount, cross_rate, description, payment_method, transaction_date
+              ) VALUES ($1, $2, $3, $4, 'credit', $5, $6, $7, $8, $9, $10, $11, 'bank_transfer', CURRENT_TIMESTAMP)`,
+              [
+                storeId,
+                finalCompanyId,
+                saleId,
+                autoRes?.invoiceId || null,
+                effectiveTotal,
+                effectiveCurrency,
+                crossRateVal,
+                isCurrencyConverted ? baseCurrency : null,
+                isCurrencyConverted ? rawBaseTotal : null,
+                isCurrencyConverted ? crossRateVal : null,
+                `Havale / EFT Tahsilatı: ${autoRes?.invoiceNumber || `#${saleId}`}${resolvedBankName ? ` (${resolvedBankName})` : ''}`,
+              ]
+            );
+          }
+        }
       } catch (treasuryErr) {
         console.error("Auto-completed bank transfer treasury sync warning:", treasuryErr);
       }

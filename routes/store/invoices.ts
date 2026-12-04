@@ -623,53 +623,385 @@ export async function initPurchaseInvoiceSchema() {
       console.error("Failed to sync sales invoices with companies:", err);
     }
 
+      // c2) Self-heal multi-currency web orders & web invoices where notes have "Orijinal Sepet: X USD | Ödeme: Y TRY"
+      // or where product/store tax_rate (e.g. %16) was overwritten with %20 or invoice currency was saved as TRY instead of USD
+      try {
+        const webInvRepairRes = await pool.query(`
+          SELECT si.id as invoice_id, si.sale_id, si.store_id, si.company_id, si.customer_id,
+                 si.currency as inv_currency, si.grand_total as inv_grand_total, si.total_amount as inv_matrah,
+                 si.tax_amount as inv_tax, si.exchange_rate as inv_rate, si.is_tax_inclusive,
+                 si.notes as inv_notes, si.status as inv_status,
+                 s.currency as sale_currency, s.total_amount as sale_total, s.base_currency, s.original_total,
+                 s.payment_currency, s.payment_amount, s.notes as sale_notes, s.status as sale_status,
+                 s.customer_district as sale_district, s.customer_city as sale_city, s.customer_country as sale_country,
+                 st.default_currency as store_default_currency, st.default_tax_rate as store_default_tax_rate,
+                 st.branding as store_branding
+          FROM sales_invoices si
+          LEFT JOIN sales s ON s.id = si.sale_id
+          LEFT JOIN stores st ON st.id = si.store_id
+          WHERE si.sale_id IS NOT NULL
+            AND (
+              COALESCE(s.notes, '') ~* 'Orijinal Sepet:'
+              OR COALESCE(si.notes, '') ~* 'Orijinal Sepet:'
+              OR (s.base_currency IS NOT NULL AND s.payment_currency IS NOT NULL AND s.base_currency <> s.payment_currency)
+              OR si.invoice_number LIKE 'WEB-%'
+            )
+        `);
+
+        for (const row of webInvRepairRes.rows) {
+          const combinedNotes = `${row.sale_notes || ''} | ${row.inv_notes || ''}`;
+          const mOrig = combinedNotes.match(/Orijinal Sepet:\s*([0-9.,]+)\s*([A-Za-z]+)/i);
+          const mPay = combinedNotes.match(/Ödeme:\s*([0-9.,]+)\s*([A-Za-z]+)/i);
+
+          let baseCurr = (mOrig ? mOrig[2] : (row.base_currency || row.store_default_currency || row.inv_currency || 'TRY')).trim().toUpperCase();
+          if (baseCurr === 'TL' || baseCurr === '₺') baseCurr = 'TRY';
+          let baseTotal = mOrig ? (parseFloat(mOrig[1].replace(',', '.')) || 0) : Number(row.original_total || 0);
+
+          let payCurr = (mPay ? mPay[2] : (row.payment_currency || row.sale_currency || row.inv_currency || baseCurr)).trim().toUpperCase();
+          if (payCurr === 'TL' || payCurr === '₺') payCurr = 'TRY';
+          let payTotal = mPay ? (parseFloat(mPay[1].replace(',', '.')) || 0) : Number(row.payment_amount || 0);
+          if (!payTotal && payCurr === String(row.sale_currency || '').toUpperCase()) {
+            payTotal = Number(row.sale_total || 0);
+          }
+
+          const brandingObj = typeof row.store_branding === 'string'
+            ? (() => { try { return JSON.parse(row.store_branding); } catch { return {}; } })()
+            : (row.store_branding || {});
+          const storeDefaultTaxRate = row.store_default_tax_rate != null && row.store_default_tax_rate !== ''
+            ? Number(row.store_default_tax_rate)
+            : (brandingObj?.default_tax_rate != null && brandingObj?.default_tax_rate !== ''
+              ? Number(brandingObj.default_tax_rate)
+              : 20);
+          const categoryTaxRules = Array.isArray(brandingObj?.category_tax_rules) ? brandingObj.category_tax_rules : [];
+
+          // Fetch invoice items and linked sale items
+          const invItemsRes = await pool.query(
+            `SELECT sii.*, p.tax_rate as prod_tax_rate, p.category as prod_category, p.price as prod_price, p.currency as prod_currency
+             FROM sales_invoice_items sii
+             LEFT JOIN products p ON p.id = sii.product_id OR (sii.product_id IS NULL AND NULLIF(TRIM(sii.barcode), '') IS NOT NULL AND p.barcode = TRIM(sii.barcode) AND p.store_id = $2)
+             WHERE sii.sales_invoice_id = $1
+             ORDER BY sii.id ASC`,
+            [row.invoice_id, row.store_id]
+          );
+
+          if (baseTotal <= 0 && invItemsRes.rows.length > 0) {
+            let prodBaseSum = 0;
+            let allMatchBase = true;
+            for (const it of invItemsRes.rows) {
+              const pCurr = String(it.prod_currency || baseCurr).trim().toUpperCase();
+              if (Number(it.prod_price) > 0 && pCurr === baseCurr) {
+                prodBaseSum += Number(it.prod_price) * (Number(it.quantity) || 1);
+              } else {
+                allMatchBase = false;
+              }
+            }
+            if (allMatchBase && prodBaseSum > 0) baseTotal = Math.round(prodBaseSum * 100) / 100;
+          }
+          if (baseTotal <= 0) baseTotal = Number(row.inv_grand_total || row.sale_total || 0);
+          if (payTotal <= 0) payTotal = baseTotal;
+
+          const exactRate = (baseCurr !== 'TRY' && payCurr === 'TRY' && baseTotal > 0 && payTotal > 0)
+            ? Number((payTotal / baseTotal).toFixed(4))
+            : (Number(row.inv_rate) > 1 ? Number(row.inv_rate) : 1);
+
+          // Repair sales row if currency or total_amount was stored in payment currency instead of baseCurrency
+          if (row.sale_id && baseTotal > 0) {
+            await pool.query(
+              `UPDATE sales
+               SET currency = $1,
+                   total_amount = $2,
+                   base_currency = $1,
+                   original_total = $2,
+                   payment_currency = $3,
+                   payment_amount = $4,
+                   exchange_rate = $5
+               WHERE id = $6`,
+              [baseCurr, baseTotal, payCurr, payTotal, exactRate, row.sale_id]
+            );
+          }
+
+          // Recompute invoice items in baseCurr with authoritative product/store tax_rate
+          if (invItemsRes.rows.length > 0 && baseTotal > 0) {
+            const rawSumGross = invItemsRes.rows.reduce((s: number, it: any) => {
+              const q = Number(it.quantity) || 1;
+              if (Number(it.prod_price) > 0 && String(it.prod_currency || baseCurr).trim().toUpperCase() === baseCurr) {
+                return s + Number(it.prod_price) * q;
+              }
+              return s + (Number(it.total_price || 0) + Number(it.tax_amount || 0));
+            }, 0);
+            const itemScale = (rawSumGross > 0 && Math.abs(rawSumGross - baseTotal) > 0.05) ? (baseTotal / rawSumGross) : 1;
+
+            let newTotalMatrah = 0;
+            let newTotalTax = 0;
+            let newGrandTotal = 0;
+
+            for (const it of invItemsRes.rows) {
+              const q = Number(it.quantity) || 1;
+              let resolvedRate: number | null = null;
+              if (it.prod_tax_rate !== null && it.prod_tax_rate !== undefined && it.prod_tax_rate !== '') {
+                resolvedRate = Number(it.prod_tax_rate);
+              } else if (it.prod_category && categoryTaxRules.length > 0) {
+                const matchedRule = categoryTaxRules.find((r: any) =>
+                  String(r?.category || '').trim().toLowerCase() === String(it.prod_category || '').trim().toLowerCase()
+                );
+                if (matchedRule && matchedRule.rate !== undefined && matchedRule.rate !== null) {
+                  resolvedRate = Number(matchedRule.rate);
+                }
+              }
+              if (resolvedRate === null || isNaN(resolvedRate)) {
+                const itemRate = Number(it.tax_rate);
+                if (!isNaN(itemRate) && itemRate >= 0 && !(itemRate === 20 && storeDefaultTaxRate !== 20)) {
+                  resolvedRate = itemRate;
+                } else {
+                  resolvedRate = storeDefaultTaxRate;
+                }
+              }
+              const taxRate = (!isNaN(resolvedRate) && resolvedRate >= 0) ? resolvedRate : storeDefaultTaxRate;
+
+              let lineGross = (Number(it.prod_price) > 0 && String(it.prod_currency || baseCurr).trim().toUpperCase() === baseCurr)
+                ? Math.round(Number(it.prod_price) * q * itemScale * 100) / 100
+                : Math.round((Number(it.total_price || 0) + Number(it.tax_amount || 0)) * itemScale * 100) / 100;
+
+              const lineMatrah = taxRate > 0 ? (lineGross / (1 + taxRate / 100)) : lineGross;
+              const lineTax = lineGross - lineMatrah;
+              const unitNet = q > 0 ? (lineMatrah / q) : lineMatrah;
+
+              newTotalMatrah += lineMatrah;
+              newTotalTax += lineTax;
+              newGrandTotal += lineGross;
+
+              await pool.query(
+                `UPDATE sales_invoice_items
+                 SET unit_price = $1,
+                     tax_rate = $2,
+                     tax_amount = $3,
+                     total_price = $4
+                 WHERE id = $5`,
+                [Math.round(unitNet * 10000) / 10000, taxRate, Math.round(lineTax * 100) / 100, Math.round(lineMatrah * 100) / 100, it.id]
+              );
+
+              if (row.sale_id) {
+                await pool.query(
+                  `UPDATE sale_items
+                   SET unit_price = $1,
+                       total_price = $2,
+                       currency = $3,
+                       tax_rate = $4,
+                       tax_amount = $5,
+                       original_unit_price = $1,
+                       original_total_price = $2,
+                       original_currency = $3
+                   WHERE sale_id = $6 AND (product_id = $7 OR ($7 IS NULL AND product_name = $8))`,
+                  [q > 0 ? lineGross / q : lineGross, lineGross, baseCurr, taxRate, Math.round(lineTax * 100) / 100, row.sale_id, it.product_id || null, it.product_name]
+                );
+              }
+            }
+
+            // Extract district, city, country from notes if missing
+            const dMatch = combinedNotes.match(/İlçe:\s*([^|\n]+)/i);
+            const cMatch = combinedNotes.match(/İl:\s*([^|\n]+)/i);
+            const coMatch = combinedNotes.match(/Ülke:\s*([^|\n]+)/i);
+            const resolvedDist = row.sale_district || (dMatch ? dMatch[1].trim() : null);
+            const resolvedCity = row.sale_city || (cMatch ? cMatch[1].trim() : null);
+            const resolvedCountry = row.sale_country || (coMatch ? coMatch[1].trim() : 'Türkiye');
+
+            await pool.query(
+              `UPDATE sales_invoices
+               SET currency = $1,
+                   total_amount = $2,
+                   tax_amount = $3,
+                   grand_total = $4,
+                   exchange_rate = $5,
+                   payment_currency = $6,
+                   payment_amount = $7,
+                   payment_exchange_rate = $5,
+                   is_tax_inclusive = false,
+                   customer_district = COALESCE(NULLIF(customer_district, ''), $8),
+                   customer_city = COALESCE(NULLIF(customer_city, ''), $9),
+                   customer_country = COALESCE(NULLIF(customer_country, ''), $10)
+               WHERE id = $11`,
+              [
+                baseCurr,
+                Math.round(newTotalMatrah * 100) / 100,
+                Math.round(newTotalTax * 100) / 100,
+                Math.round(newGrandTotal * 100) / 100,
+                exactRate,
+                payCurr,
+                payTotal,
+                resolvedDist,
+                resolvedCity,
+                resolvedCountry,
+                row.invoice_id
+              ]
+            );
+
+            // Also update existing current_account_transactions for this web order so they use exact TRY amount and exact USD cross_amount/cross_rate
+            if (baseCurr !== payCurr && payTotal > 0 && newGrandTotal > 0) {
+              await pool.query(
+                `UPDATE current_account_transactions
+                 SET amount = $1,
+                     currency = $2,
+                     exchange_rate = $3,
+                     cross_currency = $4,
+                     cross_amount = $5,
+                     cross_rate = $3
+                 WHERE sales_invoice_id = $6 OR ($7::int IS NOT NULL AND sale_id = $7)`,
+                [payTotal, payCurr, exactRate, baseCurr, Math.round(newGrandTotal * 100) / 100, row.invoice_id, row.sale_id || null]
+              );
+            }
+          }
+        }
+
+        // Clean up any lingering current_account_transactions and portfolio_transactions for cancelled sales or cancelled sales_invoices
+        await pool.query(`
+          DELETE FROM current_account_transactions cat
+          WHERE EXISTS (
+            SELECT 1 FROM sales s
+            WHERE s.id = cat.sale_id AND LOWER(TRIM(COALESCE(s.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated')
+          )
+          OR EXISTS (
+            SELECT 1 FROM sales_invoices si
+            LEFT JOIN sales s2 ON s2.id = si.sale_id
+            WHERE si.id = cat.sales_invoice_id
+              AND (
+                LOWER(TRIM(COALESCE(si.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'iptal edildi')
+                OR LOWER(TRIM(COALESCE(s2.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated')
+              )
+          )
+        `);
+        await pool.query(`
+          DELETE FROM portfolio_transactions pt
+          WHERE (
+            pt.source_type = 'sale'
+            AND EXISTS (
+              SELECT 1 FROM sales s
+              WHERE s.id = pt.source_id AND LOWER(TRIM(COALESCE(s.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated')
+            )
+          )
+          OR (
+            pt.source_type = 'sales_invoice'
+            AND EXISTS (
+              SELECT 1 FROM sales_invoices si
+              LEFT JOIN sales s2 ON s2.id = si.sale_id
+              WHERE si.id = pt.source_id
+                AND (
+                  LOWER(TRIM(COALESCE(si.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'iptal edildi')
+                  OR LOWER(TRIM(COALESCE(s2.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated')
+                )
+            )
+          )
+        `);
+      } catch (repairWebErr) {
+        console.warn("[Self-Heal Web Multi-Currency Invoices Warning]:", repairWebErr);
+      }
+
       // d) Ensure debt transaction exists for all linked non-draft/non-cancelled sales_invoices
+      // For cross-currency web orders (e.g. USD invoice paid in TRY), record cari debt in payment_currency (TRY) with cross_currency = si.currency (USD)
       await pool.query(`
         INSERT INTO current_account_transactions 
-          (store_id, company_id, sales_invoice_id, type, amount, currency, exchange_rate, description, transaction_date)
+          (store_id, company_id, sale_id, sales_invoice_id, type, amount, currency, exchange_rate, cross_currency, cross_amount, cross_rate, description, transaction_date)
         SELECT 
           si.store_id, 
           si.company_id, 
+          si.sale_id,
           si.id, 
           'debt', 
-          COALESCE(NULLIF(si.grand_total, 0), si.total_amount, 0),
-          COALESCE(si.currency, 'TRY'),
-          COALESCE(si.exchange_rate, 1),
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN si.payment_amount
+            ELSE COALESCE(NULLIF(si.grand_total, 0), si.total_amount, 0)
+          END,
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN si.payment_currency
+            ELSE COALESCE(si.currency, 'TRY')
+          END,
+          COALESCE(NULLIF(si.exchange_rate, 0), 1),
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN COALESCE(si.currency, 'USD')
+            ELSE NULL
+          END,
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN COALESCE(NULLIF(si.grand_total, 0), si.total_amount, 0)
+            ELSE NULL
+          END,
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN COALESCE(NULLIF(si.exchange_rate, 0), 1)
+            ELSE NULL
+          END,
           'Satış Faturası: ' || COALESCE(NULLIF(si.document_number, ''), si.invoice_number),
           COALESCE(si.invoice_date::timestamp, si.created_at)
         FROM sales_invoices si
+        LEFT JOIN sales s ON s.id = si.sale_id
         WHERE si.company_id IS NOT NULL 
           AND COALESCE(NULLIF(si.grand_total, 0), si.total_amount, 0) > 0
           AND LOWER(TRIM(COALESCE(si.status, ''))) NOT IN ('draft', 'taslak', 'cancelled', 'canceled', 'iptal', 'iptal edildi')
+          AND (s.id IS NULL OR LOWER(TRIM(COALESCE(s.status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated'))
           AND NOT EXISTS (
             SELECT 1 FROM current_account_transactions cat
-            WHERE cat.sales_invoice_id = si.id AND cat.type = 'debt'
+            WHERE (cat.sales_invoice_id = si.id OR (si.sale_id IS NOT NULL AND cat.sale_id = si.sale_id)) AND cat.type = 'debt'
           )
       `);
 
       // e) Ensure credit (collection) transaction exists ONLY for paid non-draft/non-cancelled sales invoices
+      // (For web bank_transfer orders, credit is only booked once bank_transfer_confirmed_at IS NOT NULL or sale status = 'completed')
       await pool.query(`
         INSERT INTO current_account_transactions 
-          (store_id, company_id, sales_invoice_id, type, amount, currency, exchange_rate, description, payment_method, transaction_date)
+          (store_id, company_id, sale_id, sales_invoice_id, type, amount, currency, exchange_rate, cross_currency, cross_amount, cross_rate, description, payment_method, transaction_date)
         SELECT 
           si.store_id, 
           si.company_id, 
+          si.sale_id,
           si.id, 
           'credit', 
-          COALESCE(NULLIF(si.grand_total, 0), si.total_amount, 0),
-          COALESCE(si.currency, 'TRY'),
-          COALESCE(si.exchange_rate, 1),
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN si.payment_amount
+            ELSE COALESCE(NULLIF(si.grand_total, 0), si.total_amount, 0)
+          END,
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN si.payment_currency
+            ELSE COALESCE(si.currency, 'TRY')
+          END,
+          COALESCE(NULLIF(si.exchange_rate, 0), 1),
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN COALESCE(si.currency, 'USD')
+            ELSE NULL
+          END,
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN COALESCE(NULLIF(si.grand_total, 0), si.total_amount, 0)
+            ELSE NULL
+          END,
+          CASE
+            WHEN si.sale_id IS NOT NULL AND COALESCE(NULLIF(si.payment_currency, ''), si.currency) <> COALESCE(si.currency, 'TRY') AND COALESCE(si.payment_amount, 0) > 0
+              THEN COALESCE(NULLIF(si.exchange_rate, 0), 1)
+            ELSE NULL
+          END,
           'Satış Faturası Tahsilatı: ' || COALESCE(NULLIF(si.document_number, ''), si.invoice_number) || CASE WHEN si.payment_method IS NOT NULL THEN ' (' || si.payment_method || ')' ELSE '' END,
           COALESCE(NULLIF(TRIM(si.payment_method), ''), 'cash'),
           COALESCE(si.invoice_date::timestamp, si.created_at)
         FROM sales_invoices si
+        LEFT JOIN sales s ON s.id = si.sale_id
         WHERE si.company_id IS NOT NULL 
           AND COALESCE(NULLIF(si.grand_total, 0), si.total_amount, 0) > 0
           AND LOWER(TRIM(COALESCE(si.status, ''))) NOT IN ('draft', 'taslak', 'cancelled', 'canceled', 'iptal', 'iptal edildi')
+          AND (s.id IS NULL OR LOWER(TRIM(COALESCE(s.status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated'))
           AND LOWER(TRIM(COALESCE(si.payment_method, ''))) NOT IN ('', 'term', 'open_account', 'open', 'unpaid', 'vadeli', 'acik_hesap', 'acik hesap', 'açık hesap', 'açık hesap-cari', 'cari')
+          AND (
+            si.sale_id IS NULL
+            OR LOWER(TRIM(COALESCE(si.payment_method, ''))) NOT IN ('bank_transfer', 'havale', 'eft', 'transfer')
+            OR s.bank_transfer_confirmed_at IS NOT NULL
+            OR LOWER(TRIM(COALESCE(s.status, ''))) = 'completed'
+          )
           AND NOT EXISTS (
             SELECT 1 FROM current_account_transactions cat
-            WHERE cat.sales_invoice_id = si.id AND cat.type = 'credit'
+            WHERE (cat.sales_invoice_id = si.id OR (si.sale_id IS NOT NULL AND cat.sale_id = si.sale_id)) AND cat.type = 'credit'
           )
       `);
 
@@ -682,8 +1014,8 @@ export async function initPurchaseInvoiceSchema() {
           cat.company_id,
           cat.sale_id,
           'debt',
-          COALESCE(s.total_amount, cat.amount),
-          COALESCE(s.currency, cat.currency, 'TRY'),
+          COALESCE(s.payment_amount, s.total_amount, cat.amount),
+          COALESCE(s.payment_currency, s.currency, cat.currency, 'TRY'),
           COALESCE(s.exchange_rate, cat.exchange_rate, 1),
           'Satış #' || cat.sale_id,
           COALESCE(s.created_at, cat.transaction_date, NOW())
@@ -691,6 +1023,7 @@ export async function initPurchaseInvoiceSchema() {
         LEFT JOIN sales s ON cat.sale_id = s.id
         WHERE cat.sale_id IS NOT NULL 
           AND cat.type = 'credit'
+          AND (s.id IS NULL OR LOWER(TRIM(COALESCE(s.status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated'))
           AND NOT EXISTS (
             SELECT 1 FROM current_account_transactions debt_cat
             WHERE debt_cat.sale_id = cat.sale_id AND debt_cat.type = 'debt'

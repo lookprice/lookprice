@@ -154,16 +154,55 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
     }
   };
 
-  const defaultCurrency = branding?.default_currency || 'TRY';
-  const defaultSymbol = defaultCurrency === 'TRY' ? '₺' : defaultCurrency === 'USD' ? '$' : defaultCurrency === 'EUR' ? '€' : defaultCurrency === 'GBP' ? '£' : defaultCurrency;
+  const defaultCurrency = String(branding?.default_currency || 'TRY').toUpperCase();
+  const getSymbol = (curr: string) => curr === 'TRY' ? '₺' : curr === 'USD' ? '$' : curr === 'EUR' ? '€' : curr === 'GBP' ? '£' : curr;
+  const defaultSymbol = getSymbol(defaultCurrency);
+  const storeRates = branding?.currency_rates || {};
 
-  const renderConvertedBaseAmount = (amount: any, invCurrency: string, rate: any) => {
-    if (!invCurrency || invCurrency === defaultCurrency) return null;
-    const effectiveRate = Number(rate) || 1;
+  const getRateToTry = (curr: string, invRate?: any): number => {
+    const clean = String(curr || 'TRY').toUpperCase();
+    if (clean === 'TRY' || clean === 'TL' || clean === '₺') return 1;
+    const numInvRate = Number(invRate) || 0;
+    if (numInvRate > 1.05) return numInvRate;
+    const fromStore = Number(storeRates?.[clean] || storeRates?.[clean.toLowerCase()] || 0);
+    if (fromStore > 0) return fromStore;
+    if (numInvRate > 0 && numInvRate < 0.95 && defaultCurrency !== 'TRY') {
+      const defToTry = Number(storeRates?.[defaultCurrency] || storeRates?.[defaultCurrency.toLowerCase()] || 0);
+      if (defToTry > 0) return numInvRate * defToTry;
+    }
+    return 1;
+  };
+
+  const renderConvertedBaseAmount = (amount: any, invCurrency: string, rate: any, inv?: any, isGrandTotal?: boolean) => {
+    const cleanInvCurr = String(invCurrency || defaultCurrency).toUpperCase();
     const num = Number(amount) || 0;
-    const baseVal = num * effectiveRate;
+
+    // 1. If the invoice was paid in a different currency (e.g. 180 USD invoice paid as 9.142,85 TRY via bank transfer),
+    // display the paid currency equivalent underneath even when invCurrency === defaultCurrency!
+    const paidCurr = String(inv?.payment_currency || '').toUpperCase();
+    const paidTotal = Number(inv?.payment_amount || 0);
+    const invGrand = Number(inv?.grand_total || 0);
+    if (paidCurr && paidCurr !== cleanInvCurr && paidTotal > 0 && invGrand > 0) {
+      const effectivePaidRate = paidTotal / invGrand;
+      const convertedVal = isGrandTotal ? paidTotal : (num * effectivePaidRate);
+      const paidSym = getSymbol(paidCurr);
+      return (
+        <div className="text-[10px] text-slate-500 font-normal font-mono tabular-nums leading-tight mt-0.5" title={`Tahsilat Kuru: 1 ${cleanInvCurr} = ${effectivePaidRate.toFixed(4)} ${paidCurr}`}>
+          ({convertedVal.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {paidSym})
+        </div>
+      );
+    }
+
+    // 2. Standard cross-currency conversion to store's defaultCurrency via TRY pivot (never 1 TRY = 1 USD!)
+    if (!cleanInvCurr || cleanInvCurr === defaultCurrency) return null;
+    const invToTry = getRateToTry(cleanInvCurr, rate);
+    const defToTry = getRateToTry(defaultCurrency);
+    const amountInTry = cleanInvCurr === 'TRY' ? num : (num * invToTry);
+    const baseVal = defaultCurrency === 'TRY' ? amountInTry : (defToTry > 0 ? (amountInTry / defToTry) : amountInTry);
+    const effectiveCrossRate = num > 0 ? (baseVal / num) : (defToTry > 0 ? (invToTry / defToTry) : invToTry);
+
     return (
-      <div className="text-[10px] text-slate-500 font-normal font-mono tabular-nums leading-tight mt-0.5" title={`Kur: ${effectiveRate}`}>
+      <div className="text-[10px] text-slate-500 font-normal font-mono tabular-nums leading-tight mt-0.5" title={`Kur: 1 ${cleanInvCurr} = ${effectiveCrossRate.toFixed(4)} ${defaultCurrency}`}>
         ({baseVal.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {defaultSymbol})
       </div>
     );
@@ -171,7 +210,7 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
 
   const formatCurrency = (amount: any, curr: string = 'TRY') => {
     const num = Number(amount) || 0;
-    const symbol = curr === 'TRY' ? '₺' : curr === 'USD' ? '$' : curr === 'EUR' ? '€' : curr === 'GBP' ? '£' : curr;
+    const symbol = getSymbol(curr);
     return `${num.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${symbol}`;
   };
 
@@ -486,19 +525,19 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
                         <div className="text-xs font-medium text-slate-700 font-mono tabular-nums">
                           {Number(inv.total_amount).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        {renderConvertedBaseAmount(inv.total_amount, inv.currency, inv.exchange_rate)}
+                        {renderConvertedBaseAmount(inv.total_amount, inv.currency, inv.exchange_rate, inv, false)}
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
                         <div className="text-xs font-medium text-slate-600 font-mono tabular-nums">
                           {Number(inv.tax_amount).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        {renderConvertedBaseAmount(inv.tax_amount, inv.currency, inv.exchange_rate)}
+                        {renderConvertedBaseAmount(inv.tax_amount, inv.currency, inv.exchange_rate, inv, false)}
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
                         <div className="text-xs font-medium text-slate-900 font-mono tabular-nums">
                           {Number(inv.grand_total).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        {renderConvertedBaseAmount(inv.grand_total, inv.currency, inv.exchange_rate)}
+                        {renderConvertedBaseAmount(inv.grand_total, inv.currency, inv.exchange_rate, inv, true)}
                       </td>
                       <td className="px-1.5 py-2 text-center text-xs font-medium text-slate-500 whitespace-nowrap">
                         {inv.currency}

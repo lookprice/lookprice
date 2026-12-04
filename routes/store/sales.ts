@@ -1170,10 +1170,32 @@ router.post("/:id/status", async (req: any, res) => {
     }
 
     if (status === 'cancelled') {
-      await pool.query(
-        "UPDATE sales_invoices SET status = 'cancelled' WHERE sale_id = $1 AND store_id = $2 AND (ettn IS NULL OR ettn = '')",
+      const linkedInvRes = await pool.query(
+        "UPDATE sales_invoices SET status = 'cancelled' WHERE sale_id = $1 AND store_id = $2 RETURNING id, invoice_number",
         [id, storeId]
       );
+      const linkedInvoiceIds = linkedInvRes.rows.map((r: any) => Number(r.id)).filter((n: number) => n > 0);
+
+      // 1. Reverse / refund bank account & treasury transactions for both sale and linked sales_invoices
+      await deletePortfolioTxForSource(pool, Number(storeId), "sale", Number(id));
+      for (const inv of linkedInvRes.rows) {
+        await deletePortfolioTxForSource(pool, Number(storeId), "sales_invoice", Number(inv.id));
+        await deleteCheckNoteForSource(pool, Number(storeId), "sales_invoice", Number(inv.id));
+      }
+
+      // 2. Close / remove Current Account (Cari Hesap) transactions for this cancelled order & its invoice
+      await pool.query(
+        `DELETE FROM current_account_transactions
+         WHERE store_id = $1
+           AND (
+             sale_id = $2
+             OR ($3::int[] IS NOT NULL AND cardinality($3::int[]) > 0 AND sales_invoice_id = ANY($3::int[]))
+           )`,
+        [storeId, id, linkedInvoiceIds]
+      );
+      await pool.query("DELETE FROM sale_payments WHERE sale_id = $1", [id]);
+
+      // 3. Remove outbound stock movements & restore product stock
       const affectedProductIds = new Set<number>();
       const itemsRes = await pool.query("SELECT product_id FROM sale_items WHERE sale_id = $1 AND product_id IS NOT NULL", [id]);
       for (const r of itemsRes.rows) affectedProductIds.add(Number(r.product_id));
@@ -1215,7 +1237,7 @@ router.post("/:id/status", async (req: any, res) => {
   }
 });
 
-// Operator confirms Bank Transfer order & books payment into selected Bank Account (Gelir & Gider / Kasalar)
+// Operator confirms Bank Transfer order & books payment into selected Bank Account (Gelir & Gider / Kasalar) and closes Cari Hesap in paid currency
 router.post("/:id/confirm-bank-transfer", async (req: any, res) => {
   const saleId = Number(req.params.id);
   const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body?.storeId);
@@ -1240,17 +1262,83 @@ router.post("/:id/confirm-bank-transfer", async (req: any, res) => {
     }
     const sale = saleRes.rows[0];
 
+    // Resolve paid amount & paid currency (e.g. 9142.85 TRY for a 180.00 USD order)
+    let paidAmt = Number(sale.payment_amount || 0);
+    let paidCurr = String(sale.payment_currency || '').trim().toUpperCase();
+    let baseAmt = Number(sale.original_total || sale.total_amount || 0);
+    let baseCurr = String(sale.base_currency || sale.currency || 'TRY').trim().toUpperCase();
+
+    if ((!paidAmt || !paidCurr) && sale.notes) {
+      const mOrig = String(sale.notes).match(/Orijinal Sepet:\s*([0-9.,]+)\s*([A-Za-z]+)/i);
+      if (mOrig) {
+        baseAmt = parseFloat(mOrig[1].replace(',', '.')) || baseAmt;
+        baseCurr = mOrig[2].trim().toUpperCase();
+      }
+      const mPay = String(sale.notes).match(/Ödeme:\s*([0-9.,]+)\s*([A-Za-z]+)/i);
+      if (mPay) {
+        paidAmt = parseFloat(mPay[1].replace(',', '.')) || paidAmt;
+        paidCurr = mPay[2].trim().toUpperCase();
+      }
+    }
+    if (!paidAmt || paidAmt <= 0) paidAmt = Number(sale.total_amount) || 0;
+    if (!paidCurr) paidCurr = String(sale.currency || 'TRY').trim().toUpperCase();
+    if (paidCurr === 'TL' || paidCurr === '₺') paidCurr = 'TRY';
+    if (baseCurr === 'TL' || baseCurr === '₺') baseCurr = 'TRY';
+
     const synced = await syncBankTransferSaleTreasury(client, {
       storeId,
       saleId,
-      amount: Number(sale.total_amount) || 0,
-      currency: sale.currency || "TRY",
+      amount: paidAmt,
+      currency: paidCurr,
       saleDate: sale.created_at || new Date(),
       customerName: sale.customer_name || "Web Müşterisi",
       companyId: sale.company_id || null,
       bankAccountId: bankAccountId ? Number(bankAccountId) : (sale.selected_bank_account_id ? Number(sale.selected_bank_account_id) : null),
       bankAccountName: sale.selected_bank_account_name || null,
     });
+
+    // Book matching credit (Alacak) in Current Account (Cari Hesap) in the paid currency (e.g. TRY) so customer debt is settled
+    const invLookup = await client.query(
+      "SELECT id, invoice_number, company_id, grand_total, currency, exchange_rate FROM sales_invoices WHERE sale_id = $1 AND store_id = $2 ORDER BY id DESC LIMIT 1",
+      [saleId, storeId]
+    );
+    const linkedInv = invLookup.rows[0] || null;
+    const effectiveCompanyId = sale.company_id || linkedInv?.company_id || null;
+
+    if (effectiveCompanyId && paidAmt > 0) {
+      const isCross = paidCurr !== baseCurr && baseAmt > 0;
+      const crossRateVal = isCross
+        ? Number((paidAmt / baseAmt).toFixed(4))
+        : (Number(linkedInv?.exchange_rate || sale.exchange_rate || 1) || 1);
+
+      // Remove any prior bank_transfer credit for this sale/invoice before inserting fresh verified credit
+      await client.query(
+        `DELETE FROM current_account_transactions
+         WHERE store_id = $1 AND type = 'credit'
+           AND (sale_id = $2 OR ($3::int IS NOT NULL AND sales_invoice_id = $3))`,
+        [storeId, saleId, linkedInv?.id || null]
+      );
+
+      await client.query(
+        `INSERT INTO current_account_transactions (
+          store_id, company_id, sale_id, sales_invoice_id, type, amount, currency, exchange_rate,
+          cross_currency, cross_amount, cross_rate, description, payment_method, transaction_date
+        ) VALUES ($1, $2, $3, $4, 'credit', $5, $6, $7, $8, $9, $10, $11, 'bank_transfer', CURRENT_TIMESTAMP)`,
+        [
+          storeId,
+          effectiveCompanyId,
+          saleId,
+          linkedInv?.id || null,
+          paidAmt,
+          paidCurr,
+          crossRateVal,
+          isCross ? baseCurr : null,
+          isCross ? baseAmt : null,
+          isCross ? crossRateVal : null,
+          `Havale / EFT Tahsilatı: ${linkedInv?.invoice_number || `#${saleId}`}${synced.accountName ? ` (${synced.accountName})` : ''}`,
+        ]
+      );
+    }
 
     const updatedRes = await client.query(
       `UPDATE sales
@@ -1300,6 +1388,15 @@ router.post("/:id/reject-bank-receipt", async (req: any, res) => {
     await client.query("BEGIN");
 
     await deletePortfolioTxForSource(client, storeId, "sale", saleId);
+    await client.query(
+      `DELETE FROM current_account_transactions
+       WHERE store_id = $1 AND type = 'credit'
+         AND (
+           sale_id = $2
+           OR sales_invoice_id IN (SELECT id FROM sales_invoices WHERE sale_id = $2 AND store_id = $1)
+         )`,
+      [storeId, saleId]
+    );
     const updatedRes = await client.query(
       `UPDATE sales
        SET status = 'pending',
@@ -1439,16 +1536,26 @@ router.post("/:id/cancel", async (req: any, res) => {
       if (r.product_id) cancelProductIdsSet.add(Number(r.product_id));
     }
 
-    await client.query("DELETE FROM current_account_transactions WHERE sale_id = $1", [sale.id]);
-    await client.query("DELETE FROM sale_payments WHERE sale_id = $1", [sale.id]);
-
-    await client.query("UPDATE sales SET status = 'cancelled', cancellation_reason = $1 WHERE id = $2", [reason, req.params.id]);
-
-    // Sync cancellation status to linked sales_invoices and cancel ALL stock_movements tied to this cancelled sale
+    // Sync cancellation status to linked sales_invoices and cancel ALL stock_movements, cari transactions, and bank transactions tied to this cancelled sale
     const linkedInvRes = await client.query(
       "UPDATE sales_invoices SET status = 'cancelled' WHERE sale_id = $1 AND store_id = $2 RETURNING id, invoice_number",
       [sale.id, storeId]
     );
+    const linkedInvoiceIds = linkedInvRes.rows.map((r: any) => Number(r.id)).filter((n: number) => n > 0);
+
+    await client.query(
+      `DELETE FROM current_account_transactions
+       WHERE store_id = $1
+         AND (
+           sale_id = $2
+           OR ($3::int[] IS NOT NULL AND cardinality($3::int[]) > 0 AND sales_invoice_id = ANY($3::int[]))
+         )`,
+      [storeId, sale.id, linkedInvoiceIds]
+    );
+    await client.query("DELETE FROM sale_payments WHERE sale_id = $1", [sale.id]);
+
+    await client.query("UPDATE sales SET status = 'cancelled', cancellation_reason = $1 WHERE id = $2", [reason, req.params.id]);
+
     for (const inv of linkedInvRes.rows) {
       const cleanInvNo = (inv.invoice_number || '').trim();
       await client.query(
@@ -1658,16 +1765,23 @@ router.post("/:id/create-invoice", async (req: any, res) => {
     }
     
     // Fetch store name/branding
-    const storeRes = await pool.query("SELECT name, branding FROM stores WHERE id = $1", [storeId]);
+    const storeRes = await pool.query("SELECT name, branding, default_currency, default_tax_rate FROM stores WHERE id = $1", [storeId]);
     const storeData = storeRes.rows[0];
     const branding = storeData?.branding || {};
     const storeName = branding?.store_name || branding?.name || storeData?.name || "Seçkin Mağaza";
+    const storeDefaultTaxRate = storeData?.default_tax_rate != null && storeData?.default_tax_rate !== ''
+      ? Number(storeData.default_tax_rate)
+      : (branding?.default_tax_rate != null && branding?.default_tax_rate !== ''
+        ? Number(branding.default_tax_rate)
+        : 20);
+    const categoryTaxRules = Array.isArray(branding?.category_tax_rules) ? branding.category_tax_rules : [];
 
-    // Extract notes, city, country, email from sale.notes
+    // Extract notes, district, city, country, email from sale.notes
     const rawNotes = sale.notes || "";
     let extractedEmail = "";
-    let extractedCity = "";
-    let extractedCountry = "";
+    let extractedDistrict = sale.customer_district || "";
+    let extractedCity = sale.customer_city || "";
+    let extractedCountry = sale.customer_country || "";
     const customerNotesParts: string[] = [];
 
     if (rawNotes) {
@@ -1675,10 +1789,12 @@ router.post("/:id/create-invoice", async (req: any, res) => {
       for (const p of parts) {
         if (p.startsWith('E-posta:')) {
           extractedEmail = p.replace('E-posta:', '').trim();
+        } else if (p.startsWith('İlçe:')) {
+          if (!extractedDistrict) extractedDistrict = p.replace('İlçe:', '').trim();
         } else if (p.startsWith('İl:')) {
-          extractedCity = p.replace('İl:', '').trim();
+          if (!extractedCity) extractedCity = p.replace('İl:', '').trim();
         } else if (p.startsWith('Ülke:')) {
-          extractedCountry = p.replace('Ülke:', '').trim();
+          if (!extractedCountry) extractedCountry = p.replace('Ülke:', '').trim();
         } else if (p) {
           customerNotesParts.push(p);
         }
@@ -1723,14 +1839,15 @@ router.post("/:id/create-invoice", async (req: any, res) => {
         const effectiveTargetEmail = targetEmail || `cust_${storeId}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}@lookprice.local`;
 
         const newCustRes = await pool.query(
-          `INSERT INTO customers (store_id, full_name, name, surname, phone, address, city, country, email, password)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          `INSERT INTO customers (store_id, full_name, name, surname, phone, address, district, city, country, email, password)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
            ON CONFLICT (store_id, email) DO UPDATE SET
              full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), customers.full_name),
              name = COALESCE(NULLIF(EXCLUDED.name, ''), customers.name),
              surname = COALESCE(NULLIF(EXCLUDED.surname, ''), customers.surname),
              phone = COALESCE(NULLIF(EXCLUDED.phone, ''), customers.phone),
              address = COALESCE(NULLIF(EXCLUDED.address, ''), customers.address),
+             district = COALESCE(NULLIF(EXCLUDED.district, ''), customers.district),
              city = COALESCE(NULLIF(EXCLUDED.city, ''), customers.city),
              country = COALESCE(NULLIF(EXCLUDED.country, ''), customers.country)
            RETURNING *`,
@@ -1741,6 +1858,7 @@ router.post("/:id/create-invoice", async (req: any, res) => {
             surname,
             targetPhone || '',
             sale.customer_address || '',
+            extractedDistrict || '',
             extractedCity || '',
             extractedCountry || '',
             effectiveTargetEmail,
@@ -1757,7 +1875,6 @@ router.post("/:id/create-invoice", async (req: any, res) => {
       const vals: any[] = [];
       let valIdx = 1;
 
-      // Ensure customer has full name (AD+SOYAD) from sale.customer_name if available
       if (targetFullName && targetFullName !== "Müşteri" && targetFullName !== "Bireysel Web Müşterisi" && (!customerObj.full_name || !customerObj.full_name.includes(' ') || customerObj.full_name === 'Müşteri' || customerObj.full_name === 'Bireysel Web Müşterisi')) {
         const nameParts = targetFullName.split(' ');
         const surname = nameParts.length > 1 ? nameParts.pop()! : '';
@@ -1779,6 +1896,10 @@ router.post("/:id/create-invoice", async (req: any, res) => {
         updates.push(`address = $${valIdx++}`);
         vals.push(sale.customer_address);
       }
+      if (!customerObj.district && extractedDistrict) {
+        updates.push(`district = $${valIdx++}`);
+        vals.push(extractedDistrict);
+      }
       if (!customerObj.city && extractedCity) {
         updates.push(`city = $${valIdx++}`);
         vals.push(extractedCity);
@@ -1797,10 +1918,11 @@ router.post("/:id/create-invoice", async (req: any, res) => {
       }
     }
 
-    // Format full invoice address including street, city, and country
+    // Format full invoice address including street, district, city, and country
     let streetAddress = customerObj?.address || sale.customer_address || "";
+    let district = customerObj?.district || extractedDistrict || "";
     let city = customerObj?.city || extractedCity || "";
-    let country = customerObj?.country || extractedCountry || "";
+    let country = customerObj?.country || extractedCountry || "Türkiye";
 
     let fullAddressParts: string[] = [];
     if (streetAddress) fullAddressParts.push(streetAddress);
@@ -1821,6 +1943,7 @@ router.post("/:id/create-invoice", async (req: any, res) => {
       cash: "Nakit Ödeme",
       nakit: "Nakit Ödeme",
       transfer: "Havale / EFT",
+      bank_transfer: "Havale / EFT",
       eft: "Havale / EFT",
       havale: "Havale / EFT",
       pay_at_door: "Kapıda Ödeme",
@@ -1859,9 +1982,22 @@ router.post("/:id/create-invoice", async (req: any, res) => {
     const invProfile = isCorporate ? 'TICARIFATURA' : 'EARSIVFATURA';
     const now = new Date();
     const timeStr = now.toLocaleTimeString('tr-TR', { hour12: false });
-    
+
+    const normCurr = (c: any) => {
+      const s = String(c || 'TRY').trim().toUpperCase();
+      return (s === 'TL' || s === '₺') ? 'TRY' : s;
+    };
+    const baseCurrency = normCurr(sale.base_currency || sale.currency || storeData?.default_currency || 'TRY');
+    const paymentCurrency = normCurr(sale.payment_currency || sale.currency || baseCurrency);
+    const paidAmountTotal = Number(sale.payment_amount || sale.total_amount || 0);
+    const origOrderTotal = Number(sale.original_total) > 0 ? Number(sale.original_total) : Number(sale.total_amount || 0);
+
     // Get sale items & calculate KDV/Tax
     const itemsRes = await pool.query("SELECT * FROM sale_items WHERE sale_id = $1", [id]);
+    const rawItemsSum = itemsRes.rows.reduce((s: number, it: any) => s + Number(it.total_price || 0), 0);
+    const scaleToBase = (baseCurrency !== paymentCurrency && origOrderTotal > 0 && rawItemsSum > 0 && Math.abs(rawItemsSum - origOrderTotal) > 0.5)
+      ? (origOrderTotal / rawItemsSum)
+      : 1;
     
     let calculatedTotalMatrah = 0;
     let calculatedTotalTax = 0;
@@ -1871,30 +2007,52 @@ router.post("/:id/create-invoice", async (req: any, res) => {
 
     for (const item of itemsRes.rows) {
       const q = parseFloat(item.quantity) || 1;
-      const price = parseFloat(item.unit_price) || 0;
-      let taxRate = parseFloat(item.tax_rate);
+      let lineTotalInclusive = parseFloat(item.total_price) || (q * (parseFloat(item.unit_price) || 0));
+      if (item.original_total_price != null && Number(item.original_total_price) > 0 && normCurr(item.original_currency || baseCurrency) === baseCurrency) {
+        lineTotalInclusive = Number(item.original_total_price);
+      } else if (baseCurrency !== paymentCurrency && scaleToBase !== 1) {
+        lineTotalInclusive = Math.round(lineTotalInclusive * scaleToBase * 100) / 100;
+      }
 
-      if (isNaN(taxRate) && item.product_id) {
-        const prodRes = await pool.query("SELECT tax_rate FROM products WHERE id = $1", [item.product_id]);
-        if (prodRes.rows.length > 0 && prodRes.rows[0].tax_rate !== null) {
-          taxRate = parseFloat(prodRes.rows[0].tax_rate);
+      let resolvedTaxRate: number | null = null;
+      if (item.product_id || item.barcode) {
+        const prodRes = await pool.query(
+          `SELECT tax_rate, category FROM products
+           WHERE store_id = $1 AND (
+             ($2::int IS NOT NULL AND id = $2)
+             OR ($3::text != '' AND barcode = $3)
+           )
+           ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END
+           LIMIT 1`,
+          [storeId, item.product_id ? Number(item.product_id) : null, String(item.barcode || '').trim()]
+        );
+        if (prodRes.rows.length > 0) {
+          const pRow = prodRes.rows[0];
+          if (pRow.tax_rate !== null && pRow.tax_rate !== undefined && pRow.tax_rate !== '') {
+            resolvedTaxRate = parseFloat(pRow.tax_rate);
+          } else if (pRow.category && categoryTaxRules.length > 0) {
+            const matchedRule = categoryTaxRules.find((r: any) =>
+              String(r?.category || '').trim().toLowerCase() === String(pRow.category || '').trim().toLowerCase()
+            );
+            if (matchedRule && matchedRule.rate !== undefined && matchedRule.rate !== null) {
+              resolvedTaxRate = Number(matchedRule.rate);
+            }
+          }
         }
       }
-      if (isNaN(taxRate) || taxRate < 0) {
-        taxRate = 0;
+      if (resolvedTaxRate === null || isNaN(resolvedTaxRate)) {
+        const itemRateNum = parseFloat(item.tax_rate);
+        if (!isNaN(itemRateNum) && itemRateNum >= 0 && !(itemRateNum === 20 && storeDefaultTaxRate !== 20)) {
+          resolvedTaxRate = itemRateNum;
+        } else {
+          resolvedTaxRate = storeDefaultTaxRate;
+        }
       }
+      const taxRate = (!isNaN(resolvedTaxRate) && resolvedTaxRate >= 0) ? resolvedTaxRate : storeDefaultTaxRate;
 
-      const lineTotalInclusive = parseFloat(item.total_price) || (q * price);
-      let lineMatrah = lineTotalInclusive;
-      let lineTaxAmount = 0;
-
-      if (taxRate > 0) {
-        lineMatrah = lineTotalInclusive / (1 + (taxRate / 100));
-        lineTaxAmount = lineTotalInclusive - lineMatrah;
-      } else if (item.tax_amount && parseFloat(item.tax_amount) > 0) {
-        lineTaxAmount = parseFloat(item.tax_amount);
-        lineMatrah = lineTotalInclusive - lineTaxAmount;
-      }
+      const unitInclusive = q > 0 ? lineTotalInclusive / q : lineTotalInclusive;
+      const lineMatrah = taxRate > 0 ? lineTotalInclusive / (1 + (taxRate / 100)) : lineTotalInclusive;
+      const lineTaxAmount = lineTotalInclusive - lineMatrah;
 
       calculatedTotalMatrah += lineMatrah;
       calculatedTotalTax += lineTaxAmount;
@@ -1904,7 +2062,7 @@ router.post("/:id/create-invoice", async (req: any, res) => {
         product_id: item.product_id || null,
         product_name: item.product_name || 'Ürün',
         quantity: q,
-        unit_price: price,
+        unit_price: q > 0 ? (lineMatrah / q) : lineMatrah,
         tax_rate: taxRate,
         tax_amount: lineTaxAmount,
         total_price: lineMatrah
@@ -1912,24 +2070,27 @@ router.post("/:id/create-invoice", async (req: any, res) => {
     }
 
     if (calculatedGrandTotal === 0) {
-      calculatedGrandTotal = parseFloat(sale.total_amount) || 0;
+      calculatedGrandTotal = origOrderTotal;
       calculatedTotalMatrah = calculatedGrandTotal;
     }
 
-    const finalTaxNumber = customerObj?.tax_number || customerObj?.tc_id || '';
-    const finalTaxOffice = customerObj?.tax_office || '';
+    const finalTaxNumber = customerObj?.tax_number || customerObj?.tc_id || '11111111111';
+    const finalTaxOffice = customerObj?.tax_office || (city ? `${city} Vergi Dairesi` : 'Bireysel Satış');
     const finalEmail = targetEmail || customerObj?.email || '';
+    const invoiceExchangeRate = (baseCurrency !== 'TRY' && paymentCurrency === 'TRY' && calculatedGrandTotal > 0 && paidAmountTotal > 0)
+      ? Number((paidAmountTotal / calculatedGrandTotal).toFixed(4))
+      : (Number(sale.exchange_rate) > 0 ? Number(sale.exchange_rate) : 1);
 
-    // Insert sales invoice
+    // Insert sales invoice (with net Matrah unit_price and is_tax_inclusive = false to prevent double tax deduction)
     const invRes = await pool.query(
       `INSERT INTO sales_invoices (
         store_id, sale_id, customer_id, company_id, customer_name, company_title, invoice_number, invoice_date, invoice_time,
-        total_amount, tax_amount, grand_total, currency, notes, invoice_type, status,
-        payment_method, address, tax_number, tax_office, customer_email, e_document_type, invoice_profile, is_tax_inclusive
+        total_amount, tax_amount, grand_total, currency, exchange_rate, payment_currency, payment_amount, notes, invoice_type, status,
+        payment_method, address, customer_district, customer_city, customer_country, tax_number, tax_office, customer_email, e_document_type, invoice_profile, is_tax_inclusive
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, CURRENT_DATE, $8,
-        $9, $10, $11, $12, $13, 'sales', 'draft',
-        $14, $15, $16, $17, $18, $19, $20, true
+        $9, $10, $11, $12, $13, $14, $15, $16, 'sales', 'draft',
+        $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, false
       ) RETURNING id`,
       [
         storeId,
@@ -1940,13 +2101,19 @@ router.post("/:id/create-invoice", async (req: any, res) => {
         targetFullName,
         invoiceNumber,
         timeStr,
-        calculatedTotalMatrah,
-        calculatedTotalTax,
-        calculatedGrandTotal,
-        sale.currency || 'TRY',
+        Math.round(calculatedTotalMatrah * 100) / 100,
+        Math.round(calculatedTotalTax * 100) / 100,
+        Math.round(calculatedGrandTotal * 100) / 100,
+        baseCurrency,
+        invoiceExchangeRate,
+        paymentCurrency,
+        paidAmountTotal > 0 ? paidAmountTotal : Math.round(calculatedGrandTotal * 100) / 100,
         professionalNote,
         sale.payment_method || 'cash',
-        fullInvoiceAddress,
+        streetAddress || fullInvoiceAddress,
+        district || null,
+        city || null,
+        country || 'Türkiye',
         finalTaxNumber,
         finalTaxOffice,
         finalEmail,

@@ -1040,6 +1040,9 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
           barcode: item.variant_barcode || item.barcode,
           quantity: item.quantity,
           price: finalPrice,
+          original_price: Number(item.price) || 0,
+          original_currency: item.currency || store.currency || "TRY",
+          tax_rate: item.tax_rate !== undefined && item.tax_rate !== null && item.tax_rate !== "" ? Number(item.tax_rate) : undefined,
           branch_name: item.branch_name,
           branch_id: item.store_id,
           selected_variant_id: item.selected_variant_id || item.selectedVariant?.id || null,
@@ -1050,7 +1053,11 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       if (basketShippingTotal > 0) {
         itemsWithConvertedPrices.push({
           productId: null as any, name: lang === "tr" ? "Kargo Ücreti" : "Shipping Fee", barcode: "SHIPPING",
-          quantity: 1, price: basketShippingTotal, branch_name: "", branch_id: 0,
+          quantity: 1, price: basketShippingTotal,
+          original_price: basketShippingTotal,
+          original_currency: store.currency || "TRY",
+          tax_rate: store?.default_tax_rate !== undefined && store?.default_tax_rate !== null ? Number(store.default_tax_rate) : undefined,
+          branch_name: "", branch_id: 0,
           selected_variant_id: null, selected_variant_name: null,
         });
       }
