@@ -3850,6 +3850,23 @@ export async function ensureProductMovements(
         AND LOWER(COALESCE(si.status, '')) IN ('cancelled', 'iptal', 'canceled', 'rejected', 'reddedildi')
     `, [productId]);
 
+    // 1b. Remove any stock_movements linked to cancelled or unpaid/payment_failed sales (cancelled/failed sale => stock movement is cancelled)
+    await pool.query(`
+      DELETE FROM stock_movements sm
+      USING sales s
+      WHERE sm.product_id = $1
+        AND LOWER(COALESCE(s.status, '')) IN ('cancelled', 'iptal', 'canceled', 'payment_failed', 'checkout_initiated')
+        AND (
+          sm.sale_id = s.id
+          OR (
+            sm.sale_id IS NULL
+            AND sm.store_id = s.store_id
+            AND sm.source IN ('web_sale', 'web', 'sale', 'pos', 'pos_sale', 'sales_invoice')
+            AND sm.description ~* ('#' || s.id::text || '([^0-9]|$)')
+          )
+        )
+    `, [productId]);
+
     // 2. Reconstruct any missing purchase_invoice ('in') stock movements from authoritative purchase_invoice_items
     if (prod.product_type !== 'service') {
       await pool.query(`
@@ -3933,7 +3950,7 @@ export async function ensureProductMovements(
           AND NOT EXISTS (
             SELECT 1 FROM sales sx
             WHERE sx.id = si.sale_id
-              AND sx.status IN ('checkout_initiated', 'payment_failed')
+              AND LOWER(COALESCE(sx.status, '')) IN ('checkout_initiated', 'payment_failed', 'cancelled', 'iptal', 'canceled')
           )
           AND NOT EXISTS (
             SELECT 1 FROM stock_movements sm
@@ -4827,6 +4844,21 @@ setTimeout(async function runStockRepair() {
           WHERE sm_p.product_id = sm.product_id
             AND (sm_p.source = 'purchase_invoice' OR sm_p.invoice_type = 'purchase')
         )
+      UNION
+      SELECT DISTINCT sm.product_id, sm.store_id
+      FROM stock_movements sm
+      JOIN sales s ON (
+        sm.sale_id = s.id
+        OR (
+          sm.sale_id IS NULL
+          AND sm.store_id = s.store_id
+          AND sm.source IN ('web_sale', 'web', 'sale', 'pos', 'pos_sale', 'sales_invoice')
+          AND sm.description ~* ('#' || s.id::text || '([^0-9]|$)')
+        )
+      )
+      WHERE sm.product_id IS NOT NULL
+        AND sm.product_id > 0
+        AND LOWER(COALESCE(s.status, '')) IN ('cancelled', 'iptal', 'canceled', 'payment_failed', 'checkout_initiated')
     `);
     if (poisonedRes.rows.length > 0) {
       console.log(`[StockRepair] Cleaning phantom auto-virman / initial_stock movements for ${poisonedRes.rows.length} product(s)...`);

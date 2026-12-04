@@ -212,6 +212,16 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
 
           {/* Actions */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={triggerStoreOrderTracking}
+              aria-label={isTr ? "Sipariş Takibi" : "Track Order"}
+              title={isTr ? "Sipariş Takibi" : "Track Order"}
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              <Truck className="w-4 h-4" />
+            </button>
+
             <div className="hidden sm:block">
               <InlineOptInLocaleControls store={store} compact />
             </div>

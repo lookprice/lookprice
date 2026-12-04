@@ -1,6 +1,7 @@
 import React from "react";
-import { User, Package, RotateCcw, LogOut, Edit3, MapPin, Phone, Mail, ChevronRight, CheckCircle2, Loader2, Info } from "lucide-react";
+import { User, Package, RotateCcw, LogOut, Edit3, MapPin, Phone, Mail, ChevronRight, CheckCircle2, Loader2, Info, Truck, ExternalLink, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import { resolveOrderStatusMeta, getCarrierTrackingUrl } from "../../utils/orderStatusUtils";
 
 interface CustomerAccountViewProps {
   isProfileView: boolean;
@@ -254,40 +255,23 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
             </div>
           ) : (
             <div className="space-y-6">
-              {orders.map((order) => (
+              {orders.map((order) => {
+                const statusMeta = resolveOrderStatusMeta(order.status, order.payment_method, order.payment_receipt_status);
+                const carrierName = order.resolved_shipping_carrier || order.shipping_carrier || order.shipping_company || "";
+                const carrierTrackUrl = getCarrierTrackingUrl(carrierName, order.tracking_number);
+                return (
                 <div key={order.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden group hover:shadow-xl transition-all duration-500">
                   <div className="p-6 md:p-8">
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-6">
                       <div className="flex items-center gap-6">
                         <div className="w-16 h-16 bg-gray-50 rounded-xl flex items-center justify-center flex-shrink-0">
                           <Package className="w-8 h-8 text-gray-900" />
                         </div>
                         <div>
-                          <div className="flex items-center gap-3 mb-1">
+                          <div className="flex items-center gap-3 flex-wrap mb-1">
                             <h4 className="text-lg font-bold text-gray-900">#{order.order_number || order.id}</h4>
-                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                              order.status === 'completed' || order.status === 'delivered' ? 'bg-emerald-50 text-emerald-600' :
-                              order.status === 'shipped' || order.status === 'processing' ? 'bg-blue-50 text-blue-600' :
-                              order.status === 'checkout_initiated' || order.status === 'pending_payment' || order.status === 'awaiting_payment' ? 'bg-amber-50 text-amber-700' :
-                              order.status === 'payment_failed' || order.status === 'cancelled' ? 'bg-rose-50 text-rose-600' :
-                              'bg-amber-50 text-amber-600'
-                            }`}>
-                              {order.status === "checkout_initiated" || order.status === "pending_payment" || order.status === "awaiting_payment"
-                                ? (lang === "tr" ? "Ödeme Bekleniyor" : "Awaiting Payment") :
-                               order.status === "payment_failed"
-                                ? (lang === "tr" ? "Ödeme Alınamadı" : "Payment Failed") :
-                               order.status === "pending"
-                                ? (lang === "tr" ? "Sipariş Alındı" : "Pending Approval") :
-                               order.status === "processing"
-                                ? (lang === "tr" ? "Hazırlanıyor" : "Preparing") :
-                               order.status === "shipped"
-                                ? (lang === "tr" ? "Kargoda" : "Shipped") :
-                               order.status === "delivered"
-                                ? (lang === "tr" ? "Teslim Edildi" : "Delivered") :
-                               order.status === "completed"
-                                ? (lang === "tr" ? "Tamamlandı" : "Completed") :
-                               order.status === "cancelled"
-                                ? (lang === "tr" ? "İptal Edildi" : "Cancelled") : order.status}
+                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${statusMeta.badgeClass}`}>
+                              {lang === "tr" ? statusMeta.labelTr : statusMeta.labelEn}
                             </span>
                           </div>
                           <p className="text-gray-400 text-xss font-bold uppercase tracking-widest">
@@ -305,27 +289,59 @@ export const CustomerAccountView: React.FC<CustomerAccountViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="border-t border-gray-50 pt-8 mt-8">
-                      <div className="flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-8">
-                          <div className="flex items-center gap-2 text-gray-500 font-medium">
-                            <MapPin className="w-4 h-4" />
-                            {order.delivery_address?.slice(0, 40)}...
-                          </div>
+                    {statusMeta.isCancelled && (order.cancellation_reason || order.cancel_reason) && (
+                      <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>
+                          <strong className="font-bold">{lang === "tr" ? "İptal Nedeni:" : "Cancellation Reason:"}</strong>{" "}
+                          {order.cancellation_reason || order.cancel_reason}
+                        </span>
+                      </div>
+                    )}
+
+                    {(carrierName || order.tracking_number) && (
+                      <div className="mb-4 p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Truck className="w-4 h-4 text-indigo-600 shrink-0" />
+                          <span>
+                            <strong className="font-bold">{carrierName || (lang === "tr" ? "Kargo" : "Carrier")}:</strong>{" "}
+                            <span className="font-mono font-bold">{order.tracking_number || (lang === "tr" ? "Kargo kodu bekleniyor" : "Pending code")}</span>
+                          </span>
+                        </div>
+                        {carrierTrackUrl && (
+                          <a
+                            href={carrierTrackUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                          >
+                            <span>{lang === "tr" ? "Kargo Takip" : "Track Shipment"}</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="border-t border-gray-50 pt-6 mt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-4 text-sm">
+                        <div className="flex flex-wrap items-center gap-6">
+                          {(order.customer_address || order.delivery_address) && (
+                            <div className="flex items-center gap-2 text-gray-500 font-medium">
+                              <MapPin className="w-4 h-4 shrink-0" />
+                              <span>{String(order.customer_address || order.delivery_address).slice(0, 50)}</span>
+                            </div>
+                          )}
                           <div className="flex items-center gap-2 text-gray-500 font-medium">
                             <ChevronRight className="w-4 h-4" />
-                            {order.items?.length} {lang === "tr" ? "Ürün" : "Items"}
+                            {order.items?.length || 0} {lang === "tr" ? "Ürün" : "Items"}
                           </div>
                         </div>
-                        <button className="flex items-center gap-2 text-gray-900 font-bold hover:gap-3 transition-all">
-                          {lang === "tr" ? "Detayları Gör" : "View Details"}
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
                       </div>
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -2599,4 +2599,126 @@ router.delete("/partners/:id", async (req: any, res) => {
   }
 });
 
+// ============================================================================
+// SuperAdmin: Centralized Platform Social Login (Google & Facebook OAuth)
+// & Future Meta WhatsApp Business Cloud API Settings
+// ============================================================================
+router.get("/platform-social-auth", async (req: any, res) => {
+  try {
+    const {
+      getPlatformSocialOAuthConfig,
+      resolveCanonicalPlatformOAuthBaseUrl,
+      resolveCanonicalGoogleCustomerRedirectUri
+    } = await import("./public");
+
+    const cfg = await getPlatformSocialOAuthConfig();
+    const canonicalBase = resolveCanonicalPlatformOAuthBaseUrl(req);
+    const googleRedirectUri = resolveCanonicalGoogleCustomerRedirectUri(req);
+    const facebookRedirectUri = `${canonicalBase}/api/public/customers/oauth/facebook/callback`;
+
+    res.json({
+      google_enabled: cfg.google_enabled,
+      google_configured: Boolean(cfg.google_client_id && cfg.google_client_secret),
+      google_client_id: cfg.google_client_id || "",
+      has_google_client_secret: Boolean(cfg.google_client_secret),
+      facebook_enabled: cfg.facebook_enabled,
+      facebook_configured: Boolean(cfg.facebook_app_id && cfg.facebook_app_secret),
+      facebook_app_id: cfg.facebook_app_id || "",
+      has_facebook_app_secret: Boolean(cfg.facebook_app_secret),
+      whatsapp_cloud_enabled: cfg.whatsapp_cloud_enabled,
+      whatsapp_phone_number_id: cfg.whatsapp_phone_number_id || "",
+      whatsapp_business_account_id: cfg.whatsapp_business_account_id || "",
+      has_whatsapp_access_token: Boolean(cfg.whatsapp_access_token),
+      canonical_base_url: canonicalBase,
+      google_redirect_uri: googleRedirectUri,
+      facebook_redirect_uri: facebookRedirectUri
+    });
+  } catch (e: any) {
+    console.error("GET /api/admin/platform-social-auth error:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post("/platform-social-auth", async (req: any, res) => {
+  try {
+    const {
+      google_enabled,
+      google_client_id,
+      google_client_secret,
+      facebook_enabled,
+      facebook_app_id,
+      facebook_app_secret,
+      whatsapp_cloud_enabled,
+      whatsapp_phone_number_id,
+      whatsapp_business_account_id,
+      whatsapp_access_token
+    } = req.body || {};
+
+    // Read existing stored row to preserve secrets when not re-entered
+    const existingRes = await pool.query(
+      "SELECT id, client_id, client_secret, config FROM integrator_configs WHERE marketplace = 'platform_social_oauth' ORDER BY id DESC LIMIT 1"
+    );
+    const existingRow = existingRes.rows[0] || null;
+    const prevCfg = existingRow?.config
+      ? (typeof existingRow.config === "string" ? JSON.parse(existingRow.config) : existingRow.config)
+      : {};
+
+    const nextGoogleId = google_client_id !== undefined ? String(google_client_id).trim() : String(prevCfg.google_client_id || existingRow?.client_id || "").trim();
+    const nextGoogleSecret = google_client_secret && String(google_client_secret).trim()
+      ? String(google_client_secret).trim()
+      : String(prevCfg.google_client_secret || existingRow?.client_secret || "").trim();
+
+    const nextFbId = facebook_app_id !== undefined ? String(facebook_app_id).trim() : String(prevCfg.facebook_app_id || "").trim();
+    const nextFbSecret = facebook_app_secret && String(facebook_app_secret).trim()
+      ? String(facebook_app_secret).trim()
+      : String(prevCfg.facebook_app_secret || "").trim();
+
+    const nextWaToken = whatsapp_access_token && String(whatsapp_access_token).trim()
+      ? String(whatsapp_access_token).trim()
+      : String(prevCfg.whatsapp_access_token || "").trim();
+
+    const mergedConfig = {
+      ...prevCfg,
+      google_enabled: google_enabled !== undefined ? Boolean(google_enabled) : (prevCfg.google_enabled !== false),
+      google_client_id: nextGoogleId,
+      google_client_secret: nextGoogleSecret,
+      facebook_enabled: facebook_enabled !== undefined ? Boolean(facebook_enabled) : Boolean(prevCfg.facebook_enabled),
+      facebook_app_id: nextFbId,
+      facebook_app_secret: nextFbSecret,
+      whatsapp_cloud_enabled: whatsapp_cloud_enabled !== undefined ? Boolean(whatsapp_cloud_enabled) : Boolean(prevCfg.whatsapp_cloud_enabled),
+      whatsapp_phone_number_id: whatsapp_phone_number_id !== undefined ? String(whatsapp_phone_number_id).trim() : String(prevCfg.whatsapp_phone_number_id || "").trim(),
+      whatsapp_business_account_id: whatsapp_business_account_id !== undefined ? String(whatsapp_business_account_id).trim() : String(prevCfg.whatsapp_business_account_id || "").trim(),
+      whatsapp_access_token: nextWaToken,
+      updated_at: new Date().toISOString()
+    };
+
+    if (existingRow) {
+      await pool.query(
+        "UPDATE integrator_configs SET client_id = $1, client_secret = $2, config = $3, updated_at = NOW() WHERE id = $4",
+        [nextGoogleId, nextGoogleSecret, JSON.stringify(mergedConfig), existingRow.id]
+      );
+    } else {
+      await pool.query(
+        "INSERT INTO integrator_configs (marketplace, env, client_id, client_secret, config) VALUES ('platform_social_oauth', 'production', $1, $2, $3)",
+        [nextGoogleId, nextGoogleSecret, JSON.stringify(mergedConfig)]
+      );
+    }
+
+    // Flush public store cache so all storefronts immediately reflect updated Google/Facebook visibility
+    try {
+      const { publicApiCache } = await import("./public");
+      publicApiCache.flushAll();
+    } catch {}
+
+    res.json({
+      success: true,
+      facebook_configured: Boolean(nextFbId && nextFbSecret),
+      google_configured: Boolean(nextGoogleId && nextGoogleSecret)
+    });
+  } catch (e: any) {
+    console.error("POST /api/admin/platform-social-auth error:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 export default router;

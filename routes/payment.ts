@@ -191,6 +191,27 @@ router.get("/iyzico-checkout", async (req, res) => {
       return res.status(400).send("Geçersiz ödeme oturumu (Token bulunamadı).");
     }
 
+    // Never allow re-opening hosted checkout for a failed, cancelled, or already-completed order code
+    const numericSaleId = Number(String(saleId).split("-")[0]);
+    if (Number.isFinite(numericSaleId) && numericSaleId > 0) {
+      const stRes = await pool.query("SELECT status FROM sales WHERE id = $1", [numericSaleId]);
+      const st = String(stRes.rows[0]?.status || "").toLowerCase();
+      if (st && st !== "checkout_initiated" && st !== "pending") {
+        const protocol = req.headers["x-forwarded-proto"] || "https";
+        const host = req.headers.host;
+        if (st === "processing" || st === "shipped" || st === "completed") {
+          return res.redirect(`${protocol}://${host}/checkout/success?saleId=${numericSaleId}`);
+        }
+        const msg = "Bu sipariş koduna ait ödeme oturumu sonlandırılmıştır. Sepetinize dönerek yeni bir sipariş kodu ile ödeme başlatabilirsiniz.";
+        return res.redirect(`${protocol}://${host}/checkout/cancel?saleId=${numericSaleId}&error=${encodeURIComponent(msg)}`);
+      }
+    }
+
+    // Prevent browser back-cache from replaying a stale hosted payment page for an old order code
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+
     // Fetch cpp.iyzipay.com HTML server-side
     const cppUrl = `https://cpp.iyzipay.com?token=${encodeURIComponent(token)}&lang=${encodeURIComponent(lang)}`;
     const cppRes = await axios.get(cppUrl, {
@@ -261,6 +282,40 @@ router.post("/initialize", async (req, res) => {
     );
     if (saleRes.rows.length === 0) return res.status(404).json({ error: "Sipariş bulunamadı." });
     const sale = saleRes.rows[0];
+    const saleStatus = String(sale.status || "").toLowerCase();
+
+    // Never allow re-initializing payment on a failed, cancelled, or already-processed order code
+    if (saleStatus !== "checkout_initiated") {
+      return res.status(409).json({
+        success: false,
+        requireNewOrder: true,
+        error: "Bu sipariş kodu için ödeme denemesi tamamlandı veya sonlandırıldı. Sepetinizden yeni bir sipariş kodu ile ödeme başlatınız."
+      });
+    }
+
+    // Atomically lock this saleId to a single payment initialization attempt so the same order code can never be reused
+    const initClaimToken = `IYZICO_INIT_${saleId}_${Date.now()}`;
+    const claimRes = await pool.query(
+      `UPDATE sales
+       SET client_tx_id = $1
+       WHERE id = $2
+         AND status = 'checkout_initiated'
+         AND (client_tx_id IS NULL OR TRIM(client_tx_id) = '')
+       RETURNING id`,
+      [initClaimToken, saleId]
+    );
+    if (claimRes.rows.length === 0) {
+      await pool.query(
+        "UPDATE sales SET status = 'payment_failed', notes = COALESCE(notes, '') || ' | [Mükerrer ödeme denemesi engellendi - yeni sipariş kodu gerekli]' WHERE id = $1 AND status = 'checkout_initiated'",
+        [saleId]
+      ).catch(() => {});
+      return res.status(409).json({
+        success: false,
+        requireNewOrder: true,
+        error: "Bu sipariş kodu daha önce bir ödeme denemesi için kullanıldı. Lütfen sepetinizden yeni sipariş başlatınız."
+      });
+    }
+
     const { store_id, total_amount } = sale;
     
     const storeRes = await pool.query("SELECT id, name, slug, payment_settings, branding FROM stores WHERE id = $1", [store_id]);
@@ -506,11 +561,19 @@ const webhookHandler = async (req: express.Request, res: express.Response) => {
     const saleRes = await pool.query("SELECT store_id, status FROM sales WHERE id = $1", [saleId]);
     if (saleRes.rows.length === 0) throw new Error(`Sipariş bulunamadı: ${saleId}`);
     
+    const existingSaleStatus = String(saleRes.rows[0].status || '').toLowerCase();
     // Check if already processed
-    if (saleRes.rows[0].status === 'processing' || saleRes.rows[0].status === 'shipped' || saleRes.rows[0].status === 'completed') {
+    if (existingSaleStatus === 'processing' || existingSaleStatus === 'shipped' || existingSaleStatus === 'completed') {
         console.log("WebHook: Sale already processed, redirecting...");
         const protocol = req.headers['x-forwarded-proto'] || 'https';
         return res.redirect(`${protocol}://${req.headers.host}/checkout/success?saleId=${saleId}`);
+    }
+    // Never allow a previously sealed failed/cancelled order code to be revived
+    if (existingSaleStatus === 'payment_failed' || existingSaleStatus === 'cancelled') {
+        console.warn(`WebHook: Sale #${saleId} is already sealed as ${existingSaleStatus}; refusing reuse.`);
+        const protocol = req.headers['x-forwarded-proto'] || 'https';
+        const msg = "Bu sipariş kodu daha önce başarısız/iptal olarak kapatılmıştır. Sepetinizden yeni sipariş kodu ile işlem yapabilirsiniz.";
+        return res.redirect(`${protocol}://${req.headers.host}/checkout/cancel?saleId=${saleId}&error=${encodeURIComponent(msg)}`);
     }
 
     const storeRes = await pool.query("SELECT payment_settings, branding FROM stores WHERE id = $1", [saleRes.rows[0].store_id]);
@@ -582,11 +645,13 @@ const webhookHandler = async (req: express.Request, res: express.Response) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query(
-        "UPDATE sales SET status = 'processing', payment_method = 'iyzico' WHERE id = $1 AND status NOT IN ('processing', 'shipped', 'completed')",
+      const updSaleRes = await client.query(
+        "UPDATE sales SET status = 'processing', payment_method = 'iyzico' WHERE id = $1 AND status IN ('checkout_initiated', 'pending') RETURNING id",
         [saleId]
       );
-      await processSaleAutomation(client, Number(saleId), Number(saleRes.rows[0].store_id), { paymentMethodOverride: 'iyzico' });
+      if (updSaleRes.rows.length > 0) {
+        await processSaleAutomation(client, Number(saleId), Number(saleRes.rows[0].store_id), { paymentMethodOverride: 'iyzico' });
+      }
       await client.query("COMMIT");
     } catch (autoErr) {
       await client.query("ROLLBACK").catch(() => {});

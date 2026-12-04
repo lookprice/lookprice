@@ -817,15 +817,36 @@ router.get("/callback", async (req: any, res) => {
   try {
     const stateStr = String(state);
     if (stateStr.startsWith("customer_google_auth:")) {
-      const targetStoreId = Number(stateStr.replace("customer_google_auth:", ""));
-      const record = await getSuperAdminDriveConfig();
-      const oauth2Client = getOAuth2Client(req, record?.client_id, record?.client_secret);
+      const {
+        verifyCustomerOAuthState,
+        getStoreSocialAuthCredentials,
+        resolveCanonicalGoogleCustomerRedirectUri,
+        upsertSocialCustomerAndSignJwt,
+        createCustomerOAuthHandoffCode,
+        buildCustomerHandoffRedirectUrl,
+        renderCustomerSocialAuthPopupHtml
+      } = await import("./public");
+
+      const verified = verifyCustomerOAuthState(stateStr);
+      if (!verified || !verified.payload.storeId) {
+        return res.status(400).send("Geçersiz veya süresi dolmuş OAuth güvenlik anahtarı.");
+      }
+
+      const { storeId: targetStoreId, origin: targetOrigin, returnPath } = verified.payload;
+      const creds = await getStoreSocialAuthCredentials(targetStoreId);
+      const redirectUri = resolveCanonicalGoogleCustomerRedirectUri(req);
+
+      const oauth2Client = new google.auth.OAuth2(
+        creds.google_client_id,
+        creds.google_client_secret,
+        redirectUri
+      );
       const { tokens } = await oauth2Client.getToken(code as string);
       oauth2Client.setCredentials(tokens);
       const oauth2 = google.oauth2({ version: "v2", auth: oauth2Client });
       const userInfo = await oauth2.userinfo.get();
       const u = userInfo.data || {};
-      const { upsertSocialCustomerAndSignJwt, renderCustomerSocialAuthPopupHtml } = await import("./public");
+
       const authResult = await upsertSocialCustomerAndSignJwt({
         storeId: targetStoreId,
         provider: "google",
@@ -835,7 +856,21 @@ router.get("/callback", async (req: any, res) => {
         avatar_url: u.picture || "",
         social_id: String(u.id || "")
       });
-      return res.send(renderCustomerSocialAuthPopupHtml({ provider: "google", ...authResult }));
+      const handoffCode = createCustomerOAuthHandoffCode({
+        provider: "google",
+        token: authResult.token,
+        customer: authResult.customer,
+        storeId: targetStoreId
+      });
+      const handoffRedirectUrl = buildCustomerHandoffRedirectUrl(targetOrigin, returnPath, handoffCode);
+      return res.send(
+        renderCustomerSocialAuthPopupHtml({
+          provider: "google",
+          ...authResult,
+          targetOrigin: targetOrigin || "*",
+          handoffRedirectUrl
+        })
+      );
     }
 
     const oauth2Client = getOAuth2Client(req);

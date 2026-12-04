@@ -25,8 +25,16 @@ const CheckoutStatus: React.FC = () => {
       // Check if this is a cancellation/error path
       if (window.location.pathname.includes('/checkout/cancel')) {
         setStatus('error');
-        setMessage(searchParams.get("error") || "Ödeme işlemi iptal edildi veya bir hata oluştu.");
+        const cancelReason = searchParams.get("error") || "Ödeme işlemi tamamlanamadı veya iptal edildi.";
+        setMessage(cancelReason);
         if (saleId) {
+          // Immediately seal this order code as payment_failed so returning to cart always produces a brand-new order code
+          fetch(`/api/public/sales/${encodeURIComponent(saleId)}/abandon`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: cancelReason })
+          }).catch(() => {});
+
           fetch(`/api/public/sales/${saleId}/status`)
             .then(res => res.json())
             .then(data => {

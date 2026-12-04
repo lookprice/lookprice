@@ -554,4 +554,15 @@ Bu madde, stok envanterinde hayalet hareketlerin oluşmasını ve alış fatural
   - Manuel (e-Fatura dışı) alış faturalarında operatör `KDV DAHİL <-> KDV HARİÇ` seçeneğini değiştirdiğinde, tüm satırların `unit_price` değerleri matematiksel olarak (`× (1 + KDV/100)` veya `÷ (1 + KDV/100)`) dönüştürülmelidir; bu geçiş faturanın Genel Toplamını 1 kuruş dahi değiştiremez.
   - Alış faturalarından `stock_movements.unit_price` ve `products.cost_price` alanlarına yazılan birim maliyet **DAİMA KDV HARİÇ net birim maliyet (`total_price / qty`)** olmalıdır; KDV dahil veya çift KDV çarpımlı fiyat stok hareketine veya ürün maliyetine ASLA yazılamaz.
 
+---
 
+## 36. Canlı Veritabanı Şema Migrasyonu ve Çapraz Modül Regresyon Yasağı (Zero-Missing-Column Production Protocol)
+
+- **1. `if (!isAlreadyInitialized)` Tuzağı Yasağı**:
+  - `models/db.ts` içerisindeki `if (!isAlreadyInitialized)` bloğu, yalnızca sıfırdan kurulan yerel/boş veritabanlarında çalışır; canlı (`lookprice.net` / Supabase / PostgreSQL) veritabanlarında `public.stores` zaten mevcut olduğu için **KESİNLİKLE ATLANIR**.
+  - Herhangi bir tabloya (`sales`, `sales_invoices`, `sale_items`, `companies`, `customers`, `purchase_invoices`, `products`, `e_waybills` vb.) yeni bir sütun eklendiğinde, bu `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` ifadesi **ASLA YALNIZCA `if (!isAlreadyInitialized)` içine yazılamaz**.
+  - Yeni eklenen her sütun **ZORUNLU OLARAK** `models/db.ts` içindeki **her açılışta çalışan (always-run)** şema bloğuna **VE** ilgili route modülünün tek seferlik önbellekli (`memoized`) sütun koruyucusuna (örn. `ensureInvoiceQueryColumns()`) eklenmelidir.
+
+- **2. Soğuk Başlangıç (Cold-Start) ve Hata Yutma Yasağı**:
+  - Arka planda (`setTimeout`) çalışan başlangıç migrasyonları tamamlanmadan önce gelen ilk API isteklerinin `400/500 column does not exist` hatası vermemesi için kritik finansal/fatura uçları kendi memoized şema koruyucusunu (`await ensureInvoiceQueryColumns()`) sorgu öncesi beklemelidir.
+  - Hiçbir `GET / POST / PUT / DELETE` hata yakalama bloğu (`catch`) sunucu loguna `console.error(...)` yazmadan hatayı sessizce `res.status(400)` olarak yutamaz.

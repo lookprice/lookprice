@@ -284,12 +284,13 @@ export const api = {
   },
   
   getSalesInvoices: (storeId?: number, search?: string, startDate?: string, endDate?: string) => {
-    let url = `/api/store/sales-invoices?`;
-    if (storeId !== undefined && storeId !== null) url += `storeId=${storeId}&`;
-    if (search) url += `search=${encodeURIComponent(search)}&`;
-    if (startDate) url += `startDate=${startDate}&`;
-    if (endDate) url += `endDate=${endDate}&`;
-    return api.get(url);
+    const params = new URLSearchParams();
+    if (storeId !== undefined && storeId !== null) params.set("storeId", String(storeId));
+    if (search) params.set("search", search);
+    if (startDate) params.set("startDate", startDate);
+    if (endDate) params.set("endDate", endDate);
+    const qs = params.toString();
+    return api.get(`/api/store/sales-invoices${qs ? `?${qs}` : ""}`);
   },
   getSalesInvoice: (id: number, storeId?: number) => api.get(`/api/store/sales-invoices/${id}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
   
@@ -553,8 +554,16 @@ export const api = {
     social_id?: string;
     credential?: string;
   }) => api.post("/api/public/customers/social-auth", data),
-  getCustomerOAuthUrl: (provider: 'google' | 'facebook', storeId: number) =>
-    api.get(`/api/public/customers/oauth/${provider}/url?storeId=${storeId}`),
+  getCustomerOAuthUrl: (provider: 'google' | 'facebook', storeId: number, opts?: { origin?: string; returnPath?: string }) => {
+    const params = new URLSearchParams({ storeId: String(storeId) });
+    if (opts?.origin) params.set("origin", opts.origin);
+    if (opts?.returnPath) params.set("returnPath", opts.returnPath);
+    return api.get(`/api/public/customers/oauth/${provider}/url?${params.toString()}`);
+  },
+  exchangeCustomerOAuthCode: (code: string) =>
+    api.post("/api/public/customers/oauth/exchange", { code }),
+  getPlatformSocialAuthConfig: () => api.get("/api/admin/platform-social-auth"),
+  savePlatformSocialAuthConfig: (data: any) => api.post("/api/admin/platform-social-auth", data),
   getCustomerFavorites: () => api.get("/api/public/customers/favorites"),
   syncCustomerFavorites: (favorites: string[]) => api.post("/api/public/customers/favorites/sync", { favorites }),
   getCustomerProfile: () => api.get("/api/public/customers/profile"),

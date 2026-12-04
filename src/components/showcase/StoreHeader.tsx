@@ -10,7 +10,8 @@ import {
   LogOut, 
   ShoppingBag,
   Sun,
-  Moon
+  Moon,
+  Truck
 } from 'lucide-react';
 
 interface StoreHeaderProps {
@@ -223,7 +224,17 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("open-store-overlay-modal", { detail: "track-order" }))}
+              title={lang === "tr" ? "Sipariş Takibi" : "Track Order"}
+              aria-label={lang === "tr" ? "Sipariş Takibi" : "Track Order"}
+              className="p-2 sm:px-2.5 sm:py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+            >
+              <Truck className="w-4 h-4" />
+              <span className="hidden lg:inline">{lang === "tr" ? "Sipariş Takibi" : "Track Order"}</span>
+            </button>
             {customer ? (
               <div className="relative" ref={accountMenuRef}>
                 <button

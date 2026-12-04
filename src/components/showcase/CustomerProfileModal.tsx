@@ -25,6 +25,7 @@ import {
 import { api } from '../../services/api';
 import { bookstoreInteraction, BookReview } from '../../services/bookstoreInteractionService';
 import { getBookCoverFallbackSvg } from '../../utils/imageFallback';
+import { resolveOrderStatusMeta, getCarrierTrackingUrl } from '../../utils/orderStatusUtils';
 
 interface CustomerProfileModalProps {
   isOpen: boolean;
@@ -243,24 +244,13 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
     }, 1800);
   };
 
-  const getStatusBadge = (status: string) => {
-    const s = (status || '').toLowerCase();
-    if (s === 'delivered' || s === 'completed') {
-      return { text: isTr ? 'Teslim Edildi' : 'Delivered', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
-    }
-    if (s === 'shipped') {
-      return { text: isTr ? 'Kargoya Verildi' : 'Shipped', cls: 'bg-blue-100 text-blue-800 border-blue-200' };
-    }
-    if (s === 'processing' || s === 'preparing') {
-      return { text: isTr ? 'Hazırlanıyor' : 'Preparing', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
-    }
-    if (s === 'pending') {
-      return { text: isTr ? 'Sipariş Alındı' : 'Order Received', cls: 'bg-indigo-100 text-indigo-800 border-indigo-200' };
-    }
-    if (s === 'cancelled') {
-      return { text: isTr ? 'İptal Edildi' : 'Cancelled', cls: 'bg-rose-100 text-rose-800 border-rose-200' };
-    }
-    return { text: isTr ? 'İşleniyor' : 'Processing', cls: 'bg-slate-100 text-slate-800 border-slate-200' };
+  const getStatusBadge = (order: any) => {
+    const meta = resolveOrderStatusMeta(order?.status, order?.payment_method, order?.payment_receipt_status);
+    return {
+      text: isTr ? meta.labelTr : meta.labelEn,
+      cls: meta.badgeClass,
+      meta,
+    };
   };
 
   // Filter favorite products from list
@@ -593,9 +583,11 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
                   </div>
                 ) : (
                   orders.map((order: any, idx: number) => {
-                    const badge = getStatusBadge(order.status);
+                    const badge = getStatusBadge(order);
                     const isExpanded = expandedOrderId === (order.id || idx);
                     const orderItems = Array.isArray(order.items) ? order.items : [];
+                    const carrierName = order.resolved_shipping_carrier || order.shipping_carrier || order.shipping_company || '';
+                    const carrierTrackUrl = getCarrierTrackingUrl(carrierName, order.tracking_number);
 
                     return (
                       <div 
@@ -680,13 +672,35 @@ export const CustomerProfileModal: React.FC<CustomerProfileModalProps> = ({
                               </div>
                             ) : null}
 
+                            {/* Cancellation Reason */}
+                            {badge.meta.isCancelled && (order.cancellation_reason || order.cancel_reason) && (
+                              <div className="bg-rose-50 border border-rose-200 p-2.5 rounded-lg text-rose-900 text-xs">
+                                <span className="font-bold">{isTr ? 'İptal Nedeni:' : 'Cancellation Reason:'}</span>{' '}
+                                {order.cancellation_reason || order.cancel_reason}
+                              </div>
+                            )}
+
                             {/* Tracking / Shipping Info */}
-                            {order.tracking_number && (
-                              <div className="bg-blue-50 border border-blue-200 p-2.5 rounded-lg flex items-center gap-2 text-blue-900 text-xs">
-                                <Truck className="w-4 h-4 text-blue-600 shrink-0" />
-                                <div>
-                                  <span className="font-bold">{order.shipping_carrier || 'Kargo'}:</span> {order.tracking_number}
+                            {(order.tracking_number || carrierName) && (
+                              <div className="bg-blue-50 border border-blue-200 p-2.5 rounded-lg flex items-center justify-between gap-2 flex-wrap text-blue-900 text-xs">
+                                <div className="flex items-center gap-2">
+                                  <Truck className="w-4 h-4 text-blue-600 shrink-0" />
+                                  <div>
+                                    <span className="font-bold">{carrierName || (isTr ? 'Kargo' : 'Cargo')}:</span>{' '}
+                                    <span className="font-mono font-bold">{order.tracking_number || (isTr ? 'Kargo kodu hazırlanıyor' : 'Pending code')}</span>
+                                  </div>
                                 </div>
+                                {carrierTrackUrl && (
+                                  <a
+                                    href={carrierTrackUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold"
+                                  >
+                                    <span>{isTr ? 'Kargoyu Takip Et' : 'Track Shipment'}</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
                               </div>
                             )}
 

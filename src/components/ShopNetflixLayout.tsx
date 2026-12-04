@@ -736,6 +736,17 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-2.5">
+          {/* MOBILE ORDER TRACKING BUTTON */}
+          <button
+            type="button"
+            onClick={() => triggerStoreOrderTracking()}
+            className="lg:hidden p-2 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 transition-all cursor-pointer shadow-2xs"
+            title={isTr ? "Sipariş Takibi" : "Track Order"}
+            aria-label={isTr ? "Sipariş Takibi" : "Track Order"}
+          >
+            <Package className="h-4 w-4" />
+          </button>
+
           {/* MOBILE SEARCH TOGGLE BUTTON */}
           <button 
             type="button"

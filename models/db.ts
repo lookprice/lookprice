@@ -2189,9 +2189,75 @@ export async function initDb() {
       )
     `);
 
-    // Performance optimizations and structural self-heals at startup
+    // Performance optimizations and structural self-heals at startup (ALWAYS runs on existing production DBs)
     console.log("Applying database optimizations and index schema upgrades...");
     await client.query(`
+      -- Core runtime columns that MUST always exist on existing production DBs (never gate behind !isAlreadyInitialized)
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_name TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS company_title TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_district TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_city TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_country TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_email TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS tax_number TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS tax_office TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS address TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_currency TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15,2);
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_exchange_rate DECIMAL(15,6);
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS return_invoice_number TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS return_invoice_date DATE;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS gi_exemption_reason_text TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS due_date DATE;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS due_days INTEGER DEFAULT 0;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS late_interest_rate DECIMAL(5,2) DEFAULT 0;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_driver_name TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_driver_surname TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_driver_vkn TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_plate_number TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_trailer_plate TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_actual_date DATE;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_actual_time TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_prefix TEXT DEFAULT 'IRS';
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_is_cargo_shipment BOOLEAN DEFAULT FALSE;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_carrier_name TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_tracking_number TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_delivery_term TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_transport_mode TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS financial_account_id INTEGER;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS financial_account_name TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_note_no TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_due_date DATE;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_instrument_type TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_bank_name TEXT;
+
+      ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS unit_code TEXT DEFAULT 'Adet';
+      ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS product_code TEXT;
+      ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS variant_id TEXT;
+      ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS variant_name TEXT;
+
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_district TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_city TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_country TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS base_currency TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS original_total DECIMAL(15,2);
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_currency TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15,2);
+
+      ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_unit_price DECIMAL(15,4);
+      ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_total_price DECIMAL(15,4);
+      ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_currency TEXT;
+
+      ALTER TABLE customers ADD COLUMN IF NOT EXISTS district TEXT;
+      ALTER TABLE customers ADD COLUMN IF NOT EXISTS city TEXT;
+      ALTER TABLE customers ADD COLUMN IF NOT EXISTS country TEXT;
+
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS district TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS city TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS country TEXT;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS due_days INTEGER DEFAULT 0;
+      ALTER TABLE companies ADD COLUMN IF NOT EXISTS late_interest_rate DECIMAL(5,2) DEFAULT 0;
+
       -- Add missing columns to avoid runtime alterations in public endpoints
       ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS is_on_enrakipsiz BOOLEAN DEFAULT FALSE;
       ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS auto_post_instagram BOOLEAN DEFAULT FALSE;

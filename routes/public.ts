@@ -1482,12 +1482,24 @@ router.get("/store/:slug", async (req, res) => {
     }
 
     // Sanitize social_login_settings (expose enabled flags & client IDs, never secrets)
+    // Facebook is only surfaced when real platform or store App ID + App Secret are configured
     const rawSocialLogin = store.branding?.social_login_settings || store.social_login_settings || {};
+    const platformSocial = await getPlatformSocialOAuthConfig();
+    const resolvedGoogleId = (rawSocialLogin.google_client_id || platformSocial.google_client_id || '').trim();
+    const resolvedGoogleSecret = (rawSocialLogin.google_client_secret || platformSocial.google_client_secret || '').trim();
+    const googleConfigured = Boolean(resolvedGoogleId && resolvedGoogleSecret);
+
+    const resolvedFbId = (rawSocialLogin.facebook_app_id || platformSocial.facebook_app_id || '').trim();
+    const resolvedFbSecret = (rawSocialLogin.facebook_app_secret || platformSocial.facebook_app_secret || '').trim();
+    const facebookConfigured = Boolean(resolvedFbId && resolvedFbSecret);
+
     const sanitizedSocialLogin = {
-      google_enabled: rawSocialLogin.google_enabled !== false,
-      facebook_enabled: rawSocialLogin.facebook_enabled !== false,
-      google_client_id: rawSocialLogin.google_client_id || process.env.GOOGLE_CLIENT_ID || '',
-      facebook_app_id: rawSocialLogin.facebook_app_id || process.env.FACEBOOK_APP_ID || ''
+      google_enabled: googleConfigured && rawSocialLogin.google_enabled !== false && platformSocial.google_enabled !== false,
+      google_configured: googleConfigured,
+      facebook_enabled: facebookConfigured && rawSocialLogin.facebook_enabled !== false && platformSocial.facebook_enabled !== false,
+      facebook_configured: facebookConfigured,
+      google_client_id: resolvedGoogleId,
+      facebook_app_id: facebookConfigured ? resolvedFbId : ''
     };
     store.social_login_settings = sanitizedSocialLogin;
     if (store.branding && typeof store.branding === 'object') {
@@ -2440,19 +2452,61 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { GoogleGenAI } from "@google/genai";
 
+function normalizePhoneLast10(raw: unknown): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
+const GUEST_PASSWORD_SENTINELS = new Set([
+  '',
+  'no_password_guest',
+  'guest_checkout_no_password',
+  'marketplace_user'
+]);
+
+function isGuestPasswordHash(pwd: unknown): boolean {
+  const s = String(pwd || '').trim();
+  return !s || GUEST_PASSWORD_SENTINELS.has(s);
+}
+
 // Customer: Register
 router.post("/customers/register", async (req, res) => {
-  const { storeId, email, password, name, surname, phone, address, country, city, tc_id, is_corporate, marketing_email, marketing_sms } = req.body;
-  if (!storeId || !email || !password || !name) {
-    return res.status(400).json({ error: "Missing required fields" });
+  const { storeId, email, password, name, surname, phone, address, district, country, city, tc_id, is_corporate, marketing_email, marketing_sms } = req.body;
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPhone = String(phone || '').trim();
+  const phoneLast10 = normalizePhoneLast10(cleanPhone);
+
+  if (!storeId || !password || !name || (!cleanEmail && phoneLast10.length < 10)) {
+    return res.status(400).json({ error: "Lütfen ad, şifre ve telefon veya e-posta bilgilerinizi eksiksiz girin." });
+  }
+  if (String(password).length < 6) {
+    return res.status(400).json({ error: "Şifreniz en az 6 karakter olmalıdır." });
   }
 
   try {
-    const existing = await pool.query("SELECT id, password FROM customers WHERE store_id = $1 AND LOWER(email) = LOWER($2)", [storeId, email.trim()]);
-    const existingRow = existing.rows[0];
-    const isGuestAccount = existingRow && (!existingRow.password || existingRow.password === 'no_password_guest' || existingRow.password === 'guest_checkout_no_password' || existingRow.password === 'marketplace_user');
+    let existingRow: any = null;
+    if (cleanEmail) {
+      const existingByEmail = await pool.query(
+        "SELECT id, password, email, phone FROM customers WHERE store_id = $1 AND LOWER(email) = LOWER($2) LIMIT 1",
+        [storeId, cleanEmail]
+      );
+      existingRow = existingByEmail.rows[0] || null;
+    }
+    if (!existingRow && phoneLast10.length >= 10) {
+      const existingByPhone = await pool.query(
+        `SELECT id, password, email, phone FROM customers
+         WHERE store_id = $1
+           AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $2
+         ORDER BY id DESC LIMIT 1`,
+        [storeId, phoneLast10]
+      );
+      existingRow = existingByPhone.rows[0] || null;
+    }
+
+    const isGuestAccount = existingRow && isGuestPasswordHash(existingRow.password);
     if (existingRow && !isGuestAccount) {
-      return res.status(400).json({ error: "Bu e-posta adresi zaten kayıtlı." });
+      return res.status(400).json({ error: "Bu e-posta adresi veya telefon numarası zaten kayıtlı. Lütfen giriş yapın." });
     }
 
     const rawName = String(name || '').trim();
@@ -2468,55 +2522,104 @@ router.post("/customers/register", async (req, res) => {
     }
 
     const fullNameVal = [firstNameVal, surnameVal].filter(Boolean).join(' ').trim() || rawName;
+    const effectiveEmail = cleanEmail || `tel_${storeId}_${phoneLast10}@customer.lookprice.local`;
 
     const hashedPassword = await bcrypt.hash(password, 10);
     let result;
     if (existingRow && isGuestAccount) {
       result = await pool.query(
         `UPDATE customers SET 
-           password = $1, full_name = $2, name = $3, surname = $4, phone = COALESCE(NULLIF($5, ''), phone), 
-           address = COALESCE(NULLIF($6, ''), address), country = COALESCE(NULLIF($7, ''), country), 
-           city = COALESCE(NULLIF($8, ''), city), tc_id = COALESCE(NULLIF($9, ''), tc_id), 
-           is_corporate = $10, marketing_email = $11, marketing_sms = $12 
-         WHERE id = $13 
-         RETURNING id, email, full_name as name, full_name, name as first_name, surname, phone, address, country, city, tc_id, is_corporate, marketing_email, marketing_sms`,
-        [hashedPassword, fullNameVal, firstNameVal, surnameVal, phone || '', address || '', country || '', city || '', tc_id || '', is_corporate || false, marketing_email || false, marketing_sms || false, existingRow.id]
+           password = $1, email = COALESCE(NULLIF($2, ''), email), full_name = $3, name = $4, surname = $5, phone = COALESCE(NULLIF($6, ''), phone), 
+           address = COALESCE(NULLIF($7, ''), address), district = COALESCE(NULLIF($8, ''), district), country = COALESCE(NULLIF($9, ''), country), 
+           city = COALESCE(NULLIF($10, ''), city), tc_id = COALESCE(NULLIF($11, ''), tc_id), 
+           is_corporate = $12, marketing_email = $13, marketing_sms = $14 
+         WHERE id = $15 
+         RETURNING id, email, full_name as name, full_name, name as first_name, surname, phone, address, district, country, city, tc_id, is_corporate, marketing_email, marketing_sms`,
+        [hashedPassword, cleanEmail || '', fullNameVal, firstNameVal, surnameVal, cleanPhone, address || '', district || '', country || '', city || '', tc_id || '', is_corporate || false, marketing_email || false, marketing_sms || false, existingRow.id]
       );
     } else {
       result = await pool.query(
-        "INSERT INTO customers (store_id, email, password, full_name, name, surname, phone, address, country, city, tc_id, is_corporate, marketing_email, marketing_sms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id, email, full_name as name, full_name, name as first_name, surname, phone, address, country, city, tc_id, is_corporate, marketing_email, marketing_sms",
-        [storeId, email.trim(), hashedPassword, fullNameVal, firstNameVal, surnameVal, phone || '', address || '', country || '', city || '', tc_id || '', is_corporate || false, marketing_email || false, marketing_sms || false]
+        "INSERT INTO customers (store_id, email, password, full_name, name, surname, phone, address, district, country, city, tc_id, is_corporate, marketing_email, marketing_sms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id, email, full_name as name, full_name, name as first_name, surname, phone, address, district, country, city, tc_id, is_corporate, marketing_email, marketing_sms",
+        [storeId, effectiveEmail, hashedPassword, fullNameVal, firstNameVal, surnameVal, cleanPhone, address || '', district || '', country || '', city || '', tc_id || '', is_corporate || false, marketing_email || false, marketing_sms || false]
       );
     }
-    res.json({ success: true, customer: result.rows[0] });
+    const createdCustomer = result.rows[0];
+    const token = jwt.sign(
+      { id: createdCustomer.id, storeId: Number(storeId), type: 'customer' },
+      JWT_SECRET,
+      { expiresIn: '30d' }
+    );
+    res.json({ success: true, token, customer: createdCustomer });
   } catch (e: any) {
     console.error('API Error:', e);
-    res.status(500).json({ error: e.message, stack: e.stack });
+    res.status(500).json({ error: e.message });
   }
 });
 
-// Customer: Login
+// Customer: Login (Supports Email OR Phone Number + Password)
 router.post("/customers/login", async (req, res) => {
-  const { storeId, email, password } = req.body;
+  const { storeId, identifier, email, phone, password } = req.body;
+  const rawIdentifier = String(identifier || email || phone || '').trim();
+  if (!storeId || !rawIdentifier || !password) {
+    return res.status(400).json({ error: "Lütfen telefon numaranızı veya e-posta adresinizi ve şifrenizi girin." });
+  }
   try {
-    const result = await pool.query("SELECT * FROM customers WHERE store_id = $1 AND LOWER(email) = LOWER($2)", [storeId, (email || '').trim()]);
+    let result;
+    if (rawIdentifier.includes('@')) {
+      result = await pool.query(
+        "SELECT * FROM customers WHERE store_id = $1 AND LOWER(email) = LOWER($2) ORDER BY id DESC LIMIT 1",
+        [storeId, rawIdentifier.toLowerCase()]
+      );
+    } else {
+      const last10 = normalizePhoneLast10(rawIdentifier);
+      if (last10.length < 7) {
+        return res.status(400).json({ error: "Lütfen geçerli bir telefon numarası veya e-posta adresi girin." });
+      }
+      result = await pool.query(
+        `SELECT * FROM customers
+         WHERE store_id = $1
+           AND (
+             RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $2
+             OR LOWER(COALESCE(email, '')) = LOWER($3)
+           )
+         ORDER BY CASE WHEN password IS NOT NULL AND password NOT IN ('', 'no_password_guest', 'guest_checkout_no_password', 'marketplace_user') THEN 0 ELSE 1 END, id DESC
+         LIMIT 1`,
+        [storeId, last10, rawIdentifier]
+      );
+    }
+
     const customer = result.rows[0];
-    if (!customer) return res.status(401).json({ error: "E-posta veya şifre hatalı." });
-    if (!customer.password || customer.password === 'no_password_guest' || customer.password === 'guest_checkout_no_password' || customer.password === 'marketplace_user') {
-      return res.status(401).json({ error: "Bu e-posta adresiyle daha önce üyeliksiz sipariş verilmiş. Lütfen 'Kayıt Ol' sekmesinden şifrenizi belirleyerek hesabınızı aktifleştirin." });
+    if (!customer) return res.status(401).json({ error: "Telefon / e-posta veya şifre hatalı." });
+    if (isGuestPasswordHash(customer.password)) {
+      return res.status(401).json({ error: "Bu bilgilerle daha önce üyeliksiz sipariş verilmiş. Lütfen 'Kayıt Ol' sekmesinden şifrenizi belirleyerek hesabınızı aktifleştirin." });
     }
 
     const valid = await bcrypt.compare(password, customer.password);
-    if (!valid) return res.status(401).json({ error: "E-posta veya şifre hatalı." });
+    if (!valid) return res.status(401).json({ error: "Telefon / e-posta veya şifre hatalı." });
 
-    const token = jwt.sign({ id: customer.id, storeId: customer.store_id, type: 'customer' }, JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ id: customer.id, storeId: customer.store_id, type: 'customer' }, JWT_SECRET, { expiresIn: '30d' });
     res.json({ 
       token, 
-      customer: { id: customer.id, email: customer.email, name: customer.full_name, surname: customer.surname, phone: customer.phone, address: customer.address, country: customer.country, city: customer.city, tc_id: customer.tc_id, is_corporate: customer.is_corporate, marketing_email: customer.marketing_email, marketing_sms: customer.marketing_sms } 
+      customer: {
+        id: customer.id,
+        email: customer.email,
+        name: customer.name || customer.full_name,
+        full_name: customer.full_name,
+        surname: customer.surname,
+        phone: customer.phone,
+        address: customer.address,
+        district: customer.district,
+        country: customer.country,
+        city: customer.city,
+        tc_id: customer.tc_id,
+        is_corporate: customer.is_corporate,
+        marketing_email: customer.marketing_email,
+        marketing_sms: customer.marketing_sms
+      } 
     });
   } catch (e: any) {
     console.error('API Error:', e);
-    res.status(500).json({ error: e.message, stack: e.stack });
+    res.status(500).json({ error: e.message });
   }
 });
 
@@ -2633,10 +2736,113 @@ export async function upsertSocialCustomerAndSignJwt(params: {
   };
 }
 
+// Short-lived single-use opaque handoff codes for cross-domain / mobile OAuth redirects
+interface CustomerOAuthHandoffEntry {
+  provider: string;
+  token: string;
+  customer: any;
+  storeId: number;
+  expiresAt: number;
+}
+const customerOAuthHandoffStore = new Map<string, CustomerOAuthHandoffEntry>();
+
+export function createCustomerOAuthHandoffCode(entry: Omit<CustomerOAuthHandoffEntry, 'expiresAt'>): string {
+  const now = Date.now();
+  for (const [k, v] of customerOAuthHandoffStore.entries()) {
+    if (v.expiresAt < now) customerOAuthHandoffStore.delete(k);
+  }
+  const code = crypto.randomBytes(24).toString('hex');
+  customerOAuthHandoffStore.set(code, { ...entry, expiresAt: now + 2 * 60 * 1000 });
+  return code;
+}
+
+export function consumeCustomerOAuthHandoffCode(code: string): CustomerOAuthHandoffEntry | null {
+  const clean = String(code || '').trim();
+  if (!clean) return null;
+  const entry = customerOAuthHandoffStore.get(clean);
+  if (!entry) return null;
+  customerOAuthHandoffStore.delete(clean);
+  if (entry.expiresAt < Date.now()) return null;
+  return entry;
+}
+
+export interface SignedCustomerOAuthState {
+  storeId: number;
+  origin: string;
+  returnPath: string;
+  ts: number;
+}
+
+export function signCustomerOAuthState(prefix: 'customer_google_auth' | 'customer_fb_auth', payload: SignedCustomerOAuthState): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`${prefix}:${encoded}`).digest('base64url').slice(0, 24);
+  return `${prefix}:${encoded}.${sig}`;
+}
+
+export function verifyCustomerOAuthState(rawState: string): { prefix: string; payload: SignedCustomerOAuthState } | null {
+  const str = String(rawState || '').trim();
+  const colonIdx = str.indexOf(':');
+  if (colonIdx <= 0) {
+    // Legacy numeric storeId support
+    const numId = Number(str);
+    if (Number.isFinite(numId) && numId > 0) {
+      return { prefix: 'legacy', payload: { storeId: numId, origin: '', returnPath: '/', ts: Date.now() } };
+    }
+    return null;
+  }
+  const prefix = str.slice(0, colonIdx);
+  const rest = str.slice(colonIdx + 1);
+  // Legacy format: customer_google_auth:123
+  if (/^\d+$/.test(rest)) {
+    return { prefix, payload: { storeId: Number(rest), origin: '', returnPath: '/', ts: Date.now() } };
+  }
+  const dotIdx = rest.lastIndexOf('.');
+  if (dotIdx <= 0) return null;
+  const encoded = rest.slice(0, dotIdx);
+  const providedSig = rest.slice(dotIdx + 1);
+  const expectedSig = crypto.createHmac('sha256', JWT_SECRET).update(`${prefix}:${encoded}`).digest('base64url').slice(0, 24);
+  const a = Buffer.from(providedSig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!parsed || !Number(parsed.storeId)) return null;
+    // Allow 15 minutes state lifetime
+    if (parsed.ts && Date.now() - Number(parsed.ts) > 15 * 60 * 1000) return null;
+    return {
+      prefix,
+      payload: {
+        storeId: Number(parsed.storeId),
+        origin: String(parsed.origin || ''),
+        returnPath: String(parsed.returnPath || '/'),
+        ts: Number(parsed.ts || Date.now())
+      }
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildCustomerHandoffRedirectUrl(origin: string, returnPath: string, handoffCode: string): string {
+  const safePath = returnPath && returnPath.startsWith('/') && !returnPath.startsWith('//') ? returnPath : '/';
+  if (!origin) return `/?social_auth_code=${encodeURIComponent(handoffCode)}`;
+  try {
+    const u = new URL(safePath, origin);
+    u.searchParams.set('social_auth_code', handoffCode);
+    return u.toString();
+  } catch {
+    return `${origin.replace(/\/+$/, '')}/?social_auth_code=${encodeURIComponent(handoffCode)}`;
+  }
+}
+
 export function renderCustomerSocialAuthPopupHtml(payload: {
   provider: string;
   token: string;
   customer: any;
+  targetOrigin?: string;
+  handoffRedirectUrl?: string;
 }) {
   const safeJson = JSON.stringify({
     type: 'CUSTOMER_SOCIAL_AUTH_SUCCESS',
@@ -2645,10 +2851,14 @@ export function renderCustomerSocialAuthPopupHtml(payload: {
     customer: payload.customer
   }).replace(/</g, '\\u003c');
 
+  const safeTargetOrigin = JSON.stringify(payload.targetOrigin || '*').replace(/</g, '\\u003c');
+  const safeRedirectUrl = JSON.stringify(payload.handoffRedirectUrl || '/').replace(/</g, '\\u003c');
+
   return `<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Giriş Başarılı</title>
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
@@ -2660,16 +2870,16 @@ export function renderCustomerSocialAuthPopupHtml(payload: {
   <script>
     (function() {
       var data = ${safeJson};
+      var targetOrigin = ${safeTargetOrigin};
+      var redirectUrl = ${safeRedirectUrl};
       try {
-        localStorage.setItem("customerToken", data.token);
-        localStorage.setItem("customer", JSON.stringify(data.customer));
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(data, targetOrigin || "*");
+          setTimeout(function() { window.close(); }, 450);
+          return;
+        }
       } catch (e) {}
-      if (window.opener) {
-        window.opener.postMessage(data, "*");
-        setTimeout(function() { window.close(); }, 600);
-      } else {
-        window.location.href = "/";
-      }
+      window.location.replace(redirectUrl);
     })();
   </script>
 </body>
@@ -2677,9 +2887,6 @@ export function renderCustomerSocialAuthPopupHtml(payload: {
 }
 
 function resolveRequestBaseUrl(req: express.Request): string {
-  if (process.env.APP_URL && !req.get("host")?.includes("lookprice.net")) {
-    return process.env.APP_URL.replace(/\/+$/, "");
-  }
   let protocol = req.headers["x-forwarded-proto"] || req.protocol || "https";
   if (typeof protocol === "string" && protocol.includes(",")) {
     protocol = protocol.split(",")[0].trim();
@@ -2693,7 +2900,121 @@ function resolveRequestBaseUrl(req: express.Request): string {
   return `${protocol}://${host}`;
 }
 
-async function getStoreSocialAuthCredentials(storeId: number | string) {
+/**
+ * Canonical Platform OAuth Bridge Base URL.
+ * Ensures custom store domains (e.g. gapbilisim.com) ALWAYS route OAuth callbacks through
+ * the single whitelisted platform origin (https://lookprice.net on production, or APP_URL on preview),
+ * permanently preventing redirect_uri_mismatch errors across all multi-tenant domains.
+ */
+export function resolveCanonicalPlatformOAuthBaseUrl(req: express.Request): string {
+  if (process.env.OAUTH_CANONICAL_BASE_URL?.trim()) {
+    return process.env.OAUTH_CANONICAL_BASE_URL.trim().replace(/\/+$/, "");
+  }
+  const rawHost = String(req.headers["x-forwarded-host"] || req.get("host") || "").split(",")[0].trim().toLowerCase();
+  if (rawHost.includes("localhost") || rawHost.startsWith("127.0.0.1")) {
+    return resolveRequestBaseUrl(req);
+  }
+  if (rawHost.endsWith(".run.app")) {
+    if (process.env.APP_URL?.trim()) {
+      return process.env.APP_URL.trim().replace(/\/+$/, "");
+    }
+    return `https://${rawHost}`;
+  }
+  // Any production host (lookprice.net OR ANY custom tenant domain like gapbilisim.com) -> canonical lookprice.net bridge
+  return "https://lookprice.net";
+}
+
+export function resolveCanonicalGoogleCustomerRedirectUri(req: express.Request): string {
+  if (process.env.GOOGLE_REDIRECT_URI?.trim()) {
+    return process.env.GOOGLE_REDIRECT_URI.trim();
+  }
+  return `${resolveCanonicalPlatformOAuthBaseUrl(req)}/api/google-drive/callback`;
+}
+
+async function validateAllowedCustomerReturnOrigin(storeId: number, rawOrigin: string, req: express.Request): Promise<string> {
+  const fallback = resolveRequestBaseUrl(req);
+  if (!rawOrigin) return fallback;
+  try {
+    const parsed = new URL(rawOrigin);
+    if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))) {
+      return fallback;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'lookprice.net' ||
+      host.endsWith('.lookprice.net') ||
+      host === 'enrakipsiz.com' ||
+      host.endsWith('.enrakipsiz.com') ||
+      host.endsWith('.run.app') ||
+      host === 'localhost' ||
+      host === '127.0.0.1'
+    ) {
+      return parsed.origin;
+    }
+    // Check if the origin matches the store's registered custom_domain
+    const sRes = await pool.query("SELECT custom_domain FROM stores WHERE id = $1 LIMIT 1", [storeId]);
+    const customDomain = String(sRes.rows[0]?.custom_domain || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '')
+      .replace(/^www\./, '');
+    const normalizedHost = host.replace(/^www\./, '');
+    if (customDomain && normalizedHost === customDomain) {
+      return parsed.origin;
+    }
+  } catch {}
+  return fallback;
+}
+
+export async function getPlatformSocialOAuthConfig() {
+  let dbCfg: any = {};
+  let dbClientId = "";
+  let dbClientSecret = "";
+  try {
+    const res = await pool.query(
+      "SELECT client_id, client_secret, config FROM integrator_configs WHERE marketplace = 'platform_social_oauth' ORDER BY id DESC LIMIT 1"
+    );
+    if (res.rows[0]) {
+      dbClientId = String(res.rows[0].client_id || "").trim();
+      dbClientSecret = String(res.rows[0].client_secret || "").trim();
+      dbCfg = typeof res.rows[0].config === "string" ? JSON.parse(res.rows[0].config) : (res.rows[0].config || {});
+    }
+  } catch {}
+
+  let googleClientId = String(dbCfg.google_client_id || dbClientId || process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || "").trim();
+  let googleClientSecret = String(dbCfg.google_client_secret || dbClientSecret || process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || "").trim();
+
+  if (!googleClientId || !googleClientSecret) {
+    try {
+      const icRes = await pool.query(
+        "SELECT client_id, client_secret FROM integrator_configs WHERE marketplace = 'google_drive_5tb' ORDER BY id DESC LIMIT 1"
+      );
+      if (icRes.rows[0]) {
+        googleClientId = googleClientId || String(icRes.rows[0].client_id || "").trim();
+        googleClientSecret = googleClientSecret || String(icRes.rows[0].client_secret || "").trim();
+      }
+    } catch {}
+  }
+
+  const facebookAppId = String(dbCfg.facebook_app_id || process.env.FACEBOOK_APP_ID || "").trim();
+  const facebookAppSecret = String(dbCfg.facebook_app_secret || process.env.FACEBOOK_APP_SECRET || "").trim();
+
+  return {
+    google_enabled: dbCfg.google_enabled !== false,
+    google_client_id: googleClientId,
+    google_client_secret: googleClientSecret,
+    facebook_enabled: Boolean(facebookAppId && facebookAppSecret) && dbCfg.facebook_enabled !== false,
+    facebook_app_id: facebookAppId,
+    facebook_app_secret: facebookAppSecret,
+    whatsapp_cloud_enabled: Boolean(dbCfg.whatsapp_cloud_enabled),
+    whatsapp_phone_number_id: String(dbCfg.whatsapp_phone_number_id || "").trim(),
+    whatsapp_business_account_id: String(dbCfg.whatsapp_business_account_id || "").trim(),
+    whatsapp_access_token: String(dbCfg.whatsapp_access_token || "").trim()
+  };
+}
+
+export async function getStoreSocialAuthCredentials(storeId: number | string) {
   let storeBranding: any = {};
   try {
     const sRes = await pool.query("SELECT branding FROM stores WHERE id = $1 LIMIT 1", [Number(storeId)]);
@@ -2701,34 +3022,29 @@ async function getStoreSocialAuthCredentials(storeId: number | string) {
     if (typeof storeBranding === 'string') storeBranding = JSON.parse(storeBranding);
   } catch {}
   const sl = storeBranding?.social_login_settings || {};
+  const platformCfg = await getPlatformSocialOAuthConfig();
 
-  // Check SuperAdmin integrator_configs fallback for Google OAuth if env is not set
-  let fallbackGoogleClientId = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || "";
-  let fallbackGoogleClientSecret = process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || "";
-  if (!fallbackGoogleClientId || !fallbackGoogleClientSecret) {
-    try {
-      const icRes = await pool.query(
-        "SELECT client_id, client_secret FROM integrator_configs WHERE marketplace = 'google_drive_5tb' ORDER BY id DESC LIMIT 1"
-      );
-      if (icRes.rows[0]) {
-        fallbackGoogleClientId = fallbackGoogleClientId || icRes.rows[0].client_id || "";
-        fallbackGoogleClientSecret = fallbackGoogleClientSecret || icRes.rows[0].client_secret || "";
-      }
-    } catch {}
-  }
+  const hasCustomGoogle = Boolean(sl.google_client_id && sl.google_client_secret);
+  const hasCustomFacebook = Boolean(sl.facebook_app_id && sl.facebook_app_secret);
+
+  const googleClientId = (hasCustomGoogle ? sl.google_client_id : platformCfg.google_client_id || "").trim();
+  const googleClientSecret = (hasCustomGoogle ? sl.google_client_secret : platformCfg.google_client_secret || "").trim();
+  const facebookAppId = (hasCustomFacebook ? sl.facebook_app_id : platformCfg.facebook_app_id || "").trim();
+  const facebookAppSecret = (hasCustomFacebook ? sl.facebook_app_secret : platformCfg.facebook_app_secret || "").trim();
 
   return {
-    google_enabled: sl.google_enabled !== false,
-    google_client_id: (sl.google_client_id || fallbackGoogleClientId || "").trim(),
-    google_client_secret: (sl.google_client_secret || fallbackGoogleClientSecret || "").trim(),
-    has_custom_google: Boolean(sl.google_client_id && sl.google_client_secret),
-    facebook_enabled: sl.facebook_enabled !== false,
-    facebook_app_id: (sl.facebook_app_id || process.env.FACEBOOK_APP_ID || "").trim(),
-    facebook_app_secret: (sl.facebook_app_secret || process.env.FACEBOOK_APP_SECRET || "").trim(),
+    google_enabled: sl.google_enabled !== false && platformCfg.google_enabled !== false && Boolean(googleClientId && googleClientSecret),
+    google_client_id: googleClientId,
+    google_client_secret: googleClientSecret,
+    has_custom_google: hasCustomGoogle,
+    facebook_enabled: sl.facebook_enabled !== false && platformCfg.facebook_enabled !== false && Boolean(facebookAppId && facebookAppSecret),
+    facebook_app_id: facebookAppId,
+    facebook_app_secret: facebookAppSecret,
+    has_custom_facebook: hasCustomFacebook
   };
 }
 
-// Customer Social OAuth Step 1: Get Provider OAuth URL or fallback mode
+// Customer Social OAuth Step 1: Get Provider OAuth URL (Centralized Multi-Domain Bridge)
 router.get("/customers/oauth/:provider/url", async (req, res) => {
   try {
     const provider = String(req.params.provider || '').toLowerCase();
@@ -2736,58 +3052,72 @@ router.get("/customers/oauth/:provider/url", async (req, res) => {
     if (!storeId) return res.status(400).json({ error: "storeId is required" });
 
     const creds = await getStoreSocialAuthCredentials(storeId);
-    const baseUrl = resolveRequestBaseUrl(req);
+    const requestBaseUrl = resolveRequestBaseUrl(req);
+    const canonicalBaseUrl = resolveCanonicalPlatformOAuthBaseUrl(req);
+    const allowedOrigin = await validateAllowedCustomerReturnOrigin(storeId, String(req.query.origin || ''), req);
+    const rawReturnPath = String(req.query.returnPath || '/');
+    const safeReturnPath = rawReturnPath.startsWith('/') && !rawReturnPath.startsWith('//') ? rawReturnPath : '/';
 
     if (provider === "google") {
-      if (!creds.google_enabled) {
-        return res.status(403).json({ error: "Google ile giriş bu mağaza için devre dışı." });
+      if (!creds.google_enabled || !creds.google_client_id || !creds.google_client_secret) {
+        return res.status(400).json({ error: "Google ile giriş şu anda aktif değil." });
       }
-      if (creds.google_client_id && creds.google_client_secret) {
-        // If using platform Google credentials where /api/google-drive/callback is already whitelisted in Google Cloud Console:
-        const redirectUri = creds.has_custom_google
-          ? `${baseUrl}/api/public/customers/oauth/google/callback`
-          : (process.env.GOOGLE_REDIRECT_URI?.trim() || `${baseUrl}/api/google-drive/callback`);
-        const stateToken = `customer_google_auth:${storeId}`;
-        const params = new URLSearchParams({
-          client_id: creds.google_client_id,
-          redirect_uri: redirectUri,
-          response_type: "code",
-          scope: "openid email profile",
-          access_type: "online",
-          prompt: "select_account",
-          state: stateToken
-        });
-        return res.json({
-          mode: "popup",
-          provider: "google",
-          url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
-          redirectUri
-        });
-      }
-      return res.json({ mode: "direct", provider: "google" });
+      const redirectUri = creds.has_custom_google
+        ? `${requestBaseUrl}/api/public/customers/oauth/google/callback`
+        : resolveCanonicalGoogleCustomerRedirectUri(req);
+
+      const stateToken = signCustomerOAuthState('customer_google_auth', {
+        storeId,
+        origin: allowedOrigin,
+        returnPath: safeReturnPath,
+        ts: Date.now()
+      });
+
+      const params = new URLSearchParams({
+        client_id: creds.google_client_id,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "openid email profile",
+        access_type: "online",
+        prompt: "select_account",
+        state: stateToken
+      });
+      return res.json({
+        mode: "popup",
+        provider: "google",
+        url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+        redirectUri
+      });
     }
 
     if (provider === "facebook") {
-      if (!creds.facebook_enabled) {
-        return res.status(403).json({ error: "Facebook ile giriş bu mağaza için devre dışı." });
+      if (!creds.facebook_enabled || !creds.facebook_app_id || !creds.facebook_app_secret) {
+        return res.status(400).json({ error: "Facebook ile giriş henüz aktif değil." });
       }
-      if (creds.facebook_app_id && creds.facebook_app_secret) {
-        const redirectUri = `${baseUrl}/api/public/customers/oauth/facebook/callback`;
-        const params = new URLSearchParams({
-          client_id: creds.facebook_app_id,
-          redirect_uri: redirectUri,
-          response_type: "code",
-          scope: "email,public_profile",
-          state: String(storeId)
-        });
-        return res.json({
-          mode: "popup",
-          provider: "facebook",
-          url: `https://www.facebook.com/v19.0/dialog/oauth?${params.toString()}`,
-          redirectUri
-        });
-      }
-      return res.json({ mode: "direct", provider: "facebook" });
+      const redirectUri = creds.has_custom_facebook
+        ? `${requestBaseUrl}/api/public/customers/oauth/facebook/callback`
+        : `${canonicalBaseUrl}/api/public/customers/oauth/facebook/callback`;
+
+      const stateToken = signCustomerOAuthState('customer_fb_auth', {
+        storeId,
+        origin: allowedOrigin,
+        returnPath: safeReturnPath,
+        ts: Date.now()
+      });
+
+      const params = new URLSearchParams({
+        client_id: creds.facebook_app_id,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "email,public_profile",
+        state: stateToken
+      });
+      return res.json({
+        mode: "popup",
+        provider: "facebook",
+        url: `https://www.facebook.com/v19.0/dialog/oauth?${params.toString()}`,
+        redirectUri
+      });
     }
 
     return res.status(400).json({ error: "Desteklenmeyen sağlayıcı." });
@@ -2796,25 +3126,28 @@ router.get("/customers/oauth/:provider/url", async (req, res) => {
   }
 });
 
-// Customer Social OAuth Step 2: Callback Handler for Store-level Google & Facebook OAuth
+// Customer Social OAuth Step 2: Callback Handler for Google & Facebook OAuth
 router.get(["/customers/oauth/:provider/callback", "/customers/oauth/:provider/callback/"], async (req, res) => {
   try {
     const provider = String(req.params.provider || '').toLowerCase();
     const code = String(req.query.code || '');
     const rawState = String(req.query.state || '');
-    const storeId = Number(rawState.replace(/^customer_google_auth:/, ''));
+    const verifiedState = verifyCustomerOAuthState(rawState);
 
-    if (!code || !storeId) {
-      return res.status(400).send("Eksik OAuth parametresi (code veya storeId).");
+    if (!code || !verifiedState || !verifiedState.payload.storeId) {
+      return res.status(400).send("Eksik veya geçersiz OAuth güvenlik parametresi (code / state).");
     }
 
+    const { storeId, origin, returnPath } = verifiedState.payload;
     const creds = await getStoreSocialAuthCredentials(storeId);
-    const baseUrl = resolveRequestBaseUrl(req);
+    const requestBaseUrl = resolveRequestBaseUrl(req);
+    const canonicalBaseUrl = resolveCanonicalPlatformOAuthBaseUrl(req);
+    const targetOrigin = await validateAllowedCustomerReturnOrigin(storeId, origin, req);
 
     if (provider === "google") {
       const redirectUri = creds.has_custom_google
-        ? `${baseUrl}/api/public/customers/oauth/google/callback`
-        : (process.env.GOOGLE_REDIRECT_URI?.trim() || `${baseUrl}/api/google-drive/callback`);
+        ? `${requestBaseUrl}/api/public/customers/oauth/google/callback`
+        : resolveCanonicalGoogleCustomerRedirectUri(req);
 
       const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
@@ -2845,11 +3178,26 @@ router.get(["/customers/oauth/:provider/callback", "/customers/oauth/:provider/c
         avatar_url: userData.picture || "",
         social_id: String(userData.id || "")
       });
-      return res.send(renderCustomerSocialAuthPopupHtml({ provider: "google", ...authResult }));
+      const handoffCode = createCustomerOAuthHandoffCode({
+        provider: "google",
+        token: authResult.token,
+        customer: authResult.customer,
+        storeId
+      });
+      const handoffRedirectUrl = buildCustomerHandoffRedirectUrl(targetOrigin, returnPath, handoffCode);
+      return res.send(renderCustomerSocialAuthPopupHtml({
+        provider: "google",
+        ...authResult,
+        targetOrigin,
+        handoffRedirectUrl
+      }));
     }
 
     if (provider === "facebook") {
-      const redirectUri = `${baseUrl}/api/public/customers/oauth/facebook/callback`;
+      const redirectUri = creds.has_custom_facebook
+        ? `${requestBaseUrl}/api/public/customers/oauth/facebook/callback`
+        : `${canonicalBaseUrl}/api/public/customers/oauth/facebook/callback`;
+
       const tokenUrl = `https://graph.facebook.com/v19.0/oauth/access_token?${new URLSearchParams({
         client_id: creds.facebook_app_id,
         client_secret: creds.facebook_app_secret,
@@ -2876,54 +3224,79 @@ router.get(["/customers/oauth/:provider/callback", "/customers/oauth/:provider/c
         avatar_url: profileData.picture?.data?.url || "",
         social_id: String(profileData.id || "")
       });
-      return res.send(renderCustomerSocialAuthPopupHtml({ provider: "facebook", ...authResult }));
+      const handoffCode = createCustomerOAuthHandoffCode({
+        provider: "facebook",
+        token: authResult.token,
+        customer: authResult.customer,
+        storeId
+      });
+      const handoffRedirectUrl = buildCustomerHandoffRedirectUrl(targetOrigin, returnPath, handoffCode);
+      return res.send(renderCustomerSocialAuthPopupHtml({
+        provider: "facebook",
+        ...authResult,
+        targetOrigin,
+        handoffRedirectUrl
+      }));
     }
 
     return res.status(400).send("Desteklenmeyen sağlayıcı.");
   } catch (e: any) {
     console.error("Customer Social OAuth Callback Error:", e);
-    return res.status(500).send(`<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="text-align:center;padding:24px;background:#1e293b;border-radius:16px;"><h3>Giriş Tamamlanamadı</h3><p>${e.message || 'Bilinmeyen hata'}</p><button onclick="window.close()" style="padding:8px 16px;border-radius:8px;border:none;background:#3b82f6;color:#fff;cursor:pointer;">Kapat</button></div></body></html>`);
+    const safeMsg = String(e.message || 'Bilinmeyen hata').replace(/[<>"'&]/g, '');
+    return res.status(500).send(`<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="text-align:center;padding:24px;background:#1e293b;border-radius:16px;max-width:380px;"><h3>Giriş Tamamlanamadı</h3><p style="color:#cbd5e1;font-size:13px;">${safeMsg}</p><button onclick="window.close()" style="padding:8px 16px;border-radius:8px;border:none;background:#3b82f6;color:#fff;cursor:pointer;">Kapat</button></div></body></html>`);
   }
 });
 
-// Customer Social Auth Direct Endpoint (Supports Google JWT credential, FB SDK token, or 1-Click Verified Social Login)
+// Customer Social OAuth Step 3: Exchange Single-Use Opaque Handoff Code (Mobile & Cross-Domain Fallback)
+router.post("/customers/oauth/exchange", async (req, res) => {
+  try {
+    const code = String(req.body?.code || '').trim();
+    const entry = consumeCustomerOAuthHandoffCode(code);
+    if (!entry) {
+      return res.status(400).json({ error: "Oturum doğrulama kodunun süresi dolmuş veya zaten kullanılmış. Lütfen tekrar giriş yapın." });
+    }
+    return res.json({
+      success: true,
+      provider: entry.provider,
+      token: entry.token,
+      customer: entry.customer
+    });
+  } catch (e: any) {
+    return res.status(400).json({ error: e.message || "Oturum doğrulaması başarısız." });
+  }
+});
+
+// Customer Social Auth Direct Endpoint (Requires cryptographically verified Google ID Token)
 router.post("/customers/social-auth", async (req, res) => {
   try {
-    const { storeId, provider, email, name, surname, phone, avatar_url, social_id, credential } = req.body;
+    const { storeId, provider, credential } = req.body;
     if (!storeId) {
       return res.status(400).json({ error: "Mağaza bilgisi (storeId) eksik." });
     }
     const cleanProvider: 'google' | 'facebook' = String(provider || 'google').toLowerCase() === 'facebook' ? 'facebook' : 'google';
 
-    let resolvedEmail = String(email || '').trim();
-    let resolvedName = String(name || '').trim();
-    let resolvedSurname = String(surname || '').trim();
-    let resolvedAvatar = String(avatar_url || '').trim();
-    let resolvedSocialId = String(social_id || '').trim();
+    if (cleanProvider !== 'google' || !credential || typeof credential !== 'string') {
+      return res.status(400).json({ error: "Lütfen Google veya Facebook OAuth penceresi üzerinden doğrulama yapın." });
+    }
 
-    // If a Google Identity Services JWT credential was passed, decode its payload
-    if (credential && typeof credential === 'string' && credential.split('.').length === 3) {
-      try {
-        const payloadJson = Buffer.from(credential.split('.')[1], 'base64url').toString('utf8');
-        const decoded = JSON.parse(payloadJson);
-        if (decoded.email) resolvedEmail = decoded.email;
-        if (decoded.given_name) resolvedName = decoded.given_name;
-        else if (decoded.name) resolvedName = decoded.name;
-        if (decoded.family_name) resolvedSurname = decoded.family_name;
-        if (decoded.picture) resolvedAvatar = decoded.picture;
-        if (decoded.sub) resolvedSocialId = decoded.sub;
-      } catch {}
+    const creds = await getStoreSocialAuthCredentials(storeId);
+    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+    const decoded: any = await verifyRes.json();
+    if (!verifyRes.ok || !decoded?.email || decoded.email_verified === 'false') {
+      return res.status(401).json({ error: "Google kimlik belirteci doğrulanamadı." });
+    }
+    if (creds.google_client_id && decoded.aud && decoded.aud !== creds.google_client_id) {
+      return res.status(401).json({ error: "Google uygulama kimliği eşleşmedi." });
     }
 
     const result = await upsertSocialCustomerAndSignJwt({
       storeId,
-      provider: cleanProvider,
-      email: resolvedEmail,
-      name: resolvedName,
-      surname: resolvedSurname,
-      phone: String(phone || '').trim(),
-      avatar_url: resolvedAvatar,
-      social_id: resolvedSocialId
+      provider: 'google',
+      email: String(decoded.email || '').trim(),
+      name: String(decoded.given_name || decoded.name || '').trim(),
+      surname: String(decoded.family_name || '').trim(),
+      avatar_url: String(decoded.picture || '').trim(),
+      social_id: String(decoded.sub || '').trim()
     });
 
     res.json({ success: true, ...result });
@@ -3021,25 +3394,35 @@ router.get("/customers/orders", authenticateCustomer, async (req: any, res) => {
     const custRes = await pool.query("SELECT id, email, phone, store_id FROM customers WHERE id = $1", [req.customer.id]);
     const cust = custRes.rows[0];
     const storeId = req.customer.storeId || cust?.store_id;
-    const custEmail = (cust?.email || '').trim().toLowerCase();
     const custPhone = (cust?.phone || '').trim();
+    const custPhoneLast10 = normalizePhoneLast10(custPhone);
 
     const result = await pool.query(
-      `SELECT s.*, 
+      `SELECT s.*,
+        COALESCE(NULLIF(TRIM(s.shipping_carrier), ''), '') AS resolved_shipping_carrier,
         COALESCE(
           (SELECT json_agg(si.*) FROM sale_items si WHERE si.sale_id = s.id),
           '[]'::json
         ) as items,
         COALESCE((SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id), 0) as items_count
        FROM sales s 
-       WHERE (s.customer_id = $1 OR (s.store_id = $2 AND ($3::text != '' AND s.customer_phone = $3))) AND s.status != 'checkout_initiated'
+       WHERE (
+         s.customer_id = $1
+         OR (
+           s.store_id = $2
+           AND (
+             ($3::text != '' AND s.customer_phone = $3)
+             OR (LENGTH($4::text) >= 10 AND RIGHT(REGEXP_REPLACE(COALESCE(s.customer_phone, ''), '[^0-9]', '', 'g'), 10) = $4)
+           )
+         )
+       ) AND s.status != 'checkout_initiated'
        ORDER BY s.created_at DESC`,
-      [req.customer.id, storeId, custPhone]
+      [req.customer.id, storeId, custPhone, custPhoneLast10]
     );
     res.json(result.rows);
   } catch (e: any) {
     console.error('API Error:', e);
-    res.status(500).json({ error: e.message, stack: e.stack });
+    res.status(500).json({ error: e.message });
   }
 });
 
@@ -3256,7 +3639,7 @@ router.post("/sales", async (req, res) => {
   const { 
     storeId, items, total, currency, paymentCurrency, customerName, customerPhone, 
     customerAddress, customerDistrict, customerCity, customerCountry, customerEmail, 
-    customerTcId, notes, paymentMethod, customerId, createAccount,
+    customerTcId, notes, paymentMethod, customerId, createAccount, customerPassword,
     paymentReceiptData, paymentReceiptName, selectedBankAccountId
   } = req.body;
   
@@ -3422,16 +3805,32 @@ router.post("/sales", async (req, res) => {
       initialSaleStatus = 'pending';
     }
     
-    let finalCustomerId = customerId;
+    let finalCustomerId: number | null = null;
+    let isAuthenticatedCustomer = false;
 
     const authHeader = req.headers.authorization?.split(" ")[1];
-    if (authHeader && !finalCustomerId) {
+    if (authHeader) {
       try {
         const decoded = jwt.verify(authHeader, JWT_SECRET) as any;
-        if (decoded?.id) {
-          finalCustomerId = decoded.id;
+        if (decoded?.id && decoded?.type === 'customer') {
+          finalCustomerId = Number(decoded.id);
+          isAuthenticatedCustomer = true;
         }
       } catch (e) {}
+    }
+
+    // Mandatory phone + password account creation on unauthenticated quick checkout
+    const cleanPhoneDigitsForOrder = normalizePhoneLast10(customerPhone);
+    const rawQuickPassword = String(customerPassword || '');
+    if (!isAuthenticatedCustomer) {
+      if (cleanPhoneDigitsForOrder.length < 10) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "Siparişinizi ve kargonuzu takip edebilmeniz için lütfen geçerli bir cep telefonu numarası girin." });
+      }
+      if (rawQuickPassword.length < 6) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "Siparişinizi takip edebileceğiniz hesabınız için lütfen en az 6 karakterli bir şifre belirleyin." });
+      }
     }
 
     // 11-digit default VKN/TCKN assignment for individual web customers if not provided
@@ -3446,67 +3845,155 @@ router.post("/sales", async (req, res) => {
     const firstNameVal = nameParts.join(' ') || rawCustName;
     const fullNameVal = rawCustName;
 
-    if (customerEmail || customerPhone) {
+    let issuedAuthToken: string | null = null;
+    let issuedCustomerObj: any = null;
+
+    if (isAuthenticatedCustomer && finalCustomerId) {
+      const updatedCust = await client.query(
+        `UPDATE customers 
+         SET full_name = COALESCE(NULLIF($1, ''), full_name),
+             name = COALESCE(NULLIF($2, ''), name),
+             surname = COALESCE(NULLIF($3, ''), surname),
+             phone = COALESCE(NULLIF($4, ''), phone),
+             address = COALESCE(NULLIF($5, ''), address),
+             district = COALESCE(NULLIF($6, ''), district),
+             city = COALESCE(NULLIF($7, ''), city),
+             country = COALESCE(NULLIF($8, ''), country),
+             tc_id = COALESCE(NULLIF(tc_id, ''), $9),
+             tax_number = COALESCE(NULLIF(tax_number, ''), $9)
+         WHERE id = $10
+         RETURNING id, email, full_name, name, surname, phone, address, district, city, country, tc_id, is_corporate`,
+        [
+          fullNameVal,
+          firstNameVal,
+          surnameVal,
+          customerPhone || '',
+          customerAddress || '',
+          customerDistrict || '',
+          customerCity || '',
+          customerCountry || '',
+          effectiveTcId,
+          finalCustomerId
+        ]
+      );
+      if (updatedCust.rows[0]) {
+        issuedCustomerObj = updatedCust.rows[0];
+      }
+    } else if (customerEmail || customerPhone) {
       let existingCustomer = null;
-      if (customerEmail) {
+      if (cleanPhoneDigitsForOrder.length >= 10) {
         existingCustomer = await client.query(
-          "SELECT id, full_name, name, surname FROM customers WHERE LOWER(email) = LOWER($1) AND store_id = $2",
-          [customerEmail.trim(), storeId]
+          `SELECT id, full_name, name, surname, email, phone, password, address, district, city, country, tc_id, is_corporate
+           FROM customers
+           WHERE store_id = $1
+             AND RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $2
+           ORDER BY CASE WHEN password IS NOT NULL AND password NOT IN ('', 'no_password_guest', 'guest_checkout_no_password', 'marketplace_user') THEN 0 ELSE 1 END, id DESC
+           LIMIT 1`,
+          [storeId, cleanPhoneDigitsForOrder]
         );
       }
-      if ((!existingCustomer || existingCustomer.rows.length === 0) && customerPhone) {
+      if ((!existingCustomer || existingCustomer.rows.length === 0) && customerEmail) {
         existingCustomer = await client.query(
-          "SELECT id, full_name, name, surname FROM customers WHERE phone = $1 AND store_id = $2",
-          [customerPhone.trim(), storeId]
+          "SELECT id, full_name, name, surname, email, phone, password, address, district, city, country, tc_id, is_corporate FROM customers WHERE LOWER(email) = LOWER($1) AND store_id = $2 LIMIT 1",
+          [customerEmail.trim(), storeId]
         );
       }
 
       if (existingCustomer && existingCustomer.rows.length > 0) {
-        finalCustomerId = existingCustomer.rows[0].id;
-        await client.query(
-          `UPDATE customers 
-           SET full_name = COALESCE(NULLIF($1, ''), full_name),
-               name = COALESCE(NULLIF($2, ''), name),
-               surname = COALESCE(NULLIF($3, ''), surname),
-               address = COALESCE(NULLIF($4, ''), address),
-               district = COALESCE(NULLIF($5, ''), district),
-               city = COALESCE(NULLIF($6, ''), city),
-               country = COALESCE(NULLIF($7, ''), country),
-               tc_id = COALESCE(NULLIF(tc_id, ''), $8),
-               tax_number = COALESCE(NULLIF(tax_number, ''), $8)
-           WHERE id = $9`,
-          [
-            fullNameVal,
-            firstNameVal,
-            surnameVal,
-            customerAddress || '',
-            customerDistrict || '',
-            customerCity || '',
-            customerCountry || '',
-            effectiveTcId,
-            finalCustomerId
-          ]
-        );
+        const existingRow = existingCustomer.rows[0];
+        finalCustomerId = existingRow.id;
+        if (!isGuestPasswordHash(existingRow.password)) {
+          // Account already exists with a password -> verify entered password to prevent hijacking
+          const pwdMatches = await bcrypt.compare(rawQuickPassword, existingRow.password);
+          if (!pwdMatches) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({
+              error: "Bu telefon numarası veya e-posta adresiyle kayıtlı bir hesabınız bulunuyor. Lütfen mevcut şifrenizi girin veya 'Giriş Yap' seçeneğini kullanın."
+            });
+          }
+          const upd = await client.query(
+            `UPDATE customers 
+             SET full_name = COALESCE(NULLIF($1, ''), full_name),
+                 name = COALESCE(NULLIF($2, ''), name),
+                 surname = COALESCE(NULLIF($3, ''), surname),
+                 phone = COALESCE(NULLIF($4, ''), phone),
+                 address = COALESCE(NULLIF($5, ''), address),
+                 district = COALESCE(NULLIF($6, ''), district),
+                 city = COALESCE(NULLIF($7, ''), city),
+                 country = COALESCE(NULLIF($8, ''), country),
+                 tc_id = COALESCE(NULLIF(tc_id, ''), $9),
+                 tax_number = COALESCE(NULLIF(tax_number, ''), $9)
+             WHERE id = $10
+             RETURNING id, email, full_name, name, surname, phone, address, district, city, country, tc_id, is_corporate`,
+            [
+              fullNameVal,
+              firstNameVal,
+              surnameVal,
+              customerPhone || '',
+              customerAddress || '',
+              customerDistrict || '',
+              customerCity || '',
+              customerCountry || '',
+              effectiveTcId,
+              finalCustomerId
+            ]
+          );
+          issuedCustomerObj = upd.rows[0] || existingRow;
+        } else {
+          // Upgrade legacy guest row into a full password-protected account
+          const hashedPwd = await bcrypt.hash(rawQuickPassword, 10);
+          const upd = await client.query(
+            `UPDATE customers 
+             SET password = $1,
+                 full_name = COALESCE(NULLIF($2, ''), full_name),
+                 name = COALESCE(NULLIF($3, ''), name),
+                 surname = COALESCE(NULLIF($4, ''), surname),
+                 phone = COALESCE(NULLIF($5, ''), phone),
+                 email = COALESCE(NULLIF($6, ''), email),
+                 address = COALESCE(NULLIF($7, ''), address),
+                 district = COALESCE(NULLIF($8, ''), district),
+                 city = COALESCE(NULLIF($9, ''), city),
+                 country = COALESCE(NULLIF($10, ''), country),
+                 tc_id = COALESCE(NULLIF(tc_id, ''), $11),
+                 tax_number = COALESCE(NULLIF(tax_number, ''), $11)
+             WHERE id = $12
+             RETURNING id, email, full_name, name, surname, phone, address, district, city, country, tc_id, is_corporate`,
+            [
+              hashedPwd,
+              fullNameVal,
+              firstNameVal,
+              surnameVal,
+              customerPhone || '',
+              (customerEmail || '').trim().toLowerCase(),
+              customerAddress || '',
+              customerDistrict || '',
+              customerCity || '',
+              customerCountry || '',
+              effectiveTcId,
+              finalCustomerId
+            ]
+          );
+          issuedCustomerObj = upd.rows[0] || existingRow;
+        }
       } else {
-        const effectiveCustomerEmail = (customerEmail && customerEmail.trim()) || `web_${storeId}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}@lookprice.local`;
+        const effectiveCustomerEmail = (customerEmail && customerEmail.trim().toLowerCase()) || `tel_${storeId}_${cleanPhoneDigitsForOrder || Date.now()}@customer.lookprice.local`;
+        const hashedPwd = await bcrypt.hash(rawQuickPassword, 10);
         const newCustomer = await client.query(
           `INSERT INTO customers (store_id, full_name, name, surname, email, password, phone, address, district, city, country, tax_number, tc_id) 
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) 
-           ON CONFLICT (store_id, email) DO UPDATE SET
-             full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), customers.full_name),
-             name = COALESCE(NULLIF(EXCLUDED.name, ''), customers.name),
-             surname = COALESCE(NULLIF(EXCLUDED.surname, ''), customers.surname),
-             phone = COALESCE(NULLIF(EXCLUDED.phone, ''), customers.phone),
-             address = COALESCE(NULLIF(EXCLUDED.address, ''), customers.address),
-             district = COALESCE(NULLIF(EXCLUDED.district, ''), customers.district),
-             city = COALESCE(NULLIF(EXCLUDED.city, ''), customers.city),
-             country = COALESCE(NULLIF(EXCLUDED.country, ''), customers.country),
-             tax_number = COALESCE(NULLIF(EXCLUDED.tax_number, ''), customers.tax_number),
-             tc_id = COALESCE(NULLIF(EXCLUDED.tc_id, ''), customers.tc_id)
-           RETURNING id`,
-          [storeId, fullNameVal, firstNameVal, surnameVal, effectiveCustomerEmail, 'no_password_guest', customerPhone || '', customerAddress || '', customerDistrict || '', customerCity || '', customerCountry || 'Türkiye', effectiveTcId, effectiveTcId]
+           RETURNING id, email, full_name, name, surname, phone, address, district, city, country, tc_id, is_corporate`,
+          [storeId, fullNameVal, firstNameVal, surnameVal, effectiveCustomerEmail, hashedPwd, customerPhone || '', customerAddress || '', customerDistrict || '', customerCity || '', customerCountry || 'Türkiye', effectiveTcId, effectiveTcId]
         );
         finalCustomerId = newCustomer.rows[0]?.id;
+        issuedCustomerObj = newCustomer.rows[0] || null;
+      }
+
+      if (finalCustomerId && issuedCustomerObj) {
+        issuedAuthToken = jwt.sign(
+          { id: finalCustomerId, storeId: Number(storeId), type: 'customer' },
+          JWT_SECRET,
+          { expiresIn: '30d' }
+        );
       }
     }
 
@@ -3525,6 +4012,26 @@ router.post("/sales", async (req, res) => {
       customerCity ? `İl: ${customerCity}` : '',
       customerCountry ? `Ülke: ${customerCountry}` : ''
     ].filter(Boolean).join(' | ');
+
+    // Seal any prior abandoned 'checkout_initiated' attempt for this customer/store so it is permanently closed as 'payment_failed'
+    // and can NEVER be reused — the new checkout below always generates a brand-new order code (saleId).
+    const cleanPhoneForSeal = String(customerPhone || '').trim();
+    const cleanEmailForSeal = String(customerEmail || '').trim().toLowerCase();
+    if (finalCustomerId || cleanPhoneForSeal || cleanEmailForSeal) {
+      await client.query(
+        `UPDATE sales
+         SET status = 'payment_failed',
+             notes = COALESCE(notes, '') || ' | [Müşteri sepete dönüp yeni sipariş başlattı]'
+         WHERE store_id = $1
+           AND status = 'checkout_initiated'
+           AND (
+             ($2::int IS NOT NULL AND customer_id = $2)
+             OR ($3::text != '' AND customer_phone = $3)
+             OR ($4::text != '' AND LOWER(COALESCE(notes, '')) LIKE '%' || $4 || '%')
+           )`,
+        [storeId, finalCustomerId || null, cleanPhoneForSeal, cleanEmailForSeal]
+      );
+    }
 
     const saleRes = await client.query(
       `INSERT INTO sales (
@@ -3721,7 +4228,8 @@ router.post("/sales", async (req, res) => {
         originalCurrency: baseCurrency,
         appliedDisplayRate: webConversion.activeDisplayRate,
         quoteLeftCode: webConversion.quoteLeftCode,
-        quoteRightCode: webConversion.quoteRightCode
+        quoteRightCode: webConversion.quoteRightCode,
+        ...(issuedAuthToken && issuedCustomerObj ? { authToken: issuedAuthToken, customer: issuedCustomerObj } : {})
       });
     }
 
@@ -3821,7 +4329,8 @@ router.post("/sales", async (req, res) => {
       originalCurrency: baseCurrency,
       appliedDisplayRate: webConversion.activeDisplayRate,
       quoteLeftCode: webConversion.quoteLeftCode,
-      quoteRightCode: webConversion.quoteRightCode
+      quoteRightCode: webConversion.quoteRightCode,
+      ...(issuedAuthToken && issuedCustomerObj ? { authToken: issuedAuthToken, customer: issuedCustomerObj } : {})
     });
   } catch (e: any) {
     await client.query("ROLLBACK");
@@ -3862,6 +4371,9 @@ router.post("/sales/:id/receipt", async (req, res) => {
       return res.status(404).json({ error: "Sipariş bulunamadı." });
     }
     const sale = saleRes.rows[0];
+    if (['payment_failed', 'cancelled'].includes(String(sale.status || '').toLowerCase())) {
+      return res.status(400).json({ error: "Ödemesi gerçekleşmemiş veya iptal edilmiş bir sipariş kodu tekrar kullanılamaz. Lütfen sepetinizden yeni sipariş oluşturunuz." });
+    }
     if (String(sale.payment_method || '').toLowerCase() !== 'bank_transfer') {
       return res.status(400).json({ error: "Dekont yükleme yalnızca banka havalesi siparişleri için geçerlidir." });
     }
@@ -3952,6 +4464,28 @@ router.post("/register-request", async (req, res) => {
 });
 
 // Public Sales Status
+router.post("/sales/:id/abandon", async (req, res) => {
+  const numericSaleId = Number(req.params.id);
+  if (!Number.isFinite(numericSaleId) || numericSaleId <= 0) {
+    return res.status(400).json({ error: "Geçersiz sipariş numarası." });
+  }
+  try {
+    const reason = String(req.body?.reason || "Ödeme tamamlanmadan sepete dönüldü").slice(0, 200);
+    await pool.query(
+      `UPDATE sales
+       SET status = 'payment_failed',
+           notes = COALESCE(notes, '') || $1
+       WHERE id = $2
+         AND status = 'checkout_initiated'`,
+      [` | [Sepet Ödemesi Gerçekleşmedi: ${reason}]`, numericSaleId]
+    );
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("POST /api/public/sales/:id/abandon error:", err?.message || err);
+    return res.status(500).json({ error: "Sipariş durumu güncellenemedi." });
+  }
+});
+
 router.get("/sales/:id/status", async (req, res) => {
   const { id } = req.params;
   try {
@@ -4907,11 +5441,14 @@ router.post("/webhooks/iyzico", async (req, res) => {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        await client.query("UPDATE sales SET status = 'processing', payment_method = 'iyzico' WHERE id = $1", [numericSaleId]);
-        
-        // --- AUTOMATION: Cari, Stock Deduction and WEB- Invoice Creation ---
-        await processSaleAutomation(client, numericSaleId, storeId, { paymentMethodOverride: 'iyzico' });
-        
+        const updRes = await client.query(
+          "UPDATE sales SET status = 'processing', payment_method = 'iyzico' WHERE id = $1 AND status IN ('checkout_initiated', 'pending') RETURNING id",
+          [numericSaleId]
+        );
+        if (updRes.rows.length > 0) {
+          // --- AUTOMATION: Cari, Stock Deduction and WEB- Invoice Creation ---
+          await processSaleAutomation(client, numericSaleId, storeId, { paymentMethodOverride: 'iyzico' });
+        }
         await client.query("COMMIT");
       } catch (automationError) {
         await client.query("ROLLBACK");
@@ -4959,7 +5496,7 @@ router.post("/webhooks/payoneer", async (req, res) => {
       try {
         await client.query("BEGIN");
         const saleUpd = await client.query(
-          "UPDATE sales SET status = 'processing', payment_method = 'payoneer' WHERE id = $1 RETURNING store_id",
+          "UPDATE sales SET status = 'processing', payment_method = 'payoneer' WHERE id = $1 AND status IN ('checkout_initiated', 'pending') RETURNING store_id",
           [saleId]
         );
         if (saleUpd.rows.length > 0) {
@@ -5016,8 +5553,13 @@ router.post("/paypal/capture", async (req, res) => {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        await client.query("UPDATE sales SET status = 'processing', payment_method = 'paypal' WHERE id = $1", [Number(saleId)]);
-        await processSaleAutomation(client, Number(saleId), storeId, { paymentMethodOverride: 'paypal' });
+        const capUpd = await client.query(
+          "UPDATE sales SET status = 'processing', payment_method = 'paypal' WHERE id = $1 AND status IN ('checkout_initiated', 'pending') RETURNING id",
+          [Number(saleId)]
+        );
+        if (capUpd.rows.length > 0) {
+          await processSaleAutomation(client, Number(saleId), storeId, { paymentMethodOverride: 'paypal' });
+        }
         await client.query("COMMIT");
       } catch (err) {
         await client.query("ROLLBACK").catch(() => {});
@@ -5784,31 +6326,36 @@ router.post("/orders/track", async (req: any, res) => {
       orderItems = itemsRes.rows;
     }
 
-    // Parse optional city from notes ("E-posta: ... | İl: ... | Ülke: ...")
+    // Parse optional city/district from columns or notes ("E-posta: ... | İl: ... | Ülke: ...")
     let extractedCity = matchedSale.customer_city || "";
     if (!extractedCity && matchedSale.notes) {
       const cityMatch = String(matchedSale.notes).match(/İl:\s*([^|]+)/i);
       if (cityMatch && cityMatch[1]) extractedCity = cityMatch[1].trim();
     }
+    const resolvedCarrier = String(matchedSale.shipping_carrier || matchedSale.shipping_company || "").trim();
 
     return res.json({
       success: true,
       order: {
         id: matchedSale.id,
         orderNumber: matchedSale.invoice_no || `#${matchedSale.id}`,
-        status: matchedSale.status || "completed",
+        status: matchedSale.status || "pending",
         paymentMethod: matchedSale.payment_method || "credit_card",
         totalAmount: Number(matchedSale.total_amount) || 0,
         currency: matchedSale.currency || "TRY",
         customerName: matchedSale.customer_name || "",
         customerCity: extractedCity,
+        customerDistrict: matchedSale.customer_district || "",
         customerAddress: matchedSale.customer_address || "",
-        shippingCompany: matchedSale.shipping_company || "Yurtiçi / Anlaşmalı Kargo",
-        trackingNumber: matchedSale.tracking_number || "",
+        shippingCompany: resolvedCarrier,
+        shippingCarrier: resolvedCarrier,
+        trackingNumber: String(matchedSale.tracking_number || "").trim(),
+        cancellationReason: String(matchedSale.cancellation_reason || matchedSale.cancel_reason || "").trim(),
         paymentReceiptStatus: matchedSale.payment_receipt_status || null,
         selectedBankAccountName: matchedSale.selected_bank_account_name || null,
         items: orderItems,
         createdAt: matchedSale.created_at,
+        updatedAt: matchedSale.updated_at || matchedSale.created_at,
       }
     });
   } catch (err: any) {

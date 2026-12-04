@@ -241,6 +241,17 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={triggerStoreOrderTracking}
+              aria-label={isTr ? "Sipariş Takibi" : "Track Order"}
+              title={isTr ? "Sipariş Takibi" : "Track Order"}
+              className="lg:hidden min-h-[38px] px-2.5 flex items-center justify-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer"
+            >
+              <Truck className="w-4 h-4 shrink-0" />
+              <span className="hidden xs:inline">{isTr ? "Takip" : "Track"}</span>
+            </button>
+
             <div className="hidden sm:block">
               <InlineOptInLocaleControls store={store} compact />
             </div>

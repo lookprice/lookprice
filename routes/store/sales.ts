@@ -5,6 +5,7 @@ import { getTurkishSearchSnippet, normalizeTurkishParam } from "./utils";
 import { syncProductStockToMarketplaces } from "../../src/services/marketplaceSync";
 import { deletePortfolioTxForSource, deleteCheckNoteForSource, ensureTreasurySchema, resolvePosTreasuryAccount, syncPosSaleTreasury, syncBankTransferSaleTreasury, PosSalePaymentTreasuryInput } from "./treasurySync";
 import { dispatchHorecaOrderTickets, computeSaleItemDeltas, HorecaTicketItem } from "../../src/services/backend/horecaPrinterService";
+import { recalculateProductStockFromLedger } from "./products";
 import * as XLSX from "xlsx";
 
 const router = express.Router();
@@ -1114,6 +1115,19 @@ router.post("/:id/complete", async (req: any, res) => {
   }
 });
 
+let salesFulfillmentColumnsEnsured = false;
+async function ensureSalesFulfillmentColumns() {
+  if (salesFulfillmentColumnsEnsured) return;
+  try {
+    await pool.query(`
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS shipping_carrier TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS tracking_number TEXT;
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS cancellation_reason TEXT;
+    `);
+    salesFulfillmentColumnsEnsured = true;
+  } catch {}
+}
+
 // Update Status (Generic)
 router.post("/:id/status", async (req: any, res) => {
   const { id } = req.params;
@@ -1125,6 +1139,7 @@ router.post("/:id/status", async (req: any, res) => {
   }
 
   try {
+    await ensureSalesFulfillmentColumns();
     const prevSaleRes = await pool.query("SELECT status FROM sales WHERE id = $1 AND store_id = $2", [id, storeId]);
     const prevSaleStatus = String(prevSaleRes.rows[0]?.status || '').toLowerCase().trim();
 
@@ -1159,26 +1174,36 @@ router.post("/:id/status", async (req: any, res) => {
         "UPDATE sales_invoices SET status = 'cancelled' WHERE sale_id = $1 AND store_id = $2 AND (ettn IS NULL OR ettn = '')",
         [id, storeId]
       );
-      if (!['cancelled', 'iptal', 'canceled'].includes(prevSaleStatus)) {
-        const itemsRes = await pool.query("SELECT product_id, quantity FROM sale_items WHERE sale_id = $1", [id]);
-        for (const item of itemsRes.rows) {
-          if (item.product_id && item.quantity > 0) {
-            await pool.query(
-              "UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 AND store_id = $3",
-              [item.quantity, item.product_id, storeId]
-            );
-          }
+      const affectedProductIds = new Set<number>();
+      const itemsRes = await pool.query("SELECT product_id FROM sale_items WHERE sale_id = $1 AND product_id IS NOT NULL", [id]);
+      for (const r of itemsRes.rows) affectedProductIds.add(Number(r.product_id));
+      const smProdsRes = await pool.query(
+        `SELECT DISTINCT product_id FROM stock_movements
+         WHERE store_id = $1 AND product_id IS NOT NULL AND (
+           sale_id = $2
+           OR invoice_id IN (SELECT id FROM sales_invoices WHERE sale_id = $2 AND store_id = $1)
+           OR (sale_id IS NULL AND description ~* ('#' || $2::text || '([^0-9]|$)'))
+         )`,
+        [storeId, id]
+      );
+      for (const r of smProdsRes.rows) affectedProductIds.add(Number(r.product_id));
+
+      await pool.query(
+        `DELETE FROM stock_movements
+         WHERE store_id = $1
+           AND (
+             sale_id = $2
+             OR (invoice_id IN (SELECT id FROM sales_invoices WHERE sale_id = $2 AND store_id = $1) AND (type = 'out' OR invoice_type = 'sales' OR source = 'sales_invoice'))
+             OR (NULLIF(TRIM(invoice_number), '') IS NOT NULL AND TRIM(invoice_number) IN (SELECT NULLIF(TRIM(invoice_number), '') FROM sales_invoices WHERE sale_id = $2 AND store_id = $1 AND NULLIF(TRIM(invoice_number), '') IS NOT NULL))
+             OR (sale_id IS NULL AND source IN ('web_sale', 'web', 'sale', 'pos', 'pos_sale', 'sales_invoice') AND description ~* ('#' || $2::text || '([^0-9]|$)'))
+           )`,
+        [storeId, id]
+      );
+
+      for (const pid of affectedProductIds) {
+        if (pid > 0) {
+          await recalculateProductStockFromLedger(pool, Number(storeId), pid);
         }
-        await pool.query(
-          `DELETE FROM stock_movements
-           WHERE store_id = $1
-             AND (
-               sale_id = $2
-               OR (invoice_id IN (SELECT id FROM sales_invoices WHERE sale_id = $2 AND store_id = $1) AND (type = 'out' OR invoice_type = 'sales' OR source = 'sales_invoice'))
-               OR (NULLIF(TRIM(invoice_number), '') IS NOT NULL AND TRIM(invoice_number) IN (SELECT NULLIF(TRIM(invoice_number), '') FROM sales_invoices WHERE sale_id = $2 AND store_id = $1 AND NULLIF(TRIM(invoice_number), '') IS NOT NULL))
-             )`,
-          [storeId, id]
-        );
       }
     }
 
@@ -1394,21 +1419,24 @@ router.post("/:id/cancel", async (req: any, res) => {
       return res.status(400).json({ error: "Sale already cancelled" });
     }
 
-    const cancelProductIds: number[] = [];
+    const cancelProductIdsSet = new Set<number>();
     const itemsRes = await client.query("SELECT * FROM sale_items WHERE sale_id = $1", [sale.id]);
     for (const item of itemsRes.rows) {
       if (item.product_id) {
-        // Verify product exists before updating stock or recording stock movement
-        const prodCheck = await client.query("SELECT id FROM products WHERE id = $1", [item.product_id]);
-        if (prodCheck.rows.length > 0) {
-          cancelProductIds.push(Number(item.product_id));
-          await client.query(
-            "UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2",
-            [item.quantity, item.product_id]
-          );
-          await addStockMovement(client, storeId, item.product_id, 'in', item.quantity, 'sale', `Satış İptal Edildi #${sale.id} (İade): ${reason}`, item.unit_price, sale.customer_name, 'TRY', sale.id);
-        }
+        cancelProductIdsSet.add(Number(item.product_id));
       }
+    }
+    const existingSmProdsRes = await client.query(
+      `SELECT DISTINCT product_id FROM stock_movements
+       WHERE store_id = $1 AND product_id IS NOT NULL AND (
+         sale_id = $2
+         OR invoice_id IN (SELECT id FROM sales_invoices WHERE sale_id = $2 AND store_id = $1)
+         OR (sale_id IS NULL AND source IN ('web_sale', 'web', 'sale', 'pos', 'pos_sale', 'sales_invoice') AND description ~* ('#' || $2::text || '([^0-9]|$)'))
+       )`,
+      [storeId, sale.id]
+    );
+    for (const r of existingSmProdsRes.rows) {
+      if (r.product_id) cancelProductIdsSet.add(Number(r.product_id));
     }
 
     await client.query("DELETE FROM current_account_transactions WHERE sale_id = $1", [sale.id]);
@@ -1416,7 +1444,7 @@ router.post("/:id/cancel", async (req: any, res) => {
 
     await client.query("UPDATE sales SET status = 'cancelled', cancellation_reason = $1 WHERE id = $2", [reason, req.params.id]);
 
-    // Sync cancellation status to linked sales_invoices and clean up any auto-created sales_invoice stock movements that lack a reversal
+    // Sync cancellation status to linked sales_invoices and cancel ALL stock_movements tied to this cancelled sale
     const linkedInvRes = await client.query(
       "UPDATE sales_invoices SET status = 'cancelled' WHERE sale_id = $1 AND store_id = $2 RETURNING id, invoice_number",
       [sale.id, storeId]
@@ -1424,13 +1452,28 @@ router.post("/:id/cancel", async (req: any, res) => {
     for (const inv of linkedInvRes.rows) {
       const cleanInvNo = (inv.invoice_number || '').trim();
       await client.query(
-        "DELETE FROM stock_movements WHERE store_id = $1 AND source = 'sales_invoice' AND (invoice_id = $2 OR ($3::text <> '' AND invoice_number = $3)) AND sale_id IS NULL",
+        "DELETE FROM stock_movements WHERE store_id = $1 AND (invoice_id = $2 OR ($3::text <> '' AND TRIM(invoice_number) = $3)) AND (type = 'out' OR source = 'sales_invoice' OR invoice_type = 'sales')",
         [storeId, inv.id, cleanInvNo]
       );
       await deletePortfolioTxForSource(client, Number(storeId), "sales_invoice", Number(inv.id));
       await deleteCheckNoteForSource(client, Number(storeId), "sales_invoice", Number(inv.id));
     }
+    await client.query(
+      `DELETE FROM stock_movements
+       WHERE store_id = $1
+         AND (
+           sale_id = $2
+           OR (sale_id IS NULL AND source IN ('web_sale', 'web', 'sale', 'pos', 'pos_sale', 'sales_invoice') AND description ~* ('#' || $2::text || '([^0-9]|$)'))
+         )`,
+      [storeId, sale.id]
+    );
     await deletePortfolioTxForSource(client, Number(storeId), "sale", Number(sale.id));
+
+    // Recalculate exact stock from ledger (SUM(in) - SUM(out)) for every affected product
+    const cancelProductIds = Array.from(cancelProductIdsSet).filter(pid => pid > 0);
+    for (const pid of cancelProductIds) {
+      await recalculateProductStockFromLedger(client, Number(storeId), pid);
+    }
 
     if (sale.quotation_id) {
       await client.query("UPDATE quotations SET status = 'cancelled', is_sale = FALSE WHERE id = $1", [sale.quotation_id]);
@@ -1599,6 +1642,10 @@ router.post("/:id/create-invoice", async (req: any, res) => {
       return res.status(404).json({ error: "Sale not found" });
     }
     const sale = saleRes.rows[0];
+    if (['checkout_initiated', 'payment_failed', 'cancelled', 'iptal', 'canceled'].includes(String(sale.status || '').trim().toLowerCase())) {
+      await pool.query("ROLLBACK");
+      return res.status(400).json({ error: "Sepet ödemesi gerçekleşmemiş veya iptal edilmiş siparişler satış faturasına dönüştürülemez." });
+    }
     
     // Check if already invoiced via sales_invoices table
     const existingInvRes = await pool.query(

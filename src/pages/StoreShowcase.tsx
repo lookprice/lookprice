@@ -236,6 +236,8 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showStoreLocatorModal, setShowStoreLocatorModal] = useState(false);
   const [showOrderTrackingModal, setShowOrderTrackingModal] = useState(false);
+  const [initialTrackOrderNo, setInitialTrackOrderNo] = useState<string>('');
+  const [authError, setAuthError] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const isGapUrl = typeof slug === 'string' && slug.toLowerCase().includes('gap');
     const localSaved = slug ? localStorage.getItem(`store_theme_${slug}`) : null;
@@ -598,6 +600,7 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
     setCustomerToken(token);
     setCustomer(customerObj);
     setShowAuthModal(false);
+    setAuthError(null);
 
     if (store?.id) {
       bookstoreInteraction.syncFavoritesWithAccount(store.id).catch(() => {});
@@ -606,23 +609,51 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
     try {
       const cartRes = await api.getCustomerCart(customerObj.id);
       if (cartRes.items && cartRes.items.length > 0) {
-        setBasket(cartRes.items);
+        setBasket((prev: any[]) => (prev && prev.length > 0 ? prev : cartRes.items));
       }
     } catch {}
 
     setCustomerInfo(prev => ({
       ...prev,
-      name: customerObj.name || customerObj.full_name || '',
-      surname: customerObj.surname || '',
-      email: customerObj.email || '',
-      phone: customerObj.phone || '',
-      address: customerObj.address || '',
-      city: customerObj.city || '',
-      country: customerObj.country || '',
-      tc_id: customerObj.tc_id || '',
+      name: customerObj.name || customerObj.full_name || prev.name || '',
+      surname: customerObj.surname || prev.surname || '',
+      email: customerObj.email || prev.email || '',
+      phone: customerObj.phone || prev.phone || '',
+      address: customerObj.address || prev.address || '',
+      district: customerObj.district || prev.district || '',
+      city: customerObj.city || prev.city || '',
+      country: customerObj.country || prev.country || '',
+      tc_id: customerObj.tc_id || prev.tc_id || '',
       is_corporate: customerObj.is_corporate || false,
+      password: '',
+      passwordConfirm: '',
     }));
   }, [store?.id]);
+
+  // Exchange single-use cross-domain/mobile OAuth handoff code (?social_auth_code=...) & support ?track= deep-link
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const socialAuthCode = params.get("social_auth_code");
+    const trackParam = params.get("track");
+
+    if (socialAuthCode) {
+      params.delete("social_auth_code");
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash || ''}`;
+      window.history.replaceState({}, '', nextUrl);
+      api.exchangeCustomerOAuthCode(socialAuthCode)
+        .then((res: any) => {
+          if (res?.token && res?.customer) {
+            applyAuthenticatedCustomer(res.token, res.customer);
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (trackParam) {
+      setInitialTrackOrderNo(trackParam.replace(/^#/, '').trim());
+      setShowOrderTrackingModal(true);
+    }
+  }, [applyAuthenticatedCustomer]);
 
   const handleSocialLoginSuccess = useCallback((data: { token: string; customer: any }) => {
     if (data?.token && data?.customer) {
@@ -633,10 +664,13 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
   const handleCustomerLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!store) return;
+    setAuthError(null);
     try {
+      const identifier = String(customerInfo.email || '').trim();
       const res = await api.customerLogin({
         storeId: store.id,
-        email: customerInfo.email,
+        identifier,
+        email: identifier,
         password: customerInfo.password,
       });
       if (res.error) throw new Error(res.error);
@@ -644,13 +678,22 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         await applyAuthenticatedCustomer(res.token, res.customer);
       }
     } catch (err: any) {
-      alert(err.message || "Giriş başarısız.");
+      setAuthError(err.message || (lang === "tr" ? "Giriş başarısız. Bilgilerinizi kontrol edin." : "Login failed."));
     }
   };
 
   const handleCustomerRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!store) return;
+    setAuthError(null);
+    if (!customerInfo.password || customerInfo.password.length < 6) {
+      setAuthError(lang === "tr" ? "Şifre en az 6 karakter olmalıdır." : "Password must be at least 6 characters.");
+      return;
+    }
+    if (customerInfo.password !== customerInfo.passwordConfirm) {
+      setAuthError(lang === "tr" ? "Girdiğiniz şifreler eşleşmiyor." : "Passwords do not match.");
+      return;
+    }
     try {
       const res = await api.customerRegister({
         storeId: store.id,
@@ -671,11 +714,10 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       if (res.token && res.customer) {
         await applyAuthenticatedCustomer(res.token, res.customer);
       } else {
-        alert(lang === "tr" ? "Kayıt başarılı! Şimdi giriş yapabilirsiniz." : "Registration successful! You can now log in.");
         setAuthMode("login");
       }
     } catch (err: any) {
-      alert(err.message || "Kayıt başarısız.");
+      setAuthError(err.message || (lang === "tr" ? "Kayıt başarısız." : "Registration failed."));
     }
   };
 
@@ -953,8 +995,38 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       return;
     }
 
+    // Mandatory phone + password validation for unauthenticated quick checkout
+    if (!customer) {
+      const phoneDigits = String(customerInfo.phone || "").replace(/\D/g, "");
+      if (phoneDigits.length < 10) {
+        setOrderError(
+          lang === "tr"
+            ? "Siparişinizi ve kargonuzu takip edebilmeniz için lütfen geçerli bir cep telefonu numarası girin."
+            : "Please enter a valid mobile phone number to track your order."
+        );
+        return;
+      }
+      if (!customerInfo.password || customerInfo.password.length < 6) {
+        setOrderError(
+          lang === "tr"
+            ? "Sipariş takip hesabınız için lütfen en az 6 karakterli bir şifre belirleyin."
+            : "Please set a password of at least 6 characters for your order tracking account."
+        );
+        return;
+      }
+      if (customerInfo.password !== customerInfo.passwordConfirm) {
+        setOrderError(
+          lang === "tr"
+            ? "Belirlediğiniz şifreler eşleşmiyor. Lütfen kontrol edin."
+            : "The passwords you entered do not match."
+        );
+        return;
+      }
+    }
+
     setCheckoutStatus("loading");
     setOrderError(null);
+    setOrderSummary(null);
     try {
       const itemsWithConvertedPrices = await Promise.all(basket.map(async (item: any) => {
         let finalPrice = Number(item.price) || 0;
@@ -998,17 +1070,24 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         storeId: store.id, items: itemsWithConvertedPrices,
         customerName: `${customerInfo.name} ${customerInfo.surname}`.trim(),
         customerPhone: customerInfo.phone, customerEmail: customerInfo.email,
+        customerPassword: !customer ? customerInfo.password : undefined,
         customerAddress: paymentMethod === "store_reservation" ? `Mağazadan Teslim: ${selectedLocation}` : customerInfo.address,
         customerDistrict: customerInfo.district,
         customerCity: customerInfo.city, customerCountry: customerInfo.country, customerTcId: customerInfo.tc_id,
         total: basketTotal, currency: storeBaseCurrency, paymentCurrency: effectiveCheckoutPayCurr, paymentMethod: paymentMethod,
-        createAccount: customerInfo.createAccount, customerId: customer?.id,
+        createAccount: !customer ? true : customerInfo.createAccount, customerId: customer?.id,
         selectedBankAccountId: effectiveBankAccountId,
         paymentReceiptData: paymentMethod === "bank_transfer" ? paymentReceiptData : null,
         paymentReceiptName: paymentMethod === "bank_transfer" ? paymentReceiptName : null,
       });
 
       if (res.error) throw new Error(res.error);
+
+      // Immediately persist auto-created/linked customer session so customer stays logged in even across Iyzico 3DS redirect
+      if (res.authToken && res.customer) {
+        await applyAuthenticatedCustomer(res.authToken, res.customer);
+      }
+
       if (res.paymentProvider === "iyzico" && res.initializeUrl) {
         const initRes = await fetch(res.initializeUrl, {
           method: "POST",
@@ -1488,6 +1567,8 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
             setCustomerInfo={setCustomerInfo}
             onLogin={handleCustomerLogin}
             onRegister={handleCustomerRegister}
+            authError={authError}
+            onClearAuthError={() => setAuthError(null)}
             onSocialLoginSuccess={handleSocialLoginSuccess}
             store={store}
             theme={{}}
@@ -1527,6 +1608,12 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         onClose={() => setShowOrderTrackingModal(false)}
         store={store}
         lang={lang}
+        initialOrderNumber={initialTrackOrderNo}
+        onOpenLogin={() => {
+          setShowOrderTrackingModal(false);
+          setAuthMode("login");
+          setShowAuthModal(true);
+        }}
       />
 
       <StorefrontGlobalWidgets
@@ -1845,6 +1932,15 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
                       }
                     : prev
                 );
+              }}
+              customer={customer}
+              onOpenAuthModal={(mode) => {
+                setAuthMode(mode);
+                setShowAuthModal(true);
+              }}
+              onSocialLoginSuccess={handleSocialLoginSuccess}
+              onInlineLoginSuccess={(token, custObj) => {
+                applyAuthenticatedCustomer(token, custObj);
               }}
               theme={{}}
             />

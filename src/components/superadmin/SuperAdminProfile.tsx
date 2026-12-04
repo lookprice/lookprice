@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { 
   User, Key, Save, Lock, UserCircle, Briefcase, Phone, Mail, MapPin, 
   Sparkles, RefreshCw, Eye, EyeOff, ShieldCheck, Check, X, Copy,
-  Hash, ShieldAlert, Store
+  Hash, ShieldAlert, Store, Globe, MessageCircle
 } from "lucide-react";
 import { api } from "../../services/api";
 import { toast } from "sonner";
@@ -35,9 +35,92 @@ export function SuperAdminProfile({ lang }: { lang: string }) {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  // Centralized Platform Social Login (Google & Facebook) + Future Meta WhatsApp Cloud API
+  const [socialAuthLoading, setSocialAuthLoading] = useState(true);
+  const [savingSocialAuth, setSavingSocialAuth] = useState(false);
+  const [socialAuthForm, setSocialAuthForm] = useState({
+    google_enabled: true,
+    google_configured: false,
+    google_client_id: "",
+    google_client_secret: "",
+    has_google_client_secret: false,
+    facebook_enabled: false,
+    facebook_configured: false,
+    facebook_app_id: "",
+    facebook_app_secret: "",
+    has_facebook_app_secret: false,
+    whatsapp_cloud_enabled: false,
+    whatsapp_phone_number_id: "",
+    whatsapp_business_account_id: "",
+    whatsapp_access_token: "",
+    has_whatsapp_access_token: false,
+    google_redirect_uri: "https://lookprice.net/api/google-drive/callback",
+    facebook_redirect_uri: "https://lookprice.net/api/public/customers/oauth/facebook/callback",
+  });
+
   useEffect(() => {
     fetchProfile();
+    fetchSocialAuthConfig();
   }, []);
+
+  const fetchSocialAuthConfig = async () => {
+    try {
+      setSocialAuthLoading(true);
+      const res = await api.getPlatformSocialAuthConfig();
+      if (res && !res.error) {
+        setSocialAuthForm((prev) => ({
+          ...prev,
+          google_enabled: res.google_enabled !== false,
+          google_configured: Boolean(res.google_configured),
+          google_client_id: res.google_client_id || "",
+          google_client_secret: "",
+          has_google_client_secret: Boolean(res.has_google_client_secret),
+          facebook_enabled: Boolean(res.facebook_enabled),
+          facebook_configured: Boolean(res.facebook_configured),
+          facebook_app_id: res.facebook_app_id || "",
+          facebook_app_secret: "",
+          has_facebook_app_secret: Boolean(res.has_facebook_app_secret),
+          whatsapp_cloud_enabled: Boolean(res.whatsapp_cloud_enabled),
+          whatsapp_phone_number_id: res.whatsapp_phone_number_id || "",
+          whatsapp_business_account_id: res.whatsapp_business_account_id || "",
+          whatsapp_access_token: "",
+          has_whatsapp_access_token: Boolean(res.has_whatsapp_access_token),
+          google_redirect_uri: res.google_redirect_uri || prev.google_redirect_uri,
+          facebook_redirect_uri: res.facebook_redirect_uri || prev.facebook_redirect_uri,
+        }));
+      }
+    } catch (e) {
+      console.error("Social auth config fetch error:", e);
+    } finally {
+      setSocialAuthLoading(false);
+    }
+  };
+
+  const handleSaveSocialAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSavingSocialAuth(true);
+      const res = await api.savePlatformSocialAuthConfig({
+        google_enabled: socialAuthForm.google_enabled,
+        google_client_id: socialAuthForm.google_client_id,
+        ...(socialAuthForm.google_client_secret ? { google_client_secret: socialAuthForm.google_client_secret } : {}),
+        facebook_enabled: socialAuthForm.facebook_enabled,
+        facebook_app_id: socialAuthForm.facebook_app_id,
+        ...(socialAuthForm.facebook_app_secret ? { facebook_app_secret: socialAuthForm.facebook_app_secret } : {}),
+        whatsapp_cloud_enabled: socialAuthForm.whatsapp_cloud_enabled,
+        whatsapp_phone_number_id: socialAuthForm.whatsapp_phone_number_id,
+        whatsapp_business_account_id: socialAuthForm.whatsapp_business_account_id,
+        ...(socialAuthForm.whatsapp_access_token ? { whatsapp_access_token: socialAuthForm.whatsapp_access_token } : {}),
+      });
+      if (res?.error) throw new Error(res.error);
+      toast.success(isTr ? "Merkezi Sosyal Giriş & WhatsApp Cloud API ayarları kaydedildi." : "Platform OAuth settings saved.");
+      await fetchSocialAuthConfig();
+    } catch (err: any) {
+      toast.error(err?.message || (isTr ? "Ayarlar kaydedilemedi." : "Failed to save settings."));
+    } finally {
+      setSavingSocialAuth(false);
+    }
+  };
 
   const fetchProfile = async () => {
     try {
@@ -478,6 +561,241 @@ export function SuperAdminProfile({ lang }: { lang: string }) {
             {savingPassword ? (isTr ? 'Güncelleniyor...' : 'Updating...') : (isTr ? 'Şifreyi Güncelle' : 'Update Password')}
           </button>
         </form>
+      </div>
+
+      {/* Centralized Multi-Domain Social OAuth (Google & Facebook) + Future Meta WhatsApp Cloud API */}
+      <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-xl p-3.5 sm:p-4 shadow-2xs border border-slate-200 dark:border-slate-800 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900/50 flex items-center justify-center text-blue-600 shrink-0">
+              <Globe className="w-3.5 h-3.5" />
+            </div>
+            <div>
+              <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white tracking-tight">
+                {isTr ? 'Merkezi Sosyal Giriş Köprüsü (Google & Facebook OAuth) & WhatsApp Cloud API' : 'Central Multi-Domain Social OAuth & WhatsApp Cloud API'}
+              </h2>
+              <p className="text-[10.5px] text-slate-500 font-medium">
+                {isTr
+                  ? 'Tüm özel alan adlı mağazalar (gapbilisim.com vb.) tek bir güvenli platform dönüş adresi üzerinden giriş yapar. Facebook anahtarları girilene kadar vitrinlerde yalnızca Google girişi gösterilir.'
+                  : 'All custom-domain storefronts authenticate through a single platform callback bridge. Facebook remains hidden on storefronts until App ID & Secret are configured.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className={`px-2 py-0.5 text-[10px] font-black rounded-md border ${socialAuthForm.google_configured ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+              Google: {socialAuthForm.google_configured ? (isTr ? 'Aktif' : 'Active') : (isTr ? 'Eksik' : 'Missing')}
+            </span>
+            <span className={`px-2 py-0.5 text-[10px] font-black rounded-md border ${socialAuthForm.facebook_configured && socialAuthForm.facebook_enabled ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+              Facebook: {socialAuthForm.facebook_configured && socialAuthForm.facebook_enabled ? (isTr ? 'Aktif' : 'Active') : (isTr ? 'Gizli / Hazır Bekliyor' : 'Hidden / Standby')}
+            </span>
+          </div>
+        </div>
+
+        {socialAuthLoading ? (
+          <div className="py-4 text-center text-xs text-slate-500">Yükleniyor...</div>
+        ) : (
+          <form onSubmit={handleSaveSocialAuth} autoComplete="off" className="space-y-3">
+            {/* Canonical Callback URIs Reference */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                  Google Authorized Redirect URI
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    readOnly
+                    value={socialAuthForm.google_redirect_uri}
+                    className="w-full px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-[11px] font-mono text-slate-700 dark:text-slate-200"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(socialAuthForm.google_redirect_uri);
+                      toast.success("Google Redirect URI kopyalandı");
+                    }}
+                    className="p-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 rounded-md text-slate-600 cursor-pointer shrink-0"
+                    title="Kopyala"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                  Facebook Valid OAuth Redirect URI
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    readOnly
+                    value={socialAuthForm.facebook_redirect_uri}
+                    className="w-full px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-[11px] font-mono text-slate-700 dark:text-slate-200"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(socialAuthForm.facebook_redirect_uri);
+                      toast.success("Facebook Redirect URI kopyalandı");
+                    }}
+                    className="p-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 rounded-md text-slate-600 cursor-pointer shrink-0"
+                    title="Kopyala"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {/* Google Platform OAuth */}
+              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-slate-900 dark:text-white">Google ile Giriş (Merkezi)</span>
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={socialAuthForm.google_enabled}
+                      onChange={(e) => setSocialAuthForm({ ...socialAuthForm, google_enabled: e.target.checked })}
+                      className="rounded border-slate-300"
+                    />
+                    Aktif
+                  </label>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">Google Client ID</label>
+                  <input
+                    type="text"
+                    name="lp_platform_google_client_id"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    value={socialAuthForm.google_client_id}
+                    onChange={(e) => setSocialAuthForm({ ...socialAuthForm, google_client_id: e.target.value })}
+                    placeholder="xxxx.apps.googleusercontent.com"
+                    className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">
+                    Google Client Secret {socialAuthForm.has_google_client_secret && <span className="text-emerald-600">(Kayıtlı — değiştirmek için yazın)</span>}
+                  </label>
+                  <input
+                    type="password"
+                    name="lp_platform_google_client_secret"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    value={socialAuthForm.google_client_secret}
+                    onChange={(e) => setSocialAuthForm({ ...socialAuthForm, google_client_secret: e.target.value })}
+                    placeholder={socialAuthForm.has_google_client_secret ? "••••••••••••••••" : "GOCSPX-..."}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              {/* Facebook Platform OAuth */}
+              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-slate-900 dark:text-white">Facebook ile Giriş (Merkezi)</span>
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={socialAuthForm.facebook_enabled}
+                      onChange={(e) => setSocialAuthForm({ ...socialAuthForm, facebook_enabled: e.target.checked })}
+                      className="rounded border-slate-300"
+                    />
+                    Vitrinlerde Göster
+                  </label>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">Facebook App ID</label>
+                  <input
+                    type="text"
+                    name="lp_platform_fb_app_id"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    value={socialAuthForm.facebook_app_id}
+                    onChange={(e) => setSocialAuthForm({ ...socialAuthForm, facebook_app_id: e.target.value })}
+                    placeholder="Meta Developer App ID"
+                    className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">
+                    Facebook App Secret {socialAuthForm.has_facebook_app_secret && <span className="text-emerald-600">(Kayıtlı)</span>}
+                  </label>
+                  <input
+                    type="password"
+                    name="lp_platform_fb_app_secret"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    value={socialAuthForm.facebook_app_secret}
+                    onChange={(e) => setSocialAuthForm({ ...socialAuthForm, facebook_app_secret: e.target.value })}
+                    placeholder={socialAuthForm.has_facebook_app_secret ? "••••••••••••••••" : "Meta App Secret"}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Future-Ready Meta WhatsApp Business Cloud API Section */}
+            <div className="p-3 rounded-lg border border-dashed border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-xs font-black text-slate-900 dark:text-white">
+                    Meta WhatsApp Business Cloud API (İleride Otomatik Sipariş & OTP Bildirimleri İçin)
+                  </span>
+                </div>
+                <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                  Şu an operatör tek tıkla WhatsApp bildirimi aktif
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  name="lp_wa_phone_number_id"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  value={socialAuthForm.whatsapp_phone_number_id}
+                  onChange={(e) => setSocialAuthForm({ ...socialAuthForm, whatsapp_phone_number_id: e.target.value })}
+                  placeholder="Phone Number ID (Opsiyonel)"
+                  className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+                />
+                <input
+                  type="text"
+                  name="lp_wa_business_account_id"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  value={socialAuthForm.whatsapp_business_account_id}
+                  onChange={(e) => setSocialAuthForm({ ...socialAuthForm, whatsapp_business_account_id: e.target.value })}
+                  placeholder="Business Account ID (Opsiyonel)"
+                  className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+                />
+                <input
+                  type="password"
+                  name="lp_wa_access_token"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  value={socialAuthForm.whatsapp_access_token}
+                  onChange={(e) => setSocialAuthForm({ ...socialAuthForm, whatsapp_access_token: e.target.value })}
+                  placeholder={socialAuthForm.has_whatsapp_access_token ? "Token Kayıtlı (••••••••)" : "Permanent Access Token"}
+                  className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono text-slate-900 dark:text-slate-100"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingSocialAuth}
+                className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingSocialAuth ? (isTr ? "Kaydediliyor..." : "Saving...") : (isTr ? "Sosyal Giriş & API Ayarlarını Kaydet" : "Save Social OAuth Settings")}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

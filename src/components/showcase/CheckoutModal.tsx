@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X, AlertCircle, ShoppingBasket, Truck, MapPin, CheckCircle2,
-  ShieldCheck, CreditCard, Building2,
+  ShieldCheck, CreditCard, Building2, Lock, UserCheck, Eye, EyeOff, ArrowRight,
   Loader2, RotateCcw, Plus, Minus, Trash2, FileText, Upload
 } from 'lucide-react';
 import { IyzicoPaymentBadges } from './IyzicoPaymentBadges';
@@ -42,10 +42,32 @@ interface CheckoutModalProps {
   paymentCurrency?: string;
   onChangePaymentCurrency?: (curr: string) => void;
   availablePaymentCurrencies?: string[];
+  customer?: any;
+  onOpenAuthModal?: (mode: 'login' | 'register') => void;
+  onSocialLoginSuccess?: (data: { token: string; customer: any; provider?: string }) => void;
+  onInlineLoginSuccess?: (token: string, customer: any) => void;
   theme?: {
     primaryColor?: string;
     borderFocusColor?: string;
   };
+}
+
+function isTrustedCheckoutOAuthOrigin(origin: string): boolean {
+  if (!origin) return false;
+  if (typeof window !== 'undefined' && origin === window.location.origin) return true;
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    return (
+      host === 'lookprice.net' ||
+      host === 'www.lookprice.net' ||
+      host.endsWith('.lookprice.net') ||
+      host.endsWith('.run.app') ||
+      host === 'localhost' ||
+      host === '127.0.0.1'
+    );
+  } catch {
+    return false;
+  }
 }
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
@@ -77,6 +99,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   paymentCurrency,
   onChangePaymentCurrency,
   availablePaymentCurrencies,
+  customer,
+  onOpenAuthModal,
+  onSocialLoginSuccess,
+  onInlineLoginSuccess,
   theme
 }) => {
   const [postReceiptData, setPostReceiptData] = useState<string | null>(null);
@@ -85,7 +111,127 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [uploadingPostReceipt, setUploadingPostReceipt] = useState(false);
   const [postReceiptError, setPostReceiptError] = useState<string | null>(null);
 
+  // Account-First Checkout Gate State
+  const [checkoutAuthStep, setCheckoutAuthStep] = useState<'gate' | 'quick'>('gate');
+  const [gateIdentifier, setGateIdentifier] = useState('');
+  const [gatePassword, setGatePassword] = useState('');
+  const [gateLoginLoading, setGateLoginLoading] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [gateSocialLoading, setGateSocialLoading] = useState<'google' | 'facebook' | null>(null);
+  const [showQuickPassword, setShowQuickPassword] = useState(false);
+
+  const socialSettings = store?.social_login_settings || store?.branding?.social_login_settings || {};
+  const googleEnabled = socialSettings.google_enabled !== false;
+  const facebookEnabled = Boolean(socialSettings.facebook_configured && socialSettings.facebook_enabled);
+
+  useEffect(() => {
+    if (isOpen && !customer) {
+      setCheckoutAuthStep('gate');
+      setGateError(null);
+      setGateSocialLoading(null);
+    }
+  }, [isOpen, customer]);
+
+  useEffect(() => {
+    if (!isOpen || customer) return;
+    const handleMessage = (event: MessageEvent) => {
+      if (!isTrustedCheckoutOAuthOrigin(event.origin)) return;
+      if (event.data?.type === 'CUSTOMER_SOCIAL_AUTH_SUCCESS' && event.data?.token && event.data?.customer) {
+        setGateSocialLoading(null);
+        setGateError(null);
+        if (onSocialLoginSuccess) {
+          onSocialLoginSuccess({
+            token: event.data.token,
+            customer: event.data.customer,
+            provider: event.data.provider || 'google'
+          });
+        } else if (onInlineLoginSuccess) {
+          onInlineLoginSuccess(event.data.token, event.data.customer);
+        }
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [isOpen, customer, onSocialLoginSuccess, onInlineLoginSuccess]);
+
+  const handleGateSocialAuth = async (provider: 'google' | 'facebook') => {
+    setGateError(null);
+    const storeId = Number(store?.id || 0);
+    if (!storeId) return;
+    setGateSocialLoading(provider);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('modal', 'checkout');
+      const returnPath = `${url.pathname}${url.search}`;
+      const res = await api.getCustomerOAuthUrl(provider, storeId, {
+        origin: window.location.origin,
+        returnPath
+      });
+      if (res?.mode === 'popup' && res?.url) {
+        const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+        if (isMobile) {
+          window.location.href = res.url;
+          return;
+        }
+        const popup = window.open(
+          res.url,
+          `${provider}_checkout_oauth`,
+          'width=540,height=680,menubar=no,toolbar=no,location=no,status=no'
+        );
+        if (!popup) {
+          window.location.href = res.url;
+          return;
+        }
+        const timer = setInterval(() => {
+          if (popup.closed) {
+            clearInterval(timer);
+            setGateSocialLoading(null);
+          }
+        }, 700);
+        return;
+      }
+      setGateSocialLoading(null);
+      setGateError(
+        res?.message ||
+          res?.error ||
+          (lang === 'tr' ? 'Sosyal giriş şu anda aktif değil.' : 'Social login is currently unavailable.')
+      );
+    } catch (err: any) {
+      setGateSocialLoading(null);
+      setGateError(err?.message || (lang === 'tr' ? 'Bağlantı başlatılamadı.' : 'Could not start login.'));
+    }
+  };
+
+  const handleGateInlineLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!store?.id || !gateIdentifier.trim() || !gatePassword) return;
+    setGateLoginLoading(true);
+    setGateError(null);
+    try {
+      const res = await api.customerLogin({
+        storeId: store.id,
+        identifier: gateIdentifier.trim(),
+        email: gateIdentifier.trim(),
+        password: gatePassword
+      });
+      if (res?.error) throw new Error(res.error);
+      if (res?.token && res?.customer) {
+        setGatePassword('');
+        if (onInlineLoginSuccess) {
+          onInlineLoginSuccess(res.token, res.customer);
+        } else if (onSocialLoginSuccess) {
+          onSocialLoginSuccess({ token: res.token, customer: res.customer, provider: 'password' });
+        }
+      }
+    } catch (err: any) {
+      setGateError(err?.message || (lang === 'tr' ? 'Telefon/E-posta veya şifre hatalı.' : 'Invalid credentials.'));
+    } finally {
+      setGateLoginLoading(false);
+    }
+  };
+
   if (!isOpen) return null;
+  const isShowingAccountGate = !customer && checkoutAuthStep === 'gate';
 
   const ps = store?.payment_settings || {};
   const isIyzicoActive = Boolean(ps.iyzico_enabled);
@@ -230,7 +376,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                    {lang === 'tr' ? 'Güvenli Ödeme' : 'Secure Checkout'}
                  </h2>
                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
-                   {store?.name}
+                   {store?.branding?.store_name || store?.name}
                  </p>
               </div>
             </div>
@@ -383,89 +529,333 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 max-w-5xl mx-auto items-start">
-                 {/* Left Column: Forms */}
-                 <div className="lg:col-span-7 xl:col-span-7 flex flex-col gap-3">
-                    {/* Error Banner */}
-                    <AnimatePresence>
-                      {orderError && (
-                        <motion.div 
-                          initial={{ opacity: 0, y: -10 }} 
-                          animate={{ opacity: 1, y: 0 }} 
-                          exit={{ opacity: 0 }}
-                          className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-xl flex items-start gap-2.5"
-                        >
-                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                          <p className="text-xs font-semibold">{orderError}</p>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                  {/* Left Column: Account-First Gate OR Checkout Form */}
+                  <div className="lg:col-span-7 xl:col-span-7 flex flex-col gap-3">
+                    {isShowingAccountGate ? (
+                      <div className="space-y-3">
+                        {/* Priority 1: Account Sign-In / Google Sign-In */}
+                        <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-2xs space-y-4">
+                          <div className="flex items-start gap-2.5">
+                            <div className="p-2 bg-indigo-50 rounded-xl text-indigo-600 shrink-0">
+                              <UserCheck className="w-4 h-4" />
+                            </div>
+                            <div>
+                              <h3 className="text-sm font-black text-slate-900">
+                                {lang === 'tr' ? 'Hesabınızla Hızlı & Güvenli Devam Edin' : 'Continue with Your Account'}
+                              </h3>
+                              <p className="text-[11px] font-medium text-slate-500 mt-0.5 leading-relaxed">
+                                {lang === 'tr'
+                                  ? 'Sipariş durumunuzu, havale dekont onayınızı ve kargo takip numaranızı mobilden veya bilgisayardan anlık izlemek için giriş yapın.'
+                                  : 'Sign in to track payment approval, order status, and shipment details from mobile or desktop.'}
+                              </p>
+                            </div>
+                          </div>
 
-                    {/* Form Component */}
-                    <form id="checkout-form" onSubmit={handleCheckout} className="space-y-3">
-                      
-                      {/* 1. Contact & Address Info */}
-                      <div className="bg-white p-3.5 md:p-4 rounded-xl border border-slate-200 shadow-2xs">
-                         <div className="flex items-center gap-2 mb-3">
-                           <div className="p-1.5 bg-slate-100 rounded-md text-slate-700">
-                             <MapPin className="w-3.5 h-3.5" />
-                           </div>
-                           <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                             {lang === 'tr' ? 'İletişim ve Teslimat' : 'Contact & Delivery'}
-                           </h3>
-                         </div>
-                         
-                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                            <div className="space-y-1 md:col-span-2">
-                              <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
-                                {lang === 'tr' ? 'E-POSTA ADRESİ' : 'EMAIL'} *
-                              </label>
-                              <input 
-                                type="email" required
-                                value={customerInfo.email}
-                                onChange={e => setCustomerInfo({...customerInfo, email: e.target.value})}
-                                placeholder={lang === 'tr' ? "ornek@mail.com" : "example@mail.com"}
-                                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 transition-shadow outline-none"
-                              />
+                          {gateError && (
+                            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2">
+                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                              <span>{gateError}</span>
                             </div>
+                          )}
 
-                            <div className="space-y-1">
-                              <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
-                                {lang === 'tr' ? 'AD' : 'NAME'} *
-                              </label>
-                              <input 
-                                type="text" required
-                                value={customerInfo.name}
-                                onChange={e => setCustomerInfo({...customerInfo, name: e.target.value})}
-                                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
-                              />
-                            </div>
-                            
-                            <div className="space-y-1">
-                              <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
-                                {lang === 'tr' ? 'SOYAD' : 'SURNAME'} *
-                              </label>
-                              <input 
-                                type="text" required
-                                value={customerInfo.surname}
-                                onChange={e => setCustomerInfo({...customerInfo, surname: e.target.value})}
-                                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
-                              />
-                            </div>
+                          {(googleEnabled || facebookEnabled) && (
+                            <div className="space-y-2">
+                              {googleEnabled && (
+                                <button
+                                  type="button"
+                                  disabled={gateSocialLoading !== null}
+                                  onClick={() => handleGateSocialAuth('google')}
+                                  className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 border-2 border-slate-200 hover:border-slate-300 text-slate-800 font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs disabled:opacity-60"
+                                >
+                                  {gateSocialLoading === 'google' ? (
+                                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                                  ) : (
+                                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none">
+                                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+                                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+                                    </svg>
+                                  )}
+                                  <span>{lang === 'tr' ? 'Google ile Tek Tıkla Devam Et' : 'Continue with Google'}</span>
+                                </button>
+                              )}
 
-                            <div className="space-y-1 md:col-span-2">
-                              <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
-                                {lang === 'tr' ? 'CEP TELEFONU' : 'PHONE'} *
-                              </label>
-                              <input 
-                                type="tel" required
-                                value={customerInfo.phone}
-                                onChange={e => setCustomerInfo({...customerInfo, phone: e.target.value})}
-                                placeholder="05xx xxx xx xx"
-                                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
-                              />
+                              {facebookEnabled && (
+                                <button
+                                  type="button"
+                                  disabled={gateSocialLoading !== null}
+                                  onClick={() => handleGateSocialAuth('facebook')}
+                                  className="w-full py-2.5 px-4 bg-[#1877F2] hover:bg-[#166FE5] text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs disabled:opacity-60"
+                                >
+                                  {gateSocialLoading === 'facebook' ? (
+                                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                                  ) : (
+                                    <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24">
+                                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                                    </svg>
+                                  )}
+                                  <span>{lang === 'tr' ? 'Facebook ile Devam Et' : 'Continue with Facebook'}</span>
+                                </button>
+                              )}
                             </div>
-                         </div>
+                          )}
+
+                          <div className="flex items-center gap-3">
+                            <div className="flex-1 h-px bg-slate-200" />
+                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">
+                              {lang === 'tr' ? 'VEYA TELEFON / E-POSTA İLE GİRİŞ' : 'OR SIGN IN WITH PHONE / EMAIL'}
+                            </span>
+                            <div className="flex-1 h-px bg-slate-200" />
+                          </div>
+
+                          <form onSubmit={handleGateInlineLogin} className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                  {lang === 'tr' ? 'TELEFON VEYA E-POSTA' : 'PHONE OR EMAIL'}
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={gateIdentifier}
+                                  onChange={(e) => setGateIdentifier(e.target.value)}
+                                  placeholder="05XX XXX XX XX / e-posta"
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-slate-900 outline-none"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                  {lang === 'tr' ? 'ŞİFRE' : 'PASSWORD'}
+                                </label>
+                                <input
+                                  type="password"
+                                  required
+                                  value={gatePassword}
+                                  onChange={(e) => setGatePassword(e.target.value)}
+                                  placeholder="••••••••"
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-slate-900 outline-none"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <button
+                                type="submit"
+                                disabled={gateLoginLoading}
+                                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                              >
+                                {gateLoginLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+                                <span>{lang === 'tr' ? 'Giriş Yap ve Devam Et' : 'Sign In & Continue'}</span>
+                              </button>
+                              {onOpenAuthModal && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenAuthModal('register')}
+                                  className="text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer px-2 py-1"
+                                >
+                                  {lang === 'tr' ? 'Yeni Hesap Oluştur →' : 'Create Account →'}
+                                </button>
+                              )}
+                            </div>
+                          </form>
+                        </div>
+
+                        {/* Priority 2: Quick Checkout with Mandatory Phone + Password */}
+                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                          <div>
+                            <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                              {lang === 'tr' ? 'Üyeliksiz / Hızlı Sipariş' : 'Quick Checkout'}
+                            </h4>
+                            <p className="text-[11px] font-medium text-slate-500 mt-0.5 leading-snug">
+                              {lang === 'tr'
+                                ? 'Tek adımda telefon numaranız ve belirleyeceğiniz şifre ile sipariş takip hesabınız otomatik oluşturulur.'
+                                : 'Your tracking account will be automatically created using your phone number and a password.'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setCheckoutAuthStep('quick')}
+                            className="w-full sm:w-auto shrink-0 px-4 py-2.5 rounded-xl border-2 border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <span>{lang === 'tr' ? 'Hızlı Siparişle Devam Et' : 'Continue Quick Order'}</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
+                    ) : (
+                      <>
+                        {/* Logged-in Account Banner OR Back-to-Account-Gate Banner */}
+                        {customer ? (
+                          <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <div className="text-xs font-bold truncate">
+                                {lang === 'tr' ? 'Hesabınızla giriş yapıldı:' : 'Signed in as:'}{' '}
+                                <span className="font-black">
+                                  {customer.full_name || [customer.name, customer.surname].filter(Boolean).join(' ') || customer.email}
+                                </span>
+                                {customer.phone ? ` (${customer.phone})` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="bg-indigo-50 border border-indigo-200 text-indigo-950 px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] font-bold">
+                              {lang === 'tr'
+                                ? 'Hızlı Sipariş — Telefon numaranız ve şifrenizle sipariş takip hesabınız otomatik açılır.'
+                                : 'Quick Order — Your tracking account is created with your phone & password.'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setCheckoutAuthStep('gate')}
+                              className="text-[11px] font-black text-indigo-700 hover:underline cursor-pointer shrink-0"
+                            >
+                              {lang === 'tr' ? '← Google / Hesapla Giriş' : '← Sign In / Google'}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Error Banner */}
+                        <AnimatePresence>
+                          {orderError && (
+                            <motion.div 
+                              initial={{ opacity: 0, y: -10 }} 
+                              animate={{ opacity: 1, y: 0 }} 
+                              exit={{ opacity: 0 }}
+                              className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-xl flex items-start gap-2.5"
+                            >
+                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                              <p className="text-xs font-semibold">{orderError}</p>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        {/* Form Component */}
+                        <form id="checkout-form" onSubmit={handleCheckout} className="space-y-3">
+                      
+                          {/* 1. Contact & Address Info */}
+                          <div className="bg-white p-3.5 md:p-4 rounded-xl border border-slate-200 shadow-2xs">
+                             <div className="flex items-center gap-2 mb-3">
+                               <div className="p-1.5 bg-slate-100 rounded-md text-slate-700">
+                                 <MapPin className="w-3.5 h-3.5" />
+                               </div>
+                               <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                                 {lang === 'tr' ? 'İletişim ve Teslimat' : 'Contact & Delivery'}
+                               </h3>
+                             </div>
+                             
+                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                <div className="space-y-1 md:col-span-2">
+                                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                    {lang === 'tr' ? 'E-POSTA ADRESİ' : 'EMAIL'} *
+                                  </label>
+                                  <input 
+                                    type="email" required
+                                    value={customerInfo.email}
+                                    onChange={e => setCustomerInfo({...customerInfo, email: e.target.value})}
+                                    placeholder={lang === 'tr' ? "ornek@mail.com" : "example@mail.com"}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 transition-shadow outline-none"
+                                  />
+                                </div>
+
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                    {lang === 'tr' ? 'AD' : 'NAME'} *
+                                  </label>
+                                  <input 
+                                    type="text" required
+                                    value={customerInfo.name}
+                                    onChange={e => setCustomerInfo({...customerInfo, name: e.target.value})}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                  />
+                                </div>
+                                
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                    {lang === 'tr' ? 'SOYAD' : 'SURNAME'} *
+                                  </label>
+                                  <input 
+                                    type="text" required
+                                    value={customerInfo.surname}
+                                    onChange={e => setCustomerInfo({...customerInfo, surname: e.target.value})}
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                  />
+                                </div>
+
+                                <div className="space-y-1 md:col-span-2">
+                                  <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
+                                    {lang === 'tr' ? 'CEP TELEFONU (GİRİŞ & SİPARİŞ TAKİBİ İÇİN)' : 'MOBILE PHONE'} *
+                                  </label>
+                                  <input 
+                                    type="tel" required
+                                    value={customerInfo.phone}
+                                    onChange={e => setCustomerInfo({...customerInfo, phone: e.target.value})}
+                                    placeholder="05xx xxx xx xx"
+                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                  />
+                                </div>
+
+                                {/* Mandatory Password Creation for Unauthenticated Quick Checkout */}
+                                {!customer && (
+                                  <div className="md:col-span-2 mt-1 p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                                    <div className="flex items-start gap-2">
+                                      <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                                      <div>
+                                        <p className="text-[11px] font-black text-amber-950 uppercase tracking-wider">
+                                          {lang === 'tr' ? 'Sipariş Takip Hesabı Şifresi (Zorunlu)' : 'Order Tracking Account Password (Required)'}
+                                        </p>
+                                        <p className="text-[10px] font-medium text-amber-900/80 leading-snug mt-0.5">
+                                          {lang === 'tr'
+                                            ? 'Dekont onayını, sipariş durumunuzu ve kargo takip numaranızı mobilden veya PC’den izleyebilmeniz için cep telefonunuza bağlı bir şifre belirleyin.'
+                                            : 'Set a password linked to your phone number so you can track receipt approval and shipment status anytime.'}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                      <div className="space-y-1">
+                                        <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider ml-0.5">
+                                          {lang === 'tr' ? 'ŞİFRE (EN AZ 6 KARAKTER)' : 'PASSWORD (MIN 6 CHARS)'} *
+                                        </label>
+                                        <div className="relative">
+                                          <input
+                                            type={showQuickPassword ? 'text' : 'password'}
+                                            required
+                                            minLength={6}
+                                            autoComplete="new-password"
+                                            value={customerInfo.password || ''}
+                                            onChange={e => setCustomerInfo({ ...customerInfo, password: e.target.value })}
+                                            placeholder="••••••"
+                                            className="w-full px-3 py-2 pr-8 bg-white border border-amber-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-amber-600 outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => setShowQuickPassword(prev => !prev)}
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                          >
+                                            {showQuickPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                          </button>
+                                        </div>
+                                      </div>
+                                      <div className="space-y-1">
+                                        <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider ml-0.5">
+                                          {lang === 'tr' ? 'ŞİFRE TEKRAR' : 'CONFIRM PASSWORD'} *
+                                        </label>
+                                        <input
+                                          type={showQuickPassword ? 'text' : 'password'}
+                                          required
+                                          minLength={6}
+                                          autoComplete="new-password"
+                                          value={customerInfo.passwordConfirm || ''}
+                                          onChange={e => setCustomerInfo({ ...customerInfo, passwordConfirm: e.target.value })}
+                                          placeholder="••••••"
+                                          className="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-amber-600 outline-none"
+                                        />
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
+                             </div>
+                          </div>
 
                       {/* Address conditional (if not pickup) */}
                       {paymentMethod !== 'store_reservation' && (
@@ -801,6 +1191,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </div>
 
                     </form>
+                      </>
+                    )}
                  </div>
 
                  {/* Right Column: Order Summary & Action Button */}
@@ -1006,24 +1398,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                        </div>
                        
                        {/* Action Button - Desktop Stick */}
-                       <div className="hidden lg:block">
-                         <button 
-                           form="checkout-form"
-                           type="submit"
-                           disabled={checkoutStatus === 'loading'}
-                           className={`w-full py-3 rounded-xl font-black text-xs uppercase tracking-wider shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 ${checkoutStatus === 'loading' ? 'opacity-70 bg-slate-800 text-white cursor-not-allowed' : 'text-white hover:bg-opacity-90 hover:shadow-lg active:scale-[0.99]'}`}
-                           style={{ backgroundColor: checkoutStatus === 'loading' ? undefined : (theme?.primaryColor || '#0ea5e9') }}
-                         >
-                           {checkoutStatus === 'loading' ? (
-                             <>
-                               <Loader2 className="w-4 h-4 animate-spin" />
-                               {lang === 'tr' ? 'İşleniyor...' : 'Processing...'}
-                             </>
-                           ) : (
-                             lang === 'tr' ? 'Siparişi Tamamla' : 'Complete Order'
-                           )}
-                         </button>
-                       </div>
+                       {!isShowingAccountGate && (
+                         <div className="hidden lg:block">
+                           <button 
+                             form="checkout-form"
+                             type="submit"
+                             disabled={checkoutStatus === 'loading'}
+                             className={`w-full py-3 rounded-xl font-black text-xs uppercase tracking-wider shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 ${checkoutStatus === 'loading' ? 'opacity-70 bg-slate-800 text-white cursor-not-allowed' : 'text-white hover:bg-opacity-90 hover:shadow-lg active:scale-[0.99]'}`}
+                             style={{ backgroundColor: checkoutStatus === 'loading' ? undefined : (theme?.primaryColor || '#0ea5e9') }}
+                           >
+                             {checkoutStatus === 'loading' ? (
+                               <>
+                                 <Loader2 className="w-4 h-4 animate-spin" />
+                                 {lang === 'tr' ? 'İşleniyor...' : 'Processing...'}
+                               </>
+                             ) : (
+                               lang === 'tr' ? 'Siparişi Tamamla' : 'Complete Order'
+                             )}
+                           </button>
+                         </div>
+                       )}
                     </div>
                  </div>
               </div>
@@ -1031,7 +1425,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           </div>
 
           {/* Action Button - Mobile Fixed Bottom */}
-          {checkoutStatus !== 'success' && !iyzicoPaymentUrl && (
+          {checkoutStatus !== 'success' && !iyzicoPaymentUrl && !isShowingAccountGate && (
             <div className="lg:hidden fixed bottom-0 left-0 right-0 p-3 bg-white/95 backdrop-blur-xl border-t border-slate-200 z-50">
                <button 
                  form="checkout-form"

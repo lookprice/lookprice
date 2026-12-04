@@ -21,8 +21,101 @@ import {
 
 const router = express.Router();
 
+let invoiceQueryColumnsReadyPromise: Promise<void> | null = null;
+
+export function ensureInvoiceQueryColumns(): Promise<void> {
+  if (!invoiceQueryColumnsReadyPromise) {
+    invoiceQueryColumnsReadyPromise = (async () => {
+      await pool.query(`
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_name TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS company_title TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_district TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_city TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_country TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_email TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS tax_number TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS tax_office TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS address TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_currency TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15, 2);
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_exchange_rate DECIMAL(15, 6);
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS return_invoice_number TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS return_invoice_date DATE;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS gi_exemption_reason_text TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS due_date DATE;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS due_days INTEGER DEFAULT 0;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS late_interest_rate DECIMAL(5, 2) DEFAULT 0;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_driver_name TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_driver_surname TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_driver_vkn TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_plate_number TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_trailer_plate TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_actual_date DATE;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_actual_time TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_prefix TEXT DEFAULT 'IRS';
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_is_cargo_shipment BOOLEAN DEFAULT FALSE;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_carrier_name TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_tracking_number TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_delivery_term TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS waybill_transport_mode TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS financial_account_id INTEGER;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS financial_account_name TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_note_no TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_due_date DATE;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_instrument_type TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_bank_name TEXT;
+
+        ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS variant_id VARCHAR(255);
+        ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS variant_name VARCHAR(255);
+        ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS product_code VARCHAR(255);
+        ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS unit_code TEXT DEFAULT 'Adet';
+
+        ALTER TABLE sales ADD COLUMN IF NOT EXISTS company_id INT;
+        ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_district TEXT;
+        ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_city TEXT;
+        ALTER TABLE sales ADD COLUMN IF NOT EXISTS customer_country TEXT;
+        ALTER TABLE sales ADD COLUMN IF NOT EXISTS base_currency TEXT;
+        ALTER TABLE sales ADD COLUMN IF NOT EXISTS original_total DECIMAL(15, 2);
+        ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_currency TEXT;
+        ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15, 2);
+
+        ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_unit_price DECIMAL(15, 4);
+        ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_total_price DECIMAL(15, 4);
+        ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_currency TEXT;
+
+        ALTER TABLE customers ADD COLUMN IF NOT EXISTS district TEXT;
+        ALTER TABLE customers ADD COLUMN IF NOT EXISTS city TEXT;
+        ALTER TABLE customers ADD COLUMN IF NOT EXISTS country TEXT;
+
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS district TEXT;
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS city TEXT;
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS country TEXT;
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS due_days INTEGER DEFAULT 0;
+        ALTER TABLE companies ADD COLUMN IF NOT EXISTS late_interest_rate DECIMAL(5, 2) DEFAULT 0;
+
+        DO $$
+        BEGIN
+          IF to_regclass('public.e_waybills') IS NOT NULL THEN
+            ALTER TABLE e_waybills ADD COLUMN IF NOT EXISTS delivery_term TEXT;
+            ALTER TABLE e_waybills ADD COLUMN IF NOT EXISTS transport_mode TEXT;
+            ALTER TABLE e_waybills ADD COLUMN IF NOT EXISTS carrier_name TEXT;
+            ALTER TABLE e_waybills ADD COLUMN IF NOT EXISTS tracking_number TEXT;
+            ALTER TABLE e_waybills ADD COLUMN IF NOT EXISTS is_cargo_shipment BOOLEAN DEFAULT FALSE;
+          END IF;
+        END $$;
+      `);
+    })().catch((err) => {
+      console.error("[ensureInvoiceQueryColumns] schema self-heal error:", err?.message || err);
+      invoiceQueryColumnsReadyPromise = null;
+      throw err;
+    });
+  }
+  return invoiceQueryColumnsReadyPromise;
+}
+
 export async function initPurchaseInvoiceSchema() {
   try {
+    await ensureInvoiceQueryColumns();
     await pool.query(`ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS variant_id VARCHAR(255);`);
     await pool.query(`ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS variant_name VARCHAR(255);`);
     await pool.query(`ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS product_code VARCHAR(255);`);
@@ -55,22 +148,9 @@ export async function initPurchaseInvoiceSchema() {
       SET operator_status = 'completed'
       WHERE operator_status IS NULL;
     `);
-    await pool.query(`ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS variant_id VARCHAR(255);`);
-    await pool.query(`ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS variant_name VARCHAR(255);`);
-    await pool.query(`ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS product_code VARCHAR(255);`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS product_code VARCHAR(255);`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS sku VARCHAR(255);`);
     await pool.query(`ALTER TABLE supplier_product_mappings ADD COLUMN IF NOT EXISTS supplier_product_code VARCHAR(255);`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_name VARCHAR(255);`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS company_title VARCHAR(255);`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS gi_exemption_reason_text TEXT;`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_district VARCHAR(120);`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_city VARCHAR(120);`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS customer_country VARCHAR(120);`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_currency VARCHAR(10);`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15, 2);`);
-    await pool.query(`ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS payment_exchange_rate DECIMAL(15, 6);`);
-    await pool.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS company_id INT;`);
     await pool.query(`
       UPDATE sales_invoices
       SET invoice_number = document_number
@@ -690,6 +770,7 @@ async function resolveProductInfo(clientOrPool: any, storeId: number, productId:
 
 router.get("/sales", async (req: any, res) => {
   try {
+    await ensureInvoiceQueryColumns();
     const storeId = getAuthorizedStoreId(req, req.query.storeId);
     const { startDate, endDate, status, search } = req.query;
 
@@ -892,12 +973,14 @@ router.get("/sales", async (req: any, res) => {
     const result = await pool.query(query, params);
     res.json(result.rows);
   } catch (e: any) {
+    console.error("[GET /sales-invoices] Error:", e?.message || e);
     res.status(400).json({ error: e.message });
   }
 });
 
 router.get("/sales/:id", async (req: any, res) => {
   try {
+    await ensureInvoiceQueryColumns();
     const storeId = getAuthorizedStoreId(req, req.query.storeId);
     const isSuperAdmin = req.user?.role === "superadmin";
     const invoiceResult = await pool.query(
@@ -1035,11 +1118,13 @@ router.get("/sales/:id", async (req: any, res) => {
     
     res.json(invoice);
   } catch (e: any) {
+    console.error("[GET /sales-invoices/:id] Error:", e?.message || e);
     res.status(400).json({ error: e.message });
   }
 });
 
 router.post("/sales", async (req: any, res) => {
+  await ensureInvoiceQueryColumns();
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -1485,6 +1570,7 @@ router.post("/sales", async (req: any, res) => {
 });
 
 router.put("/sales/:id", async (req: any, res) => {
+  await ensureInvoiceQueryColumns();
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -1974,6 +2060,7 @@ router.put("/sales/:id", async (req: any, res) => {
 });
 
 router.post("/sales/:id/create-from-sale", async (req: any, res) => {
+  await ensureInvoiceQueryColumns();
   const { id } = req.params;
   const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body.storeId);
   const client = await pool.connect();
@@ -2266,6 +2353,7 @@ router.delete("/purchase/expense-centers/:key", async (req: any, res) => {
 
 router.get("/purchase", async (req: any, res) => {
   try {
+    await ensureInvoiceQueryColumns();
     const storeId = getAuthorizedStoreId(req, req.query.storeId);
     const { search, startDate, endDate } = req.query;
 
@@ -2432,6 +2520,7 @@ router.get("/purchase", async (req: any, res) => {
 
 router.get("/purchase/:id", async (req: any, res) => {
   try {
+    await ensureInvoiceQueryColumns();
     const storeId = getAuthorizedStoreId(req, req.query.storeId);
     const isSuperAdmin = req.user?.role === "superadmin";
     let query = `
