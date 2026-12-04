@@ -104,3 +104,88 @@ export const calculateInvoiceTotals = (items: any[], isTaxInclusive: boolean) =>
     grandTotal: finalGrand
   };
 };
+
+/**
+ * Resolves the exact unit price string to display when opening an existing
+ * purchase invoice in the edit form.
+ *
+ * Inspects stored (quantity * unit_price) against stored (total_price) [VAT excl.]
+ * and (total_price + tax_amount) [VAT incl.] so an already VAT-inclusive unit_price
+ * is NEVER multiplied by (1 + tax_rate / 100) a second time, and 4-decimal e-Fatura
+ * unit prices never suffer rounding drift.
+ */
+export const resolvePurchaseItemEditUnitPrice = (
+  item: {
+    quantity?: any;
+    unit_price?: any;
+    tax_rate?: any;
+    total_price?: any;
+    tax_amount?: any;
+  },
+  editIsTaxIncl: boolean
+): string => {
+  const qty = Number(String(item.quantity ?? 0).replace(',', '.')) || 0;
+  const up = Number(String(item.unit_price ?? 0).replace(',', '.')) || 0;
+  const tr = Number(String(item.tax_rate ?? 0).replace(',', '.')) || 0;
+  const lineExcl = Number(String(item.total_price ?? 0).replace(',', '.')) || 0;
+  const lineTax = Number(String(item.tax_amount ?? 0).replace(',', '.')) || 0;
+  const lineIncl = lineExcl + lineTax;
+
+  let resolved = up;
+  if (qty > 0 && tr > 0 && lineExcl > 0) {
+    const rawLineTotal = qty * up;
+    const distToIncl = Math.abs(rawLineTotal - lineIncl);
+    const distToExcl = Math.abs(rawLineTotal - lineExcl);
+    const tolIncl = Math.max(0.15, lineIncl * 0.015);
+    const tolExcl = Math.max(0.15, lineExcl * 0.015);
+
+    const isStoredIncl = distToIncl < distToExcl && distToIncl <= tolIncl;
+    const isStoredExcl = distToExcl <= distToIncl && distToExcl <= tolExcl;
+
+    if (editIsTaxIncl) {
+      if (isStoredIncl) {
+        resolved = up;
+      } else if (isStoredExcl) {
+        resolved = lineIncl > 0 ? (lineIncl / qty) : (up * (1 + tr / 100));
+      }
+    } else {
+      if (isStoredExcl) {
+        resolved = up;
+      } else if (isStoredIncl) {
+        resolved = lineExcl / qty;
+      }
+    }
+  }
+
+  const rounded2 = Math.round(resolved * 100) / 100;
+  if (Math.abs(resolved - rounded2) < 0.00005) {
+    return rounded2.toFixed(2);
+  }
+  return String(Number(resolved.toFixed(4)));
+};
+
+/**
+ * Resolves the VAT-inclusive line total for displaying/printing a saved purchase invoice item,
+ * preferring authoritative stored (total_price + tax_amount) over naive re-multiplication.
+ */
+export const resolvePurchaseItemLineTotal = (
+  item: {
+    quantity?: any;
+    unit_price?: any;
+    tax_rate?: any;
+    total_price?: any;
+    tax_amount?: any;
+  },
+  isTaxInclusive?: boolean
+): number => {
+  const lineExcl = Number(item.total_price) || 0;
+  const lineTax = Number(item.tax_amount) || 0;
+  if (lineExcl > 0 || lineTax > 0) {
+    return Math.round((lineExcl + lineTax) * 100) / 100;
+  }
+  const qty = Number(item.quantity) || 0;
+  const up = Number(item.unit_price) || 0;
+  const tr = Number(item.tax_rate) || 0;
+  return isTaxInclusive ? (qty * up) : (qty * up * (1 + tr / 100));
+};
+

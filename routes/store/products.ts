@@ -2974,8 +2974,8 @@ router.put("/:id", async (req: any, res) => {
     const isExplicitStockUpdate = req.body.is_explicit_stock_update === true || req.body.is_explicit_stock_update === 'true';
     const hasStockFieldInBody = stock_quantity !== undefined && stock_quantity !== null && String(stock_quantity).trim() !== '';
     const parsedBodyStock = hasStockFieldInBody ? (parseFloat(String(stock_quantity).replace(',', '.')) || 0) : oldStock;
-    // Accept stock update if explicitly flagged (inline stock edit or modified stock in ProductModal) or if operator submitted 0 (zeroing stock)
-    const finalStockQuantity = hasStockFieldInBody && (isExplicitStockUpdate || parsedBodyStock === 0)
+    // Only overwrite stock_quantity when the operator explicitly edited stock (never silently overwrite from stale form values)
+    const finalStockQuantity = hasStockFieldInBody && isExplicitStockUpdate
       ? parsedBodyStock
       : oldStock;
 
@@ -3182,7 +3182,7 @@ router.put("/:id", async (req: any, res) => {
         [id, storeId]
       );
     }
-    const isOperatorStockRevision = hasStockFieldInBody && (isExplicitStockUpdate || parsedBodyStock === 0) && Math.abs(finalStockQuantity - oldStock) > 0.001;
+    const isOperatorStockRevision = hasStockFieldInBody && isExplicitStockUpdate && Math.abs(finalStockQuantity - oldStock) > 0.001;
     await ensureProductMovements(Number(id), storeId, {
       explicitOperatorRevision: isOperatorStockRevision,
       previousStock: oldStock,
@@ -3789,7 +3789,7 @@ export async function ensureProductMovements(
   options?: { explicitOperatorRevision?: boolean; previousStock?: number; newStock?: number }
 ) {
   try {
-    // 0. Clean up any bad/orphaned stock movements with product_id 0 or NULL or phantom auto-sync descriptions
+    // 0. Clean up any bad/orphaned stock movements with product_id 0 or NULL or phantom auto-generated virman/sync descriptions
     await pool.query("DELETE FROM stock_movements WHERE product_id IS NULL OR product_id = 0");
     await pool.query(`
       DELETE FROM stock_movements
@@ -3798,6 +3798,7 @@ export async function ensureProductMovements(
           COALESCE(description, '') ILIKE '%Envanter Stok Senkronizasyonu%'
           OR COALESCE(description, '') ILIKE '%Envanter Stok Mutabakatı%'
           OR COALESCE(description, '') ILIKE 'Stok Miktarı Güncellendi (Manuel%'
+          OR (source = 'manual_adjustment' AND COALESCE(description, '') LIKE 'Stok Hareket Virmanı: Sayım / Envanter Revizyonu%')
         )
     `, [productId]);
 
@@ -3971,7 +3972,7 @@ export async function ensureProductMovements(
     }
 
     // d) Strict Self-Heal for Phantom Invoice-Duplicated initial_stock:
-    // Only triggers when a single initial_stock mirrors an authoritative purchase_invoice_item (exact qty + exact excl/incl VAT unit price + overlapping creation/temp invoice barcode) AND stock_quantity currently double-counts both!
+    // Triggers when a single initial_stock mirrors an authoritative purchase_invoice_item (exact qty + exact excl/incl VAT unit price + overlapping creation/invoice-origin card).
     try {
       const initCheckRes = await pool.query(
         `SELECT id, quantity, unit_price, created_at
@@ -4003,15 +4004,8 @@ export async function ensureProductMovements(
              )`,
           [productId]
         );
-        const ledgerCheckRes = await pool.query(
-          "SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0) AS ledger_net FROM stock_movements WHERE product_id = $1",
-          [productId]
-        );
-        const curLedgerNet = Number(ledgerCheckRes.rows[0]?.ledger_net || 0);
-        const curProdStock = Number(pf?.stock_quantity ?? prod.stock_quantity ?? 0);
-        const stockMatchesDoubleCount = Math.abs(curProdStock - curLedgerNet) < 0.001;
 
-        if (initQty > 0 && stockMatchesDoubleCount && piiMatchRes.rows.length > 0) {
+        if (initQty > 0 && piiMatchRes.rows.length > 0) {
           const labelsStr = JSON.stringify(pf?.labels || []);
           const isInvoiceOriginCard = Boolean(
             (pf?.barcode && String(pf.barcode).startsWith("200")) ||
@@ -4046,13 +4040,6 @@ export async function ensureProductMovements(
 
           if (matchedPhantom) {
             await pool.query("DELETE FROM stock_movements WHERE id = $1", [initRow.id]);
-            await pool.query(
-              "UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1::numeric), updated_at = CURRENT_TIMESTAMP WHERE id = $2",
-              [initQty, productId]
-            );
-            prod.stock_quantity = Math.max(0, curProdStock - initQty);
-            await reconcileProductDefaultLocation(pool, prod.store_id, Number(productId)).catch(() => {});
-            invalidateStoreProductsCache(prod.store_id);
           }
         }
       }
@@ -4060,12 +4047,10 @@ export async function ensureProductMovements(
       console.error("[ensureProductMovements] phantom initial_stock self-heal error:", healInitErr);
     }
 
-    // 5. Authoritative Stock & Ledger Virman Reconciliation (AGENTS.md Section 32):
-    // - NEVER overwrite products.stock_quantity from ensureProductMovements!
-    // - NEVER delete or retroactively mutate an existing 'initial_stock' (Dönem Başı Mal Mevcudu) record!
-    // - NEVER delete historical purchase_invoice, sales_invoice, POS, or marketplace sale movements!
-    // - When an intermediate stock count revision creates a difference between products.stock_quantity and
-    //   the sum of historical movements, record it as an explicit 'Stok Hareket Virmanı' ('manual_adjustment') row.
+    // 5. Deterministic Stock Arithmetic Reconciliation:
+    // - NEVER fabricate phantom 'Stok Hareket Virmanı' ('manual_adjustment') rows on read or non-stock edits!
+    // - ONLY insert a 'manual_adjustment' row when options.explicitOperatorRevision === true (operator explicitly changed stock).
+    // - Otherwise, real stock movements (SUM(in) - SUM(out)) are the single source of truth for products.stock_quantity.
     const currentStock = parseFloat(prod.stock_quantity || '0');
     const unitLabel = prod.unit || 'Adet';
 
@@ -4098,6 +4083,7 @@ export async function ensureProductMovements(
       SELECT
         COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0) as ledger_net,
         MIN(created_at) FILTER (WHERE COALESCE(source, '') != 'initial_stock') as min_doc_date,
+        COUNT(*) as total_mov_count,
         COUNT(*) FILTER (WHERE source = 'initial_stock') as init_count,
         COUNT(*) FILTER (WHERE source = 'purchase_invoice' OR invoice_type = 'purchase') as purchase_count,
         COUNT(*) FILTER (WHERE source = 'manual_adjustment') as manual_count
@@ -4107,6 +4093,7 @@ export async function ensureProductMovements(
 
     const ledgerNet = parseFloat(summaryRes.rows[0]?.ledger_net || '0');
     const minDocDate = summaryRes.rows[0]?.min_doc_date;
+    const totalMovCount = parseInt(summaryRes.rows[0]?.total_mov_count || '0', 10);
     const initCount = parseInt(summaryRes.rows[0]?.init_count || '0', 10);
     const purchaseCount = parseInt(summaryRes.rows[0]?.purchase_count || '0', 10);
     const manualCount = parseInt(summaryRes.rows[0]?.manual_count || '0', 10);
@@ -4124,25 +4111,35 @@ export async function ensureProductMovements(
     }
 
     const diff = currentStock - ledgerNet;
-    if (Math.abs(diff) > 0.001) {
-      if (initCount === 0 && manualCount === 0 && !options?.explicitOperatorRevision && diff > 0 && purchaseCount === 0) {
-        // Legacy product with no initial_stock and no purchase_invoice yet: record its initial Dönem Başı Mal Mevcudu
-        await pool.query(`
-          INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, currency, created_at)
-          VALUES ($1, $2, 'in', $3, 'initial_stock', 'Dönem Başı Mal Mevcudu (Açılış Stok)', $4, $5, $6)
-        `, [prod.store_id, prod.id, diff, baseUnitPrice, baseCurrency, openingDate]);
-      } else {
-        // Intermediate stock count revision -> record an explicit Stok Hareket Virmanı without altering any prior movement
+    if (options?.explicitOperatorRevision) {
+      // Operator explicitly changed stock count -> record the exact manual revision delta
+      if (Math.abs(diff) > 0.001) {
         const virmanType = diff > 0 ? 'in' : 'out';
         const virmanQty = Math.abs(diff);
-        const virmanDesc = options?.explicitOperatorRevision
-          ? `Stok Hareket Virmanı: Envanter Sayım Revizyonu (Önceki: ${ledgerNet} -> Yeni: ${currentStock} ${unitLabel})`
-          : `Stok Hareket Virmanı: Sayım / Envanter Revizyonu (Önceki: ${ledgerNet} -> Yeni: ${currentStock} ${unitLabel})`;
-
+        const virmanDesc = `Manuel Stok Revizyonu (Önceki: ${ledgerNet} → Yeni: ${currentStock} ${unitLabel})`;
         await pool.query(`
           INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, currency, created_at)
           VALUES ($1, $2, $3, $4, 'manual_adjustment', $5, $6, $7, CURRENT_TIMESTAMP)
         `, [prod.store_id, prod.id, virmanType, virmanQty, virmanDesc, baseUnitPrice, baseCurrency]);
+      }
+    } else if (Math.abs(diff) > 0.001) {
+      if (totalMovCount === 0 && initCount === 0 && manualCount === 0 && purchaseCount === 0 && currentStock > 0) {
+        // Legacy product with zero movements and positive opening stock: document its Dönem Başı Mal Mevcudu once
+        await pool.query(`
+          INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, currency, created_at)
+          VALUES ($1, $2, 'in', $3, 'initial_stock', 'Dönem Başı Mal Mevcudu (Açılış Stok)', $4, $5, $6)
+        `, [prod.store_id, prod.id, currentStock, baseUnitPrice, baseCurrency, openingDate]);
+      } else if (totalMovCount > 0) {
+        // Real movements exist -> NEVER invent a fake virman; keep products.stock_quantity strictly equal to SUM(in) - SUM(out)
+        const trueStock = Math.max(0, ledgerNet);
+        if (Math.abs(currentStock - trueStock) > 0.001) {
+          await pool.query(
+            "UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+            [trueStock, prod.id]
+          );
+          await reconcileProductDefaultLocation(pool, prod.store_id, Number(prod.id)).catch(() => {});
+          invalidateStoreProductsCache(prod.store_id);
+        }
       }
     }
   } catch (err) {
@@ -4172,6 +4169,7 @@ router.get("/:id/movements", async (req: any, res) => {
        WHERE sm.product_id = $1
          AND COALESCE(sm.description, '') NOT ILIKE '%Envanter Stok Senkronizasyonu%'
          AND COALESCE(sm.description, '') NOT ILIKE 'Stok Miktarı Güncellendi (Manuel%'
+         AND NOT (sm.source = 'manual_adjustment' AND COALESCE(sm.description, '') LIKE 'Stok Hareket Virmanı: Sayım / Envanter Revizyonu%')
        ORDER BY COALESCE(pi.invoice_date, si.invoice_date, sm.created_at) DESC, sm.id DESC`,
       [id]
     );
@@ -4229,6 +4227,7 @@ router.get("/:id/movements/export", async (req: any, res) => {
        WHERE sm.product_id = $1
          AND COALESCE(sm.description, '') NOT ILIKE '%Envanter Stok Senkronizasyonu%'
          AND COALESCE(sm.description, '') NOT ILIKE 'Stok Miktarı Güncellendi (Manuel%'
+         AND NOT (sm.source = 'manual_adjustment' AND COALESCE(sm.description, '') LIKE 'Stok Hareket Virmanı: Sayım / Envanter Revizyonu%')
        ORDER BY COALESCE(pi.invoice_date, si.invoice_date, sm.created_at) DESC, sm.id DESC`,
       [id]
     );
@@ -4679,4 +4678,28 @@ router.post("/:id/release-reserve", async (req: any, res) => {
   }
 });
 
+// One-time safe background repair for products previously poisoned by auto-generated phantom virman rows
+setTimeout(async () => {
+  try {
+    const poisonedRes = await pool.query(`
+      SELECT DISTINCT product_id, store_id
+      FROM stock_movements
+      WHERE source = 'manual_adjustment'
+        AND description LIKE 'Stok Hareket Virmanı: Sayım / Envanter Revizyonu%'
+        AND product_id IS NOT NULL
+        AND product_id > 0
+    `);
+    if (poisonedRes.rows.length > 0) {
+      console.log(`[StockRepair] Cleaning phantom auto-virman movements for ${poisonedRes.rows.length} product(s)...`);
+      for (const row of poisonedRes.rows) {
+        await ensureProductMovements(Number(row.product_id), Number(row.store_id));
+      }
+      console.log(`[StockRepair] Completed phantom auto-virman cleanup for ${poisonedRes.rows.length} product(s).`);
+    }
+  } catch (err) {
+    console.warn("[StockRepair] Phantom auto-virman cleanup warning:", (err as any)?.message || err);
+  }
+}, 4000);
+
 export default router;
+

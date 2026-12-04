@@ -3023,10 +3023,36 @@ router.put("/purchase/:id", async (req: any, res) => {
       }
     }
 
-    // Deduct old items stock before replacing them (and remember old reserves if form omitted them)
+    // Deduct old items stock before replacing them (and remember old reserves if form omitted them).
+    // CRITICAL: Only revert stock if the invoice was previously a stocked (non-expense, non-pending) invoice
+    // AND was NOT already reverted above by revertInvoiceStockAndProducts (!wasExpense && finalIsExpense).
     const affectedProductIds: number[] = [];
     const oldItems = await pool.query("SELECT id, product_id, barcode, product_code, product_name, quantity, system_quantity, variant_id, variant_name, reserved_quantity, reserved_for FROM purchase_invoice_items WHERE purchase_invoice_id = $1", [id]);
     const oldReserveByKey = new Map<string, { reserved_quantity: number; reserved_for: string | null }>();
+    const wasAlreadyStocked = !wasExpense && oldPurchaseRow.operator_status !== 'pending';
+    const shouldRevertOldStock = wasAlreadyStocked && !finalIsExpense;
+
+    // Look up exact previously posted purchase stock_movements for this invoice to avoid ever deducting stock that was never added
+    const postedQtyByProduct = new Map<number, number>();
+    if (shouldRevertOldStock) {
+      const prevMovRes = await pool.query(
+        `SELECT product_id, COALESCE(SUM(quantity), 0) AS qty
+         FROM stock_movements
+         WHERE store_id = $1
+           AND type = 'in'
+           AND (source = 'purchase_invoice' OR invoice_type = 'purchase')
+           AND invoice_id = $2
+         GROUP BY product_id`,
+        [targetStoreId, id]
+      );
+      for (const mr of prevMovRes.rows) {
+        if (mr.product_id) {
+          postedQtyByProduct.set(Number(mr.product_id), Number(mr.qty) || 0);
+        }
+      }
+    }
+
+    const revertedProductIds = new Set<number>();
     for (const oldItem of oldItems.rows) {
       if (Number(oldItem.reserved_quantity || 0) > 0) {
         const key = `${oldItem.product_id || ''}:${String(oldItem.product_name || '').trim().toLowerCase()}`;
@@ -3035,19 +3061,35 @@ router.put("/purchase/:id", async (req: any, res) => {
           reserved_for: oldItem.reserved_for || null
         });
       }
+      if (!shouldRevertOldStock) continue;
+
       let oldResolvedId = oldItem.product_id;
       if (!oldResolvedId) {
         const { productId } = await resolveProductInfo(pool, storeId, null, oldItem.barcode, oldItem.product_code);
         oldResolvedId = productId;
       }
       if (oldResolvedId) {
-        affectedProductIds.push(Number(oldResolvedId));
+        const pidNum = Number(oldResolvedId);
+        affectedProductIds.push(pidNum);
         const qtyToRevert = oldItem.system_quantity != null ? Number(oldItem.system_quantity) : Number(oldItem.quantity || 1);
-        await pool.query("UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2", [qtyToRevert, oldResolvedId]);
+
+        if (postedQtyByProduct.size > 0) {
+          // Revert exact posted movement quantity once per product_id
+          if (!revertedProductIds.has(pidNum)) {
+            const postedQty = postedQtyByProduct.get(pidNum) || 0;
+            if (postedQty > 0) {
+              await pool.query("UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1) WHERE id = $2", [postedQty, pidNum]);
+            }
+            revertedProductIds.add(pidNum);
+          }
+        } else {
+          // Legacy invoice without stock_movements row: fall back to item quantity
+          await pool.query("UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1) WHERE id = $2", [qtyToRevert, pidNum]);
+        }
 
         if (oldItem.variant_id || oldItem.variant_name) {
           try {
-            const prodRes = await pool.query("SELECT variants FROM products WHERE id = $1", [oldResolvedId]);
+            const prodRes = await pool.query("SELECT variants FROM products WHERE id = $1", [pidNum]);
             if (prodRes.rows.length > 0) {
               let vList = prodRes.rows[0].variants;
               if (typeof vList === 'string') {
@@ -3066,7 +3108,7 @@ router.put("/purchase/:id", async (req: any, res) => {
                   return v;
                 });
                 if (updated) {
-                  await pool.query("UPDATE products SET variants = $1::jsonb WHERE id = $2", [JSON.stringify(revertedVariants), oldResolvedId]);
+                  await pool.query("UPDATE products SET variants = $1::jsonb WHERE id = $2", [JSON.stringify(revertedVariants), pidNum]);
                 }
               }
             }

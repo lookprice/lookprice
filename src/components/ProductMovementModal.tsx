@@ -120,6 +120,17 @@ export const ProductMovementModal = ({ product, onClose, branding, storeId, isOp
       .then(data => {
         if (Array.isArray(data)) {
           setMovements(data);
+          if (data.length > 0) {
+            const net = data.reduce((acc: number, m: any) => {
+              const q = Number(m.quantity) || 0;
+              return acc + (m.type === 'in' ? q : -q);
+            }, 0);
+            const cleanNet = Math.max(0, net);
+            if (Math.abs(Number(product.stock_quantity ?? 0) - cleanNet) > 0.001) {
+              product.stock_quantity = cleanNet;
+              if (onStockUpdated) onStockUpdated(cleanNet);
+            }
+          }
         } else {
           console.error("Expected array but got:", data);
           setMovements([]);

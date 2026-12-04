@@ -330,7 +330,7 @@ export const useProductActions = (
     if (editingProduct && data.stock_quantity !== undefined) {
       const prevStock = Math.floor(Number(String(editingProduct.stock_quantity ?? 0).replace(',', '.')));
       const nextStock = Number(data.stock_quantity);
-      if (!isNaN(nextStock) && (nextStock !== prevStock || nextStock === 0)) {
+      if (!isNaN(nextStock) && nextStock !== prevStock) {
         data.is_explicit_stock_update = true;
       }
     }

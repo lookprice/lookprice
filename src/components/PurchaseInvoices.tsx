@@ -37,7 +37,7 @@ import { PurchaseInvoiceDetailsModal } from "./dashboard/invoices/purchase/Purch
 import { PurchaseInvoiceApprovalModal, ExpenseCenterOption } from "./dashboard/invoices/purchase/PurchaseInvoiceApprovalModal";
 import { QuickProductModal } from "./dashboard/invoices/sales/QuickProductModal";
 import { QuickCariModal } from "./dashboard/invoices/sales/QuickCariModal";
-import { calculateInvoiceTotals } from "../lib/invoiceUtils";
+import { calculateInvoiceTotals, resolvePurchaseItemEditUnitPrice, resolvePurchaseItemLineTotal } from "../lib/invoiceUtils";
 
 const DEFAULT_EXPENSE_CENTERS_FALLBACK: ExpenseCenterOption[] = [
   { key: "showroom", name: "Showroom" },
@@ -773,19 +773,22 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       setExpenseCategory(data.expense_category || "");
       setExpenseCenter(data.expense_center || "");
       setItems((data.items || []).map((item: any) => {
-        const up = Number(item.unit_price) || 0;
-        const tr = Number(item.tax_rate) || 0;
-        const displayPrice = editIsTaxIncl ? (up * (1 + tr / 100)) : up;
+        const displayPriceStr = resolvePurchaseItemEditUnitPrice(item, editIsTaxIncl);
         return {
           product_id: item.product_id,
           product_name: item.product_name,
           barcode: item.barcode,
+          product_code: item.product_code || '',
           quantity: String(item.quantity || 0),
           unit_code: item.unit_code || 'Adet',
           system_quantity: item.system_quantity != null ? String(item.system_quantity) : '',
           system_unit_code: item.system_unit_code || '',
-          unit_price: String(displayPrice.toFixed(2)),
-          tax_rate: String(Math.floor(Number(item.tax_rate) || 0))
+          unit_price: displayPriceStr,
+          tax_rate: String(Math.floor(Number(item.tax_rate) || 0)),
+          variant_id: item.variant_id || null,
+          variant_name: item.variant_name || null,
+          reserved_quantity: item.reserved_quantity || 0,
+          reserved_for: item.reserved_for || ''
         };
       }));
       setShowModal(true);
@@ -1681,7 +1684,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
                       </td>
                       <td className="p-2 border border-slate-200 text-right">{Number(item.unit_price).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {invoice.currency}</td>
                       <td className="p-2 border border-slate-200 text-center">%{item.tax_rate}</td>
-                      <td className="p-2 border border-slate-200 text-right font-medium">{(Number(item.quantity) * Number(item.unit_price) * (1 + Number(item.tax_rate) / 100)).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {invoice.currency}</td>
+                      <td className="p-2 border border-slate-200 text-right font-medium">{resolvePurchaseItemLineTotal(item, Boolean(invoice.is_tax_inclusive)).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {invoice.currency}</td>
                     </tr>
                   ))}
                 </tbody>
