@@ -2374,7 +2374,11 @@ router.post("/", async (req: any, res) => {
         }
       }
 
-      if (!handledAsInvoiceMovement && parseFloat(stock_quantity) > 0) {
+      const createLabelsStr = JSON.stringify(labels || []);
+      const isInvoiceOriginCreate =
+        createLabelsStr.includes("yeni_fatura_urunu") ||
+        createLabelsStr.includes("fatura_kalem_revizyon");
+      if (!handledAsInvoiceMovement && !isInvoiceOriginCreate && parseFloat(stock_quantity) > 0) {
         try {
           const parsedCostVal = parseFloat(cost_price) || 0;
           const initUnitPrice = parsedCostVal > 0 ? parsedCostVal : (finalPrice || 0);
@@ -3861,7 +3865,11 @@ export async function ensureProductMovements(
           SUM(COALESCE(pii.system_quantity, pii.quantity, 0)),
           'purchase_invoice',
           'Alış Faturası: ' || COALESCE(NULLIF(TRIM(pi.document_number), ''), NULLIF(TRIM(pi.invoice_number), ''), '#' || pi.id::text),
-          AVG(COALESCE(pii.unit_price, 0)),
+          CASE
+            WHEN SUM(COALESCE(pii.system_quantity, pii.quantity, 0)) > 0 AND SUM(COALESCE(pii.total_price, 0)) > 0
+            THEN ROUND((SUM(COALESCE(pii.total_price, 0)) / SUM(COALESCE(pii.system_quantity, pii.quantity, 0)))::numeric, 4)
+            ELSE AVG(COALESCE(pii.unit_price, 0))
+          END,
           COALESCE(NULLIF(TRIM(pi.supplier_name), ''), comp.title, 'Tedarikçi'),
           COALESCE(NULLIF(TRIM(pi.currency), ''), 'TRY'),
           NULL,
@@ -4029,26 +4037,24 @@ export async function ensureProductMovements(
       );
     }
 
-    // d) Strict Self-Heal for Phantom Invoice-Duplicated initial_stock:
-    // Triggers when a single initial_stock mirrors an authoritative purchase_invoice_item (exact qty + exact excl/incl VAT unit price + overlapping creation/invoice-origin card).
+    // d) Strict Forensic Self-Heal for Phantom Auto-Fabricated initial_stock:
+    // Removes phantom initial_stock rows that were auto-fabricated by legacy startup/read routines or invoice-origin cards
+    // while strictly preserving legitimate operator-entered opening stock on non-invoice products.
     try {
       const initCheckRes = await pool.query(
-        `SELECT id, quantity, unit_price, created_at
+        `SELECT id, quantity, unit_price, description, created_at
          FROM stock_movements
          WHERE product_id = $1 AND source = 'initial_stock' AND type = 'in'`,
         [productId]
       );
-      if (initCheckRes.rows.length === 1) {
-        const initRow = initCheckRes.rows[0];
-        const initQty = Number(initRow.quantity) || 0;
-        const initPrice = Number(initRow.unit_price) || 0;
+      if (initCheckRes.rows.length > 0) {
         const prodFullRes = await pool.query(
           "SELECT barcode, labels, tax_rate, stock_quantity, created_at FROM products WHERE id = $1 LIMIT 1",
           [productId]
         );
         const pf = prodFullRes.rows[0];
         const piiMatchRes = await pool.query(
-          `SELECT pii.id, COALESCE(pii.system_quantity, pii.quantity, 0) AS qty, pii.unit_price, pii.tax_rate,
+          `SELECT pii.id, COALESCE(pii.system_quantity, pii.quantity, 0) AS qty, pii.unit_price, pii.total_price, pii.tax_rate,
                   pi.invoice_date, pi.created_at AS pi_created_at
            FROM purchase_invoice_items pii
            JOIN purchase_invoices pi ON pii.purchase_invoice_id = pi.id
@@ -4063,41 +4069,67 @@ export async function ensureProductMovements(
           [productId]
         );
 
-        if (initQty > 0 && piiMatchRes.rows.length > 0) {
+        if (piiMatchRes.rows.length > 0) {
           const labelsStr = JSON.stringify(pf?.labels || []);
           const isInvoiceOriginCard = Boolean(
             (pf?.barcode && String(pf.barcode).startsWith("200")) ||
             labelsStr.includes("yeni_fatura_urunu") ||
             labelsStr.includes("fatura_kalem_revizyon")
           );
-          const initTs = new Date(initRow.created_at || pf?.created_at || 0).getTime();
 
-          const matchedPhantom = piiMatchRes.rows.some((pii: any) => {
-            const pQty = Number(pii.qty) || 0;
-            if (Math.abs(initQty - pQty) >= 0.001) return false;
-            const pPrice = Number(pii.unit_price) || 0;
-            const tRate = Number(pii.tax_rate ?? pf?.tax_rate ?? 20);
-            const mult = 1 + Math.max(0, tRate) / 100;
-            const tol = Math.max(0.05, pPrice * 0.01);
-            const priceMatches =
-              initPrice === 0 ||
-              (pPrice > 0 && (
-                Math.abs(initPrice - pPrice) <= tol ||
-                Math.abs(initPrice - pPrice * mult) <= Math.max(0.05, pPrice * mult * 0.01) ||
-                (mult > 1 && Math.abs(initPrice - pPrice / mult) <= tol)
-              ));
-            if (!priceMatches) return false;
+          for (const initRow of initCheckRes.rows) {
+            const initQty = Number(initRow.quantity) || 0;
+            const initPrice = Number(initRow.unit_price) || 0;
+            const initDesc = String(initRow.description || '').trim();
+            const initTs = new Date(initRow.created_at || pf?.created_at || 0).getTime();
+            const initDateStr = initRow.created_at ? new Date(initRow.created_at).toISOString().slice(0, 10) : '';
 
-            const invTs = new Date(pii.invoice_date || pii.pi_created_at || 0).getTime();
-            const prodTs = new Date(pf?.created_at || 0).getTime();
-            const within72h =
-              (invTs > 0 && initTs > 0 && Math.abs(initTs - invTs) <= 72 * 3600 * 1000) ||
-              (prodTs > 0 && initTs > 0 && Math.abs(initTs - prodTs) <= 72 * 3600 * 1000);
-            return isInvoiceOriginCard || within72h;
-          });
+            // Case 1: Created by legacy startup auto-fabricator ('Açılış Stok / Devir Kaydı') on a product that has purchase invoices
+            const isLegacyStartupFabrication = initDesc === 'Açılış Stok / Devir Kaydı';
 
-          if (matchedPhantom) {
-            await pool.query("DELETE FROM stock_movements WHERE id = $1", [initRow.id]);
+            // Case 2: Forensic match against an authoritative purchase_invoice_item
+            const matchedPhantom = isLegacyStartupFabrication || isInvoiceOriginCard || piiMatchRes.rows.some((pii: any) => {
+              const pQty = Number(pii.qty) || 0;
+              const pPrice = Number(pii.unit_price) || 0;
+              const pTotal = Number(pii.total_price) || 0;
+              const costExcl = pQty > 0 && pTotal > 0 ? pTotal / pQty : pPrice;
+              const tRate = Number(pii.tax_rate ?? pf?.tax_rate ?? 20);
+              const mult = 1 + Math.max(0, tRate) / 100;
+
+              const matchesPriceCandidate = (candidate: number) => {
+                if (candidate <= 0 || initPrice <= 0) return false;
+                const tol = Math.max(0.05, candidate * 0.01);
+                return Math.abs(initPrice - candidate) <= tol;
+              };
+
+              const priceMatchesInvoice =
+                initPrice === 0 ||
+                matchesPriceCandidate(pPrice) ||
+                matchesPriceCandidate(pPrice * mult) ||
+                (mult > 1 && matchesPriceCandidate(pPrice / mult)) ||
+                (mult > 1 && matchesPriceCandidate(pPrice / (mult * mult))) ||
+                matchesPriceCandidate(costExcl) ||
+                matchesPriceCandidate(costExcl * mult) ||
+                (mult > 1 && matchesPriceCandidate(costExcl / mult));
+
+              if (!priceMatchesInvoice) return false;
+
+              const invTs = new Date(pii.invoice_date || pii.pi_created_at || 0).getTime();
+              const invDateStr = pii.invoice_date ? new Date(pii.invoice_date).toISOString().slice(0, 10) : '';
+              const prodTs = new Date(pf?.created_at || 0).getTime();
+              const sameDateOrWithin72h =
+                (Boolean(initDateStr) && Boolean(invDateStr) && initDateStr === invDateStr) ||
+                (invTs > 0 && initTs > 0 && Math.abs(initTs - invTs) <= 72 * 3600 * 1000) ||
+                (prodTs > 0 && initTs > 0 && Math.abs(initTs - prodTs) <= 72 * 3600 * 1000);
+
+              const qtyMatches = Math.abs(initQty - pQty) < 0.001;
+              // Match either exact qty + price, OR exact invoice-derived cost price on same invoice/creation date (catches phantom +1 Adet @ invoice cost!)
+              return sameDateOrWithin72h && (qtyMatches || initPrice > 0);
+            });
+
+            if (matchedPhantom) {
+              await pool.query("DELETE FROM stock_movements WHERE id = $1", [initRow.id]);
+            }
           }
         }
       }
@@ -4105,14 +4137,13 @@ export async function ensureProductMovements(
       console.error("[ensureProductMovements] phantom initial_stock self-heal error:", healInitErr);
     }
 
-    // 5. Deterministic Stock Arithmetic Reconciliation:
-    // - NEVER fabricate phantom 'Stok Hareket Virmanı' ('manual_adjustment') rows on read or non-stock edits!
+    // 5. Deterministic Stock Arithmetic Reconciliation (Single Source of Truth):
+    // - NEVER fabricate phantom 'Dönem Başı Mal Mevcudu' ('initial_stock') or 'Stok Hareket Virmanı' ('manual_adjustment') rows on read or non-stock edits!
     // - ONLY insert a 'manual_adjustment' row when options.explicitOperatorRevision === true (operator explicitly changed stock).
     // - Otherwise, real stock movements (SUM(in) - SUM(out)) are the single source of truth for products.stock_quantity.
     const currentStock = parseFloat(prod.stock_quantity || '0');
     const unitLabel = prod.unit || 'Adet';
 
-    // Find the latest authoritative purchase invoice movement for cost price and currency
     const latestPurchaseRes = await pool.query(`
       SELECT unit_price, currency
       FROM stock_movements
@@ -4142,9 +4173,7 @@ export async function ensureProductMovements(
         COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0) as ledger_net,
         MIN(created_at) FILTER (WHERE COALESCE(source, '') != 'initial_stock') as min_doc_date,
         COUNT(*) as total_mov_count,
-        COUNT(*) FILTER (WHERE source = 'initial_stock') as init_count,
-        COUNT(*) FILTER (WHERE source = 'purchase_invoice' OR invoice_type = 'purchase') as purchase_count,
-        COUNT(*) FILTER (WHERE source = 'manual_adjustment') as manual_count
+        COUNT(*) FILTER (WHERE source = 'initial_stock') as init_count
       FROM stock_movements
       WHERE product_id = $1
     `, [productId]);
@@ -4153,14 +4182,12 @@ export async function ensureProductMovements(
     const minDocDate = summaryRes.rows[0]?.min_doc_date;
     const totalMovCount = parseInt(summaryRes.rows[0]?.total_mov_count || '0', 10);
     const initCount = parseInt(summaryRes.rows[0]?.init_count || '0', 10);
-    const purchaseCount = parseInt(summaryRes.rows[0]?.purchase_count || '0', 10);
-    const manualCount = parseInt(summaryRes.rows[0]?.manual_count || '0', 10);
 
     const openingDate = (minDocDate && prod.created_at && new Date(minDocDate) < new Date(prod.created_at))
       ? minDocDate
       : (prod.created_at || minDocDate || new Date().toISOString());
 
-    // Ensure any existing initial_stock is chronologically positioned at or before the earliest movement
+    // Keep any legitimate operator-entered initial_stock chronologically before subsequent movements
     if (initCount > 0 && minDocDate) {
       await pool.query(
         "UPDATE stock_movements SET created_at = LEAST(created_at, $1::timestamptz) WHERE product_id = $2 AND source = 'initial_stock'",
@@ -4180,28 +4207,56 @@ export async function ensureProductMovements(
           VALUES ($1, $2, $3, $4, 'manual_adjustment', $5, $6, $7, CURRENT_TIMESTAMP)
         `, [prod.store_id, prod.id, virmanType, virmanQty, virmanDesc, baseUnitPrice, baseCurrency]);
       }
-    } else if (Math.abs(diff) > 0.001) {
-      if (totalMovCount === 0 && initCount === 0 && manualCount === 0 && purchaseCount === 0 && currentStock > 0) {
-        // Legacy product with zero movements and positive opening stock: document its Dönem Başı Mal Mevcudu once
-        await pool.query(`
-          INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, currency, created_at)
-          VALUES ($1, $2, 'in', $3, 'initial_stock', 'Dönem Başı Mal Mevcudu (Açılış Stok)', $4, $5, $6)
-        `, [prod.store_id, prod.id, currentStock, baseUnitPrice, baseCurrency, openingDate]);
-      } else if (totalMovCount > 0) {
-        // Real movements exist -> NEVER invent a fake virman; keep products.stock_quantity strictly equal to SUM(in) - SUM(out)
-        const trueStock = Math.max(0, ledgerNet);
-        if (Math.abs(currentStock - trueStock) > 0.001) {
-          await pool.query(
-            "UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
-            [trueStock, prod.id]
-          );
-          await reconcileProductDefaultLocation(pool, prod.store_id, Number(prod.id)).catch(() => {});
-          invalidateStoreProductsCache(prod.store_id);
-        }
+    } else if (totalMovCount > 0) {
+      // Real movements exist -> NEVER invent a fake initial_stock or virman; keep products.stock_quantity strictly equal to SUM(in) - SUM(out)
+      const trueStock = Math.max(0, ledgerNet);
+      if (Math.abs(currentStock - trueStock) > 0.001) {
+        await pool.query(
+          "UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+          [trueStock, prod.id]
+        );
+        await reconcileProductDefaultLocation(pool, prod.store_id, Number(prod.id)).catch(() => {});
+        invalidateStoreProductsCache(prod.store_id);
       }
     }
   } catch (err) {
     console.error("ensureProductMovements error for product", productId, err);
+  }
+}
+
+/**
+ * Deterministic Single-Source-of-Truth stock recalculation from stock_movements.
+ * Guarantees products.stock_quantity === GREATEST(0, SUM(in) - SUM(out)) whenever
+ * ledger rows exist, eliminating incremental drift (+/-1 errors) across invoice/order mutations.
+ */
+export async function recalculateProductStockFromLedger(
+  clientOrPool: any,
+  storeId: number,
+  productId: number
+): Promise<number | null> {
+  if (!productId || productId <= 0) return null;
+  try {
+    const res = await clientOrPool.query(
+      `SELECT COUNT(*) AS cnt,
+              COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0) AS net
+       FROM stock_movements
+       WHERE product_id = $1`,
+      [productId]
+    );
+    const cnt = parseInt(res.rows[0]?.cnt || '0', 10);
+    if (cnt > 0) {
+      const trueStock = Math.max(0, Number(res.rows[0]?.net || 0));
+      await clientOrPool.query(
+        "UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND store_id = $3",
+        [trueStock, productId, storeId]
+      );
+      await reconcileProductDefaultLocation(clientOrPool, storeId, productId).catch(() => {});
+      return trueStock;
+    }
+    return null;
+  } catch (err) {
+    console.error("[recalculateProductStockFromLedger] Error:", err);
+    return null;
   }
 }
 
@@ -4761,13 +4816,24 @@ setTimeout(async function runStockRepair() {
         AND COALESCE(sm.sale_id, si.sale_id) IS NOT NULL
       GROUP BY sm.product_id, sm.store_id, COALESCE(sm.sale_id, si.sale_id)
       HAVING COUNT(*) > 1
+      UNION
+      SELECT DISTINCT sm.product_id, sm.store_id
+      FROM stock_movements sm
+      WHERE sm.product_id IS NOT NULL
+        AND sm.product_id > 0
+        AND sm.source = 'initial_stock'
+        AND EXISTS (
+          SELECT 1 FROM stock_movements sm_p
+          WHERE sm_p.product_id = sm.product_id
+            AND (sm_p.source = 'purchase_invoice' OR sm_p.invoice_type = 'purchase')
+        )
     `);
     if (poisonedRes.rows.length > 0) {
-      console.log(`[StockRepair] Cleaning phantom auto-virman movements for ${poisonedRes.rows.length} product(s)...`);
+      console.log(`[StockRepair] Cleaning phantom auto-virman / initial_stock movements for ${poisonedRes.rows.length} product(s)...`);
       for (const row of poisonedRes.rows) {
         await ensureProductMovements(Number(row.product_id), Number(row.store_id));
       }
-      console.log(`[StockRepair] Completed phantom auto-virman cleanup for ${poisonedRes.rows.length} product(s).`);
+      console.log(`[StockRepair] Completed phantom stock movement cleanup for ${poisonedRes.rows.length} product(s).`);
     }
   } catch (err) {
     if (String((err as any)?.message || '').includes('does not exist')) {

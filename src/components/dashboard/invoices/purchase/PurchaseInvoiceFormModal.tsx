@@ -22,6 +22,7 @@ interface PurchaseInvoiceFormModalProps {
   onClose: () => void;
   isTr: boolean;
   editingInvoiceId: number | null;
+  isOfficialEInvoice?: boolean;
   handleSubmit: (e: React.FormEvent) => void;
   isSubmitting: boolean;
   companies: any[];
@@ -87,6 +88,7 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
   onClose,
   isTr,
   editingInvoiceId,
+  isOfficialEInvoice = false,
   handleSubmit,
   isSubmitting,
   companies,
@@ -268,19 +270,28 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                 </div>
 
                 <div className="space-y-1.5">
-                    <label className="text-[10px] font-medium text-slate-400 uppercase tracking-widest px-1">{isTr ? 'Fiyat Ayarı' : 'Tax Setting'}</label>
+                    <div className="flex items-center justify-between px-1">
+                      <label className="text-[10px] font-medium text-slate-400 uppercase tracking-widest">{isTr ? 'Fiyat Ayarı' : 'Tax Setting'}</label>
+                      {isOfficialEInvoice && (
+                        <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                          {isTr ? 'GİB Korumalı' : 'e-Invoice Locked'}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1.5">
                        <button
                          type="button"
+                         disabled={isOfficialEInvoice}
                          onClick={() => setIsTaxInclusive(true)}
-                         className={`flex-1 py-2 text-[11px] font-medium rounded-lg border transition-all cursor-pointer ${isTaxInclusive ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-500'}`}
+                         className={`flex-1 py-2 text-[11px] font-medium rounded-lg border transition-all ${isOfficialEInvoice ? 'opacity-45 cursor-not-allowed bg-slate-100 border-slate-200 text-slate-400' : 'cursor-pointer'} ${!isOfficialEInvoice && isTaxInclusive ? 'bg-indigo-600 text-white border-indigo-600' : !isOfficialEInvoice ? 'bg-white border-slate-200 text-slate-600 hover:border-indigo-500' : ''}`}
                        >
                          {isTr ? "KDV DAHİL" : "TAX INCL."}
                        </button>
                        <button
                          type="button"
+                         disabled={isOfficialEInvoice}
                          onClick={() => setIsTaxInclusive(false)}
-                         className={`flex-1 py-2 text-[11px] font-medium rounded-lg border transition-all cursor-pointer ${!isTaxInclusive ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-500'}`}
+                         className={`flex-1 py-2 text-[11px] font-medium rounded-lg border transition-all ${isOfficialEInvoice ? 'cursor-not-allowed bg-indigo-600 text-white border-indigo-600' : 'cursor-pointer'} ${!isOfficialEInvoice && !isTaxInclusive ? 'bg-indigo-600 text-white border-indigo-600' : !isOfficialEInvoice ? 'bg-white border-slate-200 text-slate-600 hover:border-indigo-500' : ''}`}
                        >
                          {isTr ? "KDV HARİÇ" : "TAX EXCL."}
                        </button>
@@ -395,12 +406,13 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                   />
                   <span className="text-xs font-medium text-slate-600 group-hover:text-amber-600 transition-colors">{isTr ? "GİDER OLARAK İŞLE" : "MARK AS EXPENSE"}</span>
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer group">
+                <label className={`flex items-center gap-2 group ${isOfficialEInvoice ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
                   <input 
                     type="checkbox" 
                     checked={isTaxInclusive} 
+                    disabled={isOfficialEInvoice}
                     onChange={(e) => setIsTaxInclusive(e.target.checked)} 
-                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600 disabled:cursor-not-allowed"
                   />
                   <span className="text-xs font-medium text-slate-600 group-hover:text-indigo-600 transition-colors">{isTr ? "FİYATLAR KDV DAHİL" : "PRICES VAT INCLUSIVE"}</span>
                 </label>
@@ -633,44 +645,49 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                              </td>
                            </>
                          ) : (
-                           <td className="py-4">
+                            <td className="py-4">
                              <input
                                type="text"
                                inputMode="numeric"
+                               readOnly={isOfficialEInvoice}
                                value={item.quantity}
-                               onChange={(e) => updateItem(index, 'quantity', e.target.value)}
-                               className="w-20 mx-auto block px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-center text-sm font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
+                               onChange={(e) => !isOfficialEInvoice && updateItem(index, 'quantity', e.target.value)}
+                               className={`w-20 mx-auto block px-3 py-1.5 border border-slate-200 rounded-lg text-center text-sm font-medium outline-none transition-all ${isOfficialEInvoice ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:ring-2 focus:ring-indigo-500/20'}`}
                              />
                            </td>
                          )}
                          <td className="py-4">
                            <input
                              type="text"
+                             readOnly={isOfficialEInvoice}
                              value={item.unit_price}
-                             onChange={(e) => updateItem(index, 'unit_price', e.target.value)}
-                             className="w-28 ml-auto block px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-right text-sm font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
+                             onChange={(e) => !isOfficialEInvoice && updateItem(index, 'unit_price', e.target.value)}
+                             className={`w-28 ml-auto block px-3 py-1.5 border border-slate-200 rounded-lg text-right text-sm font-medium outline-none transition-all ${isOfficialEInvoice ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:ring-2 focus:ring-indigo-500/20'}`}
                            />
                          </td>
                          <td className="py-4 px-2">
                            <input
                              type="text"
                              maxLength={2}
+                             readOnly={isOfficialEInvoice}
                              value={Math.floor(Number(item.tax_rate) || 0)}
-                             onChange={(e) => updateItem(index, 'tax_rate', e.target.value)}
-                             className="w-12 mx-auto block px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-center text-sm font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
+                             onChange={(e) => !isOfficialEInvoice && updateItem(index, 'tax_rate', e.target.value)}
+                             className={`w-12 mx-auto block px-2 py-1.5 border border-slate-200 rounded-lg text-center text-sm font-medium outline-none transition-all ${isOfficialEInvoice ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:ring-2 focus:ring-indigo-500/20'}`}
                            />
                          </td>
                          <td className="py-4 text-right pr-4 font-medium text-slate-900 text-sm">
                            {total.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                          </td>
                          <td className="py-4 pr-4 rounded-r-xl">
-                           <button
-                             type="button"
-                             onClick={() => removeItem(index)}
-                             className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
-                           >
-                             <Trash2 className="h-4 w-4" />
-                           </button>
+                           {!isOfficialEInvoice && (
+                             <button
+                               type="button"
+                               onClick={() => removeItem(index)}
+                               className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
+                             >
+                               <Trash2 className="h-4 w-4" />
+                             </button>
+                           )}
                          </td>
                        </tr>
                      );

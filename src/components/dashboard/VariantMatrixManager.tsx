@@ -200,7 +200,7 @@ export const VariantMatrixManager: React.FC<VariantMatrixManagerProps> = ({
       name: isCafeRestaurant ? (isTr ? 'Ek Porsiyon / Seçenek' : 'Extra Portion') : (isTr ? 'Yeni Varyant' : 'New Option'),
       price: baseProduct.price || 0,
       cost_price: baseProduct.cost_price || 0,
-      stock_quantity: baseProduct.stock_quantity !== undefined ? baseProduct.stock_quantity : 10,
+      stock_quantity: baseProduct.stock_quantity !== undefined ? baseProduct.stock_quantity : 0,
       barcode: `${Date.now().toString().slice(-6)}${variants.length + 1}`.padStart(12, '869000'),
       sku: `${baseProduct.sku || 'PRD'}-VAR${variants.length + 1}`,
       variant_type: 'standard',

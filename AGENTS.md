@@ -527,3 +527,31 @@ This file outlines strict engineering, performance, and naming directives that m
   - Planlanan yer gösterme turları için hem danışmana hem de müşteriye tek tıkla saat, konum ve mülk referansını içeren WhatsApp hatırlatması üretilir.
   - Bir mülkün kaynağı dış paydaş ise; o mülke yer gösterme randevusu girildiğinde veya yeni bir müşteri eşleştiğinde dış paydaşa otomatik gölge bilgilendirme bildirimi iletilir.
 
+---
+
+## 35. Stok Envanteri Tek Gerçeklik Kaynağı (Zero-Phantom-Stock) ve Resmi e-Fatura Tutar Değişmezliği Anayasası (KARA KAPLI DEFTER — KESİN KIRMIZI ÇİZGİ)
+
+Bu madde, stok envanterinde hayalet hareketlerin oluşmasını ve alış faturalarındaki KDV/tutar bozulmalarını **ebediyen** önlemek için tüm geliştirici ajanlar tarafından koşulsuz uygulanması zorunlu en üst düzey teknik anayasadır.
+
+- **1. Hayalet `"Dönem Başı Mal Mevcudu (Açılış Stok)"` ve `"Stok Hareket Virmanı"` Üretim Yasağı (ABSOLUTE BAN ON PHANTOM FABRICATION)**:
+  - Sistem, **HİÇBİR KOŞULDA** kendi kendine (arka plan cron'u, sunucu açılış migrasyonu `initPurchaseInvoiceSchema`, ürün ekstresi okuma `GET /:id/movements` / `ensureProductMovements`, fatura eşleştirme veya stok dışı ürün kartı düzenlemesi sırasında) `'initial_stock'` (`Dönem Başı Mal Mevcudu (Açılış Stok)`, `Açılış Stok / Devir Kaydı`) ya da `'manual_adjustment'` (`Stok Hareket Virmanı: Sayım / Envanter Revizyonu`) kaydı **ÜRETEMEZ**.
+  - `'initial_stock'` kaydı **YALNIZCA VE YALNIZCA** operatör fatura kaynaklı olmayan yepyeni bir ürün kartı açarken (`POST /products`, `yeni_fatura_urunu` / `fatura_kalem_revizyon` etiketi olmadan) stok alanına bizzat pozitif bir açılış stoğu yazıp kaydettiğinde oluşabilir.
+  - `'manual_adjustment'` kaydı **YALNIZCA VE YALNIZCA** operatör mevcut bir ürün kartında `Stok Miktarı` alanını bizzat değiştirip kaydettiğinde (`is_explicit_stock_update === true`) oluşabilir.
+  - Fatura kaleminden otomatik veya hızlı oluşturulan hiçbir ürün kartında (`yeni_fatura_urunu`, `fatura_kalem_revizyon`, `200...` barkod) `initial_stock` satırı oluşturulamaz.
+
+- **2. İlkokul Düzeyi Kesin Stok Aritmetiği (`SUM(in) - SUM(out)` — Single Source of Truth)**:
+  - Bir ürünün envanterdeki mevcut stoğu (`products.stock_quantity`) tek bir kesin kurala tabidir: **`MAX(0, Toplam Girişler - Toplam Çıkışlar)`** (`stock_movements` tablosundaki gerçek hareketlerin net toplamı).
+  - Alış faturası ekleme/düzenleme/silme, ürün eşleştirme, re-sync, operatör onayı, satış faturası, Hızlı POS ve web satışı işlemlerinde yalnızca `stock_quantity = stock_quantity +/- qty` artımlı güncellemesine güvenilerek `+/-1` sapması biriktirilemez; her mutasyon sonrasında `recalculateProductStockFromLedger` ile `products.stock_quantity` ve depo lokasyon stoğu kesin olarak `stock_movements` net toplamına eşitlenir.
+  - Web siparişlerinde hem `web_sale` hem `sales_invoice` satırı üretilerek aynı satışın stoktan 2 kez düşülmesi KESİNLİKLE YASAKTIR; `sale_id` bazında tekil çıkış garantisi zorunludur.
+  - Ödemesi tamamlanmamış / 3D Secure aşamasında yarım kalan online sepetler (`checkout_initiated`, `payment_failed`) KESİNLİKLE sipariş, fatura, cari, kasa veya stok düşüşü üretemez.
+
+- **3. Sıfır Varsayılan Stok Kuralı (Zero Silent Default Stock)**:
+  - Yeni ürün ekleme formlarında, hızlı ürün ekleme pencerelerinde ve **"Varyantlı Ürün" aç/kapa** işlemlerinde (`ProductModal.tsx`, `VariantMatrixManager.tsx`, `variantPresets.ts`) stok miktarı ASLA varsayılan olarak `1` veya `10` (`|| 10`, `: 10`) atanamaz; operatör açıkça sayı girmedikçe varsayılan değer daima **`0`** olmalıdır.
+
+- **4. Resmi e-Fatura (`ettn`) Alış Faturalarında Tutar Değişmezliği ve Çift-KDV Yasağı (Official GİB Immutability Protocol)**:
+  - GİB / MySoft üzerinden gelen her resmi e-Fatura (`ettn IS NOT NULL`) UBL-TR standardı gereği satır bazında **DAİMA KDV HARİÇ (`is_tax_inclusive = false`)** yapıdadır.
+  - Bir resmi e-Fatura üzerinde yapılan ürün eşleştirme, gider/stok dönüşümü, ödeme yöntemi veya not/irsaliye düzenlemesi (`PUT /purchase/:id`, `PurchaseInvoiceFormModal.tsx`) **ASLA** faturanın resmi satır miktarlarını, birim fiyatlarını, KDV oranlarını, Matrah, KDV Toplam veya Genel Toplam değerlerini değiştiremez ve `is_tax_inclusive` değerini `true` yapamaz.
+  - Manuel (e-Fatura dışı) alış faturalarında operatör `KDV DAHİL <-> KDV HARİÇ` seçeneğini değiştirdiğinde, tüm satırların `unit_price` değerleri matematiksel olarak (`× (1 + KDV/100)` veya `÷ (1 + KDV/100)`) dönüştürülmelidir; bu geçiş faturanın Genel Toplamını 1 kuruş dahi değiştiremez.
+  - Alış faturalarından `stock_movements.unit_price` ve `products.cost_price` alanlarına yazılan birim maliyet **DAİMA KDV HARİÇ net birim maliyet (`total_price / qty`)** olmalıdır; KDV dahil veya çift KDV çarpımlı fiyat stok hareketine veya ürün maliyetine ASLA yazılamaz.
+
+

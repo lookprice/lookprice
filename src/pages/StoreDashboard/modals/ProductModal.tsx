@@ -2646,7 +2646,7 @@ export const ProductModal = ({
                             id: `var_${Date.now()}_1`,
                             name: isTr ? (isBookstore ? "Ciltli / Özel Baskı" : isCafeRestaurant ? "Standart Porsiyon" : "Standart Boy") : "Standard", 
                             price: editingProduct?.price || 0, 
-                            stock_quantity: editingProduct?.stock_quantity || 10, 
+                            stock_quantity: editingProduct?.stock_quantity ?? 0, 
                             barcode: "",
                             sku: `${editingProduct?.barcode || 'PRD'}-V1`,
                             variant_type: 'standard',

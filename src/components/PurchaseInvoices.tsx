@@ -341,6 +341,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isTaxInclusive, setIsTaxInclusive] = useState(false);
   const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
+  const [editingInvoiceEttn, setEditingInvoiceEttn] = useState<string | null>(null);
   const [isExpense, setIsExpense] = useState(false);
   const [expenseCategory, setExpenseCategory] = useState("");
   const [expenseCenter, setExpenseCenter] = useState("");
@@ -569,8 +570,40 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
     setItems(prevItems => prevItems.filter((_, i) => i !== index));
   };
 
+  const handleTaxInclusiveChange = (nextVal: boolean) => {
+    if (Boolean(editingInvoiceEttn)) {
+      if (nextVal) {
+        toast.info(
+          isTr
+            ? "Resmi e-Fatura tutarları GİB standartlarına göre KDV Hariç olarak kilitlidir."
+            : "Official e-Invoice totals are locked to VAT-Exclusive per tax authority rules."
+        );
+      }
+      setIsTaxInclusive(false);
+      return;
+    }
+    if (nextVal === isTaxInclusive) return;
+    // Mathematically convert every line's unit_price so Matrah, KDV, and Genel Toplam NEVER change by toggling mode
+    setItems((prevItems) =>
+      prevItems.map((it) => {
+        const up = Number(String(it.unit_price ?? 0).replace(',', '.')) || 0;
+        const tr = Number(String(it.tax_rate ?? 0).replace(',', '.')) || 0;
+        if (up <= 0 || tr <= 0) return it;
+        const mult = 1 + tr / 100;
+        const converted = nextVal ? up * mult : up / mult;
+        const rounded2 = Math.round(converted * 100) / 100;
+        const formatted = Math.abs(converted - rounded2) < 0.00005
+          ? rounded2.toFixed(2)
+          : String(Number(converted.toFixed(4)));
+        return { ...it, unit_price: formatted };
+      })
+    );
+    setIsTaxInclusive(nextVal);
+  };
+
   const resetForm = () => {
     setEditingInvoiceId(null);
+    setEditingInvoiceEttn(null);
     setCompanyId("");
     setCompanySearch("");
     setInvoiceNumber("");
@@ -751,6 +784,8 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       const data = await api.getPurchaseInvoice(id, role === 'superadmin' ? storeId : undefined);
       if (data.error) throw new Error(data.error);
       setEditingInvoiceId(id);
+      const isOfficial = Boolean(data.ettn && String(data.ettn).trim() !== '');
+      setEditingInvoiceEttn(isOfficial ? String(data.ettn).trim() : null);
       setCompanyId(data.company_id);
       setCompanySearch(data.company_name || "");
       setInvoiceNumber(data.invoice_number);
@@ -767,7 +802,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       setCheckBankName(data.check_bank_name || "");
       setCurrency(data.currency || 'TRY');
       setExchangeRate(String(data.exchange_rate || 1));
-      const editIsTaxIncl = data.is_tax_inclusive !== undefined ? data.is_tax_inclusive : false;
+      const editIsTaxIncl = isOfficial ? false : (data.is_tax_inclusive !== undefined ? Boolean(data.is_tax_inclusive) : false);
       setIsTaxInclusive(editIsTaxIncl);
       setIsExpense(!!data.is_expense);
       setExpenseCategory(data.expense_category || "");
@@ -775,6 +810,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       setItems((data.items || []).map((item: any) => {
         const displayPriceStr = resolvePurchaseItemEditUnitPrice(item, editIsTaxIncl);
         return {
+          id: item.id,
           product_id: item.product_id,
           product_name: item.product_name,
           barcode: item.barcode,
@@ -1367,6 +1403,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         onClose={() => setShowModal(false)}
         isTr={isTr}
         editingInvoiceId={editingInvoiceId}
+        isOfficialEInvoice={Boolean(editingInvoiceEttn)}
         handleSubmit={handleSubmit}
         isSubmitting={isSubmitting}
         companies={companies}
@@ -1387,7 +1424,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         expenseCenter={expenseCenter}
         setExpenseCenter={setExpenseCenter}
         isTaxInclusive={isTaxInclusive}
-        setIsTaxInclusive={setIsTaxInclusive}
+        setIsTaxInclusive={handleTaxInclusiveChange}
         items={items}
         updateItem={updateItem}
         removeItem={removeItem}

@@ -258,7 +258,7 @@ export const generateCartesianMatrix = (
 
   const baseSku = (baseProduct.sku || baseProduct.barcode || sanitizeSlugCode(baseProduct.name || 'PRD')).toUpperCase();
   const basePrice = Number(baseProduct.price) || 0;
-  const baseStock = baseProduct.stock_quantity !== undefined ? Number(baseProduct.stock_quantity) : 10;
+  const baseStock = baseProduct.stock_quantity !== undefined ? Number(baseProduct.stock_quantity) : 0;
 
   return combinations.map((combo, index) => {
     const attrMap: Record<string, string> = {};
