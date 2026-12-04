@@ -4679,15 +4679,19 @@ router.post("/:id/release-reserve", async (req: any, res) => {
 });
 
 // One-time safe background repair for products previously poisoned by auto-generated phantom virman rows
-setTimeout(async () => {
+setTimeout(async function runStockRepair() {
   try {
     const poisonedRes = await pool.query(`
       SELECT DISTINCT product_id, store_id
       FROM stock_movements
-      WHERE source = 'manual_adjustment'
-        AND description LIKE 'Stok Hareket Virmanı: Sayım / Envanter Revizyonu%'
-        AND product_id IS NOT NULL
+      WHERE product_id IS NOT NULL
         AND product_id > 0
+        AND (
+          (source = 'manual_adjustment' AND description LIKE 'Stok Hareket Virmanı: Sayım / Envanter Revizyonu%')
+          OR COALESCE(description, '') ILIKE '%Envanter Stok Senkronizasyonu%'
+          OR COALESCE(description, '') ILIKE '%Envanter Stok Mutabakatı%'
+          OR COALESCE(description, '') ILIKE 'Stok Miktarı Güncellendi (Manuel%'
+        )
     `);
     if (poisonedRes.rows.length > 0) {
       console.log(`[StockRepair] Cleaning phantom auto-virman movements for ${poisonedRes.rows.length} product(s)...`);
@@ -4697,9 +4701,14 @@ setTimeout(async () => {
       console.log(`[StockRepair] Completed phantom auto-virman cleanup for ${poisonedRes.rows.length} product(s).`);
     }
   } catch (err) {
-    console.warn("[StockRepair] Phantom auto-virman cleanup warning:", (err as any)?.message || err);
+    if (String((err as any)?.message || '').includes('does not exist')) {
+      setTimeout(runStockRepair, 4000);
+    } else {
+      console.warn("[StockRepair] Phantom auto-virman cleanup warning:", (err as any)?.message || err);
+    }
   }
-}, 4000);
+}, 5000);
 
 export default router;
+
 

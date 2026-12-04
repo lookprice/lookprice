@@ -716,7 +716,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                           ? (lang === 'tr' ? 'Hesabı Kapat & ÖKC Fişi Kes' : 'Close Table & Fiscalize')
                           : (lang === 'tr' ? 'Hesabı Kapat / Öde' : 'Close Table & Pay')) 
                       : (lang === 'tr' ? 'Satışı Tamamla' : 'Complete Sale')}
-                    {isForeignCash && total > 0 ? ` (${displayNetAmount.toFixed(2)} ${payCurrSym})` : ''}
+                    {isForeignPayment && total > 0 ? ` (${displayNetAmount.toFixed(2)} ${payCurrSym})` : ''}
                   </span>
                 </>
               )}

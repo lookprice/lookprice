@@ -2811,9 +2811,12 @@ router.post("/purchase", async (req: any, res) => {
           }
 
           const qtyToStock = item.system_quantity != null ? Number(item.system_quantity) : Number(item.quantity || 1);
+          const unitCostExcl = qtyToStock > 0
+            ? Number((pItem.itemTotalPrice / qtyToStock).toFixed(4))
+            : (finalIsTaxInclusive && pItem.taxRate > 0 ? Number((pItem.price / (1 + pItem.taxRate / 100)).toFixed(4)) : pItem.price);
           await pool.query(
             "UPDATE products SET stock_quantity = stock_quantity + $1, cost_price = $2, cost_currency = $3 WHERE id = $4",
-            [qtyToStock, item.unit_price || 0, currency || 'TRY', resolvedProductId]
+            [qtyToStock, unitCostExcl || 0, currency || 'TRY', resolvedProductId]
           );
 
           if (item.variant_id || item.variant_name) {
@@ -2848,7 +2851,7 @@ router.post("/purchase", async (req: any, res) => {
           
           await addStockMovement(
             pool, storeId, resolvedProductId, 'in', qtyToStock, 'purchase_invoice',
-            `Alış Faturası: ${invoice.invoice_number}${item.variant_name ? ` (${item.variant_name})` : ''}`, item.unit_price || 0, invoice.supplier_name || supplier_name || 'Tedarikçi', invoice.currency || currency || 'TRY',
+            `Alış Faturası: ${invoice.invoice_number}${item.variant_name ? ` (${item.variant_name})` : ''}`, unitCostExcl || 0, invoice.supplier_name || supplier_name || 'Tedarikçi', invoice.currency || currency || 'TRY',
             null, invoice.id, 'purchase', invoice.invoice_number, invoice.invoice_date || invoice_date || new Date()
           );
 
@@ -3378,9 +3381,12 @@ router.put("/purchase/:id", async (req: any, res) => {
           }
 
           const qtyToStock = item.system_quantity != null ? Number(item.system_quantity) : Number(item.quantity || 1);
+          const unitCostExcl = qtyToStock > 0
+            ? Number((pItem.itemTotalPrice / qtyToStock).toFixed(4))
+            : (finalIsTaxInclusive && pItem.taxRate > 0 ? Number((pItem.price / (1 + pItem.taxRate / 100)).toFixed(4)) : pItem.price);
           await pool.query(
             "UPDATE products SET stock_quantity = stock_quantity + $1, cost_price = $2, cost_currency = $3 WHERE id = $4",
-            [qtyToStock, item.unit_price || 0, currency || 'TRY', resolvedProductId]
+            [qtyToStock, unitCostExcl || 0, currency || 'TRY', resolvedProductId]
           );
 
           if (item.variant_id || item.variant_name) {
@@ -3415,7 +3421,7 @@ router.put("/purchase/:id", async (req: any, res) => {
           
           await addStockMovement(
             pool, storeId, resolvedProductId, 'in', qtyToStock, 'purchase_invoice',
-            `Alış Faturası: ${invoice.invoice_number}${item.variant_name ? ` (${item.variant_name})` : ''}`, item.unit_price || 0, invoice.supplier_name || supplier_name || 'Tedarikçi', invoice.currency || currency || 'TRY',
+            `Alış Faturası: ${invoice.invoice_number}${item.variant_name ? ` (${item.variant_name})` : ''}`, unitCostExcl || 0, invoice.supplier_name || supplier_name || 'Tedarikçi', invoice.currency || currency || 'TRY',
             null, invoice.id, 'purchase', invoice.invoice_number, invoice.invoice_date || invoice_date || new Date()
           );
         }
@@ -4559,12 +4565,22 @@ router.post("/purchase/:id/re-sync-matching", async (req: any, res) => {
       return res.status(400).json({ error: "Fatura içerisinde ürün satırı bulunamadı." });
     }
 
+    // Snapshot existing manual product links and reserves before rebuilding lines
+    const oldPiiRes = await pool.query(
+      "SELECT id, product_id, barcode, product_code, product_name, system_quantity, system_unit_code, reserved_quantity, reserved_for FROM purchase_invoice_items WHERE purchase_invoice_id = $1 ORDER BY id ASC",
+      [invoice.id]
+    );
+    const oldItemsList = oldPiiRes.rows;
+
     // Revert existing stock movements and auto-created products for this invoice
     await revertInvoiceStockAndProducts(pool, storeId, Number(invoice.id));
     await pool.query("DELETE FROM purchase_invoice_items WHERE purchase_invoice_id = $1", [invoice.id]);
 
+    let sumBase = 0;
+    let sumTax = 0;
     let processedCount = 0;
-    for (const line of rawLines) {
+    for (let idx = 0; idx < rawLines.length; idx++) {
+      const line = rawLines[idx];
       const productName = line.detailItem?.itemName || line.itemName || line.Item?.Name?.['#text'] || line.Item?.Name || line.Name || line.name || 'Bilinmeyen Ürün';
       
       const sellerCodeRaw = line.detailItem?.sellersItemIdentificationId || line.detailItem?.sellersItemIdentification || line.Item?.SellersItemIdentification?.ID?.['#text'] || line.Item?.SellersItemIdentification?.ID || line.sellersItemIdentification;
@@ -4579,7 +4595,7 @@ router.post("/purchase/:id/re-sync-matching", async (req: any, res) => {
       const qtyRaw = line.invoicedQuantity || line.Quantity || line.quantity || line.InvoicedQuantity?.['#text'] || line.InvoicedQuantity || 1;
       const qty = Number(String(qtyRaw).replace(',', '.')) || 1;
       
-      const upRaw = line.unitPrice || line.Price?.PriceAmount?.['#text'] || line.Price?.PriceAmount || line.Price || line.unitPrice || line.unit_price || 0;
+      const upRaw = line.unitPrice || line.Price?.PriceAmount?.['#text'] || line.Price?.PriceAmount || line.Price || line.unit_price || 0;
       const up = Number(String(upRaw).replace(',', '.')) || 0;
       
       const trRaw = line.taxTotal?.taxSubtotalList?.[0]?.percent || line.TaxTotal?.TaxSubtotal?.Percent?.['#text'] || line.TaxTotal?.TaxSubtotal?.Percent || line.TaxRate || line.taxRate || line.tax_rate || 20;
@@ -4587,6 +4603,13 @@ router.post("/purchase/:id/re-sync-matching", async (req: any, res) => {
       
       const lineTotal = qty * up;
       const taxAmount = (lineTotal * tr) / 100;
+      sumBase += lineTotal;
+      sumTax += taxAmount;
+
+      const prevMatch = oldItemsList[idx] && (
+        (oldItemsList[idx].product_name || '').trim().toLowerCase() === productName.trim().toLowerCase() ||
+        oldItemsList.length === rawLines.length
+      ) ? oldItemsList[idx] : null;
 
       // Match product with robust capacity-aware engine or auto-create invoice product
       let productId: number | null = null;
@@ -4594,48 +4617,65 @@ router.post("/purchase/:id/re-sync-matching", async (req: any, res) => {
       let finalProductCode: string | null = sellerCode || buyerCode || null;
 
       if (!invoice.is_expense) {
-        const resolved = await findOrCreateProductForInvoiceItem(pool, storeId, {
-          supplierVkn: invoice.tax_number,
-          productName,
-          barcode,
-          productCode: sellerCode || buyerCode,
-          sellerCode,
-          buyerCode,
-          unitPrice: up,
-          taxRate: tr,
-          currency: invoice.currency || 'TRY'
-        });
-        productId = resolved.productId;
-        finalBarcode = resolved.barcode;
-        finalProductCode = resolved.productCode;
+        if (prevMatch?.product_id) {
+          const checkProd = await pool.query("SELECT id, barcode, COALESCE(product_code, sku, '') as product_code FROM products WHERE id = $1 AND store_id = $2", [prevMatch.product_id, storeId]);
+          if (checkProd.rows.length > 0) {
+            productId = Number(checkProd.rows[0].id);
+            finalBarcode = checkProd.rows[0].barcode || finalBarcode;
+            finalProductCode = checkProd.rows[0].product_code || finalProductCode;
+          }
+        }
+        if (!productId) {
+          const resolved = await findOrCreateProductForInvoiceItem(pool, storeId, {
+            supplierVkn: invoice.tax_number,
+            productName,
+            barcode,
+            productCode: sellerCode || buyerCode,
+            sellerCode,
+            buyerCode,
+            unitPrice: up,
+            taxRate: tr,
+            currency: invoice.currency || 'TRY'
+          });
+          productId = resolved.productId;
+          finalBarcode = resolved.barcode;
+          finalProductCode = resolved.productCode;
 
-        if (invoice.tax_number && productName && productId && !resolved.autoCreated) {
-          await saveSupplierMapping(pool, storeId, invoice.tax_number, productName, productId, finalProductCode);
+          if (invoice.tax_number && productName && productId && !resolved.autoCreated) {
+            await saveSupplierMapping(pool, storeId, invoice.tax_number, productName, productId, finalProductCode);
+          }
         }
       }
 
+      const sysQty = prevMatch?.system_quantity != null ? Number(prevMatch.system_quantity) : null;
+      const sysUnit = prevMatch?.system_unit_code || null;
+      const qtyToStock = sysQty != null && sysQty > 0 ? sysQty : qty;
+      const resQty = !invoice.is_expense ? Number(prevMatch?.reserved_quantity || 0) : 0;
+      const resFor = resQty > 0 ? (prevMatch?.reserved_for || null) : null;
+
       await pool.query(
         `INSERT INTO purchase_invoice_items 
-         (purchase_invoice_id, product_id, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price) 
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [invoice.id, productId, productName, finalBarcode, finalProductCode, qty, up, tr, taxAmount, lineTotal]
+         (purchase_invoice_id, product_id, product_name, barcode, product_code, quantity, system_quantity, system_unit_code, unit_price, tax_rate, tax_amount, total_price, reserved_quantity, reserved_for) 
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        [invoice.id, productId, productName, finalBarcode, finalProductCode, qty, sysQty, sysUnit, up, tr, taxAmount, lineTotal, resQty, resFor]
       );
 
       // Update product stock and add stock movement
-      if (productId && !invoice.is_expense && qty > 0) {
+      if (productId && !invoice.is_expense && qtyToStock > 0) {
+        const unitCostExcl = sysQty != null && sysQty > 0 ? Number((lineTotal / sysQty).toFixed(4)) : up;
         await pool.query(
           "UPDATE products SET stock_quantity = COALESCE(stock_quantity, 0) + $1::numeric, cost_price = CASE WHEN $2::numeric > 0 THEN $2::numeric ELSE cost_price END, cost_currency = COALESCE($3, cost_currency) WHERE id = $4 AND store_id = $5",
-          [qty, up, invoice.currency || 'TRY', productId, storeId]
+          [qtyToStock, unitCostExcl, invoice.currency || 'TRY', productId, storeId]
         );
         await addStockMovement(
           pool,
           storeId,
           productId,
           'in',
-          qty,
+          qtyToStock,
           'purchase_invoice',
           `Alış Faturası: ${invoice.invoice_number}`,
-          up,
+          unitCostExcl,
           invoice.supplier_name,
           invoice.currency || 'TRY',
           null,
@@ -4648,9 +4688,28 @@ router.post("/purchase/:id/re-sync-matching", async (req: any, res) => {
       processedCount++;
     }
 
+    // Also restore official e-Fatura totals on purchase_invoices and current_account_transactions!
+    const officialGrand = Number(details.legalMonetaryTotal?.payableAmount || details.PayableAmount || 0) || Number((sumBase + sumTax).toFixed(2));
+    const officialTax = Number(details.taxTotal?.reduce?.((s: number, t: any) => s + Number(t.taxAmount || t.TaxAmount || 0), 0) || 0) || Number(sumTax.toFixed(2));
+    const officialBase = Number(details.legalMonetaryTotal?.taxExclusiveAmount || details.TaxExclusiveAmount || 0) || Number((officialGrand - officialTax).toFixed(2));
+    if (officialGrand > 0) {
+      await pool.query(
+        `UPDATE purchase_invoices
+         SET total_amount = $1, tax_amount = $2, grand_total = $3, is_tax_inclusive = false
+         WHERE id = $4`,
+        [officialBase, officialTax, officialGrand, invoice.id]
+      );
+      await pool.query(
+        `UPDATE current_account_transactions
+         SET amount = $1
+         WHERE purchase_invoice_id = $2`,
+        [officialGrand, invoice.id]
+      );
+    }
+
     res.json({
       success: true,
-      message: `${processedCount} adet fatura kalemi başarıyla güncellendi ve ürünlerle doğru eşleştirildi.`,
+      message: `${processedCount} adet fatura kalemi ve fatura toplamları resmi e-fatura tutarlarıyla (${officialGrand.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}) senkronize edildi.`,
       processedCount
     });
   } catch (err: any) {
@@ -5179,4 +5238,114 @@ router.post("/purchase/:invoiceId/items/:itemId/reserve", async (req: any, res) 
   }
 });
 
+// One-time safe background repair for e-Fatura purchase invoices whose prices/totals were inflated by the historical KDV-dahil double-multiplication bug
+setTimeout(async function repairDoubleVatEInvoices() {
+  try {
+    const poisonedRes = await pool.query(`
+      SELECT id, store_id, ettn, invoice_number, document_number, total_amount, tax_amount, grand_total
+      FROM purchase_invoices
+      WHERE ettn IS NOT NULL
+        AND TRIM(ettn) != ''
+        AND is_tax_inclusive = TRUE
+    `);
+    if (poisonedRes.rows.length === 0) return;
+
+    console.log(`[InvoiceRepair] Checking ${poisonedRes.rows.length} e-Fatura purchase invoice(s) with is_tax_inclusive=true...`);
+    for (const inv of poisonedRes.rows) {
+      try {
+        const service = await getEInvoiceService(Number(inv.store_id));
+        if (!service) continue;
+        const details = await service.getInvoiceDetailsByUuid(inv.ettn);
+        if (!details) continue;
+
+        let rawLines = details.detailList || details.InvoiceLines || details.lines || details.InvoiceLine || details.Lines || details.invoiceLines || [];
+        if (rawLines && !Array.isArray(rawLines)) rawLines = [rawLines];
+        if (!Array.isArray(rawLines) || rawLines.length === 0) continue;
+
+        let sumBase = 0;
+        let sumTax = 0;
+        const parsedLines = rawLines.map((line: any) => {
+          const productName = line.detailItem?.itemName || line.itemName || line.Item?.Name?.['#text'] || line.Item?.Name || line.Name || line.name || '';
+          const qtyRaw = line.invoicedQuantity || line.Quantity || line.quantity || line.InvoicedQuantity?.['#text'] || line.InvoicedQuantity || 1;
+          const qty = Number(String(qtyRaw).replace(',', '.')) || 1;
+          const upRaw = line.unitPrice || line.Price?.PriceAmount?.['#text'] || line.Price?.PriceAmount || line.Price || line.unit_price || 0;
+          const up = Number(String(upRaw).replace(',', '.')) || 0;
+          const trRaw = line.taxTotal?.taxSubtotalList?.[0]?.percent || line.TaxTotal?.TaxSubtotal?.Percent?.['#text'] || line.TaxTotal?.TaxSubtotal?.Percent || line.TaxRate || line.taxRate || line.tax_rate || 20;
+          const tr = Number(String(trRaw).replace(',', '.')) || 20;
+          const lineTotal = qty * up;
+          const taxAmount = (lineTotal * tr) / 100;
+          sumBase += lineTotal;
+          sumTax += taxAmount;
+          return { productName, qty, up, tr, lineTotal, taxAmount };
+        });
+
+        const officialGrand = Number(details.legalMonetaryTotal?.payableAmount || details.PayableAmount || 0) || Number((sumBase + sumTax).toFixed(2));
+        const officialTax = Number(details.taxTotal?.reduce?.((s: number, t: any) => s + Number(t.taxAmount || t.TaxAmount || 0), 0) || 0) || Number(sumTax.toFixed(2));
+        const officialBase = Number(details.legalMonetaryTotal?.taxExclusiveAmount || details.TaxExclusiveAmount || 0) || Number((officialGrand - officialTax).toFixed(2));
+
+        if (officialGrand <= 0) continue;
+        const storedGrand = Number(inv.grand_total || 0);
+        // Repair whenever stored total was inflated/corrupted compared to the official e-Fatura total
+        if (Math.abs(storedGrand - officialGrand) > 0.25) {
+          const itemsRes = await pool.query(
+            "SELECT id, product_id, product_name, quantity, system_quantity FROM purchase_invoice_items WHERE purchase_invoice_id = $1 ORDER BY id ASC",
+            [inv.id]
+          );
+
+          await pool.query(
+            `UPDATE purchase_invoices
+             SET total_amount = $1, tax_amount = $2, grand_total = $3, is_tax_inclusive = false
+             WHERE id = $4`,
+            [officialBase, officialTax, officialGrand, inv.id]
+          );
+
+          await pool.query(
+            `UPDATE current_account_transactions
+             SET amount = $1
+             WHERE purchase_invoice_id = $2
+               AND ABS(COALESCE(amount, 0) - $3::numeric) < 2`,
+            [officialGrand, inv.id, storedGrand]
+          );
+
+          if (itemsRes.rows.length === parsedLines.length) {
+            for (let i = 0; i < itemsRes.rows.length; i++) {
+              const dbIt = itemsRes.rows[i];
+              const off = parsedLines[i];
+              await pool.query(
+                `UPDATE purchase_invoice_items
+                 SET unit_price = $1, tax_rate = $2, tax_amount = $3, total_price = $4
+                 WHERE id = $5`,
+                [off.up, off.tr, off.taxAmount, off.lineTotal, dbIt.id]
+              );
+              if (dbIt.product_id) {
+                const sysQty = dbIt.system_quantity != null && Number(dbIt.system_quantity) > 0 ? Number(dbIt.system_quantity) : off.qty;
+                const unitCostExcl = sysQty > 0 ? Number((off.lineTotal / sysQty).toFixed(4)) : off.up;
+                await pool.query(
+                  "UPDATE stock_movements SET unit_price = $1 WHERE invoice_id = $2 AND product_id = $3 AND (source = 'purchase_invoice' OR invoice_type = 'purchase')",
+                  [unitCostExcl, inv.id, dbIt.product_id]
+                );
+                await pool.query(
+                  "UPDATE products SET cost_price = $1 WHERE id = $2 AND store_id = $3",
+                  [unitCostExcl, dbIt.product_id, inv.store_id]
+                );
+              }
+            }
+          }
+
+          console.log(`[InvoiceRepair] Restored official e-Fatura totals for ${inv.document_number || inv.invoice_number} (#${inv.id}): ${storedGrand} -> ${officialGrand}`);
+        }
+      } catch (invErr: any) {
+        console.warn(`[InvoiceRepair] Failed to check/repair invoice #${inv.id}:`, invErr?.message || invErr);
+      }
+    }
+  } catch (err: any) {
+    if (String(err?.message || '').includes('does not exist')) {
+      setTimeout(repairDoubleVatEInvoices, 5000);
+    } else {
+      console.warn("[InvoiceRepair] Warning:", err?.message || err);
+    }
+  }
+}, 6000);
+
 export default router;
+
