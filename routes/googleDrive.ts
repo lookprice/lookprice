@@ -832,7 +832,7 @@ router.get("/callback", async (req: any, res) => {
         return res.status(400).send("Geçersiz veya süresi dolmuş OAuth güvenlik anahtarı.");
       }
 
-      const { storeId: targetStoreId, origin: targetOrigin, returnPath } = verified.payload;
+      const { storeId: targetStoreId, origin: targetOrigin, returnPath, mode } = verified.payload;
       const creds = await getStoreSocialAuthCredentials(targetStoreId);
       const redirectUri = resolveCanonicalGoogleCustomerRedirectUri(req);
 
@@ -863,6 +863,12 @@ router.get("/callback", async (req: any, res) => {
         storeId: targetStoreId
       });
       const handoffRedirectUrl = buildCustomerHandoffRedirectUrl(targetOrigin, returnPath, handoffCode);
+
+      // Direct Web Redirect Flow: Standard for web storefronts - redirect directly back to store website
+      if (mode !== 'popup') {
+        return res.redirect(handoffRedirectUrl);
+      }
+
       return res.send(
         renderCustomerSocialAuthPopupHtml({
           provider: "google",

@@ -554,10 +554,11 @@ export const api = {
     social_id?: string;
     credential?: string;
   }) => api.post("/api/public/customers/social-auth", data),
-  getCustomerOAuthUrl: (provider: 'google' | 'facebook', storeId: number, opts?: { origin?: string; returnPath?: string }) => {
+  getCustomerOAuthUrl: (provider: 'google' | 'facebook', storeId: number, opts?: { origin?: string; returnPath?: string; mode?: 'redirect' | 'popup' }) => {
     const params = new URLSearchParams({ storeId: String(storeId) });
     if (opts?.origin) params.set("origin", opts.origin);
     if (opts?.returnPath) params.set("returnPath", opts.returnPath);
+    if (opts?.mode) params.set("mode", opts.mode);
     return api.get(`/api/public/customers/oauth/${provider}/url?${params.toString()}`);
   },
   exchangeCustomerOAuthCode: (code: string) =>
@@ -741,6 +742,8 @@ export const api = {
   disconnectPazarama: (storeId?: number) => api.post("/api/integrations/pazarama/disconnect", { storeId }),
   publishPazaramaProduct: (productId: number, storeId?: number) => api.post("/api/integrations/pazarama/publish", { productId, storeId }),
   publishTrendyolProduct: (productId: number, storeId?: number) => api.post("/api/integrations/trendyol/publish", { productId, storeId }),
+  bulkPublishTrendyolProducts: (productIds: number[], storeId?: number) => api.post("/api/integrations/trendyol/bulk-publish", { productIds, storeId }),
+  autoRepairTrendyolFailed: (storeId?: number) => api.post("/api/integrations/trendyol/auto-repair-failed", { storeId }),
   checkTrendyolProductStatus: (productId: number, storeId?: number) => api.post("/api/integrations/trendyol/check-product-status", { productId, storeId }),
   matchTrendyolListings: (importMissing: any = false, storeId?: number) => api.post("/api/integrations/trendyol/match-listings", { importMissing: typeof importMissing === 'boolean' ? importMissing : false, storeId }),
   publishN11Product: (productId: number, storeId?: number) => api.post("/api/integrations/n11/publish", { productId, storeId }),

@@ -383,23 +383,93 @@ export class TrendyolService {
       );
     }
 
-    // Clear stale PENDING_APPROVAL for unmatched products not present in Trendyol inventory
+    // Reconcile unmatched products (actively check batchRequestId for PENDING_APPROVAL before marking error)
+    const tyAuth = this.getAuth(settings);
+    const tyHeaders = this.getHeaders(settings);
+
     for (const lp of localProducts) {
       if (matchedLocalIds.has(lp.id)) continue;
       let mpData: any = lp.marketplace_data;
       if (typeof mpData === "string") { try { mpData = JSON.parse(mpData); } catch { mpData = {}; } }
       mpData = mpData || {};
       const ty = mpData.trendyol;
-      if (ty && (ty.status === "PENDING_APPROVAL" || lp.trendyol_last_error?.includes("inceleniyor"))) {
-        const lastSync = ty.lastSync ? new Date(ty.lastSync).getTime() : 0;
-        const ageMs = lastSync > 0 ? (Date.now() - lastSync) : Infinity;
-        if (ageMs > 60 * 60 * 1000) {
-          ty.status = "ERROR";
-          ty.lastError = "Ürün Trendyol kataloğunda bulunamadı (Geçersiz kategori veya aktarım hatası. Kategori eşleştirmesini kontrol edip tekrar aktarınız).";
-          await poolInstance.query(
-            "UPDATE products SET is_trendyol_active = false, trendyol_last_error = $1, marketplace_data = $2 WHERE id = $3 AND store_id = $4",
-            [ty.lastError, JSON.stringify(mpData), lp.id, storeId]
-          );
+      if (ty && (ty.status === "PENDING_APPROVAL" || lp.trendyol_last_error?.includes("inceleniyor") || lp.trendyol_last_error?.includes("kuyruğunda"))) {
+        const batchId = ty.batchRequestId;
+        let batchResolved = false;
+
+        // 1. Actively query Trendyol batch-requests API to capture real validation / rejection reasons
+        if (batchId) {
+          try {
+            const batchCheck = await axios.get(
+              `https://apigw.trendyol.com/integration/product/sellers/${merchantId}/products/batch-requests/${batchId}`,
+              { auth: tyAuth, headers: tyHeaders, timeout: 7000 }
+            );
+            const bData = batchCheck.data;
+            const items = bData?.items || [];
+            const bItem = items[0];
+
+            if (bItem?.status === "SUCCESS" || (bData?.status === "COMPLETED" && (bData?.failedItemCount === 0 || (Number(bData?.itemCount) > 0 && !bItem?.failureReasons?.length)))) {
+              // Batch succeeded on Trendyol! Check if live listing is ready by barcode
+              const cleanBc = String(lp.barcode || lp.sku || "").trim();
+              try {
+                const bcRes = await axios.get(
+                  `https://apigw.trendyol.com/integration/product/sellers/${merchantId}/products?barcode=${encodeURIComponent(cleanBc)}`,
+                  { auth: tyAuth, headers: tyHeaders, timeout: 6000 }
+                );
+                const foundItem = bcRes.data?.content?.[0];
+                if (foundItem) {
+                  const isApproved = Boolean(foundItem.approved);
+                  const cid = String(foundItem.productContentId || foundItem.productCode || foundItem.id || "");
+                  const rawU = String(foundItem.productUrl || "");
+                  const pUrl = (rawU.startsWith("http") && /-p-\d+/.test(rawU)) ? rawU : (cid ? `https://www.trendyol.com/-p-${cid}` : null);
+                  const onSale = Boolean(foundItem.onSale) && Number(foundItem.quantity || 0) > 0;
+
+                  ty.status = onSale ? "ACTIVE" : (isApproved ? "INACTIVE" : "PENDING_APPROVAL");
+                  ty.approved = isApproved;
+                  ty.onSale = onSale;
+                  ty.contentId = cid || null;
+                  ty.productUrl = pUrl;
+                  ty.lastError = onSale ? null : (isApproved ? "Onaylı, satış dışı." : "Trendyol katalog onay kuyruğunda inceleniyor.");
+                  ty.lastSync = new Date().toISOString();
+
+                  await poolInstance.query(
+                    "UPDATE products SET is_trendyol_active = $1, trendyol_id = $2, trendyol_url = $3, trendyol_last_error = $4, marketplace_data = $5 WHERE id = $6 AND store_id = $7",
+                    [onSale, cid || null, pUrl, ty.lastError, JSON.stringify(mpData), lp.id, storeId]
+                  );
+                  batchResolved = true;
+                  if (onSale) activeCount++;
+                  else pendingCount++;
+                }
+              } catch (bcErr) {}
+            } else if (bItem?.status === "FAILED" || (bData?.status === "COMPLETED" && (bItem?.failureReasons?.length > 0 || bData?.failedItemCount > 0))) {
+              const rawErr = bItem?.failureReasons?.join(" | ") || bData?.failureReasons?.join(" | ") || "Trendyol katalog doğrulamasından geçemedi.";
+              ty.status = "ERROR";
+              ty.lastError = `Trendyol Reddi: ${rawErr}`;
+              ty.lastSync = new Date().toISOString();
+              await poolInstance.query(
+                "UPDATE products SET is_trendyol_active = false, trendyol_last_error = $1, marketplace_data = $2 WHERE id = $3 AND store_id = $4",
+                [ty.lastError, JSON.stringify(mpData), lp.id, storeId]
+              );
+              batchResolved = true;
+              rejectedCount++;
+            }
+          } catch (bCheckErr: any) {
+            // Transient network issue on batch poll, keep in current state
+          }
+        }
+
+        // 2. Only if age > 48 hours and batch not resolved, mark as stale error
+        if (!batchResolved) {
+          const lastSync = ty.lastSync ? new Date(ty.lastSync).getTime() : 0;
+          const ageMs = lastSync > 0 ? (Date.now() - lastSync) : Infinity;
+          if (ageMs > 48 * 60 * 60 * 1000) {
+            ty.status = "ERROR";
+            ty.lastError = "Ürün Trendyol kataloğunda bulunamadı (Geçersiz kategori veya aktarım hatası. Kategori eşleştirmesini kontrol edip tekrar aktarınız).";
+            await poolInstance.query(
+              "UPDATE products SET is_trendyol_active = false, trendyol_last_error = $1, marketplace_data = $2 WHERE id = $3 AND store_id = $4",
+              [ty.lastError, JSON.stringify(mpData), lp.id, storeId]
+            );
+          }
         }
       }
     }

@@ -2771,6 +2771,7 @@ export interface SignedCustomerOAuthState {
   storeId: number;
   origin: string;
   returnPath: string;
+  mode?: 'redirect' | 'popup';
   ts: number;
 }
 
@@ -2787,7 +2788,7 @@ export function verifyCustomerOAuthState(rawState: string): { prefix: string; pa
     // Legacy numeric storeId support
     const numId = Number(str);
     if (Number.isFinite(numId) && numId > 0) {
-      return { prefix: 'legacy', payload: { storeId: numId, origin: '', returnPath: '/', ts: Date.now() } };
+      return { prefix: 'legacy', payload: { storeId: numId, origin: '', returnPath: '/', mode: 'redirect', ts: Date.now() } };
     }
     return null;
   }
@@ -2795,7 +2796,7 @@ export function verifyCustomerOAuthState(rawState: string): { prefix: string; pa
   const rest = str.slice(colonIdx + 1);
   // Legacy format: customer_google_auth:123
   if (/^\d+$/.test(rest)) {
-    return { prefix, payload: { storeId: Number(rest), origin: '', returnPath: '/', ts: Date.now() } };
+    return { prefix, payload: { storeId: Number(rest), origin: '', returnPath: '/', mode: 'redirect', ts: Date.now() } };
   }
   const dotIdx = rest.lastIndexOf('.');
   if (dotIdx <= 0) return null;
@@ -2818,6 +2819,7 @@ export function verifyCustomerOAuthState(rawState: string): { prefix: string; pa
         storeId: Number(parsed.storeId),
         origin: String(parsed.origin || ''),
         returnPath: String(parsed.returnPath || '/'),
+        mode: parsed.mode === 'popup' ? 'popup' : 'redirect',
         ts: Number(parsed.ts || Date.now())
       }
     };
@@ -2866,21 +2868,56 @@ export function renderCustomerSocialAuthPopupHtml(payload: {
   <div style="text-align:center;padding:32px;background:#1e293b;border-radius:20px;border:1px solid #334155;max-width:360px;">
     <div style="width:48px;height:48px;border-radius:50%;background:#10b981;color:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;font-size:24px;font-weight:bold;">✓</div>
     <h2 style="color:#f8fafc;margin:0 0 8px;font-size:18px;">Hoş Geldiniz, ${String(payload.customer?.name || '').replace(/[<>"']/g, '')}!</h2>
-    <p style="color:#94a3b8;font-size:13px;margin:0;">Hesabınız doğrulandı, mağazaya yönlendiriliyorsunuz...</p>
+    <p style="color:#94a3b8;font-size:13px;margin:0 0 16px;">Giriş doğrulandı. Mağaza ekranına aktarılıyorsunuz...</p>
+    <button onclick="tryClose()" style="padding:10px 18px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-weight:bold;cursor:pointer;font-size:13px;">Pencereyi Kapat / Mağazaya Dön</button>
   </div>
   <script>
+    function tryClose() {
+      try { window.close(); } catch(e) {}
+    }
     (function() {
       var data = ${safeJson};
       var targetOrigin = ${safeTargetOrigin};
       var redirectUrl = ${safeRedirectUrl};
+
+      // 1. BroadcastChannel across all contexts on same origin
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          var bc = new BroadcastChannel('lookprice_customer_oauth');
+          bc.postMessage(data);
+          bc.close();
+        }
+      } catch (e) {}
+
+      // 2. LocalStorage sync for same origin
+      try {
+        localStorage.setItem('lookprice_social_auth_sync', JSON.stringify({ data: data, ts: Date.now() }));
+      } catch (e) {}
+
+      // 3. Post to opener if accessible, and redirect opener window to target URL
       try {
         if (window.opener && !window.opener.closed) {
-          window.opener.postMessage(data, targetOrigin || "*");
-          setTimeout(function() { window.close(); }, 450);
+          window.opener.postMessage(data, "*");
+          try {
+            if (window.opener.location) {
+              window.opener.location.href = redirectUrl;
+            }
+          } catch(e) {}
+          setTimeout(function() { window.close(); }, 350);
           return;
         }
       } catch (e) {}
-      window.location.replace(redirectUrl);
+
+      // 4. If window.opener is NOT accessible:
+      // If this is a small popup window, DO NOT load the entire website into the popup!
+      // Attempt to close, or let the user click the Close button.
+      // Only redirect if this is already a full-size top-level window.
+      var isSmallPopup = window.innerWidth <= 700 || window.name.indexOf('oauth') !== -1;
+      if (!isSmallPopup && window === window.top) {
+        window.location.replace(redirectUrl);
+      } else {
+        setTimeout(function() { window.close(); }, 700);
+      }
     })();
   </script>
 </body>
@@ -3052,6 +3089,7 @@ router.get("/customers/oauth/:provider/url", async (req, res) => {
     const storeId = Number(req.query.storeId || 0);
     if (!storeId) return res.status(400).json({ error: "storeId is required" });
 
+    const requestedMode = String(req.query.mode || '').toLowerCase() === 'popup' ? 'popup' : 'redirect';
     const creds = await getStoreSocialAuthCredentials(storeId);
     const requestBaseUrl = resolveRequestBaseUrl(req);
     const canonicalBaseUrl = resolveCanonicalPlatformOAuthBaseUrl(req);
@@ -3071,6 +3109,7 @@ router.get("/customers/oauth/:provider/url", async (req, res) => {
         storeId,
         origin: allowedOrigin,
         returnPath: safeReturnPath,
+        mode: requestedMode,
         ts: Date.now()
       });
 
@@ -3084,7 +3123,7 @@ router.get("/customers/oauth/:provider/url", async (req, res) => {
         state: stateToken
       });
       return res.json({
-        mode: "popup",
+        mode: requestedMode,
         provider: "google",
         url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
         redirectUri
@@ -3103,6 +3142,7 @@ router.get("/customers/oauth/:provider/url", async (req, res) => {
         storeId,
         origin: allowedOrigin,
         returnPath: safeReturnPath,
+        mode: requestedMode,
         ts: Date.now()
       });
 
@@ -3114,7 +3154,7 @@ router.get("/customers/oauth/:provider/url", async (req, res) => {
         state: stateToken
       });
       return res.json({
-        mode: "popup",
+        mode: requestedMode,
         provider: "facebook",
         url: `https://www.facebook.com/v19.0/dialog/oauth?${params.toString()}`,
         redirectUri
@@ -3139,7 +3179,7 @@ router.get(["/customers/oauth/:provider/callback", "/customers/oauth/:provider/c
       return res.status(400).send("Eksik veya geçersiz OAuth güvenlik parametresi (code / state).");
     }
 
-    const { storeId, origin, returnPath } = verifiedState.payload;
+    const { storeId, origin, returnPath, mode } = verifiedState.payload;
     const creds = await getStoreSocialAuthCredentials(storeId);
     const requestBaseUrl = resolveRequestBaseUrl(req);
     const canonicalBaseUrl = resolveCanonicalPlatformOAuthBaseUrl(req);
@@ -3186,6 +3226,12 @@ router.get(["/customers/oauth/:provider/callback", "/customers/oauth/:provider/c
         storeId
       });
       const handoffRedirectUrl = buildCustomerHandoffRedirectUrl(targetOrigin, returnPath, handoffCode);
+
+      // Direct Web Redirect Flow: Standard for web storefronts - redirect directly back to store website
+      if (mode !== 'popup') {
+        return res.redirect(handoffRedirectUrl);
+      }
+
       return res.send(renderCustomerSocialAuthPopupHtml({
         provider: "google",
         ...authResult,
@@ -3232,6 +3278,12 @@ router.get(["/customers/oauth/:provider/callback", "/customers/oauth/:provider/c
         storeId
       });
       const handoffRedirectUrl = buildCustomerHandoffRedirectUrl(targetOrigin, returnPath, handoffCode);
+
+      // Direct Web Redirect Flow: Standard for web storefronts - redirect directly back to store website
+      if (mode !== 'popup') {
+        return res.redirect(handoffRedirectUrl);
+      }
+
       return res.send(renderCustomerSocialAuthPopupHtml({
         provider: "facebook",
         ...authResult,

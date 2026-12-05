@@ -143,6 +143,7 @@ export const MarketplaceListingsModal: React.FC<MarketplaceListingsModalProps> =
   const [matchResult, setMatchResult] = useState<any | null>(null);
   const [showCategoryMappingModal, setShowCategoryMappingModal] = useState(false);
   const [checkingStatusId, setCheckingStatusId] = useState<number | null>(null);
+  const [isAutoRepairingTy, setIsAutoRepairingTy] = useState(false);
 
   useEffect(() => {
     if (products) {
@@ -1042,6 +1043,16 @@ export const MarketplaceListingsModal: React.FC<MarketplaceListingsModalProps> =
         );
         toast.success(msg, { duration: 6000 });
         if (onRefresh) onRefresh();
+      } else if (targetMp === 'trendyol') {
+        const res: any = await api.bulkPublishTrendyolProducts(eligibleIds, currentStoreId);
+        const data = res?.data || res;
+        const msg = data?.message || (
+          isTr
+            ? `Trendyol'a ${data?.successCount || eligibleIds.length} ürün iletildi (Katalog incelemesi başlatıldı)!`
+            : `Sent ${data?.successCount || eligibleIds.length} products to Trendyol!`
+        );
+        toast.success(msg, { duration: 6000 });
+        if (onRefresh) onRefresh();
       } else {
         let count = 0;
         for (const id of eligibleIds) {
@@ -1059,6 +1070,24 @@ export const MarketplaceListingsModal: React.FC<MarketplaceListingsModalProps> =
       toast.error(e.response?.data?.error || (isTr ? "Toplu aktarım hatası" : "Bulk publish error"));
     } finally {
       setIsBulkPublishing(false);
+    }
+  };
+
+  const handleAutoRepairTrendyolFailed = async () => {
+    try {
+      setIsAutoRepairingTy(true);
+      const res: any = await api.autoRepairTrendyolFailed(currentStoreId);
+      const data = res?.data || res;
+      if (data && data.success) {
+        toast.success(data.message || (isTr ? `${data.count || 0} hatalı ürün onarıldı ve Trendyol'a iletildi!` : "Auto-repaired failed products!"), { duration: 7000 });
+        if (onRefresh) onRefresh();
+      } else {
+        toast.error(data?.error || (isTr ? "Otomatik onarım başarısız." : "Auto-repair failed."));
+      }
+    } catch (e: any) {
+      toast.error(e.response?.data?.error || e.message || (isTr ? "Onarım hatası" : "Auto-repair error"));
+    } finally {
+      setIsAutoRepairingTy(false);
     }
   };
 
@@ -1305,6 +1334,8 @@ export const MarketplaceListingsModal: React.FC<MarketplaceListingsModalProps> =
             onBulkPublish={handleBulkPublishSelected}
             onBulkUnpublish={handleBulkUnpublishSelected}
             onBulkReviseHbImages={handleBulkReviseHbImages}
+            onAutoRepairTrendyol={handleAutoRepairTrendyolFailed}
+            isAutoRepairingTrendyol={isAutoRepairingTy}
           />
         </div>
 

@@ -30,6 +30,8 @@ interface MarketplaceMetricsBarProps {
   onBulkPublish: () => void;
   onBulkUnpublish: () => void;
   onBulkReviseHbImages?: () => void;
+  onAutoRepairTrendyol?: () => void;
+  isAutoRepairingTrendyol?: boolean;
 }
 
 export const MarketplaceMetricsBar: React.FC<MarketplaceMetricsBarProps> = ({
@@ -51,6 +53,8 @@ export const MarketplaceMetricsBar: React.FC<MarketplaceMetricsBarProps> = ({
   onBulkPublish,
   onBulkUnpublish,
   onBulkReviseHbImages,
+  onAutoRepairTrendyol,
+  isAutoRepairingTrendyol = false,
 }) => {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
@@ -225,6 +229,20 @@ export const MarketplaceMetricsBar: React.FC<MarketplaceMetricsBarProps> = ({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isMatchingListings ? 'animate-spin' : ''}`} />
             <span>{isMatchingListings ? (isTr ? "N11 Doğrulanıyor..." : "Syncing N11...") : (isTr ? "N11 Eşleştir & Fiyat Güncelle" : "Sync N11")}</span>
+          </button>
+        )}
+
+        {/* Trendyol 1-Click Auto-Repair & Resend Failed Listings */}
+        {selectedMarketplace === 'trendyol' && metrics.errorCount > 0 && onAutoRepairTrendyol && (
+          <button
+            type="button"
+            onClick={onAutoRepairTrendyol}
+            disabled={isAutoRepairingTrendyol || isBulkPublishing}
+            className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition-all flex items-center gap-1.5 active:scale-95 disabled:opacity-50 cursor-pointer"
+            title={isTr ? "Hatalı kategorileri ve eksik zorunlu alanları otomatik onarıp Trendyol V2 sistemine tekrar gönderir" : "Auto-repair categories & mandatory attributes and resend to Trendyol"}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isAutoRepairingTrendyol ? 'animate-spin' : ''}`} />
+            <span>{isAutoRepairingTrendyol ? (isTr ? "Onarılıyor..." : "Repairing...") : (isTr ? `Hatalıları Onar ve Gönder (${metrics.errorCount})` : `Repair Failed (${metrics.errorCount})`)}</span>
           </button>
         )}
 

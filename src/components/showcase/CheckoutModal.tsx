@@ -134,6 +134,28 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || customer) return;
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('lookprice_customer_oauth');
+        bc.onmessage = (event) => {
+          if (event.data?.type === 'CUSTOMER_SOCIAL_AUTH_SUCCESS' && event.data?.token && event.data?.customer) {
+            setGateSocialLoading(null);
+            setGateError(null);
+            if (onSocialLoginSuccess) {
+              onSocialLoginSuccess({
+                token: event.data.token,
+                customer: event.data.customer,
+                provider: event.data.provider || 'google'
+              });
+            } else if (onInlineLoginSuccess) {
+              onInlineLoginSuccess(event.data.token, event.data.customer);
+            }
+          }
+        };
+      }
+    } catch {}
+
     const handleMessage = (event: MessageEvent) => {
       if (!isTrustedCheckoutOAuthOrigin(event.origin)) return;
       if (event.data?.type === 'CUSTOMER_SOCIAL_AUTH_SUCCESS' && event.data?.token && event.data?.customer) {
@@ -151,7 +173,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       }
     };
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    return () => {
+      if (bc) bc.close();
+      window.removeEventListener('message', handleMessage);
+    };
   }, [isOpen, customer, onSocialLoginSuccess, onInlineLoginSuccess]);
 
   const handleGateSocialAuth = async (provider: 'google' | 'facebook') => {
@@ -163,16 +188,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       const url = new URL(window.location.href);
       url.searchParams.set('modal', 'checkout');
       const returnPath = `${url.pathname}${url.search}`;
+      const isEmbeddedIframe = typeof window !== 'undefined' && window.self !== window.top;
+      const requestedMode = isEmbeddedIframe ? 'popup' : 'redirect';
+
       const res = await api.getCustomerOAuthUrl(provider, storeId, {
         origin: window.location.origin,
-        returnPath
+        returnPath,
+        mode: requestedMode
       });
-      if (res?.mode === 'popup' && res?.url) {
-        const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-        if (isMobile) {
+      if (res?.url) {
+        // Direct Web Redirection: Seamless top-level navigation to Google and direct redirect back to website
+        if (requestedMode === 'redirect' || !isEmbeddedIframe) {
           window.location.href = res.url;
           return;
         }
+
         const popup = window.open(
           res.url,
           `${provider}_checkout_oauth`,

@@ -653,6 +653,35 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       setInitialTrackOrderNo(trackParam.replace(/^#/, '').trim());
       setShowOrderTrackingModal(true);
     }
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('lookprice_customer_oauth');
+        bc.onmessage = (event) => {
+          if (event.data?.type === 'CUSTOMER_SOCIAL_AUTH_SUCCESS' && event.data?.token && event.data?.customer) {
+            applyAuthenticatedCustomer(event.data.token, event.data.customer);
+          }
+        };
+      }
+    } catch {}
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'lookprice_social_auth_sync' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed?.data?.token && parsed?.data?.customer) {
+            applyAuthenticatedCustomer(parsed.data.token, parsed.data.customer);
+          }
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    return () => {
+      if (bc) bc.close();
+      window.removeEventListener('storage', handleStorage);
+    };
   }, [applyAuthenticatedCustomer]);
 
   const handleSocialLoginSuccess = useCallback((data: { token: string; customer: any }) => {

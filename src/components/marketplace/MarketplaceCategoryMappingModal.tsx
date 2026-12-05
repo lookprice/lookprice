@@ -1101,7 +1101,11 @@ export const MarketplaceCategoryMappingModal: React.FC<MarketplaceCategoryMappin
         }
       }
 
-      toast.success(`${activeMarketplace.toUpperCase()} kategori ve özellik eşleştirmeleri başarıyla kaydedildi!`);
+      if (activeMarketplace === 'trendyol') {
+        toast.success(`TRENDYOL kategori ve özellik eşleştirmeleri kaydedildi! İlgili kategorideki ürünler yeni kategori ve zorunlu alanlarıyla Trendyol'a otomatik olarak iletiliyor.`, { duration: 6000 });
+      } else {
+        toast.success(`${activeMarketplace.toUpperCase()} kategori ve özellik eşleştirmeleri başarıyla kaydedildi!`);
+      }
       if (onSaveSuccess) onSaveSuccess();
       if (onRefresh) onRefresh();
     } catch (err: any) {

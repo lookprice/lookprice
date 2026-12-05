@@ -77,6 +77,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Listen for OAuth popup completion postMessage (from central lookprice.net OAuth bridge or same origin)
   useEffect(() => {
     if (!isOpen) return;
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('lookprice_customer_oauth');
+        bc.onmessage = (event) => {
+          if (event.data?.type === 'CUSTOMER_SOCIAL_AUTH_SUCCESS' && event.data?.token && event.data?.customer) {
+            setSocialLoading(null);
+            setSocialError(null);
+            if (onSocialLoginSuccess) {
+              onSocialLoginSuccess({
+                token: event.data.token,
+                customer: event.data.customer,
+                provider: event.data.provider || 'google'
+              });
+            }
+          }
+        };
+      }
+    } catch {}
+
     const handleMessage = (event: MessageEvent) => {
       if (!isTrustedOAuthMessageOrigin(event.origin)) return;
       if (event.data?.type === 'CUSTOMER_SOCIAL_AUTH_SUCCESS' && event.data?.token && event.data?.customer) {
@@ -92,7 +112,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
     };
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    return () => {
+      if (bc) bc.close();
+      window.removeEventListener('message', handleMessage);
+    };
   }, [isOpen, onSocialLoginSuccess]);
 
   const handleStartSocialAuth = async (provider: 'google' | 'facebook') => {
@@ -107,23 +130,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setSocialLoading(provider);
     try {
       const returnPath = `${window.location.pathname}${window.location.search}`;
+      const isEmbeddedIframe = typeof window !== 'undefined' && window.self !== window.top;
+      const requestedMode = isEmbeddedIframe ? 'popup' : 'redirect';
+
       const res = await api.getCustomerOAuthUrl(provider, storeId, {
         origin: window.location.origin,
-        returnPath
+        returnPath,
+        mode: requestedMode
       });
-      if (res?.mode === 'popup' && res?.url) {
-        const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-        if (isMobile) {
+      if (res?.url) {
+        // Direct Web Redirection (Standard for web storefronts):
+        // On standalone websites (desktop & mobile), directly redirect current browser window to Google.
+        // Google will authenticate and directly redirect back to our website, with no popup!
+        if (requestedMode === 'redirect' || !isEmbeddedIframe) {
           window.location.href = res.url;
           return;
         }
+
         const popup = window.open(
           res.url,
           `${provider}_customer_oauth`,
           'width=540,height=680,menubar=no,toolbar=no,location=no,status=no'
         );
         if (!popup) {
-          // Popup blocked by browser -> seamlessly redirect in the same tab (single-use handoff code returns user logged in)
+          // Popup blocked by browser -> seamlessly redirect in the same tab
           window.location.href = res.url;
           return;
         }

@@ -5099,12 +5099,49 @@ router.post("/trendyol/settings", authenticate, async (req: any, res) => {
       last_sync: prevMerged.last_sync || null
     };
 
+    const newMappings = settings.categoryMappings || {};
+    const oldMappings = prevMerged.categoryMappings || {};
+    const changedCategoryKeys = Object.keys(newMappings).filter(
+      k => String(newMappings[k] || "").trim() !== String(oldMappings[k] || "").trim()
+    );
+
     br.trendyol_settings = settings;
     await pool.query("UPDATE stores SET trendyol_settings = $1, branding = $2 WHERE id = $3", [settings, br, storeId]);
     import("../src/services/cronJobs").then(({ syncMarketplacePricesOnRateChange }) => {
       syncMarketplacePricesOnRateChange(Number(storeId)).catch(() => {});
     }).catch(() => {});
-    res.json({ success: true, settings });
+
+    // Auto-Reupload on Category Mapping Change (background trigger)
+    if (changedCategoryKeys.length > 0 && settings.connected) {
+      setTimeout(async () => {
+        try {
+          const prodsToRepublish = await pool.query(
+            `SELECT id FROM products 
+             WHERE store_id = $1 
+               AND price > 0 
+               AND stock_quantity > 0 
+               AND (
+                 category = ANY($2::text[]) 
+                 OR sub_category = ANY($2::text[]) 
+                 OR (category || ' > ' || sub_category) = ANY($2::text[])
+               )`,
+            [storeId, changedCategoryKeys]
+          );
+          if (prodsToRepublish.rows.length > 0) {
+            console.log(`[Trendyol Auto-Reupload] Found ${prodsToRepublish.rows.length} products in remapped categories: ${changedCategoryKeys.join(", ")}. Auto-republishing to Trendyol V2...`);
+            for (const row of prodsToRepublish.rows) {
+              await publishTrendyolProductV2Core(row.id, storeId, pool).catch((e: any) => {
+                console.warn(`[Trendyol Auto-Reupload Warning] Product #${row.id} republish error:`, e.message);
+              });
+            }
+          }
+        } catch (autoErr: any) {
+          console.warn("[Trendyol Auto-Reupload Error]:", autoErr?.message || autoErr);
+        }
+      }, 300);
+    }
+
+    res.json({ success: true, settings, changedCategoriesCount: changedCategoryKeys.length });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -5450,33 +5487,39 @@ router.post("/trendyol/disconnect", authenticate, async (req: any, res) => {
   }
 });
 
-// 5. Publish / Update Product on Trendyol (Migrated to Official Trendyol Product v2 API)
-router.post("/trendyol/publish", authenticate, async (req: any, res) => {
-  const rawStoreId = req.body?.storeId || req.query?.storeId || req.headers?.["x-store-id"] || req.user?.store_id;
-  const storeId = req.user.role === "superadmin" ? Number(rawStoreId || req.user?.store_id || 1) : Number(req.user?.store_id || rawStoreId);
-  const productId = Number(req.body?.productId || req.query?.productId);
-
-  if (!productId || isNaN(productId)) {
-    return res.status(400).json({ error: "Geçersiz veya eksik ürün ID." });
-  }
-
+// 5. Core Reusable Publisher for Trendyol V2 (Supports Single, Bulk & Auto-Sync)
+export async function publishTrendyolProductV2Core(
+  productId: number,
+  storeId: number,
+  poolInstance: any,
+  req?: any
+): Promise<{
+  success: boolean;
+  isLive?: boolean;
+  inReview?: boolean;
+  message?: string;
+  batchRequestId?: string;
+  contentId?: string | null;
+  productUrl?: string | null;
+  error?: string;
+}> {
   try {
-    const storeRes = await pool.query("SELECT trendyol_settings, currency_rates, branding FROM stores WHERE id = $1", [storeId]);
+    const storeRes = await poolInstance.query("SELECT trendyol_settings, currency_rates, branding FROM stores WHERE id = $1", [storeId]);
     const storeRow = storeRes.rows[0] || {};
     let settings = storeRow?.trendyol_settings || storeRow?.branding?.trendyol_settings;
     if (typeof settings === "string") {
       try { settings = JSON.parse(settings); } catch (e) { settings = {}; }
     }
     if (!settings || !settings.apiKey || !settings.apiSecret || !settings.merchantId) {
-      return res.status(400).json({ error: "Trendyol API bilgileri (Satıcı ID, API Key, API Secret) eksik veya yapılandırılmamış." });
+      return { success: false, error: "Trendyol API bilgileri (Satıcı ID, API Key, API Secret) eksik veya yapılandırılmamış." };
     }
 
-    const prodRes = await pool.query("SELECT * FROM products WHERE id = $1 AND store_id = $2", [productId, storeId]);
+    const prodRes = await poolInstance.query("SELECT * FROM products WHERE id = $1 AND store_id = $2", [productId, storeId]);
     const p = prodRes.rows[0];
-    if (!p) return res.status(404).json({ error: "Ürün bulunamadı" });
+    if (!p) return { success: false, error: "Ürün bulunamadı" };
 
     if (String(p.product_type || "").toLowerCase() === "service" || /^servis$|^hizmet$/i.test(String(p.category || "").trim())) {
-      return res.status(400).json({ error: `"${p.name}" bir Hizmet/Servis kalemi olduğu için e-Mağaza (Trendyol) listelerine eklenemez.` });
+      return { success: false, error: `"${p.name}" bir Hizmet/Servis kalemi olduğu için e-Mağaza (Trendyol) listelerine eklenemez.` };
     }
 
     const sellableTyStock = computeSellableStock(p.stock_quantity, p.reserved_stock);
@@ -5484,7 +5527,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
       const reasons = [];
       if (Number(p.price || 0) <= 0) reasons.push("fiyatı 0₺");
       if (sellableTyStock <= 0) reasons.push(Number(p.reserved_stock || 0) > 0 ? "tüm stok rezerveli (satılabilir 0)" : "stoğu yetersiz (0/negatif)");
-      return res.status(400).json({ error: `"${p.name}" ürününün ${reasons.join(" ve ")} olduğu için Trendyol'da satışa açılamaz. Lütfen fiyat ve stoğu güncelleyin.` });
+      return { success: false, error: `"${p.name}" ürününün ${reasons.join(" ve ")} olduğu için Trendyol'da satışa açılamaz. Lütfen fiyat ve stoğu güncelleyin.` };
     }
 
     const storeFrontCode = (settings.storeFrontCode && String(settings.storeFrontCode).trim() !== "1" ? String(settings.storeFrontCode).trim() : "TR").toUpperCase();
@@ -5533,7 +5576,6 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
         existingItem = foundItem;
       }
     } catch (e: any) {
-      // Fallback
       try {
         const checkResApproved = await axios.get(
           `https://apigw.trendyol.com/integration/product/sellers/${settings.merchantId.trim()}/products/approved?barcode=${encodeURIComponent(cleanBarcode)}`,
@@ -5556,7 +5598,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
         existingProductUrl = `${existingProductUrl}${existingProductUrl.includes("?") ? "&" : "?"}merchantId=${merchantId}&filterOverPriceListings=false`;
       }
 
-      // Use Fast Price & Inventory API to synchronize live price and stock
+      // Fast Price & Inventory API
       const priceInvPayload = {
         items: [{
           barcode: cleanBarcode,
@@ -5587,7 +5629,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
         lastError: isActuallyLive ? null : (isApproved ? "Stok 0 veya ürün pasif." : "Trendyol katalog onay kuyruğunda inceleniyor.")
       };
 
-      await pool.query(
+      await poolInstance.query(
         "UPDATE products SET is_trendyol_active = $1, trendyol_id = $2, trendyol_url = $3, trendyol_last_error = $4, marketplace_data = $5 WHERE id = $6",
         [
           isActuallyLive,
@@ -5599,19 +5641,17 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
         ]
       );
 
-      return res.json({
+      return {
         success: true,
         isLive: isActuallyLive,
         inReview: !isApproved,
         message: isActuallyLive
           ? "Trendyol fiyat ve stok bilgisi başarıyla güncellendi (Satışta)."
-          : (isApproved
-            ? "Trendyol kataloğunda onaylı, stok/fiyat güncellendi."
-            : "Ürün Trendyol sistemine iletildi. Katalog doğrulama kuyruğunda inceleniyor (TY ONAY)."),
+          : (isApproved ? "Trendyol kataloğunda onaylı, stok/fiyat güncellendi." : "Ürün Trendyol sistemine iletildi. Katalog doğrulama kuyruğunda inceleniyor (TY ONAY)."),
         batchRequestId: batchReqId,
         contentId: isActuallyLive ? existingContentId : null,
         productUrl: isActuallyLive ? existingProductUrl : null
-      });
+      };
     }
 
     // 3. Resolve Real Trendyol Category & Brand
@@ -5626,12 +5666,9 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
       1585
     );
     const resolvedCatId = TRENDYOL_LEGACY_CATEGORY_MAP[rawCatId] || rawCatId;
-    if (resolvedCatId !== rawCatId) {
-      console.log(`[Trendyol V2] Upgraded legacy category ${rawCatId} -> official live ${resolvedCatId}`);
-    }
 
     // Resolve Brand ID
-    let resolvedBrandId = 25198; // Default to verified general tech brand
+    let resolvedBrandId = 25198;
     const brandName = String(p.brand || p.brand_name || "").trim();
     if (brandName) {
       try {
@@ -5643,9 +5680,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
         if (Array.isArray(brandRes.data) && brandRes.data.length > 0) {
           resolvedBrandId = Number(brandRes.data[0].id);
         }
-      } catch (bErr) {
-        // use fallback
-      }
+      } catch (bErr) {}
     }
 
     // Resolve Attributes for Trendyol Product v2 API
@@ -5677,7 +5712,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
       }
     }
 
-    // Live Mandatory Category Attributes Auto-Detection & Smart Fill
+    // Live Mandatory Category Attributes Auto-Detection & Defensive Smart Fill
     try {
       const catAttrs = await getTrendyolCategoryAttributesCached(resolvedCatId);
       const requiredAttrs = (catAttrs || []).filter((a: any) => a.required);
@@ -5694,8 +5729,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
       const prodMaterialTy = String(p.material || mpData?.attributes?.Materyal || "").trim().toLocaleLowerCase("tr-TR");
       const prodSizeTy = String(p.size || firstVarTy?.size || "").trim();
 
-      // Also upgrade any tyAttributes entry that came in as customAttributeValue (e.g. from $product.color / $product.warranty_months)
-      // to the matching Trendyol attributeValueId if the live schema provides enum options!
+      // Defensive Attribute Enum Conversion: If allowCustom is false, NEVER allow customAttributeValue
       for (let i = 0; i < tyAttributes.length; i++) {
         const entry = tyAttributes[i];
         if (entry.attributeValueId || !entry.customAttributeValue) continue;
@@ -5717,21 +5751,22 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
           }
           if (matchedOpt) {
             tyAttributes[i] = { attributeId: entry.attributeId, attributeValueId: matchedOpt.id };
+          } else if (!schemaMatch?.allowCustom && schemaVals.length > 0) {
+            tyAttributes[i] = { attributeId: entry.attributeId, attributeValueId: schemaVals[0].id };
           }
         }
       }
 
       for (const reqAttr of requiredAttrs) {
         const attrId = Number(reqAttr.attribute?.id);
-        if (!attrId || providedAttrIds.has(attrId)) continue; // already provided
+        if (!attrId || providedAttrIds.has(attrId)) continue;
 
         const attrName = String(reqAttr.attribute?.name || "").toLowerCase();
         const values: Array<{ id: number; name: string }> = reqAttr.attributeValues || [];
         let assignedValueId: number | undefined;
         let assignedCustom: string | undefined;
 
-        // Smart Attribute Matching based on Product Card fields + Trendyol requirements:
-        // 1. Menşei (ID 1192) -> uses product.origin_country first
+        // 1. Menşei (ID 1192)
         if (attrId === 1192 || attrName.includes("menşei") || attrName.includes("mensei")) {
           const originVal = values.find(v => {
             const vu = v.name.toUpperCase();
@@ -5747,7 +5782,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
           else if (values.length > 0) assignedValueId = values[0].id;
           else if (reqAttr.allowCustom) assignedCustom = prodOriginTy || "TR";
         }
-        // 2. Garanti Tipi (ID 290) -> uses product.warranty_type first
+        // 2. Garanti Tipi (ID 290)
         else if (attrId === 290 || attrName.includes("garanti tipi")) {
           const wantsIthalat = prodWarrantyTypeTy.includes("ithalat");
           const wantsGarantisiz = prodWarrantyTypeTy.includes("garantisiz");
@@ -5758,7 +5793,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
           else if (wantsGarantisiz && garantisizVal) assignedValueId = garantisizVal.id;
           else assignedValueId = distVal?.id || ithalatVal?.id || values[0]?.id;
         }
-        // 3. Garanti Süresi (ID 433) -> uses product.warranty_months first
+        // 3. Garanti Süresi (ID 433)
         else if (attrId === 433 || attrName.includes("garanti süresi") || attrName.includes("garanti suresi")) {
           const years = Math.max(1, Math.round(prodWarrantyMonthsTy / 12));
           const exactYear = values.find(v => v.name.includes(`${years} Yıl`) || v.name.includes(`${prodWarrantyMonthsTy} Ay`));
@@ -5778,8 +5813,8 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
           assignedValueId = yetiskin?.id || values[0]?.id;
         }
         // 6. Ortam (ID 881)
-        else if (attrId === 881 || attrName.includes("ortam")) {
-          const daily = values.find(v => v.name.toLowerCase().includes("belirtilmemiş") || v.name.toLowerCase().includes("günlük") || v.name.toLowerCase().includes("gunluk") || v.name.toLowerCase().includes("casual"));
+        else if (attrId === 881 || attrName.includes("ortam") || attrName.includes("kullanım alanı")) {
+          const daily = values.find(v => v.name.toLowerCase().includes("belirtilmemiş") || v.name.toLowerCase().includes("günlük") || v.name.toLowerCase().includes("ev") || v.name.toLowerCase().includes("dolap"));
           assignedValueId = daily?.id || values[0]?.id;
         }
         // 7. Desen (ID 33)
@@ -5787,10 +5822,10 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
           const duz = values.find(v => v.name.toLowerCase().includes("düz") || v.name.toLowerCase().includes("duz") || v.name.toLowerCase().includes("belirtilmemiş"));
           assignedValueId = duz?.id || values[0]?.id;
         }
-        // 8. Web Color (ID 348) & Renk (ID 47) -> uses product.color first, then title scan
+        // 8. Web Color & Renk (ID 348 / ID 47)
         else if (attrId === 348 || attrName.includes("web color") || attrId === 47 || attrName === "renk" || attrName.includes("renk")) {
-          const colorKeywords = ["siyah", "beyaz", "gri", "mavi", "kırmızı", "yeşil", "sarı", "lacivert", "antrasit", "gümüş", "silver", "gold", "şeffaf", "pembe", "mor", "kahverengi", "bej", "çok renkli"];
-          let matchedColor = prodColorTy || colorKeywords.find(c => pText.includes(c)) || "siyah";
+          const colorKeywords = ["antrasit", "siyah", "beyaz", "gri", "mavi", "kırmızı", "yeşil", "sarı", "lacivert", "gümüş", "silver", "gold", "şeffaf", "pembe", "mor", "kahverengi", "bej", "çok renkli"];
+          let matchedColor = prodColorTy || colorKeywords.find(c => pText.includes(c)) || "antrasit";
 
           if (values.length > 0) {
             const foundVal =
@@ -5801,19 +5836,20 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
             assignedCustom = matchedColor.charAt(0).toUpperCase() + matchedColor.slice(1);
           }
         }
-        // 8b. Materyal / Malzeme -> uses product.material first
+        // 8b. Materyal / Malzeme
         else if (attrName.includes("materyal") || attrName.includes("malzeme")) {
-          const targetMat = prodMaterialTy || "standart";
+          const matKeywords = ["tela", "kumaş", "polyester", "plastik", "pamuk", "akrilik", "metal", "ahşap", "cam", "deri"];
+          const matchedMat = prodMaterialTy || matKeywords.find(m => pText.includes(m)) || "tela";
           if (values.length > 0) {
             const foundMat =
-              values.find(v => v.name.toLocaleLowerCase("tr-TR") === targetMat) ||
-              values.find(v => v.name.toLocaleLowerCase("tr-TR").includes(targetMat));
+              values.find(v => v.name.toLocaleLowerCase("tr-TR") === matchedMat) ||
+              values.find(v => v.name.toLocaleLowerCase("tr-TR").includes(matchedMat));
             assignedValueId = foundMat?.id || values[0]?.id;
           } else if (reqAttr.allowCustom) {
-            assignedCustom = p.material || "Standart";
+            assignedCustom = p.material || "Tela";
           }
         }
-        // 9. Kapasite (ID 184) / SSD Kapasitesi (ID 249)
+        // 9. Kapasite / SSD Kapasitesi
         else if (attrId === 184 || attrId === 249 || attrName.includes("kapasite")) {
           const capMatch = pText.match(/(4\s*tb|2\s*tb|1\s*tb|960\s*gb|512\s*gb|500\s*gb|480\s*gb|256\s*gb|250\s*gb|240\s*gb|128\s*gb|64\s*gb|32\s*gb|16\s*gb|8\s*gb)/i);
           if (capMatch && values.length > 0) {
@@ -5827,7 +5863,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
             assignedCustom = capMatch ? capMatch[1].toUpperCase() : "Standart";
           }
         }
-        // 10. Beden (ID 338 or laptop size) -> uses product/variant size first
+        // 10. Beden / Boyut
         else if (attrId === 338 || attrName.includes("beden") || attrName.includes("boyut")) {
           const sizeMatch = pText.match(/(17\.3|16|15\.6|14|13\.3)/);
           const candidateSize = prodSizeTy || (sizeMatch ? sizeMatch[1] : "");
@@ -5895,28 +5931,29 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
           }
         }
 
+        // Strict Enforcement: Never push customAttributeValue if Trendyol prohibits it
         if (assignedValueId) {
           tyAttributes.push({ attributeId: attrId, attributeValueId: assignedValueId });
           providedAttrIds.add(attrId);
-          console.log(`[Trendyol V2] Injected mandatory attribute: ${reqAttr.attribute?.name} (ID: ${attrId}) -> valueId: ${assignedValueId}`);
-        } else if (assignedCustom) {
+        } else if (assignedCustom && reqAttr.allowCustom) {
           tyAttributes.push({ attributeId: attrId, customAttributeValue: assignedCustom });
           providedAttrIds.add(attrId);
-          console.log(`[Trendyol V2] Injected mandatory attribute: ${reqAttr.attribute?.name} (ID: ${attrId}) -> custom: "${assignedCustom}"`);
+        } else if (values.length > 0) {
+          tyAttributes.push({ attributeId: attrId, attributeValueId: values[0].id });
+          providedAttrIds.add(attrId);
         }
       }
     } catch (attrErr: any) {
       console.warn("[Trendyol V2] Error while checking/injecting mandatory category attributes:", attrErr.message);
     }
 
-    // Resolve all absolute image URLs for Trendyol V2 API (up to 8 images, public http/https)
+    // Resolve images
     const trendyolImages = extractProductMarketplaceImages(p, req, {
       maxCount: 8,
       mpData,
       stripQueryForExtension: true,
     });
 
-    // Enforce Trendyol v2 Rules: listPrice must be >= salePrice, dimensionalWeight >= 1
     const listPrice = Math.max(roundedPrice, Math.round(Number(p.list_price || roundedPrice) * 100) / 100);
     const cargoCompanyId = Number(settings.cargoCompanyId || 10);
     const dimensionalWeight = Math.max(1, Math.round(Number(p.desi || p.dimensional_weight || 1)));
@@ -5942,7 +5979,6 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
       }]
     };
 
-    // Official Trendyol Product v2 API Endpoint
     const response = await axios.post(
       `https://apigw.trendyol.com/integration/product/sellers/${settings.merchantId.trim()}/v2/products`,
       payload,
@@ -5952,10 +5988,7 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
     const batchRequestId = response.data?.batchRequestId;
     let batchPassed = false;
     let batchError: string | null = null;
-    let inProgress = false;
 
-    // Progressive Batch Status Polling (Attempts: 1500ms, 2000ms, 2500ms)
-    // Ensures real validation errors from Trendyol catalog queue are detected and returned immediately
     if (batchRequestId) {
       for (let attempt = 1; attempt <= 3; attempt++) {
         await new Promise(r => setTimeout(r, attempt === 1 ? 1500 : 2000));
@@ -5971,28 +6004,22 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
           if (bItem?.status === "SUCCESS" || (bData?.status === "COMPLETED" && (bData?.failedItemCount === 0 || Number(bData?.itemCount) > 0 && !bItem?.failureReasons?.length))) {
             batchPassed = true;
             batchError = null;
-            inProgress = false;
             break;
           } else if (bItem?.status === "FAILED" || (bData?.status === "COMPLETED" && (bItem?.failureReasons?.length > 0 || bData?.failedItemCount > 0))) {
             batchPassed = false;
             batchError = bItem?.failureReasons?.join(" | ") || bData?.failureReasons?.join(" | ") || "Trendyol katalog doğrulamasından geçemedi.";
-            inProgress = false;
             break;
-          } else {
-            inProgress = true;
           }
-        } catch (bcErr: any) {
-          console.warn("[Trendyol Batch Check Attempt Warning]:", bcErr?.message);
-        }
+        } catch (bcErr: any) {}
       }
     }
 
     if (batchError) {
-      await pool.query(
+      await poolInstance.query(
         "UPDATE products SET is_trendyol_active = false, trendyol_last_error = $1 WHERE id = $2",
         [batchError, productId]
       );
-      return res.status(400).json({ success: false, error: `Trendyol Hatası: ${batchError}` });
+      return { success: false, error: `Trendyol Hatası: ${batchError}` };
     }
 
     const isActuallyApproved = batchPassed && Boolean(p.trendyol_id && p.trendyol_url);
@@ -6009,18 +6036,18 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
       ? "Ürün Trendyol V2 kataloğuna onaylandı ve başarıyla satışa açıldı."
       : "Ürün Trendyol V2 sistemine iletildi. Katalog doğrulama kuyruğunda inceleniyor (TY ONAY).";
 
-    await pool.query(
+    await poolInstance.query(
       "UPDATE products SET is_trendyol_active = $1, trendyol_last_error = $2, marketplace_data = $3 WHERE id = $4",
       [isActuallyApproved, isActuallyApproved ? null : "Trendyol katalog onay kuyruğunda inceleniyor.", JSON.stringify(mpData), productId]
     );
 
-    res.json({
+    return {
       success: true,
       isLive: isActuallyApproved,
       inReview: !isActuallyApproved,
       batchRequestId,
       message: displayMsg
-    });
+    };
   } catch (error: any) {
     const rawErr = 
       error.response?.data?.errors?.map((e: any) => e.message || e).join(" | ") ||
@@ -6031,12 +6058,107 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
       "Bilinmeyen hata";
     if (productId && !isNaN(productId)) {
       try {
-        await pool.query("UPDATE products SET trendyol_last_error = $1 WHERE id = $2", [rawErr, productId]);
-      } catch (dbErr) {
-        console.warn("[Trendyol Publish DB Error Save Failed]:", dbErr);
+        await poolInstance.query("UPDATE products SET trendyol_last_error = $1 WHERE id = $2", [rawErr, productId]);
+      } catch (dbErr) {}
+    }
+    return { success: false, error: `Trendyol V2 aktarım hatası: ${rawErr}` };
+  }
+}
+
+// 5a. Publish Single Product on Trendyol
+router.post("/trendyol/publish", authenticate, async (req: any, res) => {
+  const rawStoreId = req.body?.storeId || req.query?.storeId || req.headers?.["x-store-id"] || req.user?.store_id;
+  const storeId = req.user.role === "superadmin" ? Number(rawStoreId || req.user?.store_id || 1) : Number(req.user?.store_id || rawStoreId);
+  const productId = Number(req.body?.productId || req.query?.productId);
+
+  if (!productId || isNaN(productId)) {
+    return res.status(400).json({ error: "Geçersiz veya eksik ürün ID." });
+  }
+
+  const result = await publishTrendyolProductV2Core(productId, storeId, pool, req);
+  if (!result.success) {
+    return res.status(400).json({ error: result.error || "Trendyol aktarım hatası" });
+  }
+  res.json(result);
+});
+
+// 5b. Bulk Publish Products on Trendyol
+router.post("/trendyol/bulk-publish", authenticate, async (req: any, res) => {
+  const rawStoreId = req.body?.storeId || req.query?.storeId || req.headers?.["x-store-id"] || req.user?.store_id;
+  const storeId = req.user.role === "superadmin" ? Number(rawStoreId || req.user?.store_id || 1) : Number(req.user?.store_id || rawStoreId);
+  const productIds = Array.isArray(req.body?.productIds) ? req.body.productIds.map(Number).filter((n: number) => !isNaN(n)) : [];
+
+  if (productIds.length === 0) {
+    return res.status(400).json({ error: "Gönderilecek ürün listesi boş." });
+  }
+
+  let successCount = 0;
+  let failCount = 0;
+  const results: any[] = [];
+
+  for (const pid of productIds) {
+    try {
+      const r = await publishTrendyolProductV2Core(pid, storeId, pool, req);
+      results.push({ productId: pid, ...r });
+      if (r.success) successCount++;
+      else failCount++;
+    } catch (e: any) {
+      failCount++;
+      results.push({ productId: pid, success: false, error: e.message });
+    }
+  }
+
+  res.json({
+    success: true,
+    total: productIds.length,
+    successCount,
+    failCount,
+    message: `${successCount} ürün Trendyol V2 sistemine iletildi (${failCount} ürün aktarılamadı).`,
+    results
+  });
+});
+
+// 5c. 1-Click Auto-Repair and Republish All Failed Trendyol Products
+router.post("/trendyol/auto-repair-failed", authenticate, async (req: any, res) => {
+  const rawStoreId = req.body?.storeId || req.query?.storeId || req.headers?.["x-store-id"] || req.user?.store_id;
+  const storeId = req.user.role === "superadmin" ? Number(rawStoreId || req.user?.store_id || 1) : Number(req.user?.store_id || rawStoreId);
+
+  try {
+    const prodRes = await pool.query(
+      `SELECT id, name, category, sub_category, price, stock_quantity 
+       FROM products 
+       WHERE store_id = $1 
+         AND price > 0 
+         AND stock_quantity > 0 
+         AND (is_trendyol_active = false OR trendyol_last_error IS NOT NULL)`,
+      [storeId]
+    );
+    const failedProds = prodRes.rows || [];
+    if (failedProds.length === 0) {
+      return res.json({ success: true, count: 0, message: "Onarılacak hatalı Trendyol ürünü bulunamadı." });
+    }
+
+    let repaired = 0;
+    const errors: any[] = [];
+    for (const p of failedProds) {
+      try {
+        const resCore = await publishTrendyolProductV2Core(p.id, storeId, pool, req);
+        if (resCore.success) repaired++;
+        else errors.push({ id: p.id, name: p.name, error: resCore.error });
+      } catch (err: any) {
+        errors.push({ id: p.id, name: p.name, error: err.message });
       }
     }
-    res.status(500).json({ error: `Trendyol V2 aktarım hatası: ${rawErr}` });
+
+    res.json({
+      success: true,
+      count: repaired,
+      total: failedProds.length,
+      message: `${repaired}/${failedProds.length} hatalı ürün yeni kategori ve zorunlu alanlarıyla otomatik onarılıp Trendyol'a iletildi.`,
+      errors
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
   }
 });
 
