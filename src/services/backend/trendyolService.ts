@@ -383,6 +383,27 @@ export class TrendyolService {
       );
     }
 
+    // Clear stale PENDING_APPROVAL for unmatched products not present in Trendyol inventory
+    for (const lp of localProducts) {
+      if (matchedLocalIds.has(lp.id)) continue;
+      let mpData: any = lp.marketplace_data;
+      if (typeof mpData === "string") { try { mpData = JSON.parse(mpData); } catch { mpData = {}; } }
+      mpData = mpData || {};
+      const ty = mpData.trendyol;
+      if (ty && (ty.status === "PENDING_APPROVAL" || lp.trendyol_last_error?.includes("inceleniyor"))) {
+        const lastSync = ty.lastSync ? new Date(ty.lastSync).getTime() : 0;
+        const ageMs = lastSync > 0 ? (Date.now() - lastSync) : Infinity;
+        if (ageMs > 60 * 60 * 1000) {
+          ty.status = "ERROR";
+          ty.lastError = "Ürün Trendyol kataloğunda bulunamadı (Geçersiz kategori veya aktarım hatası. Kategori eşleştirmesini kontrol edip tekrar aktarınız).";
+          await poolInstance.query(
+            "UPDATE products SET is_trendyol_active = false, trendyol_last_error = $1, marketplace_data = $2 WHERE id = $3 AND store_id = $4",
+            [ty.lastError, JSON.stringify(mpData), lp.id, storeId]
+          );
+        }
+      }
+    }
+
     // Clean up phantom URLs (e.g. https://www.trendyol.com/-p-) for any product without a real live URL
     await poolInstance.query(
       `UPDATE products 

@@ -42,6 +42,7 @@ interface MarketplaceCategoryMappingModalProps {
   currentStoreId?: number;
   products: any[];
   initialMarketplace?: MarketplaceType;
+  initialSearchFilter?: string;
   onSaveSuccess?: () => void;
   onBrandingChange?: (field: string, value: any) => void;
   onRefresh?: () => void;
@@ -95,6 +96,7 @@ export const MarketplaceCategoryMappingModal: React.FC<MarketplaceCategoryMappin
   currentStoreId,
   products,
   initialMarketplace = 'hepsiburada',
+  initialSearchFilter = '',
   onSaveSuccess,
   onBrandingChange,
   onRefresh,
@@ -112,6 +114,12 @@ export const MarketplaceCategoryMappingModal: React.FC<MarketplaceCategoryMappin
   });
 
   useEffect(() => {
+    if (isOpen && initialMarketplace) {
+      setActiveMarketplace(initialMarketplace);
+    }
+  }, [isOpen, initialMarketplace]);
+
+  useEffect(() => {
     if (isOpen && typeof window !== 'undefined') {
       localStorage.setItem('categoryMappingModalTab', activeMarketplace);
       if (window.history && window.history.replaceState) {
@@ -125,7 +133,13 @@ export const MarketplaceCategoryMappingModal: React.FC<MarketplaceCategoryMappin
   const [saving, setSaving] = useState(false);
   const [loadingCategories, setLoadingCategories] = useState(false);
   const [searchingRemote, setSearchingRemote] = useState(false);
-  const [searchFilter, setSearchFilter] = useState('');
+  const [searchFilter, setSearchFilter] = useState(initialSearchFilter || '');
+
+  useEffect(() => {
+    if (isOpen && initialSearchFilter !== undefined) {
+      setSearchFilter(initialSearchFilter);
+    }
+  }, [isOpen, initialSearchFilter]);
 
   // Sector Filtering State
   const [selectedSector, setSelectedSector] = useState<string>('all');

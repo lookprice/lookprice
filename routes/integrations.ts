@@ -5133,6 +5133,8 @@ export async function getTrendyolCategoryAttributesCached(catId: number): Promis
 }
 
 export const TRENDYOL_LEGACY_CATEGORY_MAP: Record<number, number> = {
+  80103: 4702, // Saklama Ürünleri / Hurç -> live 4702
+  80104: 5187, // Organizerler / Dolap İçi Düzenleyici -> live 5187
   108656: 1876, // USB Flash Bellek -> live 1876
   103668: 2683, // Dahili SSD -> live 2683
   103669: 1875, // Taşınabilir SSD -> live 1875
@@ -5545,27 +5547,13 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
       } catch (e2) {}
     }
 
-    if (isExistingOnTrendyol && existingItem) {
-      const isApproved = Boolean(existingItem.approved);
-      const isRejected = Boolean(existingItem.rejected);
+    if (isExistingOnTrendyol && existingItem && Boolean(existingItem.approved)) {
+      const isApproved = true;
       const existingContentId = String(existingItem.productContentId || existingItem.productCode || existingItem.id || "");
       const merchantId = String(settings.merchantId).trim();
-      let existingProductUrl = existingItem.productUrl || (isApproved && /^\d+$/.test(existingContentId) ? `https://www.trendyol.com/-p-${existingContentId}` : null);
+      let existingProductUrl = existingItem.productUrl || (/^\d+$/.test(existingContentId) ? `https://www.trendyol.com/-p-${existingContentId}` : null);
       if (existingProductUrl && !existingProductUrl.includes("merchantId=")) {
         existingProductUrl = `${existingProductUrl}${existingProductUrl.includes("?") ? "&" : "?"}merchantId=${merchantId}&filterOverPriceListings=false`;
-      }
-
-      // If rejected by Trendyol catalog team, return exact reject reason so user can fix it
-      if (isRejected) {
-        let rejectErr = "Trendyol katalog standartlarına uygun olmadığı için reddedildi.";
-        if (Array.isArray(existingItem.rejectReasonDetails) && existingItem.rejectReasonDetails.length > 0) {
-          rejectErr = existingItem.rejectReasonDetails.map((d: any) => `${d.rejectReason || "Red Sebebi"}: ${d.rejectReasonDetail || ""}`).join(" | ");
-        }
-        await pool.query(
-          "UPDATE products SET is_trendyol_active = false, trendyol_id = NULL, trendyol_url = NULL, trendyol_last_error = $1 WHERE id = $2",
-          [rejectErr, productId]
-        );
-        return res.status(400).json({ success: false, error: `Trendyol Reddi: ${rejectErr}` });
       }
 
       // Use Fast Price & Inventory API to synchronize live price and stock
@@ -5630,7 +5618,13 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
     const { suggestMarketplaceCategory, TRENDYOL_DEFAULT_CATEGORIES } = await import("../src/data/marketplaceCategoriesData");
     const hierarchicalKey = [p.category, p.sub_category].filter(Boolean).join(" > ");
     const suggestedCat = suggestMarketplaceCategory(hierarchicalKey || p.sub_category || p.category || "", TRENDYOL_DEFAULT_CATEGORIES);
-    const rawCatId = Number(settings.categoryMappings?.[p.sub_category] || settings.categoryMappings?.[p.category] || suggestedCat.bestMatch?.id || 1585);
+    const rawCatId = Number(
+      settings.categoryMappings?.[hierarchicalKey] ||
+      settings.categoryMappings?.[p.sub_category] ||
+      settings.categoryMappings?.[p.category] ||
+      suggestedCat.bestMatch?.id ||
+      1585
+    );
     const resolvedCatId = TRENDYOL_LEGACY_CATEGORY_MAP[rawCatId] || rawCatId;
     if (resolvedCatId !== rawCatId) {
       console.log(`[Trendyol V2] Upgraded legacy category ${rawCatId} -> official live ${resolvedCatId}`);
@@ -5847,6 +5841,31 @@ router.post("/trendyol/publish", authenticate, async (req: any, res) => {
             assignedValueId = values[0].id;
           } else if (!assignedValueId && reqAttr.allowCustom) {
             assignedCustom = candidateSize || "Standart";
+          }
+        }
+        // 10b. Parça Sayısı (ID 18)
+        else if (attrId === 18 || attrName.includes("parça sayısı") || attrName.includes("parca sayisi")) {
+          const pieceMatch = pTitle.match(/(\d+)\s*['’]?(?:li|lü|lu|lı)/i) || pText.match(/(\d+)\s*parça/i);
+          const pieceCount = pieceMatch ? pieceMatch[1] : "1";
+          if (values.length > 0) {
+            const exactVal = values.find(v => v.name === pieceCount || v.name.startsWith(pieceCount) || v.name.includes(`${pieceCount} Parça`));
+            const tekVal = values.find(v => v.name.includes("Tek") || v.name.includes("1"));
+            assignedValueId = exactVal?.id || tekVal?.id || values[0]?.id;
+          } else if (reqAttr.allowCustom) {
+            assignedCustom = pieceCount;
+          }
+        }
+        // 10c. Hacim (ID 43)
+        else if (attrId === 43 || attrName.includes("hacim")) {
+          const volMatch = pText.match(/(\d+)\s*(?:lt|litre|l\b)/i);
+          if (volMatch && values.length > 0) {
+            const foundVol = values.find(v => v.name.includes(volMatch[1]));
+            if (foundVol) assignedValueId = foundVol.id;
+          }
+          if (!assignedValueId && values.length > 0) {
+            assignedValueId = values.find(v => v.name.includes("Standart") || v.name.includes("Belirtilmemiş"))?.id || values[0]?.id;
+          } else if (!assignedValueId && reqAttr.allowCustom) {
+            assignedCustom = volMatch ? `${volMatch[1]} L` : "Standart";
           }
         }
         // 11. Bağlantı Tipi (ID 82)
@@ -6129,6 +6148,13 @@ router.post("/trendyol/check-product-status", authenticate, async (req: any, res
           if (!rawErr.includes("Aynı barkodlu bir ürününüz bulunduğundan")) {
             rejectError = rawErr;
             message = `Trendyol Reddi: ${rejectError}`;
+          }
+        } else if (batchCheck.data?.status === "COMPLETED" && (!bItem || bItem?.status === "COMPLETED")) {
+          const creationDate = Number(batchCheck.data?.creationDate || 0);
+          const ageMs = creationDate > 0 ? (Date.now() - creationDate) : Infinity;
+          if (ageMs > 30 * 60 * 1000) {
+            rejectError = "Ürün Trendyol envanterinde bulunamadı (Aktarım tamamlandı ancak geçersiz kategori veya eksik zorunlu alan sebebiyle katalog kaydı oluşmadı. Lütfen kategori eşleştirmesini kontrol edip tekrar aktarınız).";
+            message = rejectError;
           }
         }
       } catch (bErr) {}

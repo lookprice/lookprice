@@ -50,7 +50,18 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
   // Primary filtering and pagination state
   const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [selectedCategory, setSelectedCategory] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("productsTabCategory") || "all";
+    }
+    return "all";
+  });
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("productsTabCategory", selectedCategory || "all");
+    }
+  }, [selectedCategory]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [includeZeroStock, setIncludeZeroStockState] = useState<boolean>(() => {
     if (typeof window !== "undefined") {

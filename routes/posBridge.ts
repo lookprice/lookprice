@@ -1913,7 +1913,7 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
     if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
 
     const storeRes = await pool.query(
-      `SELECT id, store_name, name, slug, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_token, pos_bridge_settings
+      `SELECT id, store_name, name, slug, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_token, pos_bridge_settings, branding
        FROM stores WHERE id = $1`,
       [storeId]
     );
@@ -1925,6 +1925,7 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
 
     const bridgeSettings = safeJsonParse<any>(store.pos_bridge_settings, {});
     const config = normalizeHorecaPrinterConfig(bridgeSettings?.horeca_printers);
+    const storeBranding = safeJsonParse<any>(store.branding, {});
 
     const agentRes = await pool.query("SELECT * FROM pos_bridge_agents WHERE store_id = $1 LIMIT 1", [storeId]);
     const agentStatus = getStoreAgentStatusSummary(storeId, agentRes.rows[0]);
@@ -1938,7 +1939,34 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
        ORDER BY TRIM(category) ASC`,
       [storeId]
     );
-    const categories = catRes.rows.map((r: any) => String(r.category));
+
+    const seenCatLower = new Set<string>();
+    const categories: string[] = [];
+    const pushUniqueCat = (rawName: any) => {
+      const trimmed = String(rawName || "").trim();
+      if (!trimmed) return;
+      const lower = trimmed.toLocaleLowerCase("tr-TR");
+      if (seenCatLower.has(lower)) return;
+      seenCatLower.add(lower);
+      categories.push(trimmed);
+    };
+
+    if (Array.isArray(storeBranding?.operator_categories)) {
+      for (const item of storeBranding.operator_categories) {
+        if (typeof item === "string") {
+          pushUniqueCat(item);
+        } else if (item && typeof item === "object") {
+          pushUniqueCat(item.name || item.category);
+        }
+      }
+    }
+    for (const r of catRes.rows) {
+      pushUniqueCat(r.category);
+    }
+    for (const savedCat of Object.keys(config.category_stations || {})) {
+      pushUniqueCat(savedCat);
+    }
+
     const suggestedCategories: Record<string, StationKey> = {};
     for (const c of categories) {
       suggestedCategories[c] = guessStationForCategoryOrName(c, "");

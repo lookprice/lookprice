@@ -58,6 +58,12 @@ export function startCronJobs() {
     await withCronLock('hb_listings', () => syncHepsiburadaPendingAndListingsCron());
   });
 
+  // Trendyol Pending Approval & Listings Reconciliation (Every 60 minutes - 1 hour)
+  cron.schedule('0 * * * *', async () => {
+    console.log("[CRON] Running Trendyol pending approvals & listings reconciliation (60-minute interval)...");
+    await withCronLock('ty_listings', () => syncTrendyolPendingAndListingsCron());
+  });
+
   // Amazon Order Sync (Every 15 minutes)
   cron.schedule('*/15 * * * *', async () => {
     console.log("[CRON] Running Amazon order sync...");
@@ -276,6 +282,45 @@ export async function syncHepsiburadaPendingAndListingsCron() {
     }
   } catch (err: any) {
     // ignore background cron query issues
+  }
+}
+
+/**
+ * Periodically reconciles Trendyol live listings and auto-promotes approved items or reports rejections
+ */
+export async function syncTrendyolPendingAndListingsCron() {
+  try {
+    const storesRes = await pool.query(`
+      SELECT id, name,
+             COALESCE(trendyol_settings, branding->'trendyol_settings') as trendyol_settings
+      FROM stores
+      WHERE COALESCE(branding->>'is_demo', 'false') != 'true'
+        AND (trendyol_settings IS NOT NULL OR branding->'trendyol_settings' IS NOT NULL)
+    `);
+    for (const store of storesRes.rows) {
+      try {
+        let settings = store.trendyol_settings;
+        if (typeof settings === 'string') {
+          try { settings = JSON.parse(settings); } catch (e) { settings = {}; }
+        }
+
+        const merchantId = String(settings?.merchantId || "").trim();
+        const apiKey = String(settings?.apiKey || "").trim();
+        const apiSecret = String(settings?.apiSecret || "").trim();
+
+        if (merchantId && apiKey && apiSecret) {
+          const { TrendyolService } = await import("./backend/trendyolService.js");
+          const result = await TrendyolService.matchListingsWithStoreProducts(settings, pool, store.id, { syncPrices: false });
+          if (result.matchedCount > 0) {
+            console.log(`[CRON-TY] Store #${store.id} (${store.name}): ${result.matchedCount} ürün Trendyol ile senkronize edildi (${result.activeCount} aktif, ${result.rejectedCount} reddedildi).`);
+          }
+        }
+      } catch (storeErr: any) {
+        console.warn(`[CRON-TY] Store #${store.id} error:`, storeErr?.message || storeErr);
+      }
+    }
+  } catch (err: any) {
+    // ignore
   }
 }
 

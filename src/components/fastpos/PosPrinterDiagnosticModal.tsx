@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
-import { Printer, X, RefreshCw, Activity, ExternalLink, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Printer, X, RefreshCw, Activity, ExternalLink, CheckCircle2, AlertTriangle, ChefHat, Wine, Wifi, WifiOff } from "lucide-react";
+import { toast } from "sonner";
 import { extractReceiptBrandingOptions, printThermalReceipt } from "../../utils/thermalPrinter";
 import { api } from "../../services/api";
 import { getPosDeviceById, resolvePrinterPaperWidth } from "../../data/posDevices";
@@ -32,6 +33,45 @@ export const PosPrinterDiagnosticModal: React.FC<PosPrinterDiagnosticModalProps>
   const [printerDiagStep, setPrinterDiagStep] = useState<'idle' | 'testing' | 'result'>('idle');
   const [okcTesting, setOkcTesting] = useState(false);
   const [okcResult, setOkcResult] = useState<any>(null);
+
+  const isHorecaOrHotel = Boolean(
+    branding?.store_type === 'cafe_restaurant' ||
+    branding?.page_layout_settings?.sector === 'horeca' ||
+    branding?.hotel_module_enabled
+  );
+
+  const [horecaConfig, setHorecaConfig] = useState<any>(branding?.pos_bridge_settings?.horeca_printers || null);
+  const [horecaAgent, setHorecaAgent] = useState<any>(null);
+  const [testingStation, setTestingStation] = useState<'kitchen' | 'bar' | null>(null);
+
+  useEffect(() => {
+    if (isOpen && isHorecaOrHotel && storeId) {
+      api.getHorecaPrintersConfig(storeId)
+        .then((res) => {
+          if (res?.config) setHorecaConfig(res.config);
+          if (res?.agent) setHorecaAgent(res.agent);
+        })
+        .catch(() => {});
+    }
+  }, [isOpen, isHorecaOrHotel, storeId]);
+
+  const handleTestHorecaStation = async (station: 'kitchen' | 'bar') => {
+    if (!storeId) return;
+    try {
+      setTestingStation(station);
+      const stationCfg = horecaConfig?.printers?.[station];
+      const res = await api.testHorecaPrinter(station, stationCfg, storeId);
+      if (res?.delivered) {
+        toast.success(`${station === 'kitchen' ? 'Mutfak' : 'Bar'} yazıcısına test fişi anında iletildi!`);
+      } else {
+        toast.warning(`Test fişi kuyruğa alındı. Kasa bilgisayarındaki LP-Hardware-Bridge uygulamasının açık olduğundan emin olun.`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Test fişi gönderilemedi.');
+    } finally {
+      setTestingStation(null);
+    }
+  };
 
   const deviceSpec = getPosDeviceById(branding?.fiscal_brand);
   const detectedPaperWidth = resolvePrinterPaperWidth(
@@ -98,6 +138,84 @@ export const PosPrinterDiagnosticModal: React.FC<PosPrinterDiagnosticModalProps>
 
         {printerDiagStep === 'idle' && (
           <div className="space-y-4 overflow-y-auto pr-1">
+            {/* Live Horeca / Hotel Multi-Printer Routing Status & Test Card */}
+            {isHorecaOrHotel && (
+              <div className="bg-slate-900 text-white p-4 rounded-2xl border border-orange-500/40 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wide flex items-center gap-1.5 text-orange-300">
+                      <ChefHat className="w-4 h-4" />
+                      <span>Mutfak & Bar Çoklu Termal Yazıcı Sistemi</span>
+                    </h4>
+                    <p className="text-[11px] text-slate-300 mt-0.5">
+                      Ayarlar &gt; POS &gt; Mutfak &amp; Bar Yazıcısı ile tam entegre çalışır. Siparişler istasyonlara otomatik ayrıştırılır.
+                    </p>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase flex items-center gap-1 shrink-0 ${horecaAgent?.online ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`}>
+                    {horecaAgent?.online ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                    <span>{horecaAgent?.online ? `Köprü Aktif (${horecaAgent?.hostname || 'PC'})` : 'Köprü Bekleniyor'}</span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* Kitchen Station */}
+                  <div className="p-2.5 rounded-xl bg-slate-800/90 border border-slate-700 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-black text-orange-300">
+                        <ChefHat className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{horecaConfig?.printers?.kitchen?.label || 'MUTFAK'}</span>
+                      </div>
+                      <p className="text-[10px] text-slate-300 truncate mt-0.5">
+                        {horecaConfig?.printers?.kitchen?.connectionType === 'lan'
+                          ? `LAN: ${horecaConfig?.printers?.kitchen?.ip}:${horecaConfig?.printers?.kitchen?.port || 9100}`
+                          : `USB: ${horecaConfig?.printers?.kitchen?.usbPrinterName || 'MUTFAK'}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={testingStation === 'kitchen'}
+                      onClick={() => handleTestHorecaStation('kitchen')}
+                      className="px-2.5 py-1.5 bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-white rounded-lg text-[10px] font-black cursor-pointer shrink-0"
+                    >
+                      {testingStation === 'kitchen' ? 'Gönderiliyor...' : 'Mutfak Test'}
+                    </button>
+                  </div>
+
+                  {/* Bar Station */}
+                  <div className="p-2.5 rounded-xl bg-slate-800/90 border border-slate-700 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-black text-sky-300">
+                        <Wine className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{horecaConfig?.printers?.bar?.label || 'BAR'}</span>
+                      </div>
+                      <p className="text-[10px] text-slate-300 truncate mt-0.5">
+                        {horecaConfig?.printers?.bar?.connectionType === 'lan'
+                          ? `LAN: ${horecaConfig?.printers?.bar?.ip}:${horecaConfig?.printers?.bar?.port || 9100}`
+                          : `USB: ${horecaConfig?.printers?.bar?.usbPrinterName || 'BAR'}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={testingStation === 'bar'}
+                      onClick={() => handleTestHorecaStation('bar')}
+                      className="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white rounded-lg text-[10px] font-black cursor-pointer shrink-0"
+                    >
+                      {testingStation === 'bar' ? 'Gönderiliyor...' : 'Bar Test'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800 text-[10px] text-slate-300">
+                  <span>
+                    Durum: <strong className={horecaConfig?.enabled ? 'text-emerald-400' : 'text-amber-400'}>{horecaConfig?.enabled ? 'Otomatik Yönlendirme Aktif' : 'Pasif (Tarayıcı Modu)'}</strong>
+                  </span>
+                  <span>
+                    Hesap Fişi Çıkışı: <strong className="text-white">{horecaConfig?.bill_printer_station === 'kitchen' ? 'Mutfak Yazıcısı' : horecaConfig?.bill_printer_station === 'browser' ? 'Tarayıcı Yazdır' : 'Bar Yazıcısı'}</strong>
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Live OKC Hardware Bridge Card */}
             {(branding?.fiscal_active || branding?.pos_bridge_enabled) && storeId && (
               <div className="bg-slate-900 text-white p-4 rounded-2xl border border-indigo-700/60 space-y-2.5">

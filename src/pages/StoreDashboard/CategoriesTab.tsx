@@ -29,12 +29,22 @@ import {
   Loader2,
   Sparkles,
   RefreshCw,
+  ChefHat,
+  Wine,
+  Printer,
+  ShoppingBag,
+  ExternalLink,
+  Link2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { matchProductSearch } from "@/lib/searchUtils";
 import { resolveDomainId } from "@/utils/sectorCapability";
+import {
+  MarketplaceCategoryMappingModal,
+  MarketplaceType,
+} from "@/components/marketplace/MarketplaceCategoryMappingModal";
 
 export interface CategorySubNode {
   name: string;
@@ -79,6 +89,11 @@ type SelectionTarget =
   | { type: "main"; category: string }
   | { type: "sub"; category: string; subCategory: string };
 
+type HorecaStationValue = "kitchen" | "bar" | "both" | "none";
+
+const DRINK_HINT_REGEX =
+  /\b(içecek|icecek|bar|kahve|coffee|çay|cay|meşrubat|mesrubat|alkol|kokteyl|cocktail|bira|şarap|sarap|rakı|raki|viski|vodka|gin|smoothie|milkshake|limonata|meyve suyu|soda|su)\b/i;
+
 export const CategoriesTab: React.FC<CategoriesTabProps> = ({
   mode = "tab",
   isOpen = true,
@@ -90,6 +105,7 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
   isViewer = false,
   onRefreshProducts,
   onApplyTaxRule,
+  onNavigateToProducts,
 }) => {
   const { lang } = useLanguage();
   const isTr = lang === "tr";
@@ -139,6 +155,269 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
   const [reassignTargetSub, setReassignTargetSub] = useState("");
   const [assignPickerSearch, setAssignPickerSearch] = useState("");
   const [assignPickerIds, setAssignPickerIds] = useState<number[]>([]);
+
+  // HorecaLP-only: Kitchen & Bar Printer Routing State (strictly isolated to isCafe)
+  const [horecaPrinterConfig, setHorecaPrinterConfig] = useState<any>(() =>
+    isCafe ? branding?.pos_bridge_settings?.horeca_printers || null : null
+  );
+  const [horecaSuggestedCats, setHorecaSuggestedCats] = useState<Record<string, "kitchen" | "bar">>({});
+  const [savingPrinterRoute, setSavingPrinterRoute] = useState(false);
+
+  // shopLP-only: E-Store Marketplace Category Mapping Modal State (strictly isolated to isShopLp)
+  const [mappingModalOpen, setMappingModalOpen] = useState(false);
+  const [mappingModalMarket, setMappingModalMarket] = useState<MarketplaceType>("trendyol");
+  const [mappingModalSearch, setMappingModalSearch] = useState("");
+
+  const fetchHorecaPrinters = useCallback(async () => {
+    if (!isCafe) return;
+    try {
+      const res = await api.getHorecaPrintersConfig(currentStoreId);
+      if (res?.config) {
+        setHorecaPrinterConfig(res.config);
+      }
+      if (res?.suggestedCategories) {
+        setHorecaSuggestedCats(res.suggestedCategories);
+      }
+    } catch {
+      // Non-blocking if store has not configured bridge yet
+    }
+  }, [isCafe, currentStoreId]);
+
+  useEffect(() => {
+    if (isCafe && isOpen) {
+      fetchHorecaPrinters();
+    }
+  }, [isCafe, isOpen, fetchHorecaPrinters]);
+
+  const getCategoryStationInfo = useCallback(
+    (categoryName: string): {
+      explicit: HorecaStationValue | "auto";
+      resolved: HorecaStationValue;
+      suggested: "kitchen" | "bar";
+    } => {
+      const clean = String(categoryName || "").trim();
+      const suggested: "kitchen" | "bar" =
+        horecaSuggestedCats[clean] || (DRINK_HINT_REGEX.test(clean) ? "bar" : "kitchen");
+      const catStations = horecaPrinterConfig?.category_stations || {};
+      const lower = clean.toLocaleLowerCase("tr-TR");
+      let explicit: HorecaStationValue | undefined = catStations[clean];
+      if (!explicit) {
+        const matchEntry = Object.entries(catStations).find(
+          ([k]) => k.trim().toLocaleLowerCase("tr-TR") === lower
+        );
+        if (matchEntry) explicit = matchEntry[1] as HorecaStationValue;
+      }
+      if (explicit === "kitchen" || explicit === "bar" || explicit === "both" || explicit === "none") {
+        return { explicit, resolved: explicit, suggested };
+      }
+      const fallbackMode = horecaPrinterConfig?.default_unmapped_station || "auto";
+      const resolved: HorecaStationValue =
+        fallbackMode === "kitchen" ? "kitchen" : fallbackMode === "bar" ? "bar" : suggested;
+      return { explicit: "auto", resolved, suggested };
+    },
+    [horecaPrinterConfig, horecaSuggestedCats]
+  );
+
+  const handleSetCategoryPrinterStation = async (
+    categoryName: string,
+    station: HorecaStationValue | "auto"
+  ) => {
+    if (!isCafe || isViewer) return;
+    const clean = String(categoryName || "").trim();
+    if (!clean) return;
+    setSavingPrinterRoute(true);
+    try {
+      const currentCfg = horecaPrinterConfig || {
+        enabled: true,
+        auto_print_qr_orders: true,
+        print_delta_only: true,
+        print_cancel_slips: true,
+        bill_printer_station: "bar",
+        default_unmapped_station: "auto",
+        printers: {},
+        category_stations: {},
+        product_stations: {},
+      };
+      const nextCatStations = { ...(currentCfg.category_stations || {}) };
+      const lower = clean.toLocaleLowerCase("tr-TR");
+      for (const k of Object.keys(nextCatStations)) {
+        if (k.trim().toLocaleLowerCase("tr-TR") === lower) {
+          delete nextCatStations[k];
+        }
+      }
+      if (station !== "auto") {
+        nextCatStations[clean] = station;
+      }
+      const payload = {
+        ...currentCfg,
+        category_stations: nextCatStations,
+      };
+      const res = await api.saveHorecaPrintersConfig(payload, currentStoreId);
+      const savedConfig = res?.config || payload;
+      setHorecaPrinterConfig(savedConfig);
+      if (setBranding) {
+        setBranding((prev: any) => ({
+          ...(prev || {}),
+          pos_bridge_settings: {
+            ...(prev?.pos_bridge_settings || {}),
+            horeca_printers: savedConfig,
+          },
+        }));
+      }
+      const stationLabel =
+        station === "kitchen"
+          ? "Mutfak Yazıcısı"
+          : station === "bar"
+          ? "Bar Yazıcısı"
+          : station === "both"
+          ? "Mutfak + Bar (İkisi)"
+          : station === "none"
+          ? "Yazdırma / Yok"
+          : "Otomatik Algılama";
+      toast.success(
+        isTr
+          ? `"${clean}" kategorisi yazıcı çıkışı "${stationLabel}" olarak kaydedildi.`
+          : `Saved printer station for "${clean}".`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || (isTr ? "Yazıcı istasyonu kaydedilemedi." : "Failed to save printer station."));
+    } finally {
+      setSavingPrinterRoute(false);
+    }
+  };
+
+  const handleSetProductPrinterStation = async (
+    productId: number,
+    productName: string,
+    station: HorecaStationValue | "default"
+  ) => {
+    if (!isCafe || isViewer) return;
+    setSavingPrinterRoute(true);
+    try {
+      const currentCfg = horecaPrinterConfig || {
+        enabled: true,
+        auto_print_qr_orders: true,
+        print_delta_only: true,
+        print_cancel_slips: true,
+        bill_printer_station: "bar",
+        default_unmapped_station: "auto",
+        printers: {},
+        category_stations: {},
+        product_stations: {},
+      };
+      const nextProdStations = { ...(currentCfg.product_stations || {}) };
+      if (station === "default") {
+        delete nextProdStations[String(productId)];
+      } else {
+        nextProdStations[String(productId)] = station;
+      }
+      const payload = {
+        ...currentCfg,
+        product_stations: nextProdStations,
+      };
+      const res = await api.saveHorecaPrintersConfig(payload, currentStoreId);
+      const savedConfig = res?.config || payload;
+      setHorecaPrinterConfig(savedConfig);
+      if (setBranding) {
+        setBranding((prev: any) => ({
+          ...(prev || {}),
+          pos_bridge_settings: {
+            ...(prev?.pos_bridge_settings || {}),
+            horeca_printers: savedConfig,
+          },
+        }));
+      }
+      toast.success(
+        isTr
+          ? `"${productName}" için ürün bazlı yazıcı istisnası güncellendi.`
+          : `Updated product printer override for "${productName}".`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || (isTr ? "Ürün yazıcı ayarı kaydedilemedi." : "Failed to save product printer route."));
+    } finally {
+      setSavingPrinterRoute(false);
+    }
+  };
+
+  // shopLP-only: Resolve mapped marketplace categories for a given category/subcategory
+  const getCategoryMarketplaceStatuses = useCallback(
+    (categoryName: string, subCategoryName?: string) => {
+      if (!isShopLp) return [];
+      const mainKey = String(categoryName || "").trim();
+      const compositeKey = subCategoryName ? `${mainKey} > ${String(subCategoryName).trim()}` : "";
+      const markets: Array<{
+        key: MarketplaceType;
+        label: string;
+        short: string;
+        settings: any;
+      }> = [
+        { key: "trendyol", label: "Trendyol", short: "TY", settings: branding?.trendyol_settings },
+        { key: "hepsiburada", label: "Hepsiburada", short: "HB", settings: branding?.hepsiburada_settings },
+        { key: "n11", label: "N11", short: "N11", settings: branding?.n11_settings },
+        { key: "amazon", label: "Amazon TR", short: "AMZ", settings: branding?.amazon_settings },
+        { key: "pazarama", label: "Pazarama", short: "PZR", settings: branding?.pazarama_settings },
+      ];
+
+      const findMappedValue = (obj: any, keyToFind: string) => {
+        if (!obj || typeof obj !== "object" || !keyToFind) return null;
+        if (obj[keyToFind] !== undefined && obj[keyToFind] !== null && String(obj[keyToFind]).trim() !== "") {
+          return { key: keyToFind, val: obj[keyToFind] };
+        }
+        const lower = keyToFind.toLocaleLowerCase("tr-TR");
+        for (const [k, v] of Object.entries(obj)) {
+          if (k.trim().toLocaleLowerCase("tr-TR") === lower && v !== undefined && v !== null && String(v).trim() !== "") {
+            return { key: k, val: v };
+          }
+        }
+        return null;
+      };
+
+      return markets.map((m) => {
+        const mappings = m.settings?.categoryMappings || {};
+        const labels = m.settings?.categoryMappingLabels || {};
+        const hit =
+          (compositeKey ? findMappedValue(mappings, compositeKey) : null) ||
+          findMappedValue(mappings, mainKey);
+        let mappedId = "";
+        if (hit) {
+          const rawVal = hit.val;
+          if (typeof rawVal === "string" || typeof rawVal === "number") {
+            mappedId = String(rawVal).trim();
+          } else if (rawVal && typeof rawVal === "object") {
+            mappedId = String(rawVal.id || rawVal.categoryId || rawVal[m.key] || "").trim();
+          }
+        }
+        let mappedName = "";
+        if (hit && mappedId) {
+          const labelHit =
+            (compositeKey ? findMappedValue(labels, compositeKey) : null) ||
+            findMappedValue(labels, hit.key) ||
+            findMappedValue(labels, mainKey);
+          const lblObj = labelHit?.val;
+          if (typeof lblObj === "string") {
+            mappedName = lblObj;
+          } else if (lblObj && typeof lblObj === "object") {
+            mappedName =
+              lblObj.fullPath ||
+              (Array.isArray(lblObj.paths) && lblObj.paths.length > 0 ? lblObj.paths.join(" > ") : "") ||
+              lblObj.name ||
+              "";
+          }
+        }
+        const inheritedFromMain = Boolean(subCategoryName && hit && hit.key.toLocaleLowerCase("tr-TR") === mainKey.toLocaleLowerCase("tr-TR"));
+        return {
+          key: m.key,
+          label: m.label,
+          short: m.short,
+          isMapped: Boolean(mappedId),
+          mappedId,
+          mappedName,
+          inheritedFromMain,
+        };
+      });
+    },
+    [isShopLp, branding]
+  );
 
   const fetchStudioData = useCallback(async () => {
     setStudioLoading(true);
@@ -980,6 +1259,10 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                   selectedTarget.type === "main" && selectedTarget.category === cat.name;
                 const isExpanded = expandedCats[cat.name] ?? (cat.sub_categories.length > 0 && idx < 4);
                 const fullIdx = categoriesTree.findIndex((c) => c.name === cat.name);
+                const stationInfo = isCafe ? getCategoryStationInfo(cat.name) : null;
+                const shopMappedCount = isShopLp
+                  ? getCategoryMarketplaceStatuses(cat.name).filter((m) => m.isMapped).length
+                  : 0;
 
                 return (
                   <div key={cat.name} className="space-y-0.5">
@@ -1027,6 +1310,56 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        {isCafe && stationInfo && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5 ${
+                              isSelectedMain
+                                ? "bg-white/15 text-white"
+                                : stationInfo.resolved === "bar"
+                                ? "bg-sky-50 text-sky-700 border border-sky-200"
+                                : stationInfo.resolved === "both"
+                                ? "bg-violet-50 text-violet-700 border border-violet-200"
+                                : stationInfo.resolved === "none"
+                                ? "bg-slate-100 text-slate-500 border border-slate-200"
+                                : "bg-amber-50 text-amber-800 border border-amber-200"
+                            }`}
+                            title={
+                              stationInfo.explicit === "auto"
+                                ? "Otomatik Algılama (Değiştirmek için kategoriyi seçin)"
+                                : "Manuel tanımlı yazıcı çıkış istasyonu"
+                            }
+                          >
+                            {stationInfo.resolved === "bar" ? (
+                              <>
+                                <Wine className="w-2.5 h-2.5" />
+                                <span>Bar</span>
+                              </>
+                            ) : stationInfo.resolved === "both" ? (
+                              <span>M+B</span>
+                            ) : stationInfo.resolved === "none" ? (
+                              <span>Yok</span>
+                            ) : (
+                              <>
+                                <ChefHat className="w-2.5 h-2.5" />
+                                <span>Mutfak</span>
+                              </>
+                            )}
+                          </span>
+                        )}
+
+                        {isShopLp && shopMappedCount > 0 && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                              isSelectedMain
+                                ? "bg-emerald-500/25 text-emerald-200"
+                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            }`}
+                            title={`${shopMappedCount} E-Mağaza (Pazaryeri) ile eşleştirilmiş`}
+                          >
+                            {shopMappedCount} E-Mğz
+                          </span>
+                        )}
+
                         {!isViewer && !treeSearch && (
                           <div
                             className="hidden group-hover:flex items-center gap-0.5"
@@ -1204,31 +1537,54 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                 </div>
               </div>
 
-              {/* Bulk Showcase / Menu Actions for This Category (shopLP + horecaLP) */}
-              {!isViewer && hasMenuOrShowcase && (
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {/* Quick Navigation to Products Tab + Bulk Showcase / Menu Actions */}
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {onNavigateToProducts && (
                   <button
                     type="button"
-                    disabled={isBusyAction || targetCounts.product_count === 0}
-                    onClick={() => handleCategoryBulkWebSale(true)}
-                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                    title={isTr ? (isCafe ? "Bu kapsamdaki tüm ürünleri menüde yayınla" : "Bu kapsamdaki tüm ürünleri vitrinde yayınla") : "Publish all products in category"}
+                    onClick={() => {
+                      const targetCat =
+                        selectedTarget.type === "uncategorized" ? "all" : selectedTarget.category;
+                      onNavigateToProducts(targetCat);
+                      if (mode === "modal" && onClose) onClose();
+                    }}
+                    className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                    title={
+                      isTr
+                        ? "Ürünler modülünde bu kategoriyi filtreleyerek aç (toplu fiyat, varyant, stok düzenle)"
+                        : "Open in Products tab pre-filtered to this category"
+                    }
                   >
-                    <Globe className="w-3.5 h-3.5" />
-                    <span>{isTr ? (isCafe ? "Tümünü Menüye Aç" : "Tümünü Vitrine Aç") : "Publish All"}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{isTr ? "Ürünler Sekmesinde Aç" : "Open in Products"}</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={isBusyAction || targetCounts.product_count === 0}
-                    onClick={() => handleCategoryBulkWebSale(false)}
-                    className="px-2.5 py-1.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-200 hover:border-rose-200 disabled:opacity-40 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                    title={isTr ? (isCafe ? "Bu kapsamdaki tüm ürünleri menüden gizle" : "Bu kapsamdaki tüm ürünleri vitrinden gizle") : "Hide all products in category"}
-                  >
-                    <EyeOff className="w-3.5 h-3.5" />
-                    <span>{isTr ? (isCafe ? "Tümünü Menüden Kaldır" : "Tümünü Vitrinden Kaldır") : "Hide All"}</span>
-                  </button>
-                </div>
-              )}
+                )}
+
+                {!isViewer && hasMenuOrShowcase && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isBusyAction || targetCounts.product_count === 0}
+                      onClick={() => handleCategoryBulkWebSale(true)}
+                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title={isTr ? (isCafe ? "Bu kapsamdaki tüm ürünleri menüde yayınla" : "Bu kapsamdaki tüm ürünleri vitrinde yayınla") : "Publish all products in category"}
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>{isTr ? (isCafe ? "Tümünü Menüye Aç" : "Tümünü Vitrine Aç") : "Publish All"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusyAction || targetCounts.product_count === 0}
+                      onClick={() => handleCategoryBulkWebSale(false)}
+                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-200 hover:border-rose-200 disabled:opacity-40 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title={isTr ? (isCafe ? "Bu kapsamdaki tüm ürünleri menüden gizle" : "Bu kapsamdaki tüm ürünleri vitrinden gizle") : "Hide all products in category"}
+                    >
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>{isTr ? (isCafe ? "Tümünü Menüden Kaldır" : "Tümünü Vitrinden Kaldır") : "Hide All"}</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Category Governance Controls (when main or sub category selected) */}
@@ -1352,6 +1708,169 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* HorecaLP-ONLY: Kitchen & Bar Thermal Printer Routing Station Selector */}
+                {isCafe && (() => {
+                  const catInfo = getCategoryStationInfo(selectedTarget.category);
+                  return (
+                    <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/80 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Printer className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                          <span className="text-xs font-bold text-slate-900">
+                            {isTr
+                              ? `Mutfak & Bar Termal Yazıcı Çıkış İstasyonu (${selectedTarget.category})`
+                              : `Kitchen & Bar Printer Routing (${selectedTarget.category})`}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1">
+                          {(
+                            [
+                              {
+                                id: "auto",
+                                label: isTr
+                                  ? `Otomatik (${catInfo.suggested === "bar" ? "Bar" : "Mutfak"})`
+                                  : "Auto",
+                              },
+                              { id: "kitchen", label: isTr ? "Mutfak Yazıcısı" : "Kitchen" },
+                              { id: "bar", label: isTr ? "Bar Yazıcısı" : "Bar" },
+                              { id: "both", label: isTr ? "Mutfak + Bar" : "Both" },
+                              { id: "none", label: isTr ? "Yazdırma" : "None" },
+                            ] as const
+                          ).map((opt) => {
+                            const active = catInfo.explicit === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                disabled={savingPrinterRoute}
+                                onClick={() =>
+                                  handleSetCategoryPrinterStation(selectedTarget.category, opt.id)
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
+                                  active
+                                    ? opt.id === "bar"
+                                      ? "bg-sky-600 text-white border-sky-600"
+                                      : opt.id === "kitchen"
+                                      ? "bg-amber-600 text-white border-amber-600"
+                                      : opt.id === "both"
+                                      ? "bg-violet-600 text-white border-violet-600"
+                                      : "bg-slate-900 text-white border-slate-900"
+                                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
+                                }`}
+                              >
+                                {opt.id === "kitchen" && <ChefHat className="w-3 h-3" />}
+                                {opt.id === "bar" && <Wine className="w-3 h-3" />}
+                                <span>{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-snug">
+                        {isTr
+                          ? "Adisyon ve QR siparişlerinde bu kategorideki tüm ürünler seçilen yazıcı istasyonuna yönlendirilir (Ayarlar > POS > Mutfak & Bar Yazıcı Matrisi ile tam senkron). Tek bir ürün için farklı istasyon gerekirse aşağıdaki tablodan ürün bazlı istisna seçebilirsiniz."
+                          : "All orders in this category route to the selected printer station. Use the product table below for single-product overrides."}
+                      </p>
+                    </div>
+                  );
+                })()}
+
+                {/* shopLP-ONLY: E-Store (Marketplace) Category Mapping Status & Direct Trigger */}
+                {isShopLp && (() => {
+                  const mpStatuses = getCategoryMarketplaceStatuses(
+                    selectedTarget.category,
+                    selectedTarget.type === "sub" ? selectedTarget.subCategory : undefined
+                  );
+                  const mappedCount = mpStatuses.filter((m) => m.isMapped).length;
+                  const searchKey =
+                    selectedTarget.type === "sub"
+                      ? `${selectedTarget.category} > ${selectedTarget.subCategory}`
+                      : selectedTarget.category;
+
+                  return (
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <ShoppingBag className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          <span className="text-xs font-bold text-slate-900">
+                            {isTr
+                              ? "E-Mağaza (Pazaryeri) Kategori Eşleştirme Durumu"
+                              : "E-Store Marketplace Category Mappings"}
+                          </span>
+                          <span
+                            className={`text-[10.5px] font-bold px-1.5 py-0.5 rounded ${
+                              mappedCount > 0
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {mappedCount}/{mpStatuses.length} {isTr ? "Eşleşti" : "Mapped"}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const firstUnmapped = mpStatuses.find((m) => !m.isMapped);
+                            setMappingModalMarket(firstUnmapped ? firstUnmapped.key : "trendyol");
+                            setMappingModalSearch(searchKey);
+                            setMappingModalOpen(true);
+                          }}
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-2xs"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>{isTr ? "Pazaryeri Kategori Eşleştir" : "Map Marketplace Categories"}</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-1.5">
+                        {mpStatuses.map((mp) => (
+                          <button
+                            key={mp.key}
+                            type="button"
+                            onClick={() => {
+                              setMappingModalMarket(mp.key);
+                              setMappingModalSearch(searchKey);
+                              setMappingModalOpen(true);
+                            }}
+                            className={`text-left px-2 py-1.5 rounded-lg border transition-colors cursor-pointer flex flex-col justify-between gap-0.5 ${
+                              mp.isMapped
+                                ? "bg-emerald-50/70 border-emerald-200 hover:bg-emerald-100/70"
+                                : "bg-white border-slate-200 hover:bg-slate-100"
+                            }`}
+                            title={
+                              mp.isMapped
+                                ? `${mp.label}: ${mp.mappedName || "Kategori"} (#${mp.mappedId}) — Düzenlemek için tıklayın`
+                                : `${mp.label} için kategori eşleştirmek üzere tıklayın`
+                            }
+                          >
+                            <div className="flex items-center justify-between gap-1 w-full">
+                              <span className="text-[11px] font-bold text-slate-900">{mp.label}</span>
+                              <span
+                                className={`text-[9.5px] font-bold px-1 py-0.2 rounded ${
+                                  mp.isMapped
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-slate-200 text-slate-600"
+                                }`}
+                              >
+                                {mp.isMapped ? `#${mp.mappedId}` : isTr ? "Eşleşmedi" : "Unmapped"}
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] truncate w-full text-slate-600">
+                              {mp.isMapped
+                                ? mp.mappedName || (isTr ? `Kategori #${mp.mappedId}` : `Category #${mp.mappedId}`)
+                                : isTr
+                                ? "Eşleştirmek için tıkla →"
+                                : "Click to map →"}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Row 3: Structural Operations Bar + Add Subcategory */}
                 <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -1899,6 +2418,9 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                     <th className="px-2.5 py-2">{isTr ? "Barkod" : "Barcode"}</th>
                     <th className="px-2.5 py-2">{isTr ? "Ürün Adı" : "Product"}</th>
                     <th className="px-2.5 py-2">{isTr ? "Kategori / Alt Kategori" : "Category"}</th>
+                    {isCafe && (
+                      <th className="px-2.5 py-2">{isTr ? "Mutfak / Bar Yazıcı" : "Printer Station"}</th>
+                    )}
                     <th className="px-2.5 py-2 text-right">{isTr ? "Fiyat" : "Price"}</th>
                     <th className="px-2.5 py-2 text-right">{isTr ? "Stok" : "Stock"}</th>
                     {hasMenuOrShowcase && (
@@ -1911,7 +2433,10 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {scopedProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={hasMenuOrShowcase ? 7 : 6} className="py-10 text-center text-slate-400 text-xs">
+                      <td
+                        colSpan={(hasMenuOrShowcase ? 7 : 6) + (isCafe ? 1 : 0)}
+                        className="py-10 text-center text-slate-400 text-xs"
+                      >
                         {isTr
                           ? "Bu kategoride gösterilecek ürün bulunmuyor."
                           : "No products in this category."}
@@ -1920,6 +2445,18 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                   ) : (
                     scopedProducts.map((p) => {
                       const isWebActive = p.is_web_sale !== false;
+                      const prodOverride: HorecaStationValue | "default" =
+                        (isCafe && horecaPrinterConfig?.product_stations?.[String(p.id)]) || "default";
+                      const catStationInfo = isCafe ? getCategoryStationInfo(p.category || "") : null;
+                      const catResolvedLabel =
+                        catStationInfo?.resolved === "bar"
+                          ? "Bar"
+                          : catStationInfo?.resolved === "both"
+                          ? "Mutfak+Bar"
+                          : catStationInfo?.resolved === "none"
+                          ? "Yok"
+                          : "Mutfak";
+
                       return (
                         <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                           {!isViewer && (
@@ -1948,6 +2485,45 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
                             {p.category || (isTr ? "Kategorisiz" : "None")}
                             {p.sub_category ? ` › ${p.sub_category}` : ""}
                           </td>
+                          {isCafe && (
+                            <td className="px-2.5 py-1.5 whitespace-nowrap">
+                              <select
+                                disabled={isViewer || savingPrinterRoute}
+                                value={prodOverride}
+                                onChange={(e) =>
+                                  handleSetProductPrinterStation(
+                                    p.id,
+                                    p.name,
+                                    e.target.value as HorecaStationValue | "default"
+                                  )
+                                }
+                                className={`px-2 py-0.5 text-[11px] font-semibold rounded border cursor-pointer ${
+                                  prodOverride === "default"
+                                    ? "bg-slate-50 text-slate-700 border-slate-200"
+                                    : prodOverride === "bar"
+                                    ? "bg-sky-50 text-sky-800 border-sky-300"
+                                    : prodOverride === "kitchen"
+                                    ? "bg-amber-50 text-amber-900 border-amber-300"
+                                    : prodOverride === "both"
+                                    ? "bg-violet-50 text-violet-800 border-violet-300"
+                                    : "bg-slate-200 text-slate-700 border-slate-300"
+                                }`}
+                                title={
+                                  isTr
+                                    ? "Tek ürün için farklı yazıcı istasyonu (Ürün bazlı istisna)"
+                                    : "Per-product printer station override"
+                                }
+                              >
+                                <option value="default">
+                                  {isTr ? `Kategori (${catResolvedLabel})` : `Category (${catResolvedLabel})`}
+                                </option>
+                                <option value="kitchen">{isTr ? "Mutfak (İstisna)" : "Kitchen (Override)"}</option>
+                                <option value="bar">{isTr ? "Bar (İstisna)" : "Bar (Override)"}</option>
+                                <option value="both">{isTr ? "Mutfak + Bar" : "Both"}</option>
+                                <option value="none">{isTr ? "Yazdırma / Yok" : "Do Not Print"}</option>
+                              </select>
+                            </td>
+                          )}
                           <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
                             {Number(p.price || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{" "}
                             {p.currency || "TRY"}
@@ -2003,6 +2579,32 @@ export const CategoriesTab: React.FC<CategoriesTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* shopLP-ONLY: Marketplace Category Mapping Modal launched directly from Categories */}
+      {isShopLp && mappingModalOpen && (
+        <MarketplaceCategoryMappingModal
+          isOpen={mappingModalOpen}
+          onClose={() => setMappingModalOpen(false)}
+          branding={branding}
+          currentStoreId={currentStoreId}
+          products={products}
+          initialMarketplace={mappingModalMarket}
+          initialSearchFilter={mappingModalSearch}
+          lang={lang}
+          onBrandingChange={(field, val) => {
+            if (setBranding) {
+              setBranding((prev: any) => ({
+                ...(prev || {}),
+                [field]: val,
+              }));
+            }
+          }}
+          onRefresh={() => {
+            fetchStudioData();
+            if (onRefreshProducts) onRefreshProducts();
+          }}
+        />
+      )}
     </div>
   );
 

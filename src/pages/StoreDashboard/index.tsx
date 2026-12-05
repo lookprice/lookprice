@@ -1749,7 +1749,12 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
                   isViewer={isViewer || (isCafeRestaurant && activeStaffRole !== 'manager')}
                   onRefreshProducts={fetchProductsData}
                   onApplyTaxRule={handleApplyTaxRule}
-                  onNavigateToProducts={() => setActiveTab("products")}
+                  onNavigateToProducts={(cat) => {
+                    if (cat && typeof window !== "undefined") {
+                      localStorage.setItem("productsTabCategory", cat);
+                    }
+                    setActiveTab("products");
+                  }}
                 />
               )}
               {activeTab === "real_estate" && permittedTabIds.has("real_estate") && (
