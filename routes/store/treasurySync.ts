@@ -446,6 +446,21 @@ export async function ensureTreasurySchema(db: DbConn = pool) {
     await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS selected_bank_account_name TEXT;`);
     await db.query(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS bank_transfer_confirmed_at TIMESTAMP;`);
 
+    // Ensure sales status check constraint allows checkout_initiated & payment_failed
+    try {
+      await db.query(`
+        DO $$ 
+        BEGIN 
+          ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_status_check;
+          ALTER TABLE sales ADD CONSTRAINT sales_status_check CHECK (status IN ('pending', 'processing', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled', 'returned', 'checkout_initiated', 'payment_failed', 'failed', 'on_hold'));
+        EXCEPTION WHEN OTHERS THEN
+          NULL;
+        END $$;
+      `);
+    } catch (scErr) {
+      console.warn("ensureTreasurySchema: sales_status_check update notice:", scErr);
+    }
+
     treasurySchemaReady = true;
   } catch (err) {
     console.warn("ensureTreasurySchema warning:", err);

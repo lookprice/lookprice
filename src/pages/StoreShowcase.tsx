@@ -1136,7 +1136,8 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
           window.location.href = redirectUrl;
           return;
         } else {
-          throw new Error(initData.error || initData.details || (lang === "tr" ? "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen Banka Havalesi veya Kapıda Ödeme gibi alternatif ödeme yöntemlerimizi tercih ediniz." : "Iyzico payment could not be initialized. Please choose an alternative payment method."));
+          const detailedErr = initData.details ? `${initData.error || ''} (${initData.details})`.trim() : (initData.error || (lang === "tr" ? "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen Banka Havalesi veya Kapıda Ödeme gibi alternatif ödeme yöntemlerimizi tercih ediniz." : "Iyzico payment could not be initialized. Please choose an alternative payment method."));
+          throw new Error(detailedErr);
         }
       }
 

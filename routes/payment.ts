@@ -4,11 +4,20 @@ import axios from "axios";
 import { pool, processSaleAutomation } from "../models/db";
 
 const router = express.Router();
-const getIyzipay = (s: any) => new Iyzipay({
-  apiKey: s.apiKey || s.api_key || s.iyzico_api_key,
-  secretKey: s.secretKey || s.secret_key || s.iyzico_secret_key,
-  uri: s.iyzico_sandbox ? 'https://sandbox-api.iyzipay.com' : 'https://api.iyzipay.com',
-});
+const getIyzipay = (s: any) => {
+  const apiKey = String(s.apiKey || s.api_key || s.iyzico_api_key || "").trim();
+  const secretKey = String(s.secretKey || s.secret_key || s.iyzico_secret_key || "").trim();
+  const isSandbox = Boolean(
+    s.iyzico_sandbox ||
+    apiKey.toLowerCase().startsWith('sandbox') ||
+    secretKey.toLowerCase().startsWith('sandbox')
+  );
+  return new Iyzipay({
+    apiKey,
+    secretKey,
+    uri: isSandbox ? 'https://sandbox-api.iyzipay.com' : 'https://api.iyzipay.com',
+  });
+};
 
 // Simple in-memory cache for static iyzico CDN assets (bundle.js, chunks, fonts, SVGs)
 const cdnAssetCache = new Map<string, { data: Buffer | string; contentType: string; timestamp: number }>();

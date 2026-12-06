@@ -3711,11 +3711,25 @@ router.post("/sales", async (req, res) => {
   const client = await pool.connect();
   try {
     await ensureTreasurySchema(client);
+
+    // Ensure sales status check constraint allows checkout_initiated & payment_failed before transaction begins
+    try {
+      await client.query(`
+        DO $$ 
+        BEGIN 
+          ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_status_check;
+          ALTER TABLE sales ADD CONSTRAINT sales_status_check CHECK (status IN ('pending', 'processing', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled', 'returned', 'checkout_initiated', 'payment_failed', 'failed', 'on_hold'));
+        EXCEPTION WHEN OTHERS THEN
+          NULL;
+        END $$;
+      `);
+    } catch {}
+
     await client.query("BEGIN");
 
     // Load store payment_settings & currency_rates up front to enforce active methods, bank rules & authoritative currency conversion
     const preStoreRes = await client.query(
-      "SELECT name, payment_settings, branding, default_currency, currency_rates FROM stores WHERE id = $1",
+      "SELECT name, payment_settings, branding, default_currency, currency_rates, default_tax_rate FROM stores WHERE id = $1",
       [storeId]
     );
     const preStoreData = preStoreRes.rows[0];
@@ -3723,18 +3737,26 @@ router.post("/sales", async (req, res) => {
       await client.query("ROLLBACK");
       return res.status(404).json({ error: "Mağaza bulunamadı." });
     }
+
+    let preBranding: any = {};
+    try {
+      preBranding = typeof preStoreData.branding === 'string'
+        ? JSON.parse(preStoreData.branding)
+        : (preStoreData.branding || {});
+    } catch {
+      preBranding = {};
+    }
+
     let effectivePS: any = {};
     try {
       const r1 = typeof preStoreData.payment_settings === 'string' ? JSON.parse(preStoreData.payment_settings) : (preStoreData.payment_settings || {});
-      const r2 = typeof preStoreData.branding?.payment_settings === 'string' ? JSON.parse(preStoreData.branding.payment_settings) : (preStoreData.branding?.payment_settings || {});
+      const r2 = preBranding.payment_settings ? (typeof preBranding.payment_settings === 'string' ? JSON.parse(preBranding.payment_settings) : preBranding.payment_settings) : {};
       effectivePS = { ...r1, ...r2 };
     } catch {}
 
     let storeCurrencyRates: Record<string, any> = {};
     try {
-      const crBrand = typeof preStoreData.branding?.currency_rates === 'string'
-        ? JSON.parse(preStoreData.branding.currency_rates)
-        : (preStoreData.branding?.currency_rates || {});
+      const crBrand = preBranding.currency_rates ? (typeof preBranding.currency_rates === 'string' ? JSON.parse(preBranding.currency_rates) : preBranding.currency_rates) : {};
       const crCol = typeof preStoreData.currency_rates === 'string'
         ? JSON.parse(preStoreData.currency_rates)
         : (preStoreData.currency_rates || {});

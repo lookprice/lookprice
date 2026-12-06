@@ -195,7 +195,8 @@ export default function GuestCheckoutPage() {
             window.location.href = initData.paymentPageUrl || initData.payWithIyzicoPageUrl;
             return;
           } else {
-            setError(initData.error || initData.details || "Ödeme başlatılamadı");
+            const detailedErr = initData.details ? `${initData.error || ''} (${initData.details})`.trim() : (initData.error || "Ödeme başlatılamadı");
+            setError(detailedErr);
             setLoading(false);
             return;
           }

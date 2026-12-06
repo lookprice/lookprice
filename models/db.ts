@@ -2244,6 +2244,15 @@ export async function initDb() {
       ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_currency TEXT;
       ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_amount DECIMAL(15,2);
 
+      -- Update sales status check constraint on existing production DBs (unconditionally at startup)
+      DO $$ 
+      BEGIN 
+        ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_status_check;
+        ALTER TABLE sales ADD CONSTRAINT sales_status_check CHECK (status IN ('pending', 'processing', 'preparing', 'shipped', 'delivered', 'completed', 'cancelled', 'returned', 'checkout_initiated', 'payment_failed', 'failed', 'on_hold'));
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END $$;
+
       ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_unit_price DECIMAL(15,4);
       ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_total_price DECIMAL(15,4);
       ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS original_currency TEXT;
