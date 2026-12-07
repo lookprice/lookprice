@@ -21,6 +21,8 @@ export interface StationPrinterConfig {
 
 export interface HorecaPrinterSystemConfig {
   enabled: boolean;
+  user_configured?: boolean;
+  updated_at?: string;
   auto_print_qr_orders: boolean;
   print_delta_only: boolean;
   print_cancel_slips: boolean;
@@ -41,6 +43,8 @@ export interface HorecaTicketItem {
   unitPrice?: number;
   note?: string;
   category?: string;
+  category_2?: string;
+  sub_category?: string;
 }
 
 export interface BridgeDispatchPayload {
@@ -72,7 +76,7 @@ export function registerBridgeCommandDispatcher(fn: BridgeCommandDispatcherFn) {
 }
 
 export const DEFAULT_HORECA_PRINTER_CONFIG: HorecaPrinterSystemConfig = {
-  enabled: false,
+  enabled: true,
   auto_print_qr_orders: true,
   print_delta_only: true,
   print_cancel_slips: true,
@@ -139,8 +143,37 @@ export function normalizeHorecaPrinterConfig(raw: any): HorecaPrinterSystemConfi
       ? src.default_unmapped_station
       : "auto";
 
+  const hasSavedCategories =
+    src.category_stations &&
+    typeof src.category_stations === "object" &&
+    Object.keys(src.category_stations).length > 0;
+  const explicitUserConfigured = Boolean(src.user_configured);
+  const resolvedEnabled = explicitUserConfigured
+    ? Boolean(src.enabled)
+    : src.enabled !== undefined && hasSavedCategories
+    ? Boolean(src.enabled)
+    : true;
+
+  const rawCatStations: Record<string, HorecaStation> =
+    src.category_stations && typeof src.category_stations === "object"
+      ? { ...src.category_stations }
+      : {};
+
+  // Self-heal stale auto-seeded category_stations where all categories were set to "kitchen"
+  // due to earlier Turkish uppercase 'İ' lowercase bug before combining-dot strip
+  const catEntries = Object.entries(rawCatStations);
+  if (catEntries.length > 0 && catEntries.every(([, st]) => st === "kitchen")) {
+    for (const [catKey] of catEntries) {
+      if (guessStationForCategoryOrName(catKey, "") === "bar") {
+        rawCatStations[catKey] = "bar";
+      }
+    }
+  }
+
   return {
-    enabled: Boolean(src.enabled),
+    enabled: resolvedEnabled,
+    user_configured: explicitUserConfigured,
+    ...(src.updated_at ? { updated_at: String(src.updated_at) } : {}),
     auto_print_qr_orders: src.auto_print_qr_orders !== false,
     print_delta_only: src.print_delta_only !== false,
     print_cancel_slips: src.print_cancel_slips !== false,
@@ -150,15 +183,62 @@ export function normalizeHorecaPrinterConfig(raw: any): HorecaPrinterSystemConfi
       kitchen: normalizeStation(rawPrinters.kitchen, DEFAULT_HORECA_PRINTER_CONFIG.printers.kitchen),
       bar: normalizeStation(rawPrinters.bar, DEFAULT_HORECA_PRINTER_CONFIG.printers.bar),
     },
-    category_stations:
-      src.category_stations && typeof src.category_stations === "object"
-        ? { ...src.category_stations }
-        : {},
+    category_stations: rawCatStations,
     product_stations:
       src.product_stations && typeof src.product_stations === "object"
         ? { ...src.product_stations }
         : {},
   };
+}
+
+export function extractAuthoritativeHorecaPrinterConfig(storeRow: any): HorecaPrinterSystemConfig {
+  const parseObj = (val: any) => {
+    if (!val) return {};
+    if (typeof val === "string") {
+      try {
+        return JSON.parse(val);
+      } catch {
+        return {};
+      }
+    }
+    return typeof val === "object" ? val : {};
+  };
+  const bridgeSettings = parseObj(storeRow?.pos_bridge_settings);
+  const brandingObj = parseObj(storeRow?.branding);
+  const brandingBridge = parseObj(brandingObj?.pos_bridge_settings);
+
+  const colCfg =
+    bridgeSettings?.horeca_printers && typeof bridgeSettings.horeca_printers === "object"
+      ? bridgeSettings.horeca_printers
+      : null;
+  const brCfg =
+    brandingBridge?.horeca_printers && typeof brandingBridge.horeca_printers === "object"
+      ? brandingBridge.horeca_printers
+      : null;
+
+  let chosen = colCfg || brCfg || {};
+  if (colCfg && brCfg) {
+    if (!colCfg.user_configured && brCfg.user_configured) {
+      chosen = brCfg;
+    } else if (colCfg.updated_at && brCfg.updated_at) {
+      chosen = String(brCfg.updated_at) > String(colCfg.updated_at) ? brCfg : colCfg;
+    } else {
+      // Merge category_stations so neither column nor branding loses mapped categories
+      chosen = {
+        ...brCfg,
+        ...colCfg,
+        category_stations: {
+          ...(brCfg.category_stations || {}),
+          ...(colCfg.category_stations || {}),
+        },
+        product_stations: {
+          ...(brCfg.product_stations || {}),
+          ...(colCfg.product_stations || {}),
+        },
+      };
+    }
+  }
+  return normalizeHorecaPrinterConfig(chosen);
 }
 
 export function isStoreHoreca(storeRow: any): boolean {
@@ -220,39 +300,74 @@ const BAR_KEYWORDS = [
   "drink",
   "beverage",
   "bar",
+  "minibar",
   "alkol",
   "kokteyl",
   "cocktail",
   "bira",
   "beer",
+  "efes",
+  "tuborg",
+  "carlsberg",
+  "heineken",
+  "corona",
+  "miller",
+  "guinness",
   "şarap",
   "sarap",
   "wine",
+  "prosecco",
+  "şampanya",
+  "sampanya",
   "rakı",
   "raki",
   "viski",
   "whisky",
   "whiskey",
+  "bourbon",
   "vodka",
   "votka",
   "gin",
   "cin",
   "tekila",
   "tequila",
+  "rom",
+  "rum",
   "likör",
   "likor",
+  "konyak",
+  "cognac",
   "shot",
   "kahve",
   "coffee",
+  "türk kahvesi",
+  "turk kahvesi",
+  "filtre kahve",
+  "dibek",
+  "menengiç",
+  "menengic",
+  "nescafe",
   "çay",
   "cay",
   "tea",
+  "bitki çayı",
+  "bitki cayi",
+  "ıhlamur",
+  "ihlamur",
+  "adaçayı",
+  "adacayi",
+  "papatya",
+  "yeşil çay",
+  "yesil cay",
   "espresso",
   "latte",
   "cappuccino",
   "americano",
   "mocha",
   "macchiato",
+  "flat white",
+  "cortado",
+  "affogato",
   "frappe",
   "milkshake",
   "smoothie",
@@ -262,45 +377,140 @@ const BAR_KEYWORDS = [
   "mesrubat",
   "kola",
   "cola",
+  "pepsi",
   "fanta",
   "sprite",
+  "yedigün",
+  "yedigun",
+  "schweppes",
+  "tonik",
+  "tonic",
   "gazoz",
   "soda",
   "maden suyu",
+  "churchill",
+  "çörçil",
   "su ",
   " su",
   "ayran",
   "şalgam",
   "salgam",
   "meyve suyu",
+  "portakal suyu",
+  "vişne suyu",
+  "şeftali suyu",
+  "kayısı suyu",
+  "elma suyu",
+  "nar suyu",
   "juice",
   "red bull",
+  "redbull",
   "enerji",
   "ice tea",
+  "icetea",
   "fuse tea",
+  "fusetea",
+  "lipton",
   "soğuk içecek",
   "soguk icecek",
   "sıcak içecek",
   "sicak icecek",
+  "sıcaklar",
+  "soğuklar",
+  "sahlep",
+  "salep",
+  "sıcak çikolata",
+  "sicak cikolata",
   "nargile",
   "shisha",
   "frozen",
   "mocktail",
   "mojito",
+  "margarita",
+  "aperol",
+  "sangria",
 ];
 
+export function normalizeTrCategoryKey(val: any): string {
+  return String(val || "")
+    .trim()
+    .toLocaleLowerCase("tr-TR")
+    .replace(/\u0307/g, "")
+    .replace(/\s+/g, " ");
+}
+
+const GENERIC_UMBRELLA_CATEGORIES = new Set([
+  "genel",
+  "diger",
+  "diğer",
+  "menu",
+  "menü",
+  "tumu",
+  "tümü",
+  "hepsi",
+  "restoran",
+  "restaurant",
+  "otel",
+  "hotel",
+  "oda servisi",
+  "room service",
+  "havuz",
+  "pool",
+  "plaj",
+  "beach",
+  "lobi",
+  "lobby",
+  "kafe",
+  "cafe",
+]);
+
 export function guessStationForCategoryOrName(category?: string, productName?: string): StationKey {
-  const haystack = ` ${String(category || "").toLowerCase()} ${String(productName || "").toLowerCase()} `;
+  const haystack = ` ${normalizeTrCategoryKey(category)} ${normalizeTrCategoryKey(productName)} `;
   for (const kw of BAR_KEYWORDS) {
     if (haystack.includes(kw)) {
       return "bar";
     }
   }
-  // Exact single-word match for "su" / "water"
-  if (/\b(su|water|çay|cay|kola|soda|bira|şarap|rakı|viski|kahve)\b/i.test(haystack)) {
+  // Exact single-word match for common short drink tokens
+  if (/\b(su|water|çay|cay|kola|cola|soda|bira|beer|şarap|sarap|wine|rakı|raki|viski|kahve|coffee|latte|ayran|gazoz|fanta|sprite|pepsi|efes|tuborg)\b/i.test(haystack)) {
     return "bar";
   }
   return "kitchen";
+}
+
+function lookupCategoryStation(
+  rawCat: string | undefined,
+  categoryStations: Record<string, HorecaStation>
+): HorecaStation | undefined {
+  const trimmed = String(rawCat || "").trim();
+  if (!trimmed) return undefined;
+  if (categoryStations[trimmed]) return categoryStations[trimmed];
+
+  const normTarget = normalizeTrCategoryKey(trimmed);
+  for (const [k, v] of Object.entries(categoryStations)) {
+    if (normalizeTrCategoryKey(k) === normTarget) {
+      return v;
+    }
+  }
+
+  // If category is hierarchical like "İçecekler > Soğuk İçecekler" or "Restoran / Bar"
+  if (/[>/|\\-]/.test(trimmed)) {
+    const parts = trimmed
+      .split(/[>/|\\-]/)
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .reverse();
+    for (const part of parts) {
+      const partNorm = normalizeTrCategoryKey(part);
+      for (const [k, v] of Object.entries(categoryStations)) {
+        if (normalizeTrCategoryKey(k) === partNorm) {
+          return v;
+        }
+      }
+    }
+  }
+
+  return undefined;
 }
 
 export function resolveItemStations(
@@ -312,20 +522,40 @@ export function resolveItemStations(
   if (item.productId && config.product_stations[String(item.productId)]) {
     mapped = config.product_stations[String(item.productId)];
   }
-  if (!mapped && item.category) {
-    const exactKey = item.category.trim();
-    const lowerKey = exactKey.toLowerCase();
-    mapped =
-      config.category_stations[exactKey] ||
-      Object.entries(config.category_stations).find(
-        ([k]) => k.trim().toLowerCase() === lowerKey
-      )?.[1];
+
+  if (!mapped) {
+    // Check sub_category / category_2 first (more specific), then primary category
+    const subMapped =
+      lookupCategoryStation(item.sub_category, config.category_stations) ||
+      lookupCategoryStation(item.category_2, config.category_stations);
+    const mainMapped = lookupCategoryStation(item.category, config.category_stations);
+
+    if (subMapped && mainMapped && subMapped !== mainMapped) {
+      // Sub-category is more specific (e.g. category="Restoran" -> kitchen, category_2="İçecekler" -> bar)
+      mapped = subMapped;
+    } else {
+      mapped = subMapped || mainMapped;
+    }
+
+    // If primary category is a generic umbrella ("Genel", "Oda Servisi", "Restoran", etc.) and mapped to kitchen,
+    // allow sub_category or product name drink classification to route drinks to Bar
+    const normMain = normalizeTrCategoryKey(item.category);
+    if (
+      mapped === "kitchen" &&
+      (!normMain || GENERIC_UMBRELLA_CATEGORIES.has(normMain)) &&
+      guessStationForCategoryOrName(`${item.category_2 || ""} ${item.sub_category || ""}`, item.name) === "bar"
+    ) {
+      mapped = "bar";
+    }
   }
 
   if (!mapped) {
+    const combinedCategory = [item.category, item.category_2, item.sub_category]
+      .filter(Boolean)
+      .join(" ");
     if (config.default_unmapped_station === "kitchen") mapped = "kitchen";
     else if (config.default_unmapped_station === "bar") mapped = "bar";
-    else mapped = guessStationForCategoryOrName(item.category, item.name);
+    else mapped = guessStationForCategoryOrName(combinedCategory, item.name);
   }
 
   if (mapped === "none") return [];
@@ -731,35 +961,137 @@ async function enrichItemsWithCategories(
   storeId: number,
   items: HorecaTicketItem[]
 ): Promise<HorecaTicketItem[]> {
-  const missingCatIds = Array.from(
+  const preParsed = items.map((it) => {
+    const parsed = parseNameAndNote(it.name, it.note);
+    return {
+      ...it,
+      name: parsed.name || it.name || "Ürün",
+      note: parsed.note,
+    };
+  });
+
+  const productIds = Array.from(
     new Set(
-      items
-        .filter((i) => !i.category && i.productId)
+      preParsed
         .map((i) => Number(i.productId))
         .filter((id) => Number.isFinite(id) && id > 0)
     )
   );
-  if (missingCatIds.length === 0) return items;
-
-  const prodRes = await pool.query(
-    `SELECT id, category, name FROM products WHERE store_id = $1 AND id = ANY($2::int[])`,
-    [storeId, missingCatIds]
+  const lowerNames = Array.from(
+    new Set(
+      preParsed
+        .map((i) => String(i.name || "").trim().toLowerCase())
+        .filter(Boolean)
+    )
   );
-  const map = new Map<number, { category: string; name: string }>();
-  for (const row of prodRes.rows) {
-    map.set(Number(row.id), { category: row.category || "", name: row.name || "" });
+
+  const byId = new Map<
+    number,
+    { name: string; category: string; category_2: string; sub_category: string }
+  >();
+  const byName = new Map<
+    string,
+    { id: number; name: string; category: string; category_2: string; sub_category: string }
+  >();
+
+  if (productIds.length > 0 || lowerNames.length > 0) {
+    try {
+      const prodRes = await pool.query(
+        `SELECT id, name, category, category_2, sub_category
+         FROM products
+         WHERE (store_id = $1 OR store_id IN (SELECT parent_id FROM stores WHERE id = $1 AND parent_id IS NOT NULL))
+           AND (
+             (cardinality($2::int[]) > 0 AND id = ANY($2::int[]))
+             OR (cardinality($3::text[]) > 0 AND LOWER(TRIM(name)) = ANY($3::text[]))
+           )`,
+        [storeId, productIds, lowerNames]
+      );
+      for (const row of prodRes.rows) {
+        const entry = {
+          id: Number(row.id),
+          name: row.name || "",
+          category: row.category || "",
+          category_2: row.category_2 || "",
+          sub_category: row.sub_category || "",
+        };
+        byId.set(entry.id, entry);
+        if (entry.name) {
+          byName.set(entry.name.trim().toLowerCase(), entry);
+          byName.set(normalizeTrCategoryKey(entry.name), entry);
+        }
+      }
+    } catch (err) {
+      console.error("[HorecaPrinter] enrichItemsWithCategories query error:", err);
+    }
   }
 
-  return items.map((it) => {
-    const parsed = parseNameAndNote(it.name, it.note);
-    const found = it.productId ? map.get(Number(it.productId)) : undefined;
+  return preParsed.map((it) => {
+    const foundById = it.productId ? byId.get(Number(it.productId)) : undefined;
+    const foundByName =
+      !foundById && it.name
+        ? byName.get(it.name.trim().toLowerCase()) ||
+          byName.get(normalizeTrCategoryKey(it.name))
+        : undefined;
+    const found = foundById || foundByName;
     return {
       ...it,
-      name: parsed.name || found?.name || "Ürün",
-      note: parsed.note,
+      productId: it.productId || (foundByName ? foundByName.id : null),
+      name: it.name || found?.name || "Ürün",
+      note: it.note,
       category: it.category || found?.category || "",
+      category_2: it.category_2 || found?.category_2 || "",
+      sub_category: it.sub_category || found?.sub_category || "",
     };
   });
+}
+
+const VIRTUAL_PRINTER_REGEX =
+  /microsoft print to pdf|xps document writer|onenote|fax|anydesk|teamviewer|adobe pdf|cutepdf|foxit|pdfcreator/i;
+const THERMAL_PRINTER_REGEX =
+  /pos|80|58|thermal|receipt|fis|fiş|xprinter|xp-|rongta|rp|epson|tm-|bixolon|star|sewoo|hprt|zywell|gprinter|posclass|afanda|birch|citizen|custom/i;
+
+export function resolveEffectiveUsbPrinterName(
+  requestedName: string,
+  station: StationKey,
+  localPrinters: string[]
+): string {
+  const cleanReq = String(requestedName || "").trim();
+  const list = Array.isArray(localPrinters)
+    ? localPrinters.map((p) => String(p || "").trim()).filter(Boolean)
+    : [];
+  if (list.length === 0) {
+    return cleanReq || (station === "kitchen" ? "MUTFAK" : "BAR");
+  }
+
+  if (cleanReq) {
+    const exactMatch = list.find(
+      (p) => p.toLocaleLowerCase("tr-TR") === cleanReq.toLocaleLowerCase("tr-TR")
+    );
+    if (exactMatch) return exactMatch;
+  }
+
+  const physicalPrinters = list.filter((p) => !VIRTUAL_PRINTER_REGEX.test(p));
+  if (physicalPrinters.length === 0) {
+    return cleanReq || list[0];
+  }
+
+  const stationRegex =
+    station === "kitchen" ? /mutfak|kitchen|yemek/i : /bar|icecek|içecek|kahve/i;
+  const stationMatch = physicalPrinters.find((p) => stationRegex.test(p));
+  if (stationMatch) return stationMatch;
+
+  const thermalPrinters = physicalPrinters.filter((p) => THERMAL_PRINTER_REGEX.test(p));
+  if (thermalPrinters.length > 0) {
+    if (station === "bar" && thermalPrinters.length >= 2) {
+      return thermalPrinters[1];
+    }
+    return thermalPrinters[0];
+  }
+
+  if (station === "bar" && physicalPrinters.length >= 2) {
+    return physicalPrinters[1];
+  }
+  return physicalPrinters[0];
 }
 
 export async function dispatchSingleThermalJob(params: {
@@ -777,10 +1109,37 @@ export async function dispatchSingleThermalJob(params: {
 }): Promise<{ jobId: number; status: string; delivered: boolean }> {
   await ensureHorecaPrintJobsTable();
 
+  let resolvedUsbName = params.printer.usbPrinterName || params.printer.label;
+  if (params.printer.connectionType === "usb") {
+    try {
+      const agRes = await pool.query(
+        "SELECT telemetry FROM pos_bridge_agents WHERE store_id = $1 LIMIT 1",
+        [params.storeId]
+      );
+      const rawTel = agRes.rows[0]?.telemetry;
+      const tel =
+        typeof rawTel === "string"
+          ? (() => {
+              try {
+                return JSON.parse(rawTel);
+              } catch {
+                return {};
+              }
+            })()
+          : rawTel || {};
+      const localPrinters: string[] = Array.isArray(tel?.localPrinters) ? tel.localPrinters : [];
+      resolvedUsbName = resolveEffectiveUsbPrinterName(
+        resolvedUsbName,
+        params.station,
+        localPrinters
+      );
+    } catch {}
+  }
+
   const targetPrinter =
     params.printer.connectionType === "lan"
       ? `${params.printer.ip}:${params.printer.port}`
-      : params.printer.usbPrinterName || params.printer.label;
+      : resolvedUsbName;
 
   const initialStatus = params.holdForApproval ? "awaiting_approval" : "pending";
 
@@ -808,24 +1167,12 @@ export async function dispatchSingleThermalJob(params: {
 
   const jobId = Number(ins.rows[0].id);
 
-  if (params.holdForApproval) {
-    return { jobId, status: "awaiting_approval", delivered: false };
-  }
-
-  if (!bridgeCommandDispatcher) {
-    await pool.query(
-      `UPDATE horeca_print_jobs SET status = 'failed', error_message = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
-      ["POS Bridge servisi henüz başlatılmadı.", jobId]
-    );
-    return { jobId, status: "failed", delivered: false };
-  }
-
   const payload: BridgeDispatchPayload = {
     jobId,
     station: params.station,
     printerLabel: params.printer.label,
     connectionType: params.printer.connectionType,
-    usbPrinterName: params.printer.usbPrinterName || params.printer.label,
+    usbPrinterName: resolvedUsbName,
     ip: params.printer.ip,
     port: params.printer.port || 9100,
     paperWidthMm: params.printer.paperWidthMm,
@@ -835,6 +1182,18 @@ export async function dispatchSingleThermalJob(params: {
     ticketType: params.ticketType,
     tableLabel: params.tableLabel,
   };
+
+  if (params.holdForApproval) {
+    return { jobId, status: "awaiting_approval", delivered: false, dispatchPayload: payload };
+  }
+
+  if (!bridgeCommandDispatcher) {
+    await pool.query(
+      `UPDATE horeca_print_jobs SET status = 'failed', error_message = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+      ["POS Bridge servisi henüz başlatılmadı.", jobId]
+    );
+    return { jobId, status: "failed", delivered: false, dispatchPayload: payload };
+  }
 
   try {
     const dispatched = await bridgeCommandDispatcher(
@@ -847,13 +1206,13 @@ export async function dispatchSingleThermalJob(params: {
       `UPDATE horeca_print_jobs SET command_id = $1, status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $3`,
       [dispatched.commandId, nextStatus, jobId]
     );
-    return { jobId, status: nextStatus, delivered: dispatched.delivered };
+    return { jobId, status: nextStatus, delivered: dispatched.delivered, dispatchPayload: payload };
   } catch (err: any) {
     await pool.query(
       `UPDATE horeca_print_jobs SET status = 'failed', error_message = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
       [String(err?.message || "Bridge gönderim hatası"), jobId]
     );
-    return { jobId, status: "failed", delivered: false };
+    return { jobId, status: "failed", delivered: false, dispatchPayload: payload };
   }
 }
 
@@ -873,7 +1232,7 @@ export async function dispatchHorecaOrderTickets(params: {
   }
 
   const storeRes = await pool.query(
-    `SELECT id, store_name, name, store_type, phone, hotel_module_enabled, page_layout_settings, pos_bridge_settings
+    `SELECT id, name, store_type, phone, hotel_module_enabled, page_layout_settings, pos_bridge_settings, branding
      FROM stores WHERE id = $1`,
     [params.storeId]
   );
@@ -886,7 +1245,7 @@ export async function dispatchHorecaOrderTickets(params: {
     return { dispatched: 0, skipped: true, reason: "not_horeca", jobs: [] };
   }
 
-  const config = normalizeHorecaPrinterConfig(store.pos_bridge_settings?.horeca_printers);
+  const config = extractAuthoritativeHorecaPrinterConfig(store);
   if (!config.enabled) {
     return { dispatched: 0, skipped: true, reason: "disabled", jobs: [] };
   }
@@ -915,18 +1274,50 @@ export async function dispatchHorecaOrderTickets(params: {
     }
   }
 
-  const storeName = store.store_name || store.name || "Restoran";
+  const storeBranding =
+    typeof store.branding === "string"
+      ? (() => {
+          try {
+            return JSON.parse(store.branding);
+          } catch {
+            return {};
+          }
+        })()
+      : store.branding || {};
+  const storeName = storeBranding?.store_name || store.name || "Restoran";
   const jobs: any[] = [];
 
   for (const station of ["kitchen", "bar"] as StationKey[]) {
     const stItems = grouped[station];
-    const printerCfg = config.printers[station];
-    if (stItems.length === 0 || !printerCfg.enabled) continue;
+    if (stItems.length === 0) continue;
+
+    const primaryPrinter = config.printers[station];
+    const fallbackPrinter =
+      station === "kitchen" ? config.printers.bar : config.printers.kitchen;
+    // If one station's printer is disabled in settings while the other is enabled,
+    // still emit a SEPARATE station ticket (with its own MUTFAK/BAR header and paper cut)
+    // on the enabled printer rather than dropping items or merging them into a single receipt.
+    const printerCfg = primaryPrinter.enabled
+      ? primaryPrinter
+      : fallbackPrinter.enabled
+      ? {
+          ...fallbackPrinter,
+          label: primaryPrinter.label || (station === "kitchen" ? "MUTFAK" : "BAR"),
+        }
+      : null;
+    if (!printerCfg) continue;
+
+    if (jobs.length > 0) {
+      await new Promise((r) => setTimeout(r, 450));
+    }
+
+    const stationLabel =
+      primaryPrinter.label || (station === "kitchen" ? "MUTFAK" : "BAR");
 
     const { escposBase64, previewText } = buildEscPosTicket({
       storeName,
       storePhone: store.phone || "",
-      stationLabel: printerCfg.label || (station === "kitchen" ? "MUTFAK" : "BAR"),
+      stationLabel,
       ticketType: params.ticketType,
       tableLabel: params.tableLabel,
       saleId: params.saleId,
@@ -947,13 +1338,20 @@ export async function dispatchHorecaOrderTickets(params: {
       source: params.source,
       ticketType: params.ticketType,
       station,
-      printer: printerCfg,
+      printer: { ...printerCfg, label: stationLabel },
       items: stItems,
       escposBase64,
       previewText,
       holdForApproval,
     });
-    jobs.push({ station, ...jobResult });
+    jobs.push({
+      station,
+      stationLabel,
+      ticketType: params.ticketType,
+      tableLabel: params.tableLabel,
+      items: stItems,
+      ...jobResult,
+    });
   }
 
   return { dispatched: jobs.length, jobs };
@@ -971,7 +1369,7 @@ export async function dispatchHorecaBillReceipt(params: {
   overrideStation?: StationKey;
 }): Promise<{ success: boolean; jobId?: number; status?: string; delivered?: boolean; fallbackBrowser?: boolean; error?: string }> {
   const storeRes = await pool.query(
-    `SELECT id, store_name, name, store_type, phone, hotel_module_enabled, page_layout_settings, pos_bridge_settings
+    `SELECT id, name, store_type, phone, hotel_module_enabled, page_layout_settings, pos_bridge_settings, branding
      FROM stores WHERE id = $1`,
     [params.storeId]
   );
@@ -983,7 +1381,7 @@ export async function dispatchHorecaBillReceipt(params: {
     return { success: false, fallbackBrowser: true, error: "Sadece horecaLP mağazaları içindir." };
   }
 
-  const config = normalizeHorecaPrinterConfig(store.pos_bridge_settings?.horeca_printers);
+  const config = extractAuthoritativeHorecaPrinterConfig(store);
   const targetStation: "bar" | "kitchen" | "browser" =
     params.overrideStation || config.bill_printer_station;
 
@@ -996,8 +1394,19 @@ export async function dispatchHorecaBillReceipt(params: {
     return { success: false, fallbackBrowser: true, error: "Seçili adisyon yazıcısı pasif." };
   }
 
+  const storeBranding =
+    typeof store.branding === "string"
+      ? (() => {
+          try {
+            return JSON.parse(store.branding);
+          } catch {
+            return {};
+          }
+        })()
+      : store.branding || {};
+
   const { escposBase64, previewText } = buildEscPosTicket({
-    storeName: store.store_name || store.name || "Restoran",
+    storeName: storeBranding?.store_name || store.name || "Restoran",
     storePhone: store.phone || "",
     stationLabel: printerCfg.label || targetStation.toUpperCase(),
     ticketType: "BILL",
@@ -1052,10 +1461,10 @@ export async function retryOrApprovePrintJob(
   const job = jobRes.rows[0];
 
   const storeRes = await pool.query(
-    `SELECT pos_bridge_settings FROM stores WHERE id = $1`,
+    `SELECT pos_bridge_settings, branding FROM stores WHERE id = $1`,
     [storeId]
   );
-  const config = normalizeHorecaPrinterConfig(storeRes.rows[0]?.pos_bridge_settings?.horeca_printers);
+  const config = extractAuthoritativeHorecaPrinterConfig(storeRes.rows[0]);
   const stationKey: StationKey = job.station === "bar" ? "bar" : "kitchen";
   const printerCfg = config.printers[stationKey];
 

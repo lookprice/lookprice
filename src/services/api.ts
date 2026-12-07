@@ -1,6 +1,6 @@
 
 const getToken = (url: string) => {
-  if (url.includes('/api/public/customers/')) {
+  if (url.includes('/api/public/') && !url.includes('/api/public/fix-db')) {
     return localStorage.getItem("customerToken");
   }
   return localStorage.getItem("token");

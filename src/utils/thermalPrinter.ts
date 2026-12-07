@@ -451,6 +451,152 @@ export const printThermalReceipt = (options: ThermalReceiptOptions) => {
   }
 };
 
+export interface ThermalStationTicketPage {
+  stationLabel: string;
+  ticketTitle: string;
+  storeName?: string;
+  tableNo?: string;
+  waiterName?: string;
+  saleId?: string | number;
+  date?: string;
+  orderNote?: string;
+  paperWidthMm?: ThermalPaperWidthMm;
+  items: Array<{ name: string; quantity: number; note?: string }>;
+}
+
+/**
+ * Prints separated Mutfak & Bar order tickets in browser fallback mode,
+ * with explicit page breaks (`page-break-after: always`) so thermal printer drivers
+ * cut paper between the Mutfak ticket and the Bar ticket instead of merging them.
+ */
+export const printThermalStationTickets = (pages: ThermalStationTicketPage[]) => {
+  const validPages = (Array.isArray(pages) ? pages : []).filter(
+    (p) => p && Array.isArray(p.items) && p.items.length > 0
+  );
+  if (validPages.length === 0) return;
+
+  const paperWidthMm = validPages[0].paperWidthMm || 80;
+  const geo = getThermalGeometry(paperWidthMm);
+
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "100px";
+  iframe.style.height = "100px";
+  iframe.style.border = "none";
+  iframe.style.opacity = "0.01";
+  iframe.style.zIndex = "-999";
+  document.body.appendChild(iframe);
+
+  const pagesHtml = validPages
+    .map((page, idx) => {
+      const isLast = idx === validPages.length - 1;
+      const dateStr = page.date || formatDateTimeTR(new Date());
+      const itemsHtml = page.items
+        .map((it) => {
+          const qty = Number(it.quantity) || 1;
+          const qtyStr = Number.isInteger(qty) ? String(qty) : qty.toFixed(2);
+          return `
+            <div style="margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px dotted #ccc; page-break-inside: avoid;">
+              <div style="display: flex; align-items: baseline; gap: 6px; font-size: ${geo.itemPx + 2}px; font-weight: 900; color: #000;">
+                <span style="font-size: ${geo.qtyPx + 2}px; font-weight: 900;">${escapeHtml(qtyStr)} x</span>
+                <span style="flex: 1; word-break: break-word; text-transform: uppercase;">${escapeHtml(it.name)}</span>
+              </div>
+              ${it.note ? `<div style="font-size: ${geo.itemSubPx + 1}px; font-weight: 900; padding-left: 14px; color: #000; margin-top: 2px;">* NOT: ${escapeHtml(it.note)}</div>` : ""}
+            </div>
+          `;
+        })
+        .join("");
+
+      return `
+        <div style="width: 100%; padding: ${geo.bodyPadding}; ${!isLast ? "page-break-after: always; break-after: page;" : ""}">
+          <div style="text-align: center; font-size: ${geo.legalTitlePx}px; font-weight: 800; text-transform: uppercase; margin-bottom: 3px;">
+            ${escapeHtml(page.storeName || "RESTORAN")}
+          </div>
+          <div style="text-align: center; background: #000; color: #fff; font-size: ${geo.storeTitlePx + 2}px; font-weight: 900; padding: 5px 4px; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px;">
+            *** ${escapeHtml(page.stationLabel)} ***
+          </div>
+          <div style="text-align: center; font-size: ${geo.docTitlePx}px; font-weight: 900; border-bottom: 2px solid #000; padding-bottom: 3px; margin-bottom: 5px; text-transform: uppercase;">
+            [ ${escapeHtml(page.ticketTitle)} ]
+          </div>
+          <div style="font-size: ${geo.infoPx + 1}px; font-weight: 900; border-bottom: 1px dashed #000; padding-bottom: 4px; margin-bottom: 6px;">
+            ${page.tableNo ? `<div style="font-size: ${geo.docTitlePx + 1}px; font-weight: 900; margin-bottom: 2px;">MASA: ${escapeHtml(page.tableNo)}</div>` : ""}
+            <div style="display: flex; justify-content: space-between;">
+              <span>SAAT: ${escapeHtml(dateStr)}</span>
+              ${page.saleId ? `<span>FİŞ: #${escapeHtml(page.saleId)}</span>` : ""}
+            </div>
+            ${page.waiterName ? `<div>GARSON: ${escapeHtml(page.waiterName)}</div>` : ""}
+          </div>
+          <div style="text-align: left; margin-bottom: 6px;">
+            ${itemsHtml}
+          </div>
+          ${page.orderNote ? `<div style="border-top: 1px dashed #000; padding-top: 4px; font-size: ${geo.itemSubPx + 1}px; font-weight: 900;">SİPARİŞ NOTU: ${escapeHtml(page.orderNote)}</div>` : ""}
+        </div>
+      `;
+    })
+    .join("");
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>Mutfak & Bar Sipariş Fişleri</title>
+        <style>
+          @media print {
+            @page {
+              margin: 0mm !important;
+              size: ${geo.pageWidthMm}mm auto !important;
+            }
+            html, body {
+              margin: 0mm !important;
+              padding: 0mm !important;
+              width: ${geo.contentWidthMm} !important;
+              background: #ffffff !important;
+              color: #000000 !important;
+            }
+          }
+          * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+          }
+          body {
+            font-family: 'Courier New', Courier, monospace, system-ui, sans-serif;
+            width: ${geo.contentWidthMm};
+            margin: 0;
+            padding: 0;
+            color: #000000;
+            background: #ffffff;
+            line-height: 1.25;
+          }
+        </style>
+      </head>
+      <body>
+        ${pagesHtml}
+      </body>
+    </html>
+  `;
+
+  const doc = iframe.contentWindow?.document;
+  if (doc) {
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch (e) {
+        console.error("Station thermal print error:", e);
+      }
+      setTimeout(() => {
+        try { iframe.remove(); } catch {}
+      }, 1200);
+    }, 400);
+  }
+};
+
 /**
  * Triggers 56mm / 58mm / 80mm Thermal Printer output for Daily Z-Report & Period Sales Report.
  */

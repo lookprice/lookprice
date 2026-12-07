@@ -45,6 +45,8 @@ interface StationPrinterConfig {
 
 interface HorecaPrinterSystemConfig {
   enabled: boolean;
+  user_configured?: boolean;
+  updated_at?: string;
   auto_print_qr_orders: boolean;
   print_delta_only: boolean;
   print_cancel_slips: boolean;
@@ -67,7 +69,7 @@ interface HorecaThermalPrintersPanelProps {
 }
 
 const DEFAULT_CONFIG: HorecaPrinterSystemConfig = {
-  enabled: false,
+  enabled: true,
   auto_print_qr_orders: true,
   print_delta_only: true,
   print_cancel_slips: true,
@@ -109,10 +111,30 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
   onBrandingChange,
   onDownloadBridge,
 }) => {
-  const [config, setConfig] = useState<HorecaPrinterSystemConfig>(DEFAULT_CONFIG);
+  const [config, setConfig] = useState<HorecaPrinterSystemConfig>(() => {
+    const saved = branding?.pos_bridge_settings?.horeca_printers;
+    return saved && typeof saved === "object"
+      ? {
+          ...DEFAULT_CONFIG,
+          ...saved,
+          printers: {
+            kitchen: { ...DEFAULT_CONFIG.printers.kitchen, ...(saved.printers?.kitchen || {}) },
+            bar: { ...DEFAULT_CONFIG.printers.bar, ...(saved.printers?.bar || {}) },
+          },
+        }
+      : DEFAULT_CONFIG;
+  });
   const [agent, setAgent] = useState<any>(null);
   const [localPrinters, setLocalPrinters] = useState<string[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
+  const [categories, setCategories] = useState<string[]>(() => {
+    const rawCats = Array.isArray(branding?.operator_categories) ? branding.operator_categories : [];
+    const list: string[] = [];
+    for (const c of rawCats) {
+      const name = typeof c === "string" ? c.trim() : String(c?.name || c?.category || "").trim();
+      if (name && !list.includes(name)) list.push(name);
+    }
+    return list;
+  });
   const [suggestedCategories, setSuggestedCategories] = useState<Record<string, StationKey>>({});
   const [queueJobs, setQueueJobs] = useState<any[]>([]);
   const [queueCounts, setQueueCounts] = useState({ awaitingApproval: 0, failed: 0, pending: 0, completedToday: 0 });
@@ -123,25 +145,105 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
   const [guideTab, setGuideTab] = useState<"usb" | "lan" | "bridge" | "faq">("usb");
   const [showGuide, setShowGuide] = useState(true);
 
+  const brandingRef = React.useRef(branding);
+  brandingRef.current = branding;
+  const onBrandingChangeRef = React.useRef(onBrandingChange);
+  onBrandingChangeRef.current = onBrandingChange;
+  const hasLoadedOnceRef = React.useRef(false);
+  const autoSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const applyUserConfigUpdate = useCallback(
+    (updater: (prev: HorecaPrinterSystemConfig) => HorecaPrinterSystemConfig) => {
+      setConfig((prev) => {
+        const next = {
+          ...updater(prev),
+          user_configured: true,
+          updated_at: new Date().toISOString(),
+        };
+        const latestBr = brandingRef.current || {};
+        onBrandingChangeRef.current("pos_bridge_settings", {
+          ...(latestBr.pos_bridge_settings || {}),
+          horeca_printers: next,
+        });
+        if (currentStoreId) {
+          if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+          autoSaveTimerRef.current = setTimeout(() => {
+            api.saveHorecaPrintersConfig(next, currentStoreId).catch(() => {});
+          }, 450);
+        }
+        return next;
+      });
+    },
+    [currentStoreId]
+  );
+
   const loadData = useCallback(async (silent = false) => {
     if (!currentStoreId) return;
     try {
-      if (!silent) setLoading(true);
-      const [cfgRes, queueRes] = await Promise.all([
-        api.getHorecaPrintersConfig(currentStoreId),
-        api.getHorecaPrintQueue(currentStoreId),
+      if (!silent && !hasLoadedOnceRef.current) setLoading(true);
+
+      const [cfgSettled, queueSettled] = await Promise.all([
+        api.getHorecaPrintersConfig(currentStoreId).catch((e) => ({ __err: e })),
+        api.getHorecaPrintQueue(currentStoreId).catch((e) => ({ __err: e })),
       ]);
-      if (cfgRes?.config) setConfig(cfgRes.config);
-      if (cfgRes?.agent) setAgent(cfgRes.agent);
-      if (Array.isArray(cfgRes?.localPrinters)) setLocalPrinters(cfgRes.localPrinters);
-      if (Array.isArray(cfgRes?.categories)) setCategories(cfgRes.categories);
+
+      const cfgRes = cfgSettled && !cfgSettled.__err ? cfgSettled : null;
+      const queueRes = queueSettled && !queueSettled.__err ? queueSettled : null;
+
+      // Only probe localhost 127.0.0.1 bridge if cloud heartbeat is not already online
+      let localHealth: any = null;
+      if (!cfgRes?.agent?.online) {
+        const localBridgePort = Number(brandingRef.current?.pos_bridge_settings?.bridge_port || 1616);
+        localHealth = await fetch(`http://127.0.0.1:${localBridgePort}/health`, {
+          signal: AbortSignal.timeout ? AbortSignal.timeout(1200) : undefined,
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+      }
+
+      // Never overwrite operator's in-progress form state during 12s silent background polling
+      if (!silent && cfgRes?.config) {
+        setConfig(cfgRes.config);
+        const latestBr = brandingRef.current || {};
+        onBrandingChangeRef.current("pos_bridge_settings", {
+          ...(latestBr.pos_bridge_settings || {}),
+          horeca_printers: cfgRes.config,
+        });
+      }
+      if (cfgRes?.agent || localHealth?.ok) {
+        const mergedAgent = {
+          ...(cfgRes?.agent || {}),
+          online: Boolean(cfgRes?.agent?.online || localHealth?.ok),
+          agentVersion: cfgRes?.agent?.agentVersion || localHealth?.version || "2.0.0",
+          hostname: cfgRes?.agent?.hostname || (localHealth?.ok ? "Yerel Kasa PC" : null),
+        };
+        setAgent(mergedAgent);
+      }
+      const mergedPrinters = new Set<string>();
+      if (Array.isArray(cfgRes?.localPrinters)) {
+        cfgRes.localPrinters.forEach((p: string) => p && mergedPrinters.add(p));
+      }
+      if (Array.isArray(localHealth?.localPrinters)) {
+        localHealth.localPrinters.forEach((p: string) => p && mergedPrinters.add(p));
+      }
+      if (mergedPrinters.size > 0 || Array.isArray(cfgRes?.localPrinters)) {
+        setLocalPrinters(Array.from(mergedPrinters));
+      }
+      if (Array.isArray(cfgRes?.categories) && cfgRes.categories.length > 0) {
+        setCategories(cfgRes.categories);
+      }
       if (cfgRes?.suggestedCategories) setSuggestedCategories(cfgRes.suggestedCategories);
       if (Array.isArray(queueRes?.jobs)) setQueueJobs(queueRes.jobs);
       if (queueRes?.counts) setQueueCounts(queueRes.counts);
+
+      if (cfgSettled?.__err && !silent) {
+        toast.error(cfgSettled.__err?.message || "Yazıcı ayarları yüklenemedi.");
+      }
     } catch (err: any) {
       if (!silent) toast.error(err?.message || "Yazıcı ayarları yüklenemedi.");
     } finally {
-      if (!silent) setLoading(false);
+      hasLoadedOnceRef.current = true;
+      setLoading(false);
     }
   }, [currentStoreId]);
 
@@ -152,7 +254,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
   }, [loadData]);
 
   const updateStation = (station: StationKey, patch: Partial<StationPrinterConfig>) => {
-    setConfig((prev) => ({
+    applyUserConfigUpdate((prev) => ({
       ...prev,
       printers: {
         ...prev.printers,
@@ -171,7 +273,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
       nextMap[cat] = suggestedCategories[cat] || "kitchen";
       mappedCount++;
     }
-    setConfig((prev) => ({ ...prev, category_stations: nextMap }));
+    applyUserConfigUpdate((prev) => ({ ...prev, category_stations: nextMap }));
     toast.success(`${mappedCount} kategori akıllı olarak Mutfak/Bar istasyonlarına eşleştirildi. Kaydetmeyi unutmayın.`);
   };
 
@@ -179,11 +281,17 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
     if (!currentStoreId) return;
     try {
       setSaving(true);
-      const res = await api.saveHorecaPrintersConfig(config, currentStoreId);
+      const payload = {
+        ...config,
+        user_configured: true,
+        updated_at: new Date().toISOString(),
+      };
+      const res = await api.saveHorecaPrintersConfig(payload, currentStoreId);
       if (res?.config) {
         setConfig(res.config);
+        const latestBr = brandingRef.current || {};
         onBrandingChange("pos_bridge_settings", {
-          ...(branding?.pos_bridge_settings || {}),
+          ...(latestBr.pos_bridge_settings || {}),
           horeca_printers: res.config,
         });
       }
@@ -318,7 +426,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
             <input
               type="checkbox"
               checked={config.enabled}
-              onChange={(e) => setConfig((prev) => ({ ...prev, enabled: e.target.checked }))}
+              onChange={(e) => applyUserConfigUpdate((prev) => ({ ...prev, enabled: e.target.checked }))}
               className="w-5 h-5 accent-emerald-600 cursor-pointer shrink-0"
             />
           </label>
@@ -575,7 +683,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
             <input
               type="checkbox"
               checked={config.auto_print_qr_orders}
-              onChange={(e) => setConfig((prev) => ({ ...prev, auto_print_qr_orders: e.target.checked }))}
+              onChange={(e) => applyUserConfigUpdate((prev) => ({ ...prev, auto_print_qr_orders: e.target.checked }))}
               className="w-4 h-4 mt-0.5 accent-emerald-600 cursor-pointer shrink-0"
             />
           </label>
@@ -593,7 +701,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
             <input
               type="checkbox"
               checked={config.print_delta_only}
-              onChange={(e) => setConfig((prev) => ({ ...prev, print_delta_only: e.target.checked }))}
+              onChange={(e) => applyUserConfigUpdate((prev) => ({ ...prev, print_delta_only: e.target.checked }))}
               className="w-4 h-4 mt-0.5 accent-indigo-600 cursor-pointer shrink-0"
             />
           </label>
@@ -611,7 +719,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
             <input
               type="checkbox"
               checked={config.print_cancel_slips}
-              onChange={(e) => setConfig((prev) => ({ ...prev, print_cancel_slips: e.target.checked }))}
+              onChange={(e) => applyUserConfigUpdate((prev) => ({ ...prev, print_cancel_slips: e.target.checked }))}
               className="w-4 h-4 mt-0.5 accent-rose-600 cursor-pointer shrink-0"
             />
           </label>
@@ -636,7 +744,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setConfig((prev) => ({ ...prev, bill_printer_station: opt.id }))}
+                onClick={() => applyUserConfigUpdate((prev) => ({ ...prev, bill_printer_station: opt.id }))}
                 className={`px-3 py-1.5 rounded-lg border text-xs font-black cursor-pointer transition-all ${
                   config.bill_printer_station === opt.id
                     ? "bg-indigo-600 border-indigo-600 text-white shadow-xs"
@@ -664,7 +772,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
           <div className="flex items-center gap-2">
             <select
               value={config.default_unmapped_station}
-              onChange={(e) => setConfig((prev) => ({ ...prev, default_unmapped_station: e.target.value as any }))}
+              onChange={(e) => applyUserConfigUpdate((prev) => ({ ...prev, default_unmapped_station: e.target.value as any }))}
               className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-[11px] font-bold text-slate-800"
               title="Eşleştirilmemiş kategoriler için varsayılan kural"
             >
@@ -691,8 +799,14 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-1">
             {categories.map((cat) => {
-              const current: HorecaStation = config.category_stations[cat] || suggestedCategories[cat] || "kitchen";
-              const isExplicit = Boolean(config.category_stations[cat]);
+              const normCat = cat.trim().toLocaleLowerCase("tr-TR").replace(/\u0307/g, "");
+              const matchedStationEntry =
+                config.category_stations[cat] ||
+                Object.entries(config.category_stations || {}).find(
+                  ([k]) => k.trim().toLocaleLowerCase("tr-TR").replace(/\u0307/g, "") === normCat
+                )?.[1];
+              const current: HorecaStation = matchedStationEntry || suggestedCategories[cat] || "kitchen";
+              const isExplicit = Boolean(matchedStationEntry);
               return (
                 <div key={cat} className="flex items-center justify-between gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl">
                   <div className="min-w-0">
@@ -716,7 +830,7 @@ export const HorecaThermalPrintersPanel: React.FC<HorecaThermalPrintersPanelProp
                         key={btn.id}
                         type="button"
                         onClick={() =>
-                          setConfig((prev) => ({
+                          applyUserConfigUpdate((prev) => ({
                             ...prev,
                             category_stations: {
                               ...prev.category_stations,

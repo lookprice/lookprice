@@ -3696,6 +3696,9 @@ router.post("/sales", async (req, res) => {
     paymentReceiptData, paymentReceiptName, selectedBankAccountId
   } = req.body;
   
+  let preBranding: any = {};
+  let preStoreData: any = null;
+
   if (!paymentMethod) {
     console.warn("POST /api/public/sales: Missing paymentMethod");
     return res.status(400).json({ error: "Lütfen bir ödeme yöntemi seçin." });
@@ -3732,13 +3735,12 @@ router.post("/sales", async (req, res) => {
       "SELECT name, payment_settings, branding, default_currency, currency_rates, default_tax_rate FROM stores WHERE id = $1",
       [storeId]
     );
-    const preStoreData = preStoreRes.rows[0];
+    preStoreData = preStoreRes.rows[0];
     if (!preStoreData) {
       await client.query("ROLLBACK");
       return res.status(404).json({ error: "Mağaza bulunamadı." });
     }
 
-    let preBranding: any = {};
     try {
       preBranding = typeof preStoreData.branding === 'string'
         ? JSON.parse(preStoreData.branding)
@@ -3894,18 +3896,25 @@ router.post("/sales", async (req, res) => {
       } catch (e) {}
     }
 
-    // Mandatory phone + password account creation on unauthenticated quick checkout
+    if (!isAuthenticatedCustomer && customerId) {
+      const custByIdRes = await client.query(
+        "SELECT id FROM customers WHERE id = $1 AND store_id = $2 LIMIT 1",
+        [Number(customerId), storeId]
+      );
+      if (custByIdRes.rows.length > 0) {
+        finalCustomerId = Number(custByIdRes.rows[0].id);
+        isAuthenticatedCustomer = true;
+      }
+    }
+
     const cleanPhoneDigitsForOrder = normalizePhoneLast10(customerPhone);
-    const rawQuickPassword = String(customerPassword || '');
-    if (!isAuthenticatedCustomer) {
-      if (cleanPhoneDigitsForOrder.length < 10) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "Siparişinizi ve kargonuzu takip edebilmeniz için lütfen geçerli bir cep telefonu numarası girin." });
-      }
-      if (rawQuickPassword.length < 6) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "Siparişinizi takip edebileceğiniz hesabınız için lütfen en az 6 karakterli bir şifre belirleyin." });
-      }
+    const rawQuickPassword = String(customerPassword || '').trim();
+    if (!isAuthenticatedCustomer && cleanPhoneDigitsForOrder.length < 10) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        error: "Siparişinizi ve kargonuzu takip edebilmeniz için lütfen geçerli bir cep telefonu numarası girin.",
+        field: "phone"
+      });
     }
 
     // 11-digit default VKN/TCKN assignment for individual web customers if not provided
@@ -3953,6 +3962,11 @@ router.post("/sales", async (req, res) => {
       );
       if (updatedCust.rows[0]) {
         issuedCustomerObj = updatedCust.rows[0];
+        issuedAuthToken = jwt.sign(
+          { id: finalCustomerId, storeId: Number(storeId), type: 'customer' },
+          JWT_SECRET,
+          { expiresIn: '30d' }
+        );
       }
     } else if (customerEmail || customerPhone) {
       let existingCustomer = null;
@@ -3978,29 +3992,26 @@ router.post("/sales", async (req, res) => {
         const existingRow = existingCustomer.rows[0];
         finalCustomerId = existingRow.id;
         if (!isGuestPasswordHash(existingRow.password)) {
-          // Account already exists with a password -> verify entered password to prevent hijacking
-          const pwdMatches = await bcrypt.compare(rawQuickPassword, existingRow.password);
-          if (!pwdMatches) {
-            await client.query("ROLLBACK");
-            return res.status(409).json({
-              error: "Bu telefon numarası veya e-posta adresiyle kayıtlı bir hesabınız bulunuyor. Lütfen mevcut şifrenizi girin veya 'Giriş Yap' seçeneğini kullanın."
-            });
-          }
+          // Existing customer account found by phone/email: update contact & address fields and link order without blocking checkout
+          const shouldUpdatePassword = rawQuickPassword.length >= 4;
+          const nextHashedPwd = shouldUpdatePassword ? await bcrypt.hash(rawQuickPassword, 10) : existingRow.password;
           const upd = await client.query(
             `UPDATE customers 
-             SET full_name = COALESCE(NULLIF($1, ''), full_name),
-                 name = COALESCE(NULLIF($2, ''), name),
-                 surname = COALESCE(NULLIF($3, ''), surname),
-                 phone = COALESCE(NULLIF($4, ''), phone),
-                 address = COALESCE(NULLIF($5, ''), address),
-                 district = COALESCE(NULLIF($6, ''), district),
-                 city = COALESCE(NULLIF($7, ''), city),
-                 country = COALESCE(NULLIF($8, ''), country),
-                 tc_id = COALESCE(NULLIF(tc_id, ''), $9),
-                 tax_number = COALESCE(NULLIF(tax_number, ''), $9)
-             WHERE id = $10
+             SET password = $1,
+                 full_name = COALESCE(NULLIF($2, ''), full_name),
+                 name = COALESCE(NULLIF($3, ''), name),
+                 surname = COALESCE(NULLIF($4, ''), surname),
+                 phone = COALESCE(NULLIF($5, ''), phone),
+                 address = COALESCE(NULLIF($6, ''), address),
+                 district = COALESCE(NULLIF($7, ''), district),
+                 city = COALESCE(NULLIF($8, ''), city),
+                 country = COALESCE(NULLIF($9, ''), country),
+                 tc_id = COALESCE(NULLIF(tc_id, ''), $10),
+                 tax_number = COALESCE(NULLIF(tax_number, ''), $10)
+             WHERE id = $11
              RETURNING id, email, full_name, name, surname, phone, address, district, city, country, tc_id, is_corporate`,
             [
+              nextHashedPwd,
               fullNameVal,
               firstNameVal,
               surnameVal,
@@ -4015,8 +4026,9 @@ router.post("/sales", async (req, res) => {
           );
           issuedCustomerObj = upd.rows[0] || existingRow;
         } else {
-          // Upgrade legacy guest row into a full password-protected account
-          const hashedPwd = await bcrypt.hash(rawQuickPassword, 10);
+          // Upgrade legacy guest row into a password-protected account
+          const effectivePassword = rawQuickPassword.length >= 4 ? rawQuickPassword : (cleanPhoneDigitsForOrder.slice(-6) || '123456');
+          const hashedPwd = await bcrypt.hash(effectivePassword, 10);
           const upd = await client.query(
             `UPDATE customers 
              SET password = $1,
@@ -4052,7 +4064,8 @@ router.post("/sales", async (req, res) => {
         }
       } else {
         const effectiveCustomerEmail = (customerEmail && customerEmail.trim().toLowerCase()) || `tel_${storeId}_${cleanPhoneDigitsForOrder || Date.now()}@customer.lookprice.local`;
-        const hashedPwd = await bcrypt.hash(rawQuickPassword, 10);
+        const effectivePassword = rawQuickPassword.length >= 4 ? rawQuickPassword : (cleanPhoneDigitsForOrder.slice(-6) || '123456');
+        const hashedPwd = await bcrypt.hash(effectivePassword, 10);
         const newCustomer = await client.query(
           `INSERT INTO customers (store_id, full_name, name, surname, email, password, phone, address, district, city, country, tax_number, tc_id) 
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) 

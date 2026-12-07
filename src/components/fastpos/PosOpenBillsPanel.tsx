@@ -85,8 +85,12 @@ export const PosOpenBillsPanel: React.FC<PosOpenBillsPanelProps> = ({
                     const parsedNote = match ? match[2].trim() : '';
                     return {
                       id: it.product_id,
+                      product_id: it.product_id,
                       name: cleanName,
                       note: parsedNote,
+                      category: it.category || '',
+                      category_2: it.category_2 || '',
+                      sub_category: it.sub_category || '',
                       price: it.unit_price.toString(),
                       quantity: it.quantity,
                       barcode: it.barcode || '',

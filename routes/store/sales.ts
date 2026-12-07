@@ -502,25 +502,32 @@ router.post("/pos", async (req: any, res) => {
 
     await client.query("COMMIT");
 
+    let horecaPrint: any = null;
     if (Array.isArray(items) && items.length > 0) {
       const ticketItems: HorecaTicketItem[] = items.map((it: any) => ({
-        productId: it.id ? Number(it.id) : (it.productId ? Number(it.productId) : null),
+        productId: it.product_id ? Number(it.product_id) : (it.id ? Number(it.id) : (it.productId ? Number(it.productId) : null)),
         name: it.name || "Ürün",
         quantity: Number(it.quantity) || 1,
         unitPrice: Number(it.price) || 0,
         note: it.note || "",
-        category: it.category || ""
+        category: it.category || "",
+        category_2: it.category_2 || "",
+        sub_category: it.sub_category || ""
       }));
-      dispatchHorecaOrderTickets({
-        storeId: Number(storeId),
-        saleId: Number(saleId),
-        tableLabel: tableNumber ? String(tableNumber) : (customerName || "Hızlı Satış"),
-        source: "pos",
-        ticketType: "NEW_ORDER",
-        waiterName: req.user?.full_name || req.user?.username || "",
-        orderNote: notes && notes !== "Hızlı POS Satışı" ? String(notes) : "",
-        items: ticketItems
-      }).catch(err => console.error("[HorecaPrinter POS Dispatch Error]:", err?.message || err));
+      try {
+        horecaPrint = await dispatchHorecaOrderTickets({
+          storeId: Number(storeId),
+          saleId: Number(saleId),
+          tableLabel: tableNumber ? String(tableNumber) : (customerName || "Hızlı Satış"),
+          source: "pos",
+          ticketType: "NEW_ORDER",
+          waiterName: req.user?.full_name || req.user?.username || "",
+          orderNote: notes && notes !== "Hızlı POS Satışı" ? String(notes) : "",
+          items: ticketItems
+        });
+      } catch (err: any) {
+        console.error("[HorecaPrinter POS Dispatch Error]:", err?.message || err);
+      }
     }
 
     if (affectedProductIds.length > 0) {
@@ -540,7 +547,7 @@ router.post("/pos", async (req: any, res) => {
       { saleId, total, itemsCount: items.length, fiscal: fiscalResult, status: saleStatus }
     );
 
-    res.json({ success: true, saleId, fiscal: fiscalResult });
+    res.json({ success: true, saleId, fiscal: fiscalResult, horecaPrint });
   } catch (e: any) {
     await client.query("ROLLBACK");
     res.status(400).json({ error: e.message });
@@ -684,20 +691,25 @@ router.post("/:id/update-pending", async (req: any, res) => {
     await client.query("COMMIT");
 
     // Dispatch incremental delta tickets (İLAVE SİPARİŞ for additions, İPTAL FİŞİ for removed/decreased items)
+    let horecaPrint: any = { dispatched: 0, jobs: [] };
     try {
       const nextTicketItems: HorecaTicketItem[] = (Array.isArray(items) ? items : []).map((it: any) => ({
-        productId: it.id ? Number(it.id) : (it.productId ? Number(it.productId) : null),
+        productId: it.product_id ? Number(it.product_id) : (it.id ? Number(it.id) : (it.productId ? Number(it.productId) : null)),
         name: it.name || "Ürün",
         quantity: Number(it.quantity) || 0,
         unitPrice: Number(it.price) || 0,
         note: it.note || "",
-        category: it.category || ""
+        category: it.category || "",
+        category_2: it.category_2 || "",
+        sub_category: it.sub_category || ""
       }));
       const { added, removed } = computeSaleItemDeltas(prevTicketItems, nextTicketItems);
       const tblLabel = customerName || sale.customer_name || `Masa #${id}`;
       const waiterLabel = req.user?.full_name || req.user?.username || "";
+      let addedRes: any = null;
+      let removedRes: any = null;
       if (added.length > 0) {
-        dispatchHorecaOrderTickets({
+        addedRes = await dispatchHorecaOrderTickets({
           storeId: Number(storeId),
           saleId: Number(id),
           tableLabel: tblLabel,
@@ -705,10 +717,13 @@ router.post("/:id/update-pending", async (req: any, res) => {
           ticketType: "ADDITION",
           waiterName: waiterLabel,
           items: added
-        }).catch(err => console.error("[HorecaPrinter Delta Addition Error]:", err?.message || err));
+        }).catch(err => {
+          console.error("[HorecaPrinter Delta Addition Error]:", err?.message || err);
+          return null;
+        });
       }
       if (removed.length > 0) {
-        dispatchHorecaOrderTickets({
+        removedRes = await dispatchHorecaOrderTickets({
           storeId: Number(storeId),
           saleId: Number(id),
           tableLabel: tblLabel,
@@ -717,13 +732,23 @@ router.post("/:id/update-pending", async (req: any, res) => {
           waiterName: waiterLabel,
           orderNote: "Adisyon guncelleme iptali",
           items: removed
-        }).catch(err => console.error("[HorecaPrinter Delta Cancel Error]:", err?.message || err));
+        }).catch(err => {
+          console.error("[HorecaPrinter Delta Cancel Error]:", err?.message || err);
+          return null;
+        });
       }
+      const allJobs = [...(addedRes?.jobs || []), ...(removedRes?.jobs || [])];
+      horecaPrint = {
+        dispatched: allJobs.length,
+        jobs: allJobs,
+        added: addedRes,
+        removed: removedRes
+      };
     } catch (deltaErr: any) {
       console.error("[HorecaPrinter Delta Calc Error]:", deltaErr?.message || deltaErr);
     }
 
-    res.json({ success: true, saleId: id });
+    res.json({ success: true, saleId: id, horecaPrint });
   } catch (e: any) {
     await client.query("ROLLBACK");
     res.status(400).json({ error: e.message });

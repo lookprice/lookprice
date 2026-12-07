@@ -48,7 +48,7 @@ import { matchesSearch, normalizeSearch } from "../lib/searchUtils";
 import { resolveDomainId } from "../utils/sectorCapability";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
-import { extractReceiptBrandingOptions, getCurrencySymbol, printThermalReceipt, printThermalZReport } from "../utils/thermalPrinter";
+import { extractReceiptBrandingOptions, getCurrencySymbol, printThermalReceipt, printThermalStationTickets, printThermalZReport } from "../utils/thermalPrinter";
 import { formatDateTR, formatDateTimeTR } from "../utils/formatUtils";
 import { RoomTransferModal } from "./horeca/RoomTransferModal";
 import { HotelRoom } from "./horeca/HotelRoomManagement";
@@ -337,6 +337,8 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
   }, []);
   const [pendingSales, setPendingSales] = useState<any[]>([]);
   const [prevPendingCount, setPrevPendingCount] = useState<number | null>(null);
+  const knownPendingSalesRef = useRef<Map<number, number> | null>(null);
+  const autoPrintedQrSignaturesRef = useRef<Set<string>>(new Set());
   const [tablesRefreshTrigger, setTablesRefreshTrigger] = useState(0);
   const [loadingPending, setLoadingPending] = useState(false);
   const lastSoundPlayedRef = useRef<number>(0);
@@ -579,7 +581,29 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
         setPendingSales(res);
         setTablesRefreshTrigger(prev => prev + 1);
 
-        if (prevPendingCount !== null && res.length > prevPendingCount) {
+        const prevMap = knownPendingSalesRef.current;
+        const nextMap = new Map<number, number>();
+        const newlyArrivedSales: any[] = [];
+
+        for (const sale of res) {
+          const sId = Number(sale.id);
+          if (!sId) continue;
+          const totalQty = Array.isArray(sale.items)
+            ? sale.items.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0)
+            : 1;
+          nextMap.set(sId, totalQty);
+
+          if (prevMap !== null) {
+            const oldQty = prevMap.get(sId);
+            if (oldQty === undefined || totalQty > oldQty) {
+              newlyArrivedSales.push({ sale, isAddition: oldQty !== undefined });
+            }
+          }
+        }
+
+        knownPendingSalesRef.current = nextMap;
+
+        if (newlyArrivedSales.length > 0) {
           // Play a "bell" style alert sound
           const now = Date.now();
           if (now - lastSoundPlayedRef.current > 2000) {
@@ -591,19 +615,17 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
                 const gainNode = audioCtx.createGain();
                 gainNode.connect(audioCtx.destination);
                 
-                // Envelope: Instant attack, long decay
                 gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
                 gainNode.gain.linearRampToValueAtTime(0.2, audioCtx.currentTime + 0.01);
                 gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 2.5);
 
-                // Harmonics (Bell synthesis)
-                const baseFreq = 440; // A4
-                const harmonics = [1, 2, 3, 4.1, 5.2]; // Fundamental + overtones
+                const baseFreq = 440;
+                const harmonics = [1, 2, 3, 4.1, 5.2];
                 
                 harmonics.forEach((ratio) => {
                   const osc = audioCtx.createOscillator();
                   osc.connect(gainNode);
-                  osc.type = 'sine'; // Sine waves are best for bell overtones
+                  osc.type = 'sine';
                   osc.frequency.setValueAtTime(baseFreq * ratio, audioCtx.currentTime);
                   osc.start();
                   osc.stop(audioCtx.currentTime + 2.5);
@@ -613,7 +635,84 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
               console.log("Audio play blocked by browser policies:", soundErr);
             }
           }
-          toast.success(lang === 'tr' ? "Yeni masa siparişi alındı!" : "New table order received!");
+
+          for (const { sale, isAddition } of newlyArrivedSales) {
+            const tableName = sale.customer_name || `Sipariş #${sale.id}`;
+            const isQrOrder = String(sale.notes || '').toLowerCase().includes('dijital menü');
+            toast.success(
+              lang === 'tr'
+                ? `${isQrOrder ? '📱 Dijital Menü Siparişi' : 'Yeni Masa Siparişi'}: ${tableName}`
+                : `New table order: ${tableName}`
+            );
+
+            // Auto-print fallback for QR Digital Menu orders if hardware bridge did not already print it
+            const qrAutoPrintAllowed =
+              branding?.pos_bridge_settings?.horeca_printers?.auto_print_qr_orders !== false &&
+              autoPrintOnOrder;
+            const sig = `${sale.id}_${nextMap.get(Number(sale.id)) || 1}`;
+            if (isQrOrder && qrAutoPrintAllowed && !autoPrintedQrSignaturesRef.current.has(sig)) {
+              autoPrintedQrSignaturesRef.current.add(sig);
+              setTimeout(async () => {
+                try {
+                  let saleJobs: any[] = [];
+                  if (storeId) {
+                    const qRes = await api.getHorecaPrintQueue(storeId).catch(() => null);
+                    if (Array.isArray(qRes?.jobs)) {
+                      saleJobs = qRes.jobs.filter(
+                        (j: any) => Number(j.sale_id) === Number(sale.id)
+                      );
+                    }
+                  }
+                  const bridgeHandled = saleJobs.some(
+                    (j: any) => j.status === 'sent' || j.status === 'completed'
+                  );
+                  if (!bridgeHandled) {
+                    const baseBrandingOpts = extractReceiptBrandingOptions(branding);
+                    if (saleJobs.length > 0) {
+                      const pages = saleJobs.map((j: any) => {
+                        const parsedItems = Array.isArray(j.items_json)
+                          ? j.items_json
+                          : typeof j.items_json === 'string'
+                          ? (() => { try { return JSON.parse(j.items_json); } catch { return []; } })()
+                          : [];
+                        return {
+                          stationLabel: j.printer_label || (j.station === 'bar' ? 'BAR' : 'MUTFAK'),
+                          ticketTitle: isAddition ? "QR İLAVE SİPARİŞ" : "QR DİJİTAL MENÜ SİPARİŞİ",
+                          storeName: baseBrandingOpts.storeName,
+                          tableNo: j.table_label || tableName,
+                          saleId: sale.id,
+                          paperWidthMm: baseBrandingOpts.paperWidthMm,
+                          items: parsedItems.map((it: any) => ({
+                            name: it.name || it.product_name || 'Ürün',
+                            quantity: Number(it.quantity) || 1,
+                            note: it.note || ''
+                          }))
+                        };
+                      });
+                      printThermalStationTickets(pages);
+                    } else {
+                      const itemsToPrint = (sale.items || []).map((it: any) => ({
+                        name: it.product_name || it.name || 'Ürün',
+                        quantity: Math.floor(Number(it.quantity)) || 1,
+                        price: it.unit_price || it.price || 0,
+                        note: it.note || ''
+                      }));
+                      printThermalReceipt({
+                        ...baseBrandingOpts,
+                        title: isAddition ? "DİJİTAL MENÜ İLAVE SİPARİŞ" : "DİJİTAL MENÜ SİPARİŞ FİŞİ",
+                        tableNo: tableName,
+                        saleId: sale.id,
+                        items: itemsToPrint,
+                        totalAmount: parseFloat(sale.total_amount) || 0,
+                        paymentMethod: "QR DİJİTAL MENÜ / AÇIK MASA",
+                        notes: sale.notes || undefined
+                      });
+                    }
+                  }
+                } catch {}
+              }, 1400);
+            }
+          }
         }
         setPrevPendingCount(res.length);
       }
@@ -626,16 +725,16 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
 
   useEffect(() => {
     if (!isCafeRestaurant) return;
-    
+    knownPendingSalesRef.current = null;
     fetchPendingSales();
     
-    // Poll for updates every 30 seconds to keep order state fresh
+    // Poll for updates every 10 seconds so Digital Menu / Waiter orders arrive promptly
     const interval = setInterval(() => {
       fetchPendingSales(true);
-    }, 30000);
+    }, 10000);
     
     return () => clearInterval(interval);
-  }, [storeId, isCafeRestaurant]); // Removed prevPendingCount
+  }, [storeId, isCafeRestaurant]);
 
   // HorecaLP Kitchen & Bar Thermal Printer Queue Monitoring (Strictly horecaLP only)
   const horecaPrintersCfg = branding?.pos_bridge_settings?.horeca_printers;
@@ -662,12 +761,88 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
     };
   }, [isHorecaThermalEnabled, storeId]);
 
+  const processHorecaStationPrintJobs = async (
+    horecaPrint: any,
+    fallbackTableLabel: string,
+    saleIdNum?: number | null,
+    forceBrowserFallback = false
+  ) => {
+    const jobs: any[] = Array.isArray(horecaPrint?.jobs) ? horecaPrint.jobs : [];
+    if (jobs.length === 0) return;
+
+    const localBridgePort = Number(
+      branding?.pos_bridge_settings?.bridge_port || branding?.pos_bridge_port || 1616
+    );
+    const deliveredJobs: any[] = [];
+    const undeliveredJobs: any[] = [];
+
+    for (const job of jobs) {
+      if (job.delivered) {
+        deliveredJobs.push(job);
+        continue;
+      }
+      let localDelivered = false;
+      if (job.dispatchPayload) {
+        try {
+          const localRes = await fetch(`http://127.0.0.1:${localBridgePort}/printer/raw`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(job.dispatchPayload),
+            signal: AbortSignal.timeout ? AbortSignal.timeout(3500) : undefined
+          });
+          if (localRes.ok) {
+            localDelivered = true;
+          }
+        } catch {}
+      }
+      if (localDelivered) {
+        deliveredJobs.push({ ...job, delivered: true });
+      } else {
+        undeliveredJobs.push(job);
+      }
+    }
+
+    if (deliveredJobs.length > 0) {
+      const labels = deliveredJobs
+        .map((j) => j.stationLabel || (j.station === "bar" ? "BAR" : "MUTFAK"))
+        .join(" + ");
+      toast.success(
+        lang === "tr"
+          ? `Sipariş fişleri ayrıştırılarak yazdırıldı (${labels})`
+          : `Order tickets printed separately (${labels})`
+      );
+    }
+
+    if (undeliveredJobs.length > 0 && (autoPrintOnOrder || forceBrowserFallback)) {
+      const baseBrandingOpts = extractReceiptBrandingOptions(branding);
+      const pages = undeliveredJobs.map((j) => ({
+        stationLabel: j.stationLabel || (j.station === "bar" ? "BAR" : "MUTFAK"),
+        ticketTitle:
+          j.ticketType === "ADDITION"
+            ? "İLAVE SİPARİŞ"
+            : j.ticketType === "CANCELLATION"
+            ? "İPTAL FİŞİ"
+            : "YENİ SİPARİŞ",
+        storeName: baseBrandingOpts.storeName,
+        tableNo: j.tableLabel || fallbackTableLabel,
+        saleId: saleIdNum || undefined,
+        paperWidthMm: baseBrandingOpts.paperWidthMm,
+        items: (Array.isArray(j.items) ? j.items : []).map((it: any) => ({
+          name: it.name || "Ürün",
+          quantity: Number(it.quantity) || 1,
+          note: it.note || ""
+        }))
+      }));
+      printThermalStationTickets(pages);
+    }
+  };
+
   const handleReprintKitchenBar = async (saleId: number) => {
     if (!storeId) return;
     try {
       const res = await api.reprintHorecaSale(saleId, storeId);
       if (res?.dispatched > 0) {
-        toast.success(lang === 'tr' ? "Mutfak & Bar fişleri tekrar yazdırıldı." : "Kitchen & Bar tickets reprinted.");
+        await processHorecaStationPrintJobs(res, selectedTable || "Masa", saleId, true);
       } else {
         toast.warning(lang === 'tr' ? "Yazdırılacak aktif mutfak/bar istasyonu bulunamadı." : "No active kitchen/bar printer found.");
       }
@@ -3197,6 +3372,10 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
         id: it.id,
         product_id: it.product_id || it.id,
         name: it.note ? `${it.name} (${it.note})` : it.name,
+        note: it.note || '',
+        category: it.category || '',
+        category_2: it.category_2 || '',
+        sub_category: it.sub_category || '',
         price: it.price,
         quantity: it.quantity,
         barcode: it.barcode || '',
@@ -3207,6 +3386,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
         recipe_items: it.selectedVariant ? it.selectedVariant.recipe_items : (it.recipe_items || null)
       }));
 
+      const targetTableLabel = selectedTable;
       if (activeSaleId !== null) {
         const res = await api.updatePendingSale(activeSaleId, {
           items: itemsToSave,
@@ -3214,9 +3394,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
           customerName: selectedTable
         }, storeId);
         if (res.success) {
-          if (autoPrintOnOrder) {
-            handlePrintReceipt();
-          }
+          await processHorecaStationPrintJobs(res.horecaPrint, targetTableLabel, activeSaleId);
           setCart([]);
           setActiveSaleId(null);
           setSelectedTable(null);
@@ -3234,9 +3412,7 @@ const FastPosTab = ({ storeId, onSaleComplete, branding, activeStaffRole = 'mana
           status: 'pending'
         }, storeId);
         if (res.success) {
-          if (autoPrintOnOrder) {
-            handlePrintReceipt();
-          }
+          await processHorecaStationPrintJobs(res.horecaPrint, targetTableLabel, res.saleId);
           setCart([]);
           setActiveSaleId(null);
           setSelectedTable(null);

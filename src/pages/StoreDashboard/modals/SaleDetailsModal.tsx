@@ -17,12 +17,15 @@ import {
   MessageCircle,
   Copy,
   Save,
-  ExternalLink
+  ExternalLink,
+  Utensils
 } from "lucide-react";
 import { toast } from "sonner";
 import ShippingSlip from "../../../components/ShippingSlip";
 import { api } from "../../../services/api";
 import { formatDateTR } from "../../../utils/formatUtils";
+import { resolveDomainId } from "../../../utils/sectorCapability";
+import { extractReceiptBrandingOptions, printThermalReceipt } from "../../../utils/thermalPrinter";
 import {
   CARGO_CARRIERS,
   getCarrierTrackingUrl,
@@ -258,6 +261,72 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
   };
 
   const statusMeta = resolveOrderStatusMeta(effectiveStatus, selectedSale.payment_method, effectiveReceiptStatus);
+  const domainId = resolveDomainId(branding || selectedSale);
+  const isHoreca = 
+    domainId === "HORECA" || 
+    domainId === "HOTEL" || 
+    branding?.store_type === 'cafe_restaurant' || 
+    branding?.store_type === 'restaurant' || 
+    branding?.store_type === 'cafe' || 
+    branding?.store_type === 'horeca' || 
+    branding?.store_type === 'horecalp' ||
+    branding?.page_layout_settings?.sector === 'cafe_restaurant' ||
+    Boolean(branding?.hotel_module_enabled) ||
+    Boolean(selectedSale?.restaurant_table_id) ||
+    Boolean(selectedSale?.hotel_room_id);
+  const isPortfolio = 
+    domainId === "REAL_ESTATE" || 
+    domainId === "AUTOMOTIVE" || 
+    domainId === "DEVELOPER_PROJECT" ||
+    branding?.store_type === 'real_estate' ||
+    branding?.store_type === 'motor_vehicle' ||
+    branding?.store_type === 'automotive' ||
+    branding?.page_layout_settings?.sector === 'real_estate' ||
+    branding?.page_layout_settings?.sector === 'automotive';
+  const isRetail = !isHoreca && !isPortfolio;
+
+  const handleThermalPrint = () => {
+    try {
+      const baseOptions = extractReceiptBrandingOptions(branding);
+      const saleItems = Array.isArray(selectedSale?.items) ? selectedSale.items : [];
+      const formattedItems = saleItems.map((item: any) => ({
+        name: item.product_name || item.name || 'Ürün',
+        quantity: Number(item.quantity || 1),
+        price: Number(item.unit_price || item.price || 0),
+        note: item.notes || item.item_notes || undefined,
+      }));
+      const tableName = selectedSale.restaurant_table_name || selectedSale.table_name || (selectedSale.restaurant_table_id ? `Masa ${selectedSale.restaurant_table_id}` : undefined);
+      const roomName = selectedSale.hotel_room_name || selectedSale.room_number || (selectedSale.hotel_room_id ? `Oda ${selectedSale.hotel_room_id}` : undefined);
+
+      printThermalReceipt({
+        ...baseOptions,
+        title: tableName ? `MASA ADİSYONU (${tableName})` : (roomName ? `ODA SERVİSİ (${roomName})` : 'RESTORAN SATIŞ FİŞİ'),
+        saleId: selectedSale.id,
+        date: selectedSale.created_at ? formatDateTR(selectedSale.created_at) : undefined,
+        items: formattedItems,
+        totalAmount: Number(selectedSale.total_amount || selectedSale.total || 0),
+        currency: selectedSale.currency?.slice(0, 3) || 'TRY',
+        paymentMethod: selectedSale.payment_method === 'cash' ? 'Nakit' : (selectedSale.payment_method === 'credit_card' ? 'Kredi Kartı' : selectedSale.payment_method || 'Adisyon'),
+        tableNo: tableName,
+        waiterName: selectedSale.waiter_name || selectedSale.cashier_name || undefined,
+        customerName: selectedSale.customer_name || undefined,
+        notes: selectedSale.notes || undefined,
+        isCafe: true,
+      });
+      toast.success(lang === 'tr' ? 'Termal adisyon / fiş yazdırma penceresi açıldı.' : 'Thermal receipt print dialog opened.');
+    } catch (err: any) {
+      toast.error(err?.message || (lang === 'tr' ? 'Yazdırma hatası.' : 'Print error.'));
+    }
+  };
+
+  const handleHeaderPrint = () => {
+    if (isHoreca) {
+      handleThermalPrint();
+    } else {
+      handlePrint();
+    }
+  };
+
   const storeDisplayName =
     branding?.store_name ||
     branding?.name ||
@@ -273,6 +342,22 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
     : "";
   const storeTrackingUrl = storeBaseTrackUrl ? `${storeBaseTrackUrl}?track=${selectedSale.id}` : undefined;
   const waCustomerPhone = normalizeWhatsAppPhone(selectedSale.customer_phone);
+
+  const waHorecaNotificationText = React.useMemo(() => {
+    const custName = selectedSale?.customer_name && selectedSale?.customer_name !== "Hızlı Satış" ? selectedSale.customer_name : '';
+    const storeTitle = branding?.store_name || branding?.name || 'Restoranımız';
+    const orderId = selectedSale?.id || '';
+    const statusTr = statusMeta?.labelTr || 'İşleme Alındı';
+    const tableName = selectedSale.restaurant_table_name || selectedSale.table_name;
+    const roomName = selectedSale.hotel_room_name || selectedSale.room_number;
+    const locationInfo = tableName ? ` (${tableName})` : (roomName ? ` (${roomName})` : '');
+    return `Sayın ${custName || 'Misafirimiz'},\n\n${storeTitle} siparişiniz${locationInfo} güncellendi: *${statusTr}*.\n\nSipariş / Adisyon No: #${orderId}\n\nAfiyet olsun!`;
+  }, [selectedSale, branding, statusMeta]);
+
+  const waHorecaHref = waCustomerPhone
+    ? `https://wa.me/${waCustomerPhone}?text=${encodeURIComponent(waHorecaNotificationText)}`
+    : null;
+
   const waNotificationText = buildOrderStatusWhatsAppMessage({
     storeName: storeDisplayName,
     orderNumber: selectedSale.id,
@@ -301,14 +386,20 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
         <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
           <div>
             <h3 className="text-xl font-medium text-gray-900">
-              {isPosSale ? (lang === 'tr' ? 'Satış Fişi Detayı' : 'POS Receipt Details') : t.saleDetails}
+              {isHoreca
+                ? (lang === 'tr' ? 'Adisyon & Restoran Siparişi' : 'Restaurant Order & Bill Details')
+                : (isPosSale ? (lang === 'tr' ? 'Satış Fişi Detayı' : 'POS Receipt Details') : t.saleDetails)}
             </h3>
             <p className="text-xs text-gray-400 font-medium uppercase tracking-widest mt-1">
-              #{selectedSale.id} • {formatDateTR(selectedSale.created_at)} • {isPosSale ? (lang === 'tr' ? 'Hızlı POS Satış Fişi' : 'POS Receipt') : (lang === 'tr' ? 'Sipariş' : 'Order')}
+              #{selectedSale.id} • {formatDateTR(selectedSale.created_at)} • {
+                isHoreca
+                  ? (selectedSale.restaurant_table_name || selectedSale.table_name ? `Masa: ${selectedSale.restaurant_table_name || selectedSale.table_name}` : (selectedSale.hotel_room_name || selectedSale.room_number ? `Oda: ${selectedSale.hotel_room_name || selectedSale.room_number}` : (lang === 'tr' ? 'Restoran Adisyonu' : 'Hospitality Bill')))
+                  : (isPosSale ? (lang === 'tr' ? 'Hızlı POS Satış Fişi' : 'POS Receipt') : (lang === 'tr' ? 'Sipariş' : 'Order'))
+              }
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={handlePrint} className="p-2 hover:bg-gray-200 rounded-full transition-colors cursor-pointer" title={t.print || "Yazdır"}>
+            <button onClick={handleHeaderPrint} className="p-2 hover:bg-gray-200 rounded-full transition-colors cursor-pointer" title={isHoreca ? (lang === 'tr' ? 'Termal Fiş / Adisyon Yazdır' : 'Print Thermal Receipt') : (t.print || "Yazdır")}>
               <Printer className="h-5 w-5 text-gray-400" />
             </button>
             <button onClick={() => setShowSaleDetailsModal(false)} className="p-2 hover:bg-gray-200 rounded-full transition-colors cursor-pointer">
@@ -317,9 +408,11 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
           </div>
         </div>
         <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
-          <div style={{ display: 'none' }}>
-            <ShippingSlip ref={shippingSlipRef} sale={selectedSale} store={branding} />
-          </div>
+          {!isHoreca && (
+            <div style={{ display: 'none' }}>
+              <ShippingSlip ref={shippingSlipRef} sale={selectedSale} store={branding} />
+            </div>
+          )}
           {isPaymentFailedOrUnpaid && (
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3 text-amber-950">
               <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
@@ -684,8 +777,116 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
             ))}
           </div>
         
-          {/* Cargo & Order Process Management + One-Click WhatsApp Notification (Non-POS Web/Store Orders) */}
-          {!isPosSale && (
+          {/* Sector-Isolated Fulfillment / Order Process Management */}
+          {isHoreca ? (
+            /* HorecaLP / Restaurant Hospitality Process (Zero Cargo, Native Kitchen/Bar & Service Workflow) */
+            <div className="p-3.5 rounded-2xl border border-amber-200 bg-amber-50/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-amber-900 text-white">
+                    <Utensils className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                      {lang === "tr" ? "Sipariş & Servis Süreci" : "Order & Service Process"}
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      {lang === "tr"
+                        ? "Mutfak / bar hazırlık durumu ve servis aşaması."
+                        : "Kitchen/bar preparation and table service status."}
+                    </p>
+                  </div>
+                </div>
+                <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black border ${statusMeta.badgeClass}`}>
+                  {lang === "tr" ? statusMeta.labelTr : statusMeta.labelEn}
+                </span>
+              </div>
+
+              {!isPaymentFailedOrUnpaid && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider">
+                      {lang === "tr" ? "Servis / Adisyon Durumu" : "Service Status"}
+                    </label>
+                    <select
+                      value={fulfillmentStatus}
+                      onChange={(e) => setFulfillmentStatus(e.target.value)}
+                      className="w-48 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 outline-none focus:border-amber-500"
+                    >
+                      <option value="pending">{lang === "tr" ? "Sipariş Alındı" : "Order Received"}</option>
+                      <option value="processing">{lang === "tr" ? "Hazırlanıyor (Mutfak/Bar)" : "Preparing"}</option>
+                      <option value="delivered">{lang === "tr" ? "Servis Edildi / Teslim Edildi" : "Served"}</option>
+                      <option value="completed">{lang === "tr" ? "Tamamlandı (Hesap Kapatıldı)" : "Completed"}</option>
+                      <option value="cancelled">{lang === "tr" ? "İptal Edildi" : "Cancelled"}</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={savingFulfillment}
+                    onClick={handleSaveFulfillment}
+                    className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-black flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+                  >
+                    {savingFulfillment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                    <span>{lang === "tr" ? "Durumu Kaydet" : "Save Status"}</span>
+                  </button>
+                </div>
+              )}
+
+              {!isPaymentFailedOrUnpaid && fulfillmentStatus === "cancelled" && (
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-black text-rose-600 uppercase tracking-wider">
+                    {lang === "tr" ? "İptal Nedeni" : "Cancellation Reason"}
+                  </label>
+                  <input
+                    type="text"
+                    value={cancellationReason}
+                    onChange={(e) => setCancellationReason(e.target.value)}
+                    placeholder={lang === "tr" ? "Örn: Misafir iptali / Ürün tükendi" : "e.g. Guest cancelled / Out of stock"}
+                    className="w-full px-3 py-1.5 bg-white border border-rose-200 rounded-lg text-xs font-semibold text-slate-900 outline-none focus:border-rose-500"
+                  />
+                </div>
+              )}
+
+              {/* One-Click WhatsApp Guest Notification (Hospitality) */}
+              <div className="pt-2 border-t border-amber-200/60 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {waHorecaHref ? (
+                    <a
+                      href={waHorecaHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>{lang === "tr" ? "Misafire WhatsApp'tan Bildir" : "Notify Guest via WhatsApp"}</span>
+                    </a>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {lang === "tr" ? "Misafir telefon numarası kayıtlı değil." : "No guest phone on file."}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(waHorecaNotificationText);
+                        toast.success(lang === "tr" ? "Bildirim mesajı kopyalandı." : "Notification text copied.");
+                      } catch {
+                        toast.error(lang === "tr" ? "Kopyalanamadı." : "Copy failed.");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{lang === "tr" ? "Mesajı Kopyala" : "Copy Message"}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : isRetail && !isPosSale ? (
+            /* Retail / shopLP Cargo & Order Process Management */
             <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/80 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -835,70 +1036,152 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
                 )}
               </div>
             </div>
-          )}
+          ) : null}
 
           {/* Status Update Actions & Invoice Conversion Footer */}
           <div className="pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              {!isNonInvoiceableSale && ['pending', 'processing'].includes(effectiveStatus) && (
-                <button 
-                  onClick={async () => {
-                    try {
-                      await api.prepareSale(selectedSale.id, selectedSale.store_id);
-                      setLocalSaleStatus('processing');
-                      setFulfillmentStatus('processing');
-                      toast.success(lang === 'tr' ? 'Sipariş hazırlanıyor olarak işaretlendi.' : 'Marked as preparing.');
-                      if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
-                    } catch (e: any) { toast.error(e.message || "Hata"); }
-                  }}
-                  className="px-3 py-2 bg-amber-100 text-amber-800 hover:bg-amber-200 text-xs font-medium rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  {lang === 'tr' ? 'Hazırlanıyor Olarak İşaretle' : 'Mark as Preparing'}
-                </button>
+              {/* HORECA Action Buttons */}
+              {isHoreca && (
+                <>
+                  {!isNonInvoiceableSale && ['pending'].includes(effectiveStatus) && (
+                    <button 
+                      onClick={async () => {
+                        try {
+                          await api.prepareSale(selectedSale.id, selectedSale.store_id);
+                          setLocalSaleStatus('processing');
+                          setFulfillmentStatus('processing');
+                          toast.success(lang === 'tr' ? 'Sipariş hazırlanıyor olarak işaretlendi.' : 'Marked as preparing.');
+                          if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
+                        } catch (e: any) { toast.error(e.message || "Hata"); }
+                      }}
+                      className="px-3 py-2 bg-amber-100 text-amber-800 hover:bg-amber-200 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      {lang === 'tr' ? 'Hazırlanıyor Olarak İşaretle' : 'Mark as Preparing'}
+                    </button>
+                  )}
+                  {!isNonInvoiceableSale && ['pending', 'processing', 'preparing'].includes(effectiveStatus) && (
+                    <button 
+                      onClick={async () => {
+                        try {
+                          await api.deliverSale(selectedSale.id, selectedSale.store_id);
+                          setLocalSaleStatus('delivered');
+                          setFulfillmentStatus('delivered');
+                          toast.success(lang === 'tr' ? 'Servis edildi olarak güncellendi.' : 'Marked as served.');
+                          if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
+                        } catch (e: any) { toast.error(e.message || "Hata"); }
+                      }}
+                      className="px-3 py-2 bg-blue-100 text-blue-800 hover:bg-blue-200 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Utensils className="w-3.5 h-3.5" />
+                      {lang === 'tr' ? 'Servis Edildi Yap' : 'Mark as Served'}
+                    </button>
+                  )}
+                  {!isNonInvoiceableSale && ['pending', 'processing', 'preparing', 'delivered'].includes(effectiveStatus) && (
+                    <button 
+                      onClick={async () => {
+                        try {
+                          await api.updateSaleStatus(selectedSale.id, { status: 'completed' }, selectedSale.store_id);
+                          setLocalSaleStatus('completed');
+                          setFulfillmentStatus('completed');
+                          toast.success(lang === 'tr' ? 'Sipariş / adisyon tamamlandı olarak kapatıldı.' : 'Order closed as completed.');
+                          if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
+                        } catch (e: any) { toast.error(e.message || "Hata"); }
+                      }}
+                      className="px-3 py-2 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {lang === 'tr' ? 'Hesabı / Siparişi Tamamla' : 'Complete Order'}
+                    </button>
+                  )}
+                </>
               )}
-              {!isNonInvoiceableSale && ['pending', 'processing', 'preparing'].includes(effectiveStatus) && (
-                <button 
-                  onClick={async () => {
-                    try {
-                      await api.updateSaleStatus(
-                        selectedSale.id,
-                        { status: 'shipped', shippingCarrier: shippingCarrier || undefined, trackingNumber: trackingNumber || undefined },
-                        selectedSale.store_id
-                      );
-                      setLocalSaleStatus('shipped');
-                      setFulfillmentStatus('shipped');
-                      toast.success(lang === 'tr' ? 'Sipariş kargoya verildi olarak güncellendi.' : 'Marked as shipped.');
-                      if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
-                    } catch (e: any) { toast.error(e.message || "Hata"); }
-                  }}
-                  className="px-3 py-2 bg-indigo-100 text-indigo-800 hover:bg-indigo-200 text-xs font-medium rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Truck className="w-3.5 h-3.5" />
-                  {lang === 'tr' ? 'Kargoya Verildi Yap' : 'Mark as Shipped'}
-                </button>
-              )}
-              {!isNonInvoiceableSale && ['pending', 'processing', 'preparing', 'shipped'].includes(effectiveStatus) && (
-                <button 
-                  onClick={async () => {
-                    try {
-                      await api.deliverSale(selectedSale.id, selectedSale.store_id);
-                      setLocalSaleStatus('delivered');
-                      setFulfillmentStatus('delivered');
-                      toast.success(lang === 'tr' ? 'Sipariş teslim edildi olarak işaretlendi.' : 'Marked as delivered.');
-                      if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
-                    } catch (e: any) { toast.error(e.message || "Hata"); }
-                  }}
-                  className="px-3 py-2 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-xs font-medium rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {lang === 'tr' ? 'Teslim Edildi Yap' : 'Mark as Delivered'}
-                </button>
+
+              {/* RETAIL (shopLP) Action Buttons */}
+              {isRetail && (
+                <>
+                  {!isNonInvoiceableSale && ['pending', 'processing'].includes(effectiveStatus) && (
+                    <button 
+                      onClick={async () => {
+                        try {
+                          await api.prepareSale(selectedSale.id, selectedSale.store_id);
+                          setLocalSaleStatus('processing');
+                          setFulfillmentStatus('processing');
+                          toast.success(lang === 'tr' ? 'Sipariş hazırlanıyor olarak işaretlendi.' : 'Marked as preparing.');
+                          if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
+                        } catch (e: any) { toast.error(e.message || "Hata"); }
+                      }}
+                      className="px-3 py-2 bg-amber-100 text-amber-800 hover:bg-amber-200 text-xs font-medium rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      {lang === 'tr' ? 'Hazırlanıyor Olarak İşaretle' : 'Mark as Preparing'}
+                    </button>
+                  )}
+                  {!isNonInvoiceableSale && ['pending', 'processing', 'preparing'].includes(effectiveStatus) && (
+                    <button 
+                      onClick={async () => {
+                        try {
+                          await api.updateSaleStatus(
+                            selectedSale.id,
+                            { status: 'shipped', shippingCarrier: shippingCarrier || undefined, trackingNumber: trackingNumber || undefined },
+                            selectedSale.store_id
+                          );
+                          setLocalSaleStatus('shipped');
+                          setFulfillmentStatus('shipped');
+                          toast.success(lang === 'tr' ? 'Sipariş kargoya verildi olarak güncellendi.' : 'Marked as shipped.');
+                          if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
+                        } catch (e: any) { toast.error(e.message || "Hata"); }
+                      }}
+                      className="px-3 py-2 bg-indigo-100 text-indigo-800 hover:bg-indigo-200 text-xs font-medium rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Truck className="w-3.5 h-3.5" />
+                      {lang === 'tr' ? 'Kargoya Verildi Yap' : 'Mark as Shipped'}
+                    </button>
+                  )}
+                  {!isNonInvoiceableSale && ['pending', 'processing', 'preparing', 'shipped'].includes(effectiveStatus) && (
+                    <button 
+                      onClick={async () => {
+                        try {
+                          await api.deliverSale(selectedSale.id, selectedSale.store_id);
+                          setLocalSaleStatus('delivered');
+                          setFulfillmentStatus('delivered');
+                          toast.success(lang === 'tr' ? 'Sipariş teslim edildi olarak işaretlendi.' : 'Marked as delivered.');
+                          if (handleSaleSuccess) handleSaleSuccess(selectedSale.id);
+                        } catch (e: any) { toast.error(e.message || "Hata"); }
+                      }}
+                      className="px-3 py-2 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-xs font-medium rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {lang === 'tr' ? 'Teslim Edildi Yap' : 'Mark as Delivered'}
+                    </button>
+                  )}
+                </>
               )}
             </div>
 
-            {/* Create Invoice Button or Invoice Badge */}
-            {isNonInvoiceableSale ? (
+            {/* Create Invoice Button or Sectoral Document Badge */}
+            {isHoreca ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-amber-800 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200 flex items-center gap-1.5">
+                  <Utensils className="w-3.5 h-3.5 text-amber-600" />
+                  {lang === 'tr' ? 'Adisyon & Restoran Satış Fişi' : 'Restaurant Order Slip'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleThermalPrint}
+                  className="px-3.5 py-1.5 bg-slate-900 text-white hover:bg-black text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{lang === 'tr' ? 'Termal Fiş Yazdır' : 'Print Receipt'}</span>
+                </button>
+              </div>
+            ) : isPortfolio ? (
+              <span className="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                {lang === 'tr' ? 'İlan / Portföy Satış Kaydı' : 'Portfolio Sale Record'}
+              </span>
+            ) : isNonInvoiceableSale ? (
               <button
                 type="button"
                 disabled

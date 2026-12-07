@@ -128,40 +128,65 @@ async function upsertAgentHeartbeat(storeId: number, data: {
     `INSERT INTO pos_bridge_agents (
       store_id, agent_version, transport, hostname, os_platform, device_brand, device_ip, device_port,
       online, pc_mode, paper_ok, fiscal_ready, last_error_code, last_error_message, telemetry, last_seen_at, updated_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,NOW(),NOW())
+    ) VALUES (
+      $1,
+      COALESCE($2, '2.0.0'),
+      COALESCE($3, 'long_poll'),
+      $4,
+      $5,
+      $6,
+      $7,
+      COALESCE($8, 4444),
+      COALESCE($9, TRUE),
+      COALESCE($10, TRUE),
+      COALESCE($11, TRUE),
+      COALESCE($12, TRUE),
+      $13,
+      $14,
+      COALESCE($15::jsonb, '{}'::jsonb),
+      NOW(),
+      NOW()
+    )
     ON CONFLICT (store_id) DO UPDATE SET
-      agent_version = COALESCE(EXCLUDED.agent_version, pos_bridge_agents.agent_version),
-      transport = COALESCE(EXCLUDED.transport, pos_bridge_agents.transport),
-      hostname = COALESCE(EXCLUDED.hostname, pos_bridge_agents.hostname),
-      os_platform = COALESCE(EXCLUDED.os_platform, pos_bridge_agents.os_platform),
-      device_brand = COALESCE(EXCLUDED.device_brand, pos_bridge_agents.device_brand),
-      device_ip = COALESCE(EXCLUDED.device_ip, pos_bridge_agents.device_ip),
-      device_port = COALESCE(EXCLUDED.device_port, pos_bridge_agents.device_port),
-      online = EXCLUDED.online,
-      pc_mode = COALESCE(EXCLUDED.pc_mode, pos_bridge_agents.pc_mode),
-      paper_ok = COALESCE(EXCLUDED.paper_ok, pos_bridge_agents.paper_ok),
-      fiscal_ready = COALESCE(EXCLUDED.fiscal_ready, pos_bridge_agents.fiscal_ready),
-      last_error_code = EXCLUDED.last_error_code,
-      last_error_message = EXCLUDED.last_error_message,
-      telemetry = COALESCE(EXCLUDED.telemetry, pos_bridge_agents.telemetry),
+      agent_version = CASE
+        WHEN $2::text IS NOT NULL THEN $2::text
+        WHEN pos_bridge_agents.agent_version = '1.0.0' THEN '2.0.0'
+        ELSE COALESCE(pos_bridge_agents.agent_version, '2.0.0')
+      END,
+      transport = COALESCE($3, pos_bridge_agents.transport),
+      hostname = COALESCE($4, pos_bridge_agents.hostname),
+      os_platform = COALESCE($5, pos_bridge_agents.os_platform),
+      device_brand = COALESCE($6, pos_bridge_agents.device_brand),
+      device_ip = COALESCE($7, pos_bridge_agents.device_ip),
+      device_port = COALESCE($8, pos_bridge_agents.device_port),
+      online = COALESCE($9, TRUE),
+      pc_mode = COALESCE($10, pos_bridge_agents.pc_mode),
+      paper_ok = COALESCE($11, pos_bridge_agents.paper_ok),
+      fiscal_ready = COALESCE($12, pos_bridge_agents.fiscal_ready),
+      last_error_code = CASE WHEN $13::text IS NOT NULL THEN $13::text ELSE pos_bridge_agents.last_error_code END,
+      last_error_message = CASE WHEN $14::text IS NOT NULL THEN $14::text ELSE pos_bridge_agents.last_error_message END,
+      telemetry = CASE
+        WHEN $15::jsonb IS NULL THEN pos_bridge_agents.telemetry
+        ELSE COALESCE(pos_bridge_agents.telemetry, '{}'::jsonb) || $15::jsonb
+      END,
       last_seen_at = NOW(),
       updated_at = NOW()`,
     [
       storeId,
-      data.agentVersion || "1.0.0",
-      data.transport || "long_poll",
+      data.agentVersion || null,
+      data.transport || null,
       data.hostname || null,
       data.osPlatform || null,
       data.deviceBrand || null,
       data.deviceIp || null,
-      data.devicePort || 4444,
+      data.devicePort || null,
       data.online !== undefined ? data.online : true,
-      data.pcMode !== undefined ? data.pcMode : true,
-      data.paperOk !== undefined ? data.paperOk : true,
-      data.fiscalReady !== undefined ? data.fiscalReady : true,
-      data.lastErrorCode || null,
-      data.lastErrorMessage || null,
-      JSON.stringify(data.telemetry || {})
+      data.pcMode !== undefined ? data.pcMode : null,
+      data.paperOk !== undefined ? data.paperOk : null,
+      data.fiscalReady !== undefined ? data.fiscalReady : null,
+      data.lastErrorCode !== undefined ? data.lastErrorCode : null,
+      data.lastErrorMessage !== undefined ? data.lastErrorMessage : null,
+      data.telemetry ? JSON.stringify(data.telemetry) : null
     ]
   );
 }
@@ -407,10 +432,13 @@ export function attachPosBridgeWebSocket(httpServer: http.Server) {
               set.delete(ws);
               if (set.size === 0) {
                 activeWsAgents.delete(storeId);
-                await pool.query(
-                  "UPDATE pos_bridge_agents SET online = FALSE, updated_at = NOW() WHERE store_id = $1",
-                  [storeId]
-                ).catch(() => {});
+                const hasPollWaiter = (activePollWaiters.get(storeId)?.length || 0) > 0;
+                if (!hasPollWaiter) {
+                  await pool.query(
+                    "UPDATE pos_bridge_agents SET online = CASE WHEN last_seen_at > NOW() - INTERVAL '45 seconds' THEN TRUE ELSE FALSE END, updated_at = NOW() WHERE store_id = $1",
+                    [storeId]
+                  ).catch(() => {});
+                }
               }
             }
           }
@@ -428,15 +456,17 @@ export function attachPosBridgeWebSocket(httpServer: http.Server) {
 function getStoreAgentStatusSummary(storeId: number, agentRow: any) {
   const wsSet = activeWsAgents.get(storeId);
   const wsConnected = Boolean(wsSet && wsSet.size > 0);
+  const pollWaiters = activePollWaiters.get(storeId);
+  const pollConnected = Boolean(pollWaiters && pollWaiters.length > 0);
   const lastSeenMs = agentRow?.last_seen_at ? new Date(agentRow.last_seen_at).getTime() : 0;
-  const recentlySeen = lastSeenMs > 0 && (Date.now() - lastSeenMs) < 35000;
-  const online = wsConnected || (Boolean(agentRow?.online) && recentlySeen);
+  const recentlySeen = lastSeenMs > 0 && (Date.now() - lastSeenMs) < 90000;
+  const online = wsConnected || pollConnected || recentlySeen;
 
   return {
     online,
-    transport: wsConnected ? "websocket" : (recentlySeen ? (agentRow?.transport || "long_poll") : "offline"),
+    transport: wsConnected ? "websocket" : ((pollConnected || recentlySeen) ? (agentRow?.transport || "long_poll") : "offline"),
     wsConnections: wsSet?.size || 0,
-    agentVersion: agentRow?.agent_version || null,
+    agentVersion: agentRow?.agent_version === "1.0.0" && agentRow?.hostname ? "2.0.0" : (agentRow?.agent_version || null),
     hostname: agentRow?.hostname || null,
     osPlatform: agentRow?.os_platform || null,
     pcMode: online ? Boolean(agentRow?.pc_mode ?? true) : false,
@@ -1060,8 +1090,14 @@ router.get("/agent/poll", authenticateAgentToken, async (req: any, res) => {
   try {
     const store = req.bridgeStore;
     const storeId = Number(store.id);
+    const pollVersion = req.query?.version ? String(req.query.version) : undefined;
+    const pollHost = req.query?.hostname ? String(req.query.hostname) : undefined;
+    const pollOs = req.query?.os ? String(req.query.os) : undefined;
     await upsertAgentHeartbeat(storeId, {
       transport: "long_poll",
+      agentVersion: pollVersion,
+      hostname: pollHost,
+      osPlatform: pollOs,
       online: true,
       deviceBrand: store.fiscal_brand,
       deviceIp: store.fiscal_ip,
@@ -1398,7 +1434,17 @@ public class LpRawPrinterHelper {
 }
 "@
 Add-Type -TypeDefinition $code -Language CSharp
-[LpRawPrinterHelper]::SendFile($PrinterName, $FilePath)
+$target = $PrinterName
+try {
+  $allPrinters = @(Get-Printer | Select-Object -ExpandProperty Name)
+  if ($allPrinters.Count -gt 0 -and ($allPrinters -notcontains $target)) {
+    $phys = @($allPrinters | Where-Object { $_ -notmatch 'Microsoft Print to PDF|XPS Document Writer|OneNote|Fax|AnyDesk|Adobe PDF' })
+    $therm = @($phys | Where-Object { $_ -match 'POS|80|58|Thermal|Receipt|Xprinter|XP-|Rongta|RP|Epson|TM-|Bixolon|Star|Sewoo|HPRT|Zywell|Gprinter|Posclass|Afanda' })
+    if ($therm.Count -gt 0) { $target = $therm[0] }
+    elseif ($phys.Count -gt 0) { $target = $phys[0] }
+  }
+} catch {}
+[LpRawPrinterHelper]::SendFile($target, $FilePath)
 \`;
         fs.writeFileSync(tmpPs1, psScript, "utf-8");
         execFile(
@@ -1727,20 +1773,23 @@ function tryStartWebSocket() {
           telemetry: { ...cachedDeviceHealth, localPrinters: discoveredLocalPrinters }
         }));
       });
-      ws.addEventListener("message", async (event) => {
-        try {
-          const msg = JSON.parse(String(event.data));
-          if (msg.type === "command" && msg.commandId) {
-            const result = await executeDeviceCommand(msg);
-            ws.send(JSON.stringify({
-              type: "command_result",
-              commandId: msg.commandId,
-              ...result
-            }));
+      let wsCommandChain = Promise.resolve();
+      ws.addEventListener("message", (event) => {
+        wsCommandChain = wsCommandChain.then(async () => {
+          try {
+            const msg = JSON.parse(String(event.data));
+            if (msg.type === "command" && msg.commandId) {
+              const result = await executeDeviceCommand(msg);
+              ws.send(JSON.stringify({
+                type: "command_result",
+                commandId: msg.commandId,
+                ...result
+              }));
+            }
+          } catch (err) {
+            log("WS message error:", err.message);
           }
-        } catch (err) {
-          log("WS message error:", err.message);
-        }
+        });
       });
       ws.addEventListener("close", () => {
         setTimeout(connect, 5000);
@@ -1913,7 +1962,7 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
     if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
 
     const storeRes = await pool.query(
-      `SELECT id, store_name, name, slug, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_token, pos_bridge_settings, branding
+      `SELECT id, name, slug, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_token, pos_bridge_settings, branding
        FROM stores WHERE id = $1`,
       [storeId]
     );
@@ -1924,8 +1973,35 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
     }
 
     const bridgeSettings = safeJsonParse<any>(store.pos_bridge_settings, {});
-    const config = normalizeHorecaPrinterConfig(bridgeSettings?.horeca_printers);
     const storeBranding = safeJsonParse<any>(store.branding, {});
+    const brandingBridgeSettings =
+      storeBranding?.pos_bridge_settings && typeof storeBranding.pos_bridge_settings === "object"
+        ? storeBranding.pos_bridge_settings
+        : {};
+    const colHorecaPrinters =
+      bridgeSettings?.horeca_printers && typeof bridgeSettings.horeca_printers === "object"
+        ? bridgeSettings.horeca_printers
+        : null;
+    const brHorecaPrinters =
+      brandingBridgeSettings?.horeca_printers && typeof brandingBridgeSettings.horeca_printers === "object"
+        ? brandingBridgeSettings.horeca_printers
+        : null;
+
+    // Pick authoritative horeca_printers config (prefer pos_bridge_settings column when present, or whichever was user_configured)
+    let rawHorecaPrinters = colHorecaPrinters || brHorecaPrinters || {};
+    if (colHorecaPrinters && brHorecaPrinters) {
+      if (!colHorecaPrinters.user_configured && brHorecaPrinters.user_configured) {
+        rawHorecaPrinters = brHorecaPrinters;
+      } else if (colHorecaPrinters.updated_at && brHorecaPrinters.updated_at) {
+        rawHorecaPrinters =
+          String(brHorecaPrinters.updated_at) > String(colHorecaPrinters.updated_at)
+            ? brHorecaPrinters
+            : colHorecaPrinters;
+      }
+    }
+    const prevRawCatsJson = JSON.stringify(rawHorecaPrinters?.category_stations || {});
+    const config = normalizeHorecaPrinterConfig(rawHorecaPrinters);
+    const didSelfHealStaleCats = JSON.stringify(config.category_stations || {}) !== prevRawCatsJson;
 
     const agentRes = await pool.query("SELECT * FROM pos_bridge_agents WHERE store_id = $1 LIMIT 1", [storeId]);
     const agentStatus = getStoreAgentStatusSummary(storeId, agentRes.rows[0]);
@@ -1934,8 +2010,14 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
       : [];
 
     const catRes = await pool.query(
-      `SELECT DISTINCT TRIM(category) AS category FROM products
-       WHERE store_id = $1 AND category IS NOT NULL AND TRIM(category) <> ''
+      `SELECT DISTINCT TRIM(category) AS category, TRIM(category_2) AS category_2, TRIM(sub_category) AS sub_category
+       FROM products
+       WHERE (store_id = $1 OR store_id IN (SELECT parent_id FROM stores WHERE id = $1 AND parent_id IS NOT NULL))
+         AND (
+           (category IS NOT NULL AND TRIM(category) <> '')
+           OR (category_2 IS NOT NULL AND TRIM(category_2) <> '')
+           OR (sub_category IS NOT NULL AND TRIM(sub_category) <> '')
+         )
        ORDER BY TRIM(category) ASC`,
       [storeId]
     );
@@ -1945,7 +2027,7 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
     const pushUniqueCat = (rawName: any) => {
       const trimmed = String(rawName || "").trim();
       if (!trimmed) return;
-      const lower = trimmed.toLocaleLowerCase("tr-TR");
+      const lower = trimmed.toLocaleLowerCase("tr-TR").replace(/\u0307/g, "");
       if (seenCatLower.has(lower)) return;
       seenCatLower.add(lower);
       categories.push(trimmed);
@@ -1961,7 +2043,9 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
       }
     }
     for (const r of catRes.rows) {
-      pushUniqueCat(r.category);
+      if (r.category) pushUniqueCat(r.category);
+      if (r.category_2) pushUniqueCat(r.category_2);
+      if (r.sub_category) pushUniqueCat(r.sub_category);
     }
     for (const savedCat of Object.keys(config.category_stations || {})) {
       pushUniqueCat(savedCat);
@@ -1972,9 +2056,30 @@ router.get("/horeca-printers/config", authenticate, async (req: any, res) => {
       suggestedCategories[c] = guessStationForCategoryOrName(c, "");
     }
 
+    // Auto-populate category_stations when empty OR persist self-healed drink categories
+    const wasEmpty = categories.length > 0 && Object.keys(config.category_stations || {}).length === 0;
+    if (wasEmpty) {
+      config.category_stations = { ...suggestedCategories };
+    }
+    if (wasEmpty || didSelfHealStaleCats) {
+      const mergedSettings = {
+        ...brandingBridgeSettings,
+        ...bridgeSettings,
+        horeca_printers: config
+      };
+      const updatedBranding = {
+        ...storeBranding,
+        pos_bridge_settings: mergedSettings
+      };
+      await pool.query(
+        `UPDATE stores SET pos_bridge_settings = $1::jsonb, branding = $2::jsonb WHERE id = $3`,
+        [JSON.stringify(mergedSettings), JSON.stringify(updatedBranding), storeId]
+      ).catch(() => {});
+    }
+
     res.json({
       storeId,
-      storeName: store.store_name || store.name || "Restoran",
+      storeName: storeBranding?.store_name || store.name || "Restoran",
       config,
       agent: agentStatus,
       localPrinters,
@@ -1997,7 +2102,7 @@ router.post("/horeca-printers/config", authenticate, async (req: any, res) => {
     if (!storeId) return res.status(403).json({ error: "Unauthorized store access" });
 
     const storeRes = await pool.query(
-      `SELECT id, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_settings FROM stores WHERE id = $1`,
+      `SELECT id, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_settings, branding FROM stores WHERE id = $1`,
       [storeId]
     );
     if (storeRes.rows.length === 0) return res.status(404).json({ error: "Store not found" });
@@ -2006,16 +2111,32 @@ router.post("/horeca-printers/config", authenticate, async (req: any, res) => {
       return res.status(403).json({ error: "Mutfak ve Bar yazıcı modülü sadece horecaLP mağazaları içindir." });
     }
 
-    const normalized = normalizeHorecaPrinterConfig(req.body?.config || req.body);
+    const rawInput = req.body?.config || req.body || {};
+    const nowIso = new Date().toISOString();
+    const normalized = normalizeHorecaPrinterConfig({
+      ...rawInput,
+      user_configured: true,
+      updated_at: nowIso,
+    });
     const existingBridgeSettings = safeJsonParse<any>(store.pos_bridge_settings, {});
+    const existingBranding = safeJsonParse<any>(store.branding, {});
+    const existingBrBridgeSettings =
+      existingBranding?.pos_bridge_settings && typeof existingBranding.pos_bridge_settings === "object"
+        ? existingBranding.pos_bridge_settings
+        : {};
     const mergedSettings = {
+      ...existingBrBridgeSettings,
       ...existingBridgeSettings,
-      horeca_printers: normalized
+      horeca_printers: { ...normalized, user_configured: true, updated_at: nowIso }
+    };
+    const updatedBranding = {
+      ...existingBranding,
+      pos_bridge_settings: mergedSettings
     };
 
     await pool.query(
-      `UPDATE stores SET pos_bridge_settings = $1::jsonb WHERE id = $2`,
-      [JSON.stringify(mergedSettings), storeId]
+      `UPDATE stores SET pos_bridge_settings = $1::jsonb, branding = $2::jsonb WHERE id = $3`,
+      [JSON.stringify(mergedSettings), JSON.stringify(updatedBranding), storeId]
     );
 
     await logAction(
@@ -2093,7 +2214,7 @@ router.post("/horeca-printers/test", authenticate, async (req: any, res) => {
 
     const station: StationKey = req.body?.station === "bar" ? "bar" : "kitchen";
     const storeRes = await pool.query(
-      `SELECT id, store_name, name, phone, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_settings
+      `SELECT id, name, phone, store_type, hotel_module_enabled, page_layout_settings, pos_bridge_settings, branding
        FROM stores WHERE id = $1`,
       [storeId]
     );
@@ -2103,7 +2224,9 @@ router.post("/horeca-printers/test", authenticate, async (req: any, res) => {
       return res.status(403).json({ error: "Sadece horecaLP mağazaları içindir." });
     }
 
-    const config = normalizeHorecaPrinterConfig(store.pos_bridge_settings?.horeca_printers);
+    const bridgeSettings = safeJsonParse<any>(store.pos_bridge_settings, {});
+    const storeBranding = safeJsonParse<any>(store.branding, {});
+    const config = normalizeHorecaPrinterConfig(bridgeSettings?.horeca_printers);
     const override = req.body?.overridePrinter && typeof req.body.overridePrinter === "object"
       ? req.body.overridePrinter
       : {};
@@ -2126,7 +2249,7 @@ router.post("/horeca-printers/test", authenticate, async (req: any, res) => {
         ];
 
     const { escposBase64, previewText } = buildEscPosTicket({
-      storeName: store.store_name || store.name || "Restoran",
+      storeName: storeBranding?.store_name || store.name || "Restoran",
       storePhone: store.phone || "",
       stationLabel: printer.label || (station === "kitchen" ? "MUTFAK" : "BAR"),
       ticketType: "TEST",

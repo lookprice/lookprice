@@ -5700,6 +5700,12 @@ export async function publishTrendyolProductV2Core(
       if (val !== "") {
         const numId = parseInt(key, 10);
         if (!isNaN(numId) && numId > 0) {
+          // Defense: Attributes 1334 (Materyal Analiz Testi) and 1333 (Kimyasal Analiz Testi) require a valid PDF/URL file link.
+          // Never push raw text (e.g. 'Pamuk', 'Polyester') as a file link, as Trendyol rejects the product with:
+          // 'Dosya linki gerektiren Materyal Analiz Testi özellik bilgisi geçerli değildir.'
+          if ((numId === 1334 || numId === 1333) && !String(val).trim().startsWith("http://") && !String(val).trim().startsWith("https://")) {
+            continue;
+          }
           providedAttrIds.add(numId);
           const cleanValStr = val.includes(":") && /^\d+:\s/.test(val) ? val.split(":")[0].trim() : val;
           const numVal = parseInt(cleanValStr, 10);
@@ -5958,10 +5964,32 @@ export async function publishTrendyolProductV2Core(
     const cargoCompanyId = Number(settings.cargoCompanyId || 10);
     const dimensionalWeight = Math.max(1, Math.round(Number(p.desi || p.dimensional_weight || 1)));
 
+    // Trendyol Brand & Title Alignment Guard:
+    // Trendyol catalog review strictly enforces '[Brand] [Model/Product Name]'.
+    // If title does not start with or include the brand name, Trendyol rejects with 'Marka Uyuşmazlığı:
+    // The selected brand for the product does not match the brand information provided in the image, title, or description.'
+    let trendyolTitle = String(p.name || "").trim();
+    if (brandName && !["diğer", "diger", "belirtilmemiş", "belirtilmemis", "generic"].includes(brandName.toLowerCase())) {
+      const lowerTitle = trendyolTitle.toLowerCase();
+      const lowerBrand = brandName.toLowerCase();
+      if (!lowerTitle.startsWith(lowerBrand) && !lowerTitle.includes(lowerBrand)) {
+        trendyolTitle = `${brandName} ${trendyolTitle}`.trim();
+      }
+    }
+
+    // Defensive attribute cleanup: Filter out non-URL values for test/document upload attributes
+    const cleanTyAttributes = tyAttributes.filter(a => {
+      if (a.attributeId === 1334 || a.attributeId === 1333) {
+        const val = String(a.customAttributeValue || "");
+        return val.startsWith("http://") || val.startsWith("https://");
+      }
+      return true;
+    });
+
     const payload = {
       items: [{
         barcode: cleanBarcode,
-        title: p.name,
+        title: trendyolTitle,
         productMainId: cleanBarcode,
         brandId: resolvedBrandId,
         categoryId: resolvedCatId,
@@ -5975,7 +6003,7 @@ export async function publishTrendyolProductV2Core(
         vatRate: parseInt(p.tax_rate) || 20,
         cargoCompanyId,
         images: trendyolImages.map((url) => ({ url })),
-        attributes: tyAttributes
+        attributes: cleanTyAttributes
       }]
     };
 

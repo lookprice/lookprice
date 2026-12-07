@@ -343,21 +343,47 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
   const sector = layoutSettings.sector || "general";
 
   useEffect(() => {
+    try {
+      const savedDraft = localStorage.getItem("lookprice_checkout_customer_draft");
+      if (savedDraft) {
+        const draft = JSON.parse(savedDraft);
+        setCustomerInfo(prev => ({
+          ...prev,
+          name: draft.name || prev.name || '',
+          surname: draft.surname || prev.surname || '',
+          email: draft.email || prev.email || '',
+          phone: draft.phone || prev.phone || '',
+          address: draft.address || prev.address || '',
+          district: draft.district || prev.district || '',
+          city: draft.city || prev.city || '',
+          country: draft.country || prev.country || 'Türkiye',
+          tc_id: draft.tc_id || prev.tc_id || '',
+          is_corporate: Boolean(draft.is_corporate ?? prev.is_corporate),
+        }));
+      }
+    } catch (e) {}
+
     const savedCustomer = localStorage.getItem("customer");
     if (savedCustomer) {
       try {
         const parsed = JSON.parse(savedCustomer);
         setCustomer(parsed);
+        const fullParts = String(parsed.full_name || parsed.name || '').trim().split(/\s+/).filter(Boolean);
+        const resolvedName = parsed.name || (fullParts.length > 1 ? fullParts.slice(0, -1).join(' ') : (fullParts[0] || ''));
+        const resolvedSurname = parsed.surname || (fullParts.length > 1 ? fullParts[fullParts.length - 1] : '');
+        const cleanEmail = parsed.email && !String(parsed.email).endsWith('.local') ? parsed.email : '';
         setCustomerInfo(prev => ({
           ...prev,
-          name: parsed.name || parsed.full_name || '',
-          surname: parsed.surname || '',
-          email: parsed.email || '',
-          phone: parsed.phone || '',
-          address: parsed.address || '',
-          city: parsed.city || '',
-          country: parsed.country || '',
-          tc_id: parsed.tc_id || '',
+          name: resolvedName || prev.name || '',
+          surname: resolvedSurname || prev.surname || '',
+          email: cleanEmail || prev.email || '',
+          phone: parsed.phone || prev.phone || '',
+          address: parsed.address || prev.address || '',
+          district: parsed.district || prev.district || '',
+          city: parsed.city || prev.city || '',
+          country: parsed.country || prev.country || 'Türkiye',
+          tc_id: parsed.tc_id || prev.tc_id || '',
+          is_corporate: Boolean(parsed.is_corporate ?? prev.is_corporate),
         }));
       } catch (e) {}
     }
@@ -368,6 +394,24 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       }
     }
   }, [slug]);
+
+  useEffect(() => {
+    try {
+      const { password, passwordConfirm, ...safeDraft } = customerInfo;
+      localStorage.setItem("lookprice_checkout_customer_draft", JSON.stringify(safeDraft));
+    } catch (e) {}
+  }, [
+    customerInfo.name,
+    customerInfo.surname,
+    customerInfo.email,
+    customerInfo.phone,
+    customerInfo.address,
+    customerInfo.district,
+    customerInfo.city,
+    customerInfo.country,
+    customerInfo.tc_id,
+    customerInfo.is_corporate
+  ]);
 
   useEffect(() => {
     if (slug) {
@@ -613,20 +657,23 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       }
     } catch {}
 
+    const fullParts = String(customerObj.full_name || customerObj.name || '').trim().split(/\s+/).filter(Boolean);
+    const resolvedName = customerObj.name || (fullParts.length > 1 ? fullParts.slice(0, -1).join(' ') : (fullParts[0] || ''));
+    const resolvedSurname = customerObj.surname || (fullParts.length > 1 ? fullParts[fullParts.length - 1] : '');
+    const cleanEmail = customerObj.email && !String(customerObj.email).endsWith('.local') ? customerObj.email : '';
+
     setCustomerInfo(prev => ({
       ...prev,
-      name: customerObj.name || customerObj.full_name || prev.name || '',
-      surname: customerObj.surname || prev.surname || '',
-      email: customerObj.email || prev.email || '',
+      name: resolvedName || prev.name || '',
+      surname: resolvedSurname || prev.surname || '',
+      email: cleanEmail || prev.email || '',
       phone: customerObj.phone || prev.phone || '',
       address: customerObj.address || prev.address || '',
       district: customerObj.district || prev.district || '',
       city: customerObj.city || prev.city || '',
-      country: customerObj.country || prev.country || '',
-      tc_id: customerObj.tc_id || prev.tc_id || '',
-      is_corporate: customerObj.is_corporate || false,
-      password: '',
-      passwordConfirm: '',
+      country: customerObj.country || prev.country || 'Türkiye',
+      tc_id: (customerObj.tc_id && customerObj.tc_id !== '11111111111' ? customerObj.tc_id : '') || prev.tc_id || '',
+      is_corporate: Boolean(customerObj.is_corporate ?? prev.is_corporate),
     }));
   }, [store?.id]);
 
@@ -1024,8 +1071,9 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
       return;
     }
 
-    // Mandatory phone + password validation for unauthenticated quick checkout
-    if (!customer) {
+    // Check if customer is already logged in (via state or localStorage)
+    const activeCustomer = customer || (typeof window !== "undefined" && localStorage.getItem("customer") ? JSON.parse(localStorage.getItem("customer") || "null") : null);
+    if (!activeCustomer) {
       const phoneDigits = String(customerInfo.phone || "").replace(/\D/g, "");
       if (phoneDigits.length < 10) {
         setOrderError(
@@ -1035,19 +1083,11 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
         );
         return;
       }
-      if (!customerInfo.password || customerInfo.password.length < 6) {
+      if (!customerInfo.password || String(customerInfo.password).trim().length < 4) {
         setOrderError(
           lang === "tr"
-            ? "Sipariş takip hesabınız için lütfen en az 6 karakterli bir şifre belirleyin."
-            : "Please set a password of at least 6 characters for your order tracking account."
-        );
-        return;
-      }
-      if (customerInfo.password !== customerInfo.passwordConfirm) {
-        setOrderError(
-          lang === "tr"
-            ? "Belirlediğiniz şifreler eşleşmiyor. Lütfen kontrol edin."
-            : "The passwords you entered do not match."
+            ? "Sipariş takip hesabınız için lütfen en az 4 karakterli bir şifre / PIN belirleyin."
+            : "Please set a password or PIN of at least 4 characters for your order tracking account."
         );
         return;
       }

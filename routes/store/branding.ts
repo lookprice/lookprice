@@ -409,16 +409,66 @@ router.post("/", async (req: any, res) => {
       ? cleanedBody.fiscal_departments
       : (Array.isArray(existingFiscalDepts) ? existingFiscalDepts : []);
 
-    let existingBridgeSettings = existingStore.pos_bridge_settings || existingBranding.pos_bridge_settings || {};
-    if (typeof existingBridgeSettings === 'string') {
-      try { existingBridgeSettings = JSON.parse(existingBridgeSettings); } catch { existingBridgeSettings = {}; }
+    let existingColBridgeSettings = existingStore.pos_bridge_settings || {};
+    if (typeof existingColBridgeSettings === 'string') {
+      try { existingColBridgeSettings = JSON.parse(existingColBridgeSettings); } catch { existingColBridgeSettings = {}; }
     }
+    let existingBrBridgeSettings = existingBranding.pos_bridge_settings || {};
+    if (typeof existingBrBridgeSettings === 'string') {
+      try { existingBrBridgeSettings = JSON.parse(existingBrBridgeSettings); } catch { existingBrBridgeSettings = {}; }
+    }
+    const existingBridgeSettings = {
+      ...existingBrBridgeSettings,
+      ...existingColBridgeSettings,
+    };
     const incomingBridgeSettings = (cleanedBody.pos_bridge_settings && typeof cleanedBody.pos_bridge_settings === 'object')
       ? cleanedBody.pos_bridge_settings
       : {};
-    const mergedBridge = {
+
+    // Resolve horeca_printers safely: preserve user_configured and prefer newer updated_at if DB column was saved more recently
+    const exHoreca = existingColBridgeSettings.horeca_printers || existingBrBridgeSettings.horeca_printers || null;
+    const incHoreca =
+      incomingBridgeSettings.horeca_printers && typeof incomingBridgeSettings.horeca_printers === 'object'
+        ? incomingBridgeSettings.horeca_printers
+        : null;
+    let resolvedHorecaPrinters = incHoreca || exHoreca;
+    if (exHoreca && incHoreca) {
+      if (exHoreca.updated_at && incHoreca.updated_at && String(exHoreca.updated_at) > String(incHoreca.updated_at)) {
+        resolvedHorecaPrinters = exHoreca;
+      } else if (exHoreca.updated_at && !incHoreca.updated_at) {
+        resolvedHorecaPrinters = exHoreca;
+      } else {
+        resolvedHorecaPrinters = {
+          ...exHoreca,
+          ...incHoreca,
+          user_configured: true,
+          updated_at: incHoreca.updated_at || new Date().toISOString(),
+          printers: {
+            kitchen: {
+              ...(exHoreca.printers?.kitchen || {}),
+              ...(incHoreca.printers?.kitchen || {}),
+            },
+            bar: {
+              ...(exHoreca.printers?.bar || {}),
+              ...(incHoreca.printers?.bar || {}),
+            },
+          },
+          category_stations: incHoreca.category_stations || exHoreca.category_stations || {},
+          product_stations: incHoreca.product_stations || exHoreca.product_stations || {},
+        };
+      }
+    } else if (incHoreca) {
+      resolvedHorecaPrinters = {
+        ...incHoreca,
+        user_configured: true,
+        updated_at: incHoreca.updated_at || new Date().toISOString(),
+      };
+    }
+
+    const mergedBridge: any = {
       ...existingBridgeSettings,
       ...incomingBridgeSettings,
+      ...(resolvedHorecaPrinters ? { horeca_printers: resolvedHorecaPrinters } : {}),
       enabled: cleanedBody.pos_bridge_enabled !== undefined ? Boolean(cleanedBody.pos_bridge_enabled) : (incomingBridgeSettings.enabled ?? existingBridgeSettings.enabled ?? Boolean(updatedBranding.pos_bridge_enabled)),
       bridge_ip: cleanedBody.pos_bridge_ip !== undefined ? cleanedBody.pos_bridge_ip : (incomingBridgeSettings.bridge_ip ?? existingBridgeSettings.bridge_ip ?? updatedBranding.pos_bridge_ip ?? '127.0.0.1'),
       bridge_port: cleanedBody.pos_bridge_port !== undefined ? cleanedBody.pos_bridge_port : (incomingBridgeSettings.bridge_port ?? existingBridgeSettings.bridge_port ?? updatedBranding.pos_bridge_port ?? '1616')

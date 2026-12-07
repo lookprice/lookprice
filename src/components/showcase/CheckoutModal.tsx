@@ -119,18 +119,110 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateSocialLoading, setGateSocialLoading] = useState<'google' | 'facebook' | null>(null);
   const [showQuickPassword, setShowQuickPassword] = useState(false);
+  const [fieldError, setFieldError] = useState<{ field: string; message: string } | null>(null);
+  const [carriedPinFromGate, setCarriedPinFromGate] = useState(false);
 
   const socialSettings = store?.social_login_settings || store?.branding?.social_login_settings || {};
   const googleEnabled = socialSettings.google_enabled !== false;
   const facebookEnabled = Boolean(socialSettings.facebook_configured && socialSettings.facebook_enabled);
 
+  const focusAndScrollToField = (fieldKey: string) => {
+    if (typeof document === 'undefined') return;
+    setTimeout(() => {
+      const container = document.querySelector(`[data-checkout-field="${fieldKey}"]`) as HTMLElement | null;
+      if (container) {
+        container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        container.classList.add('ring-2', 'ring-red-500', 'ring-offset-2', 'transition-all', 'duration-300');
+        setTimeout(() => {
+          container.classList.remove('ring-2', 'ring-red-500', 'ring-offset-2');
+        }, 3000);
+        const input = container.querySelector('input:not([type="radio"]):not([type="checkbox"]), textarea, select') as HTMLElement | null;
+        if (input && typeof input.focus === 'function') {
+          try {
+            input.focus({ preventScroll: true });
+          } catch {
+            input.focus();
+          }
+        }
+      } else {
+        const errBanner = document.querySelector('[data-checkout-error-banner="true"]') as HTMLElement | null;
+        errBanner?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 60);
+  };
+
+  const switchToQuickCheckout = () => {
+    const idTrimmed = gateIdentifier.trim();
+    const passTrimmed = gatePassword.trim();
+    const updates: Record<string, any> = {};
+    if (idTrimmed) {
+      if (idTrimmed.includes('@')) {
+        updates.email = idTrimmed;
+      } else {
+        updates.phone = idTrimmed;
+      }
+    }
+    if (passTrimmed) {
+      updates.password = passTrimmed;
+      updates.passwordConfirm = passTrimmed;
+      setCarriedPinFromGate(true);
+    }
+    setCustomerInfo((prev: any) => ({ ...prev, ...updates }));
+    setGateError(null);
+    setFieldError(null);
+    setCheckoutAuthStep('quick');
+  };
+
   useEffect(() => {
     if (isOpen && !customer) {
-      setCheckoutAuthStep('gate');
+      // If user already started filling out customerInfo (e.g. name or address) or has a password set, keep them on 'quick' if they were already there
+      const hasDraftData = Boolean(
+        (customerInfo?.name && customerInfo?.phone && customerInfo?.address) ||
+        customerInfo?.password
+      );
+      if (!hasDraftData) {
+        setCheckoutAuthStep('gate');
+      }
       setGateError(null);
       setGateSocialLoading(null);
     }
+    if (customer) {
+      setFieldError((prev) => (prev?.field === 'password' ? null : prev));
+    }
   }, [isOpen, customer]);
+
+  // Whenever orderError is set from parent, map it to a field and auto-scroll + focus so the user never misses it
+  useEffect(() => {
+    if (!orderError) return;
+    const lower = orderError.toLowerCase();
+    let mappedField = '';
+    if (lower.includes('şifre') || lower.includes('pin') || lower.includes('password')) {
+      mappedField = 'password';
+    } else if (lower.includes('telefon') || lower.includes('phone')) {
+      mappedField = 'phone';
+    } else if (lower.includes('e-posta') || lower.includes('email') || lower.includes('mail')) {
+      mappedField = 'email';
+    } else if (lower.includes('ilçe') || lower.includes('district')) {
+      mappedField = 'district';
+    } else if (lower.includes('şehir') || lower.includes('city')) {
+      mappedField = 'city';
+    } else if (lower.includes('adres') || lower.includes('address')) {
+      mappedField = 'address';
+    } else if (lower.includes('vergi') || lower.includes('tc ')) {
+      mappedField = 'tc_id';
+    } else if (lower.includes('dekont') || lower.includes('receipt')) {
+      mappedField = 'receipt';
+    } else if (lower.includes('iyzico') || lower.includes('İyzico') || lower.includes('sanal pos') || lower.includes('ödeme')) {
+      mappedField = 'payment_method';
+    }
+
+    if (mappedField) {
+      setFieldError({ field: mappedField, message: orderError });
+      focusAndScrollToField(mappedField);
+    } else {
+      focusAndScrollToField('top_error');
+    }
+  }, [orderError]);
 
   useEffect(() => {
     if (!isOpen || customer) return;
@@ -582,9 +674,25 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           </div>
 
                           {gateError && (
-                            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2">
-                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                              <span>{gateError}</span>
+                            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold space-y-2">
+                              <div className="flex items-start gap-2">
+                                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                                <span>{gateError}</span>
+                              </div>
+                              {(gateIdentifier.trim() || gatePassword.trim()) && (
+                                <button
+                                  type="button"
+                                  onClick={switchToQuickCheckout}
+                                  className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                                >
+                                  <span>
+                                    {lang === 'tr'
+                                      ? 'Bu Telefon ve Şifre/PIN ile Hızlı Siparişe Geç'
+                                      : 'Continue Quick Checkout with These Details'}
+                                  </span>
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           )}
 
@@ -656,14 +764,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               </div>
                               <div className="space-y-1">
                                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
-                                  {lang === 'tr' ? 'ŞİFRE' : 'PASSWORD'}
+                                  {lang === 'tr' ? 'ŞİFRE / PIN' : 'PASSWORD / PIN'}
                                 </label>
                                 <input
                                   type="password"
                                   required
                                   value={gatePassword}
                                   onChange={(e) => setGatePassword(e.target.value)}
-                                  placeholder="••••••••"
+                                  placeholder="••••••"
                                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-slate-900 outline-none"
                                 />
                               </div>
@@ -698,13 +806,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                             </h4>
                             <p className="text-[11px] font-medium text-slate-500 mt-0.5 leading-snug">
                               {lang === 'tr'
-                                ? 'Tek adımda telefon numaranız ve belirleyeceğiniz şifre ile sipariş takip hesabınız otomatik oluşturulur.'
-                                : 'Your tracking account will be automatically created using your phone number and a password.'}
+                                ? 'Tek adımda telefon numaranız ve belirleyeceğiniz şifre/PIN ile sipariş takip hesabınız otomatik oluşturulur.'
+                                : 'Your tracking account will be automatically created using your phone number and a PIN/password.'}
                             </p>
                           </div>
                           <button
                             type="button"
-                            onClick={() => setCheckoutAuthStep('quick')}
+                            onClick={switchToQuickCheckout}
                             className="w-full sm:w-auto shrink-0 px-4 py-2.5 rounded-xl border-2 border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <span>{lang === 'tr' ? 'Hızlı Siparişle Devam Et' : 'Continue Quick Order'}</span>
@@ -745,23 +853,142 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           </div>
                         )}
 
-                        {/* Error Banner */}
+                        {/* Error Banner (Top) */}
                         <AnimatePresence>
-                          {orderError && (
+                          {(orderError || fieldError) && (
                             <motion.div 
+                              data-checkout-error-banner="true"
+                              data-checkout-field="top_error"
                               initial={{ opacity: 0, y: -10 }} 
                               animate={{ opacity: 1, y: 0 }} 
                               exit={{ opacity: 0 }}
-                              className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-xl flex items-start gap-2.5"
+                              className="bg-red-50 border-2 border-red-300 text-red-800 p-3 rounded-xl flex flex-col gap-2 shadow-xs"
                             >
-                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                              <p className="text-xs font-semibold">{orderError}</p>
+                              <div className="flex items-start gap-2.5">
+                                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                                <p className="text-xs font-bold leading-snug">{fieldError?.message || orderError}</p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 pl-6">
+                                {fieldError?.field && (
+                                  <button
+                                    type="button"
+                                    onClick={() => focusAndScrollToField(fieldError.field)}
+                                    className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-black uppercase tracking-wider cursor-pointer transition-colors"
+                                  >
+                                    {lang === 'tr' ? 'İlgili Alana Git →' : 'Go to Field →'}
+                                  </button>
+                                )}
+                                {paymentMethod === 'credit_card' &&
+                                  isBankTransferActive &&
+                                  (orderError || '').toLowerCase().includes('iyzico') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPaymentMethod('bank_transfer');
+                                        setFieldError(null);
+                                        focusAndScrollToField('payment_method');
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase tracking-wider cursor-pointer transition-colors"
+                                    >
+                                      {lang === 'tr' ? 'Banka Havalesi / EFT ile Devam Et →' : 'Switch to Bank Transfer →'}
+                                    </button>
+                                  )}
+                              </div>
                             </motion.div>
                           )}
                         </AnimatePresence>
 
                         {/* Form Component */}
-                        <form id="checkout-form" onSubmit={handleCheckout} className="space-y-3">
+                        <form
+                          id="checkout-form"
+                          noValidate
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            setFieldError(null);
+
+                            const emailVal = (customerInfo.email || '').trim();
+                            if (!emailVal || !emailVal.includes('@')) {
+                              const msg = lang === 'tr' ? 'Lütfen geçerli bir e-posta adresi girin.' : 'Please enter a valid email address.';
+                              setFieldError({ field: 'email', message: msg });
+                              focusAndScrollToField('email');
+                              return;
+                            }
+                            if (!(customerInfo.name || '').trim()) {
+                              const msg = lang === 'tr' ? 'Lütfen adınızı girin.' : 'Please enter your first name.';
+                              setFieldError({ field: 'name', message: msg });
+                              focusAndScrollToField('name');
+                              return;
+                            }
+                            if (!(customerInfo.surname || '').trim()) {
+                              const msg = lang === 'tr' ? 'Lütfen soyadınızı girin.' : 'Please enter your surname.';
+                              setFieldError({ field: 'surname', message: msg });
+                              focusAndScrollToField('surname');
+                              return;
+                            }
+                            const phoneDigits = (customerInfo.phone || '').replace(/\D/g, '');
+                            if (phoneDigits.length < 10) {
+                              const msg = lang === 'tr' ? 'Lütfen geçerli bir cep telefonu numarası girin (Örn: 05xx xxx xx xx).' : 'Please enter a valid mobile phone number.';
+                              setFieldError({ field: 'phone', message: msg });
+                              focusAndScrollToField('phone');
+                              return;
+                            }
+                            const activeCustomer = customer || (typeof window !== 'undefined' && localStorage.getItem('customer') ? JSON.parse(localStorage.getItem('customer') || 'null') : null);
+                            if (!activeCustomer) {
+                              const pwd = (customerInfo.password || '').trim();
+                              if (pwd.length < 4) {
+                                const msg = lang === 'tr'
+                                  ? 'Siparişinizi takip edebilmeniz için lütfen en az 4 karakterli bir şifre veya PIN belirleyin.'
+                                  : 'Please set a password or PIN of at least 4 characters to track your order.';
+                                setFieldError({ field: 'password', message: msg });
+                                focusAndScrollToField('password');
+                                return;
+                              }
+                            }
+                            if (paymentMethod !== 'store_reservation') {
+                              if (!(customerInfo.address || '').trim()) {
+                                const msg = lang === 'tr' ? 'Lütfen teslimat için açık adresinizi girin.' : 'Please enter your full delivery address.';
+                                setFieldError({ field: 'address', message: msg });
+                                focusAndScrollToField('address');
+                                return;
+                              }
+                              if (!(customerInfo.district || '').trim()) {
+                                const msg = lang === 'tr' ? 'Lütfen ilçe bilgisini girin.' : 'Please enter your district.';
+                                setFieldError({ field: 'district', message: msg });
+                                focusAndScrollToField('district');
+                                return;
+                              }
+                              if (!(customerInfo.city || '').trim()) {
+                                const msg = lang === 'tr' ? 'Lütfen il / şehir bilgisini girin.' : 'Please enter your city.';
+                                setFieldError({ field: 'city', message: msg });
+                                focusAndScrollToField('city');
+                                return;
+                              }
+                              if (!(customerInfo.country || '').trim()) {
+                                const msg = lang === 'tr' ? 'Lütfen ülke bilgisini girin.' : 'Please enter your country.';
+                                setFieldError({ field: 'country', message: msg });
+                                focusAndScrollToField('country');
+                                return;
+                              }
+                            }
+                            if (customerInfo.is_corporate && !(customerInfo.tc_id || '').trim()) {
+                              const msg = lang === 'tr' ? 'Kurumsal fatura için lütfen TC veya Vergi Numaranızı girin.' : 'Please enter your Tax ID for corporate invoice.';
+                              setFieldError({ field: 'tc_id', message: msg });
+                              focusAndScrollToField('tc_id');
+                              return;
+                            }
+                            if (paymentMethod === 'bank_transfer' && receiptMode === 'required' && !paymentReceiptData) {
+                              const msg = lang === 'tr'
+                                ? 'Banka havalesi ile siparişi tamamlamak için lütfen ödeme dekontunuzu yükleyin.'
+                                : 'Please upload your bank transfer receipt to complete the order.';
+                              setFieldError({ field: 'payment_method', message: msg });
+                              focusAndScrollToField('payment_method');
+                              return;
+                            }
+
+                            handleCheckout(e);
+                          }}
+                          className="space-y-3"
+                        >
                       
                           {/* 1. Contact & Address Info */}
                           <div className="bg-white p-3.5 md:p-4 rounded-xl border border-slate-200 shadow-2xs">
@@ -775,112 +1002,176 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                              </div>
                              
                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                                <div className="space-y-1 md:col-span-2">
+                                <div data-checkout-field="email" className="space-y-1 md:col-span-2">
                                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                     {lang === 'tr' ? 'E-POSTA ADRESİ' : 'EMAIL'} *
                                   </label>
                                   <input 
                                     type="email" required
                                     value={customerInfo.email}
-                                    onChange={e => setCustomerInfo({...customerInfo, email: e.target.value})}
+                                    onChange={e => {
+                                      setCustomerInfo({...customerInfo, email: e.target.value});
+                                      if (fieldError?.field === 'email') setFieldError(null);
+                                    }}
                                     placeholder={lang === 'tr' ? "ornek@mail.com" : "example@mail.com"}
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 transition-shadow outline-none"
+                                    className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold transition-shadow outline-none ${
+                                      fieldError?.field === 'email'
+                                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                        : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                    }`}
                                   />
+                                  {fieldError?.field === 'email' && (
+                                    <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{fieldError.message}</span>
+                                    </p>
+                                  )}
                                 </div>
 
-                                <div className="space-y-1">
+                                <div data-checkout-field="name" className="space-y-1">
                                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                     {lang === 'tr' ? 'AD' : 'NAME'} *
                                   </label>
                                   <input 
                                     type="text" required
                                     value={customerInfo.name}
-                                    onChange={e => setCustomerInfo({...customerInfo, name: e.target.value})}
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                    onChange={e => {
+                                      setCustomerInfo({...customerInfo, name: e.target.value});
+                                      if (fieldError?.field === 'name') setFieldError(null);
+                                    }}
+                                    className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold outline-none ${
+                                      fieldError?.field === 'name'
+                                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                        : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                    }`}
                                   />
+                                  {fieldError?.field === 'name' && (
+                                    <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{fieldError.message}</span>
+                                    </p>
+                                  )}
                                 </div>
                                 
-                                <div className="space-y-1">
+                                <div data-checkout-field="surname" className="space-y-1">
                                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                     {lang === 'tr' ? 'SOYAD' : 'SURNAME'} *
                                   </label>
                                   <input 
                                     type="text" required
                                     value={customerInfo.surname}
-                                    onChange={e => setCustomerInfo({...customerInfo, surname: e.target.value})}
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                    onChange={e => {
+                                      setCustomerInfo({...customerInfo, surname: e.target.value});
+                                      if (fieldError?.field === 'surname') setFieldError(null);
+                                    }}
+                                    className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold outline-none ${
+                                      fieldError?.field === 'surname'
+                                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                        : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                    }`}
                                   />
+                                  {fieldError?.field === 'surname' && (
+                                    <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{fieldError.message}</span>
+                                    </p>
+                                  )}
                                 </div>
 
-                                <div className="space-y-1 md:col-span-2">
+                                <div data-checkout-field="phone" className="space-y-1 md:col-span-2">
                                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                     {lang === 'tr' ? 'CEP TELEFONU (GİRİŞ & SİPARİŞ TAKİBİ İÇİN)' : 'MOBILE PHONE'} *
                                   </label>
                                   <input 
                                     type="tel" required
                                     value={customerInfo.phone}
-                                    onChange={e => setCustomerInfo({...customerInfo, phone: e.target.value})}
+                                    onChange={e => {
+                                      setCustomerInfo({...customerInfo, phone: e.target.value});
+                                      if (fieldError?.field === 'phone') setFieldError(null);
+                                    }}
                                     placeholder="05xx xxx xx xx"
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                    className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold outline-none ${
+                                      fieldError?.field === 'phone'
+                                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                        : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                    }`}
                                   />
+                                  {fieldError?.field === 'phone' && (
+                                    <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{fieldError.message}</span>
+                                    </p>
+                                  )}
                                 </div>
 
-                                {/* Mandatory Password Creation for Unauthenticated Quick Checkout */}
+                                {/* Mandatory Password/PIN Creation for Unauthenticated Quick Checkout */}
                                 {!customer && (
-                                  <div className="md:col-span-2 mt-1 p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
-                                    <div className="flex items-start gap-2">
-                                      <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                                      <div>
-                                        <p className="text-[11px] font-black text-amber-950 uppercase tracking-wider">
-                                          {lang === 'tr' ? 'Sipariş Takip Hesabı Şifresi (Zorunlu)' : 'Order Tracking Account Password (Required)'}
-                                        </p>
-                                        <p className="text-[10px] font-medium text-amber-900/80 leading-snug mt-0.5">
-                                          {lang === 'tr'
-                                            ? 'Dekont onayını, sipariş durumunuzu ve kargo takip numaranızı mobilden veya PC’den izleyebilmeniz için cep telefonunuza bağlı bir şifre belirleyin.'
-                                            : 'Set a password linked to your phone number so you can track receipt approval and shipment status anytime.'}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                      <div className="space-y-1">
-                                        <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider ml-0.5">
-                                          {lang === 'tr' ? 'ŞİFRE (EN AZ 6 KARAKTER)' : 'PASSWORD (MIN 6 CHARS)'} *
-                                        </label>
-                                        <div className="relative">
-                                          <input
-                                            type={showQuickPassword ? 'text' : 'password'}
-                                            required
-                                            minLength={6}
-                                            autoComplete="new-password"
-                                            value={customerInfo.password || ''}
-                                            onChange={e => setCustomerInfo({ ...customerInfo, password: e.target.value })}
-                                            placeholder="••••••"
-                                            className="w-full px-3 py-2 pr-8 bg-white border border-amber-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-amber-600 outline-none"
-                                          />
-                                          <button
-                                            type="button"
-                                            onClick={() => setShowQuickPassword(prev => !prev)}
-                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                                          >
-                                            {showQuickPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                          </button>
+                                  <div
+                                    data-checkout-field="password"
+                                    className={`md:col-span-2 mt-1 p-3 rounded-xl border space-y-2 ${
+                                      fieldError?.field === 'password'
+                                        ? 'bg-red-50/70 border-red-400 ring-2 ring-red-200'
+                                        : 'bg-amber-50/70 border-amber-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                                      <div className="flex items-start gap-2">
+                                        <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                                        <div>
+                                          <p className="text-[11px] font-black text-amber-950 uppercase tracking-wider">
+                                            {lang === 'tr' ? 'Sipariş Takip Şifresi / PIN' : 'Order Tracking Password / PIN'}
+                                          </p>
+                                          <p className="text-[10px] font-medium text-amber-900/80 leading-snug mt-0.5">
+                                            {lang === 'tr'
+                                              ? 'Sipariş durumunuzu ve kargo takip numaranızı cep telefonunuzla izleyebilmeniz için en az 4 karakterli bir şifre veya PIN belirleyin.'
+                                              : 'Set a password or PIN (min 4 chars) linked to your phone number to track your order anytime.'}
+                                          </p>
                                         </div>
                                       </div>
-                                      <div className="space-y-1">
-                                        <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider ml-0.5">
-                                          {lang === 'tr' ? 'ŞİFRE TEKRAR' : 'CONFIRM PASSWORD'} *
-                                        </label>
+                                      {carriedPinFromGate && (customerInfo.password || '').trim().length >= 4 && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                          {lang === 'tr' ? 'Önceki ekrandaki PIN aktarıldı' : 'PIN carried over'}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="space-y-1">
+                                      <label className="text-[10px] font-black text-slate-600 uppercase tracking-wider ml-0.5">
+                                        {lang === 'tr' ? 'ŞİFRE VEYA PIN (EN AZ 4 KARAKTER)' : 'PASSWORD OR PIN (MIN 4 CHARS)'} *
+                                      </label>
+                                      <div className="relative">
                                         <input
                                           type={showQuickPassword ? 'text' : 'password'}
                                           required
-                                          minLength={6}
+                                          minLength={4}
                                           autoComplete="new-password"
-                                          value={customerInfo.passwordConfirm || ''}
-                                          onChange={e => setCustomerInfo({ ...customerInfo, passwordConfirm: e.target.value })}
-                                          placeholder="••••••"
-                                          className="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-amber-600 outline-none"
+                                          value={customerInfo.password || ''}
+                                          onChange={e => {
+                                            const val = e.target.value;
+                                            setCustomerInfo({ ...customerInfo, password: val, passwordConfirm: val });
+                                            if (fieldError?.field === 'password') setFieldError(null);
+                                          }}
+                                          placeholder={lang === 'tr' ? 'Örn: 1234 veya şifreniz' : 'e.g. 1234 or password'}
+                                          className={`w-full px-3 py-2 pr-8 bg-white border rounded-lg text-xs font-semibold text-slate-900 outline-none ${
+                                            fieldError?.field === 'password'
+                                              ? 'border-red-500 ring-2 ring-red-200'
+                                              : 'border-amber-300 focus:ring-1 focus:ring-amber-600'
+                                          }`}
                                         />
+                                        <button
+                                          type="button"
+                                          onClick={() => setShowQuickPassword(prev => !prev)}
+                                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                                        >
+                                          {showQuickPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                        </button>
                                       </div>
+                                      {fieldError?.field === 'password' && (
+                                        <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                          <span>{fieldError.message}</span>
+                                        </p>
+                                      )}
                                     </div>
                                   </div>
                                 )}
@@ -900,7 +1191,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                            </div>
                            
                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                              <div className="space-y-1 md:col-span-2">
+                              <div data-checkout-field="address" className="space-y-1 md:col-span-2">
                                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                   {lang === 'tr' ? 'Açık Adres' : 'Full Address'} *
                                 </label>
@@ -908,47 +1199,99 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                                   required={paymentMethod !== 'store_reservation'}
                                   rows={2}
                                   value={customerInfo.address}
-                                  onChange={e => setCustomerInfo({...customerInfo, address: e.target.value})}
+                                  onChange={e => {
+                                    setCustomerInfo({...customerInfo, address: e.target.value});
+                                    if (fieldError?.field === 'address') setFieldError(null);
+                                  }}
                                   placeholder={lang === 'tr' ? "Mahalle, Sokak, No..." : "Street, Apt, etc."}
-                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none resize-none"
+                                  className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold outline-none resize-none ${
+                                    fieldError?.field === 'address'
+                                      ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                      : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                  }`}
                                 />
+                                {fieldError?.field === 'address' && (
+                                  <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{fieldError.message}</span>
+                                  </p>
+                                )}
                               </div>
                               <div className="space-y-1 md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                                <div className="space-y-1">
+                                <div data-checkout-field="district" className="space-y-1">
                                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                     {lang === 'tr' ? 'İLÇE' : 'DISTRICT'} *
                                   </label>
                                   <input 
                                     type="text" required={paymentMethod !== 'store_reservation'}
                                     value={customerInfo.district || ''}
-                                    onChange={e => setCustomerInfo({...customerInfo, district: e.target.value})}
+                                    onChange={e => {
+                                      setCustomerInfo({...customerInfo, district: e.target.value});
+                                      if (fieldError?.field === 'district') setFieldError(null);
+                                    }}
                                     placeholder={lang === 'tr' ? "İlçe" : "District"}
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                    className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold outline-none ${
+                                      fieldError?.field === 'district'
+                                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                        : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                    }`}
                                   />
+                                  {fieldError?.field === 'district' && (
+                                    <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{fieldError.message}</span>
+                                    </p>
+                                  )}
                                 </div>
-                                <div className="space-y-1">
+                                <div data-checkout-field="city" className="space-y-1">
                                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                     {lang === 'tr' ? 'İL/ŞEHİR' : 'CITY'} *
                                   </label>
                                   <input 
                                     type="text" required={paymentMethod !== 'store_reservation'}
                                     value={customerInfo.city}
-                                    onChange={e => setCustomerInfo({...customerInfo, city: e.target.value})}
+                                    onChange={e => {
+                                      setCustomerInfo({...customerInfo, city: e.target.value});
+                                      if (fieldError?.field === 'city') setFieldError(null);
+                                    }}
                                     placeholder={lang === 'tr' ? "İl" : "City"}
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                    className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold outline-none ${
+                                      fieldError?.field === 'city'
+                                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                        : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                    }`}
                                   />
+                                  {fieldError?.field === 'city' && (
+                                    <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{fieldError.message}</span>
+                                    </p>
+                                  )}
                                 </div>
-                                <div className="space-y-1">
+                                <div data-checkout-field="country" className="space-y-1">
                                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                     {lang === 'tr' ? 'ÜLKE' : 'COUNTRY'} *
                                   </label>
                                   <input 
                                     type="text" required={paymentMethod !== 'store_reservation'}
                                     value={customerInfo.country}
-                                    onChange={e => setCustomerInfo({...customerInfo, country: e.target.value})}
+                                    onChange={e => {
+                                      setCustomerInfo({...customerInfo, country: e.target.value});
+                                      if (fieldError?.field === 'country') setFieldError(null);
+                                    }}
                                     placeholder={lang === 'tr' ? "Türkiye" : "Country"}
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                    className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold outline-none ${
+                                      fieldError?.field === 'country'
+                                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                        : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                    }`}
                                   />
+                                  {fieldError?.field === 'country' && (
+                                    <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{fieldError.message}</span>
+                                    </p>
+                                  )}
                                 </div>
                               </div>
 
@@ -974,18 +1317,31 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                               </div>
 
                               {customerInfo.is_corporate && (
-                                <div className="space-y-1 md:col-span-2 mt-1">
+                                <div data-checkout-field="tc_id" className="space-y-1 md:col-span-2 mt-1">
                                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider ml-0.5">
                                     {lang === 'tr' ? 'TC / VERGİ NO' : 'TAX ID / IDENTITY NO'} *
                                   </label>
                                   <input 
                                     type="text" required={customerInfo.is_corporate}
                                     value={customerInfo.tc_id}
-                                    onChange={e => setCustomerInfo({...customerInfo, tc_id: e.target.value})}
+                                    onChange={e => {
+                                      setCustomerInfo({...customerInfo, tc_id: e.target.value});
+                                      if (fieldError?.field === 'tc_id') setFieldError(null);
+                                    }}
                                     maxLength={11}
                                     placeholder={lang === 'tr' ? "11 Haneli TC veya Vergi No" : "Tax ID or Identity Number"}
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold focus:ring-1 focus:ring-slate-900 outline-none"
+                                    className={`w-full px-3 py-2 bg-slate-50 border rounded-lg text-xs font-semibold outline-none ${
+                                      fieldError?.field === 'tc_id'
+                                        ? 'border-red-500 ring-2 ring-red-200 bg-red-50/30'
+                                        : 'border-slate-200 focus:ring-1 focus:ring-slate-900'
+                                    }`}
                                   />
+                                  {fieldError?.field === 'tc_id' && (
+                                    <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{fieldError.message}</span>
+                                    </p>
+                                  )}
                                 </div>
                               )}
                            </div>
@@ -993,7 +1349,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       )}
 
                       {/* 3. Payment Method Selection */}
-                      <div className="bg-white p-3.5 md:p-4 rounded-xl border border-slate-200 shadow-2xs">
+                      <div
+                        data-checkout-field="payment_method"
+                        className={`bg-white p-3.5 md:p-4 rounded-xl border shadow-2xs ${
+                          fieldError?.field === 'payment_method'
+                            ? 'border-red-500 ring-2 ring-red-200'
+                            : 'border-slate-200'
+                        }`}
+                      >
                          <div className="flex items-center justify-between mb-3">
                            <div className="flex items-center gap-2">
                              <div className="p-1.5 bg-slate-100 rounded-md text-slate-700">
@@ -1429,7 +1792,41 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                        
                        {/* Action Button - Desktop Stick */}
                        {!isShowingAccountGate && (
-                         <div className="hidden lg:block">
+                         <div className="hidden lg:block space-y-2">
+                           {(orderError || fieldError) && (
+                             <div className="p-2.5 rounded-xl bg-red-50 border-2 border-red-300 text-red-800 text-xs font-bold space-y-1.5 shadow-xs">
+                               <div className="flex items-start gap-2">
+                                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                                 <span className="leading-snug">{fieldError?.message || orderError}</span>
+                               </div>
+                               <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                                 {fieldError?.field && (
+                                   <button
+                                     type="button"
+                                     onClick={() => focusAndScrollToField(fieldError.field)}
+                                     className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                                   >
+                                     {lang === 'tr' ? 'Eksik / Hatalı Alana Git →' : 'Go to Field →'}
+                                   </button>
+                                 )}
+                                 {paymentMethod === 'credit_card' &&
+                                   isBankTransferActive &&
+                                   (orderError || '').toLowerCase().includes('iyzico') && (
+                                     <button
+                                       type="button"
+                                       onClick={() => {
+                                         setPaymentMethod('bank_transfer');
+                                         setFieldError(null);
+                                         focusAndScrollToField('payment_method');
+                                       }}
+                                       className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                                     >
+                                       {lang === 'tr' ? 'Banka Havalesi / EFT ile Devam Et →' : 'Pay via Bank Transfer →'}
+                                     </button>
+                                   )}
+                               </div>
+                             </div>
+                           )}
                            <button 
                              form="checkout-form"
                              type="submit"
@@ -1456,7 +1853,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
           {/* Action Button - Mobile Fixed Bottom */}
           {checkoutStatus !== 'success' && !iyzicoPaymentUrl && !isShowingAccountGate && (
-            <div className="lg:hidden fixed bottom-0 left-0 right-0 p-3 bg-white/95 backdrop-blur-xl border-t border-slate-200 z-50">
+            <div className="lg:hidden fixed bottom-0 left-0 right-0 p-3 bg-white/95 backdrop-blur-xl border-t border-slate-200 z-50 space-y-2">
+               {(orderError || fieldError) && (
+                 <div className="p-2 rounded-lg bg-red-50 border border-red-300 text-red-800 text-[11px] font-bold flex items-center justify-between gap-2">
+                   <div className="flex items-center gap-1.5 min-w-0">
+                     <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                     <span className="truncate">{fieldError?.message || orderError}</span>
+                   </div>
+                   {fieldError?.field && (
+                     <button
+                       type="button"
+                       onClick={() => focusAndScrollToField(fieldError.field)}
+                       className="shrink-0 px-2 py-1 rounded bg-red-600 text-white text-[10px] font-black uppercase cursor-pointer"
+                     >
+                       {lang === 'tr' ? 'Alana Git' : 'Go'}
+                     </button>
+                   )}
+                 </div>
+               )}
                <button 
                  form="checkout-form"
                  type="submit"

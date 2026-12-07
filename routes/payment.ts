@@ -494,13 +494,16 @@ router.post("/initialize", async (req, res) => {
 
         if (!result || result.status !== 'success') {
           const errMsg = result?.errorMessage || 'Iyzico başlatılamadı';
-          console.error("[Iyzico] API Rejected Initialization:", errMsg, result?.errorCode);
-          await markSalePaymentFailed(saleId, ` [İyzico: ${errMsg}]`);
+          const errCode = result?.errorCode ? String(result.errorCode) : '';
+          console.error("[Iyzico] API Rejected Initialization:", errMsg, errCode);
+          await markSalePaymentFailed(saleId, ` [İyzico${errCode ? ` #${errCode}` : ''}: ${errMsg}]`);
           if (!res.headersSent) {
             return res.status(400).json({ 
               success: false, 
-              error: "İyzico Sanal POS hizmetimiz şu anda bakım / güncelleme aşamasındadır. Lütfen diğer ödeme alternatiflerini (Banka Havalesi / Kapıda Ödeme) kullanınız.",
-              details: errMsg,
+              error: "İyzico Sanal POS ödeme ekranı başlatılamadı. Lütfen Banka Havalesi / EFT veya Kapıda Ödeme seçeneğini kullanınız.",
+              details: errCode ? `İyzico Hata Kodu ${errCode}: ${errMsg}` : errMsg,
+              errorCode: errCode,
+              field: "payment_method",
               isMaintenance: true 
             });
           }

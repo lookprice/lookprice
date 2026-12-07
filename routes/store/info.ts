@@ -212,8 +212,11 @@ router.get("/", async (req: any, res) => {
           out[k] = v;
         }
       }
-      if (a.enabled === true || b.enabled === true) {
-        out.enabled = true;
+      // Authoritative column boolean flags take precedence when explicitly boolean; otherwise preserve branding boolean
+      if (typeof b.enabled === 'boolean') {
+        out.enabled = b.enabled;
+      } else if (typeof a.enabled === 'boolean') {
+        out.enabled = a.enabled;
       }
       return out;
     };
@@ -240,6 +243,33 @@ router.get("/", async (req: any, res) => {
     const n11FromCol = store.n11_settings || {};
     const n11FromBr = store.branding.n11_settings || {};
 
+    // Capture authoritative DB columns BEFORE Object.assign(store, cleanBranding) can clobber them
+    const dbPosBridgeToken = store.pos_bridge_token;
+    const dbPosBridgeSettings =
+      store.pos_bridge_settings && typeof store.pos_bridge_settings === 'object' && !Array.isArray(store.pos_bridge_settings)
+        ? store.pos_bridge_settings
+        : {};
+    const brPosBridgeSettings =
+      store.branding.pos_bridge_settings && typeof store.branding.pos_bridge_settings === 'object' && !Array.isArray(store.branding.pos_bridge_settings)
+        ? store.branding.pos_bridge_settings
+        : {};
+    const dbFiscalBrand = store.fiscal_brand;
+    const dbFiscalTerminalId = store.fiscal_terminal_id;
+    const dbFiscalActive = store.fiscal_active;
+    const dbFiscalIp = store.fiscal_ip;
+    const dbFiscalPort = store.fiscal_port;
+    const dbFiscalDepartments = store.fiscal_departments;
+    const dbBranchType = store.branch_type;
+    const dbHasPos = store.has_pos;
+    const dbIsCentralWarehouse = store.is_central_warehouse;
+    const dbAllowDirectSales = store.allow_direct_sales;
+    const dbUseBinLocations = store.use_bin_locations;
+    const dbReceivingSlaHours = store.receiving_sla_hours;
+    const dbIncludeInOnlineStock = store.include_in_online_stock;
+    const dbSellReceivingStock = store.sell_receiving_stock;
+    const dbHotelModuleEnabled = store.hotel_module_enabled;
+    const dbHotelLicenseEnabled = store.hotel_license_enabled;
+
     store.parent_id = dbParentId;
     store.branding.parent_id = dbParentId;
 
@@ -257,6 +287,18 @@ router.get("/", async (req: any, res) => {
     store.name = dbStoreName;
     store.parent_id = dbParentId;
     store.branding.parent_id = dbParentId;
+    store.hotel_module_enabled = dbHotelModuleEnabled;
+    store.branding.hotel_module_enabled = dbHotelModuleEnabled;
+    store.hotel_license_enabled = dbHotelLicenseEnabled;
+    store.branding.hotel_license_enabled = dbHotelLicenseEnabled;
+    store.branch_type = dbBranchType;
+    store.has_pos = dbHasPos;
+    store.is_central_warehouse = dbIsCentralWarehouse;
+    store.allow_direct_sales = dbAllowDirectSales;
+    store.use_bin_locations = dbUseBinLocations;
+    store.receiving_sla_hours = dbReceivingSlaHours;
+    store.include_in_online_stock = dbIncludeInOnlineStock;
+    store.sell_receiving_stock = dbSellReceivingStock;
 
     store.payment_settings = mergeNonEmpty(psFromBr, psFromCol);
     store.meta_settings = mergeNonEmpty(msFromBr, msFromCol);
@@ -288,22 +330,40 @@ router.get("/", async (req: any, res) => {
     store.branding.n11_settings = store.n11_settings;
 
     // Auto-provision pos_bridge_token on first authenticated access so new stores & branches are onboarding-ready
+    store.pos_bridge_token = dbPosBridgeToken || store.pos_bridge_token;
     if (!store.pos_bridge_token) {
       const cryptoMod = await import("crypto");
       const generatedToken = `lpb_${dbStoreId}_${cryptoMod.randomBytes(16).toString('hex')}`;
       store.pos_bridge_token = generatedToken;
       pool.query("UPDATE stores SET pos_bridge_token = $1 WHERE id = $2", [generatedToken, dbStoreId]).catch(() => {});
     }
-    const bridgeCfg = (store.pos_bridge_settings && typeof store.pos_bridge_settings === 'object' && !Array.isArray(store.pos_bridge_settings))
-      ? store.pos_bridge_settings
-      : {};
-    store.fiscal_brand = store.fiscal_brand || store.branding.fiscal_brand || 'hugin_t300_spectra';
-    store.fiscal_terminal_id = store.fiscal_terminal_id || store.branding.fiscal_terminal_id || '';
-    store.fiscal_active = Boolean(store.fiscal_active ?? store.branding.fiscal_active ?? false);
-    store.fiscal_ip = store.fiscal_ip || store.branding.fiscal_ip || '';
-    store.fiscal_port = Number(store.fiscal_port || store.branding.fiscal_port || 4444);
-    store.fiscal_departments = Array.isArray(store.fiscal_departments) && store.fiscal_departments.length > 0
-      ? store.fiscal_departments
+
+    // Authoritative pos_bridge_settings merge (column takes precedence over stale branding JSONB)
+    let resolvedHorecaPrinters = dbPosBridgeSettings.horeca_printers || brPosBridgeSettings.horeca_printers;
+    if (dbPosBridgeSettings.horeca_printers && brPosBridgeSettings.horeca_printers) {
+      if (!dbPosBridgeSettings.horeca_printers.user_configured && brPosBridgeSettings.horeca_printers.user_configured) {
+        resolvedHorecaPrinters = brPosBridgeSettings.horeca_printers;
+      } else if (dbPosBridgeSettings.horeca_printers.updated_at && brPosBridgeSettings.horeca_printers.updated_at) {
+        resolvedHorecaPrinters =
+          String(brPosBridgeSettings.horeca_printers.updated_at) > String(dbPosBridgeSettings.horeca_printers.updated_at)
+            ? brPosBridgeSettings.horeca_printers
+            : dbPosBridgeSettings.horeca_printers;
+      } else {
+        resolvedHorecaPrinters = dbPosBridgeSettings.horeca_printers;
+      }
+    }
+    const bridgeCfg: any = {
+      ...brPosBridgeSettings,
+      ...dbPosBridgeSettings,
+      ...(resolvedHorecaPrinters ? { horeca_printers: resolvedHorecaPrinters } : {}),
+    };
+    store.fiscal_brand = dbFiscalBrand || store.branding.fiscal_brand || 'hugin_t300_spectra';
+    store.fiscal_terminal_id = dbFiscalTerminalId || store.branding.fiscal_terminal_id || '';
+    store.fiscal_active = Boolean(dbFiscalActive ?? store.branding.fiscal_active ?? false);
+    store.fiscal_ip = dbFiscalIp || store.branding.fiscal_ip || '';
+    store.fiscal_port = Number(dbFiscalPort || store.branding.fiscal_port || 4444);
+    store.fiscal_departments = Array.isArray(dbFiscalDepartments) && dbFiscalDepartments.length > 0
+      ? dbFiscalDepartments
       : (Array.isArray(store.branding.fiscal_departments) ? store.branding.fiscal_departments : []);
     store.pos_bridge_settings = bridgeCfg;
     store.branding.fiscal_brand = store.fiscal_brand;
