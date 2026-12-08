@@ -78,7 +78,7 @@ router.get("/", async (req: any, res) => {
     const storeRes = await pool.query(`
       SELECT 
         id, name, slug, address, contact_person, phone, country, email, api_key, subscription_end,
-        logo_url, favicon_url, primary_color, default_currency, language, plan, background_image_url,
+        logo_url, favicon_url, primary_color, default_currency, language, plan, max_products, max_properties, max_vehicles, max_users, max_customers, background_image_url,
         fiscal_brand, fiscal_terminal_id, fiscal_active, fiscal_ip, fiscal_port, fiscal_departments, pos_bridge_token, pos_bridge_settings,
         default_tax_rate, currency_rates, branding, payment_settings, meta_settings,
         custom_domain, custom_domain_status, page_layout, menu_links, shipping_profiles, emails, phones,
@@ -269,6 +269,13 @@ router.get("/", async (req: any, res) => {
     const dbSellReceivingStock = store.sell_receiving_stock;
     const dbHotelModuleEnabled = store.hotel_module_enabled;
     const dbHotelLicenseEnabled = store.hotel_license_enabled;
+    const rawDbPlan = String(store.plan || 'free').trim().toLowerCase() || 'free';
+    const dbPlan = rawDbPlan === 'enterprice' ? 'enterprise' : rawDbPlan;
+    const dbMaxProducts = store.max_products !== null && store.max_products !== undefined ? Number(store.max_products) : null;
+    const dbMaxProperties = store.max_properties !== null && store.max_properties !== undefined ? Number(store.max_properties) : null;
+    const dbMaxVehicles = store.max_vehicles !== null && store.max_vehicles !== undefined ? Number(store.max_vehicles) : null;
+    const dbMaxUsers = store.max_users !== null && store.max_users !== undefined ? Number(store.max_users) : null;
+    const dbMaxCustomers = store.max_customers !== null && store.max_customers !== undefined ? Number(store.max_customers) : null;
 
     store.parent_id = dbParentId;
     store.branding.parent_id = dbParentId;
@@ -279,12 +286,24 @@ router.get("/", async (req: any, res) => {
     Object.assign(store, cleanBranding);
     store.branding = cleanBranding;
 
-    // Re-enforce authoritative DB identity & branch hierarchy after Object.assign
+    // Re-enforce authoritative DB identity, plan, quotas & branch hierarchy after Object.assign
     store.id = dbStoreId;
     store.branding.id = dbStoreId;
     store.slug = dbStoreSlug;
     store.branding.slug = dbStoreSlug;
     store.name = dbStoreName;
+    store.plan = dbPlan;
+    store.branding.plan = dbPlan;
+    store.max_products = dbMaxProducts;
+    store.branding.max_products = dbMaxProducts;
+    store.max_properties = dbMaxProperties;
+    store.branding.max_properties = dbMaxProperties;
+    store.max_vehicles = dbMaxVehicles;
+    store.branding.max_vehicles = dbMaxVehicles;
+    store.max_users = dbMaxUsers;
+    store.branding.max_users = dbMaxUsers;
+    store.max_customers = dbMaxCustomers;
+    store.branding.max_customers = dbMaxCustomers;
     store.parent_id = dbParentId;
     store.branding.parent_id = dbParentId;
     store.hotel_module_enabled = dbHotelModuleEnabled;

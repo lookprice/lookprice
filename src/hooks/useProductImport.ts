@@ -2,6 +2,7 @@ import { useState } from "react";
 import * as XLSX from 'xlsx';
 import { toast } from "sonner";
 import { api } from "../services/api";
+import { resolveClientProductLimit } from "./useProductActions";
 import { translations } from "../translations";
 import { Product } from "../types";
 
@@ -192,8 +193,7 @@ export const useProductImport = (user: any, currentStoreId: number | undefined, 
     e.preventDefault();
     if (!importFile) return;
 
-    const currentPlan = branding.plan || 'free';
-    const limit = planLimits[currentPlan];
+    const limit = resolveClientProductLimit(branding, planLimits);
     if (productsCount >= limit) {
       toast.error(lang === 'tr' 
         ? `Hesap planı limitine ulaştınız (${limit} ürün). Lütfen planınızı yükseltin.` 

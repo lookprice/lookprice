@@ -432,12 +432,41 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   }, [categoryTree, selectedCategory]);
 
   const brands = useMemo(() => {
+    const scoped = processedProducts.filter((p) => {
+      if (selectedCategory !== "all" && selectedSubCategory !== "all") {
+        const match1 =
+          p.category?.trim() === selectedCategory && p.sub_category?.trim() === selectedSubCategory;
+        const match2 =
+          p.category_2?.trim() === selectedCategory && (p as any).sub_category_2?.trim() === selectedSubCategory;
+        const match1Alt =
+          p.category?.trim() === selectedCategory &&
+          !p.category_2 &&
+          (p as any).sub_category_2?.trim() === selectedSubCategory;
+        return match1 || match2 || match1Alt;
+      }
+      if (selectedCategory !== "all") {
+        return p.category?.trim() === selectedCategory || p.category_2?.trim() === selectedCategory;
+      }
+      if (selectedSubCategory !== "all") {
+        return (
+          p.sub_category?.trim() === selectedSubCategory ||
+          (p as any).sub_category_2?.trim() === selectedSubCategory
+        );
+      }
+      return true;
+    });
     const set = new Set<string>();
-    processedProducts.forEach((p) => {
+    scoped.forEach((p) => {
       if (p.brand && typeof p.brand === "string" && p.brand.trim()) set.add(p.brand.trim());
     });
     return Array.from(set).sort();
-  }, [processedProducts]);
+  }, [processedProducts, selectedCategory, selectedSubCategory]);
+
+  useEffect(() => {
+    if (selectedBrand !== "all" && !brands.includes(selectedBrand)) {
+      setSelectedBrand("all");
+    }
+  }, [brands, selectedBrand]);
 
   // Featured / Cinematic Hero Products
   const heroProducts = useMemo(() => {
@@ -1766,9 +1795,12 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    const wasHome = activeTab !== "catalog";
                     setActiveTab("catalog");
                     setIsFilterDrawerOpen(false);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    if (wasHome) {
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }
                   }}
                   style={{ backgroundColor: accentColor, boxShadow: `0 10px 25px -5px ${accentColor}45` }}
                   className="w-full py-3 hover:brightness-110 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-2"

@@ -27,6 +27,8 @@ import {
 } from "../../utils/storefrontTranslation";
 import {
   extractStoreFacets,
+  extractScopedStoreFacets,
+  reconcileScopedFilterState,
   filterAndSortProducts,
   createEmptyFilterState,
   countActiveFilters,
@@ -35,6 +37,7 @@ import {
   resolveProductStock,
   ShopFilterState,
 } from "../../utils/shopFacetEngine";
+import { useCatalogScrollAnchor } from "../../hooks/useCatalogScrollAnchor";
 import {
   ShopMobileFilterSheet,
   ShopDesktopFacetSidebar,
@@ -90,13 +93,30 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
   const [quickShopProduct, setQuickShopProduct] = useState<Product | null>(null);
   const [hoveredId, setHoveredId] = useState<string | number | null>(null);
 
-  const facets = useMemo(() => extractStoreFacets(products, lang), [products, lang]);
+  const baseFacets = useMemo(() => extractStoreFacets(products, lang), [products, lang]);
+  const facets = useMemo(
+    () => extractScopedStoreFacets(products, filterState, lang, baseFacets),
+    [products, filterState.categories, filterState.subCategories, lang, baseFacets]
+  );
   const filteredProducts = useMemo(
     () => filterAndSortProducts(products, filterState),
     [products, filterState]
   );
 
   const activeFilterCount = countActiveFilters(filterState);
+  const { inlineBarRef, catalogBodyRef, captureScrollAnchor } = useCatalogScrollAnchor(
+    filterState,
+    activeFilterCount
+  );
+
+  const applyFilterState = (
+    next: ShopFilterState,
+    source: "inline" | "sidebar" | "rail" | "reset" | "auto" = "auto"
+  ) => {
+    captureScrollAnchor(source);
+    setFilterState(reconcileScopedFilterState(products, next));
+  };
+
   const totalBasketCount = useMemo(
     () => basket.reduce((acc, i) => acc + (i.quantity || 1), 0),
     [basket]
@@ -158,14 +178,14 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
 
   const categoryRails = useMemo(() => {
     if (activeFilterCount > 0) return [];
-    return facets.categories
+    return baseFacets.categories
       .map((cat) => ({
         category: cat,
         items: products.filter((p) => p.category === cat.value).slice(0, 12),
       }))
       .filter((r) => r.items.length > 0)
       .slice(0, 2);
-  }, [facets.categories, products, activeFilterCount]);
+  }, [baseFacets.categories, products, activeFilterCount]);
 
   // Switch automatically to grid if user enters a search query
   const effectiveView = filterState.searchQuery.trim() ? "grid" : viewMode;
@@ -357,11 +377,11 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
       </header>
 
       {/* Collapsible Accessible Filter Bar */}
-      <div className="max-w-7xl mx-auto px-4 pt-4">
+      <div ref={inlineBarRef} className="max-w-7xl mx-auto px-4 pt-4">
         <ShopInlineFilterBar
           facets={facets}
           filterState={filterState}
-          onChangeFilter={setFilterState}
+          onChangeFilter={(next) => applyFilterState(next, "inline")}
           onOpenFullDrawer={() => setIsFilterOpen(true)}
           lang={lang}
           accentColor={accentColor}
@@ -369,7 +389,7 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
         />
         <ActiveFacetBar
           filterState={filterState}
-          onChangeFilter={setFilterState}
+          onChangeFilter={(next) => applyFilterState(next, "auto")}
           lang={lang}
         />
       </div>
@@ -386,7 +406,7 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => setFilterState(createEmptyFilterState())}
+                onClick={() => applyFilterState(createEmptyFilterState(), "reset")}
                 className="px-5 py-2.5 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-bold cursor-pointer"
               >
                 {isTr ? "Filtreleri Sıfırla" : "Reset Filters"}
@@ -648,10 +668,14 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      setFilterState({
-                        ...filterState,
-                        categories: [rail.category.value],
-                      })
+                      applyFilterState(
+                        {
+                          ...filterState,
+                          categories: [rail.category.value],
+                          subCategories: [],
+                        },
+                        "rail"
+                      )
                     }
                     className="px-3 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 text-xs font-semibold hover:bg-zinc-200 cursor-pointer"
                   >
@@ -695,17 +719,31 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
             </section>
           ))}
 
-          <div className="flex gap-6 items-start">
+          <div ref={catalogBodyRef} className="flex gap-6 items-start">
             <ShopDesktopFacetSidebar
               facets={facets}
               filterState={filterState}
-              onChangeFilter={setFilterState}
+              onChangeFilter={(next) => applyFilterState(next, "sidebar")}
               lang={lang}
               accentColor={accentColor}
               currencySymbol={currencySymbol}
             />
 
             <div className="flex-1 min-w-0">
+              {filteredProducts.length === 0 ? (
+                <div className="py-16 text-center space-y-3 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800">
+                  <p className="text-sm text-zinc-500">
+                    {isTr ? "Seçtiğiniz filtrelere uygun ürün bulunamadı." : "No products match your filters."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => applyFilterState(createEmptyFilterState(), "reset")}
+                    className="px-5 py-2.5 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-bold cursor-pointer"
+                  >
+                    {isTr ? "Filtreleri Sıfırla" : "Reset Filters"}
+                  </button>
+                </div>
+              ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-6">
                 {filteredProducts.map((p) => {
                   const name = getLocalizedProductName(p, lang);
@@ -755,6 +793,7 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
                   );
                 })}
               </div>
+              )}
             </div>
           </div>
         </main>
@@ -836,7 +875,7 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
         onClose={() => setIsFilterOpen(false)}
         facets={facets}
         filterState={filterState}
-        onChangeFilter={setFilterState}
+        onChangeFilter={(next) => applyFilterState(next, "auto")}
         previewCount={filteredProducts.length}
         lang={lang}
         accentColor={accentColor}

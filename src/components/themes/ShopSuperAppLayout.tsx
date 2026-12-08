@@ -29,6 +29,8 @@ import {
 } from "../../utils/storefrontTranslation";
 import {
   extractStoreFacets,
+  extractScopedStoreFacets,
+  reconcileScopedFilterState,
   filterAndSortProducts,
   createEmptyFilterState,
   countActiveFilters,
@@ -37,6 +39,7 @@ import {
   resolveProductVariants,
   ShopFilterState,
 } from "../../utils/shopFacetEngine";
+import { useCatalogScrollAnchor } from "../../hooks/useCatalogScrollAnchor";
 import {
   ShopMobileFilterSheet,
   ShopDesktopFacetSidebar,
@@ -114,7 +117,11 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
     );
   };
 
-  const facets = useMemo(() => extractStoreFacets(products, lang), [products, lang]);
+  const baseFacets = useMemo(() => extractStoreFacets(products, lang), [products, lang]);
+  const facets = useMemo(
+    () => extractScopedStoreFacets(products, filterState, lang, baseFacets),
+    [products, filterState.categories, filterState.subCategories, lang, baseFacets]
+  );
   const filteredProducts = useMemo(
     () => filterAndSortProducts(products, filterState),
     [products, filterState]
@@ -126,6 +133,19 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
   );
 
   const activeFilterCount = countActiveFilters(filterState);
+  const { inlineBarRef, catalogBodyRef, captureScrollAnchor } = useCatalogScrollAnchor(
+    filterState,
+    activeFilterCount
+  );
+
+  const applyFilterState = (
+    next: ShopFilterState,
+    source: "inline" | "sidebar" | "rail" | "reset" | "auto" = "auto"
+  ) => {
+    captureScrollAnchor(source);
+    setFilterState(reconcileScopedFilterState(products, next));
+  };
+
   const totalBasketCount = useMemo(
     () => basket.reduce((acc, i) => acc + (i.quantity || 1), 0),
     [basket]
@@ -197,14 +217,14 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
 
   const categoryRails = useMemo(() => {
     if (activeFilterCount > 0) return [];
-    return facets.categories
+    return baseFacets.categories
       .map((cat) => ({
         category: cat,
         items: products.filter((p) => p.category === cat.value).slice(0, 12),
       }))
       .filter((r) => r.items.length > 0)
       .slice(0, 2);
-  }, [facets.categories, products, activeFilterCount]);
+  }, [baseFacets.categories, products, activeFilterCount]);
 
   const handleCardBuy = (p: Product, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -430,7 +450,7 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
 
           {/* Categories Tiles */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-            {facets.categories.map((cat) => {
+            {baseFacets.categories.map((cat) => {
               const sampleProd = products.find((p) => p.category === cat.value && resolveProductImage(p));
               const sampleImg = sampleProd ? resolveProductImage(sampleProd) : "";
               return (
@@ -456,13 +476,13 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
           </div>
 
           {/* Colors Directory */}
-          {facets.colors.length > 0 && (
+          {baseFacets.colors.length > 0 && (
             <div className="space-y-3 pt-2">
               <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 {isTr ? "Renklere Göre Keşfet" : "Shop by Color"}
               </h2>
               <div className="flex flex-wrap gap-2">
-                {facets.colors.map((c) => (
+                {baseFacets.colors.map((c) => (
                   <button
                     key={c.value}
                     type="button"
@@ -485,13 +505,13 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
           )}
 
           {/* Brands Directory */}
-          {facets.brands.length > 0 && (
+          {baseFacets.brands.length > 0 && (
             <div className="space-y-3 pt-2">
               <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 {isTr ? "Markalar" : "Brands"}
               </h2>
               <div className="flex flex-wrap gap-2">
-                {facets.brands.map((b) => (
+                {baseFacets.brands.map((b) => (
                   <button
                     key={b.value}
                     type="button"
@@ -610,7 +630,7 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
               >
                 <button
                   type="button"
-                  onClick={() => setFilterState(createEmptyFilterState())}
+                  onClick={() => applyFilterState(createEmptyFilterState(), "reset")}
                   className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer group"
                 >
                   <div
@@ -635,12 +655,16 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
                       key={cat.value}
                       type="button"
                       onClick={() =>
-                        setFilterState({
-                          ...filterState,
-                          categories: isSelected
-                            ? filterState.categories.filter((x) => x !== cat.value)
-                            : [cat.value],
-                        })
+                        applyFilterState(
+                          {
+                            ...filterState,
+                            categories: isSelected
+                              ? filterState.categories.filter((x) => x !== cat.value)
+                              : [cat.value],
+                            subCategories: [],
+                          },
+                          "rail"
+                        )
                       }
                       className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer"
                     >
@@ -769,7 +793,7 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
                   {facets.onSaleCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => setFilterState({ ...filterState, onSaleOnly: true })}
+                      onClick={() => applyFilterState({ ...filterState, onSaleOnly: true }, "rail")}
                       className="min-h-[42px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white text-xs sm:text-sm font-semibold cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700"
                     >
                       {isTr ? `Fırsatlar (${facets.onSaleCount})` : `Deals (${facets.onSaleCount})`}
@@ -859,10 +883,14 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      setFilterState({
-                        ...filterState,
-                        categories: [rail.category.value],
-                      })
+                      applyFilterState(
+                        {
+                          ...filterState,
+                          categories: [rail.category.value],
+                          subCategories: [],
+                        },
+                        "rail"
+                      )
                     }
                     className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-semibold hover:border-slate-400 cursor-pointer"
                   >
@@ -917,28 +945,30 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
           ))}
 
           {/* Collapsible Open/Close Dropdown Filter Bar */}
-          <ShopInlineFilterBar
-            facets={facets}
-            filterState={filterState}
-            onChangeFilter={setFilterState}
-            onOpenFullDrawer={() => setIsFilterSheetOpen(true)}
-            lang={lang}
-            accentColor={accentColor}
-            totalCount={filteredProducts.length}
-          />
+          <div ref={inlineBarRef} className="space-y-2">
+            <ShopInlineFilterBar
+              facets={facets}
+              filterState={filterState}
+              onChangeFilter={(next) => applyFilterState(next, "inline")}
+              onOpenFullDrawer={() => setIsFilterSheetOpen(true)}
+              lang={lang}
+              accentColor={accentColor}
+              totalCount={filteredProducts.length}
+            />
 
-          <ActiveFacetBar
-            filterState={filterState}
-            onChangeFilter={setFilterState}
-            lang={lang}
-          />
+            <ActiveFacetBar
+              filterState={filterState}
+              onChangeFilter={(next) => applyFilterState(next, "auto")}
+              lang={lang}
+            />
+          </div>
 
           {/* Main Marketplace Body: Sticky Desktop Facet Sidebar + Product Grid */}
-          <div className="flex gap-6 items-start">
+          <div ref={catalogBodyRef} className="flex gap-6 items-start">
             <ShopDesktopFacetSidebar
               facets={facets}
               filterState={filterState}
-              onChangeFilter={setFilterState}
+              onChangeFilter={(next) => applyFilterState(next, "sidebar")}
               lang={lang}
               accentColor={accentColor}
               currencySymbol={currencySymbol}
@@ -952,7 +982,7 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
                   </p>
                   <button
                     type="button"
-                    onClick={() => setFilterState(createEmptyFilterState())}
+                    onClick={() => applyFilterState(createEmptyFilterState(), "reset")}
                     style={{ backgroundColor: accentColor }}
                     className="min-h-[42px] px-5 rounded-xl text-white text-xs font-bold cursor-pointer"
                   >
@@ -1174,7 +1204,7 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
         onClose={() => setIsFilterSheetOpen(false)}
         facets={facets}
         filterState={filterState}
-        onChangeFilter={setFilterState}
+        onChangeFilter={(next) => applyFilterState(next, "auto")}
         previewCount={filteredProducts.length}
         lang={lang}
         accentColor={accentColor}

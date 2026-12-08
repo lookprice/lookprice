@@ -1325,9 +1325,19 @@ const StoreShowcase: React.FC<{ customSlug?: string }> = ({ customSlug }) => {
 
   const brands = React.useMemo(() => {
     const b = new Set<string>();
-    products.forEach((p) => { if (p.brand) b.add(p.brand); });
+    products.forEach((p) => {
+      if (selectedCategory && (p.category || t.dashboard.uncategorized) !== selectedCategory && p.category_2 !== selectedCategory) return;
+      if (selectedSubCategory && p.sub_category !== selectedSubCategory && (p as any).sub_category_2 !== selectedSubCategory) return;
+      if (p.brand && String(p.brand).trim()) b.add(String(p.brand).trim());
+    });
     return Array.from(b).sort();
-  }, [products]);
+  }, [products, selectedCategory, selectedSubCategory, t]);
+
+  useEffect(() => {
+    if (selectedBrand && !brands.includes(selectedBrand)) {
+      setSelectedBrand(null);
+    }
+  }, [brands, selectedBrand]);
 
   const sortedAndFilteredProducts = React.useMemo(() => {
     let result = products.filter((p) => {

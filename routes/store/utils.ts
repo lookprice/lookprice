@@ -69,14 +69,25 @@ export const PLAN_LIMITS: Record<string, number> = {
   'enterprise': 1000000000 // Unlimited
 };
 
-export async function checkProductLimit(storeId: number, additionalCount: number = 1) {
+export async function getEffectiveProductLimit(storeId: number): Promise<number> {
   const storeRes = await pool.query("SELECT plan, max_products FROM stores WHERE id = $1", [storeId]);
   const store = storeRes.rows[0];
-  const plan = store?.plan || 'free';
-  const limit = (store?.max_products !== null && store?.max_products !== undefined) 
-    ? Number(store.max_products) 
-    : (PLAN_LIMITS[plan] || 50);
-  
+  const rawPlan = String(store?.plan || 'free').trim().toLowerCase();
+  const plan = rawPlan === 'enterprice' ? 'enterprise' : rawPlan;
+  const planLimit = PLAN_LIMITS[plan] || 50;
+  const rawMax = store?.max_products;
+  const explicitMax = (rawMax !== null && rawMax !== undefined && String(rawMax).trim() !== '' && Number(rawMax) > 0)
+    ? Number(rawMax)
+    : null;
+
+  if (plan === 'enterprise') {
+    return Math.max(planLimit, explicitMax ?? 0);
+  }
+  return explicitMax !== null ? explicitMax : planLimit;
+}
+
+export async function checkProductLimit(storeId: number, additionalCount: number = 1) {
+  const limit = await getEffectiveProductLimit(storeId);
   const currentCountRes = await pool.query("SELECT COUNT(*)::INT as count FROM products WHERE store_id = $1", [storeId]);
   const currentCount = currentCountRes.rows[0]?.count || 0;
   

@@ -689,6 +689,144 @@ export function extractStoreFacets(products: Product[], lang: string): StoreFace
   };
 }
 
+export function filterProductsByCategoryScope(
+  products: Product[],
+  categories: string[],
+  subCategories: string[]
+): Product[] {
+  const hasCats = categories.length > 0;
+  const hasSubs = subCategories.length > 0;
+  if (!hasCats && !hasSubs) return products;
+
+  return products.filter((p) => {
+    const c1 = p.category ? String(p.category).trim() : "";
+    const s1 = p.sub_category ? String(p.sub_category).trim() : "";
+    const c2 = p.category_2 ? String(p.category_2).trim() : "";
+    const s2 = (p as any).sub_category_2 ? String((p as any).sub_category_2).trim() : "";
+
+    if (hasCats && hasSubs) {
+      const matchPrimary =
+        Boolean(c1 && categories.includes(c1)) &&
+        (Boolean(s1 && subCategories.includes(s1)) ||
+          Boolean(!c2 && s2 && subCategories.includes(s2)));
+      const matchSecondary =
+        Boolean(c2 && categories.includes(c2) && s2 && subCategories.includes(s2));
+      return matchPrimary || matchSecondary;
+    }
+    if (hasCats) {
+      const pCats = [c1, c2].filter(Boolean);
+      return pCats.some((c) => categories.includes(c));
+    }
+    const pSubs = [s1, s2].filter(Boolean);
+    return pSubs.some((s) => subCategories.includes(s));
+  });
+}
+
+export function extractScopedStoreFacets(
+  products: Product[],
+  state: Pick<ShopFilterState, "categories" | "subCategories">,
+  lang: string,
+  baseFacets?: StoreFacetSummary
+): StoreFacetSummary {
+  const fullFacets = baseFacets || extractStoreFacets(products, lang);
+  if (state.categories.length === 0 && state.subCategories.length === 0) {
+    return fullFacets;
+  }
+
+  const scopedProducts = filterProductsByCategoryScope(
+    products,
+    state.categories,
+    state.subCategories
+  );
+  const scopedFacets = extractStoreFacets(scopedProducts, lang);
+
+  return {
+    ...scopedFacets,
+    categories: fullFacets.categories,
+    subCategoriesByCategory: fullFacets.subCategoriesByCategory,
+    allSubCategories: fullFacets.allSubCategories,
+  };
+}
+
+export function reconcileScopedFilterState(
+  products: Product[],
+  nextState: ShopFilterState
+): ShopFilterState {
+  if (nextState.categories.length === 0 && nextState.subCategories.length === 0) {
+    return nextState;
+  }
+
+  const catScopedProducts =
+    nextState.categories.length > 0
+      ? filterProductsByCategoryScope(products, nextState.categories, [])
+      : products;
+
+  let validSubCategories = nextState.subCategories;
+  if (nextState.categories.length > 0 && validSubCategories.length > 0) {
+    const validSubSet = new Set<string>();
+    catScopedProducts.forEach((p) => {
+      const c1 = p.category ? String(p.category).trim() : "";
+      const s1 = p.sub_category ? String(p.sub_category).trim() : "";
+      const c2 = p.category_2 ? String(p.category_2).trim() : "";
+      const s2 = (p as any).sub_category_2 ? String((p as any).sub_category_2).trim() : "";
+      if (c1 && nextState.categories.includes(c1)) {
+        if (s1) validSubSet.add(s1);
+        if (!c2 && s2) validSubSet.add(s2);
+      }
+      if (c2 && nextState.categories.includes(c2) && s2) {
+        validSubSet.add(s2);
+      }
+    });
+    validSubCategories = validSubCategories.filter((sc) => validSubSet.has(sc));
+  }
+
+  const scopedProducts = filterProductsByCategoryScope(
+    products,
+    nextState.categories,
+    validSubCategories
+  );
+
+  const validBrands = new Set<string>();
+  const validColors = new Set<string>();
+  const validDynamic = new Map<string, Set<string>>();
+
+  scopedProducts.forEach((p) => {
+    if (p.brand && String(p.brand).trim()) {
+      validBrands.add(String(p.brand).trim());
+    }
+    if (nextState.colors.length > 0 || Object.keys(nextState.dynamicAttrs).length > 0) {
+      extractProductAttributePairs(p).forEach((pair) => {
+        if (pair.isColor) {
+          validColors.add(pair.value);
+        } else {
+          if (!validDynamic.has(pair.keySlug)) {
+            validDynamic.set(pair.keySlug, new Set());
+          }
+          validDynamic.get(pair.keySlug)!.add(pair.value);
+        }
+      });
+    }
+  });
+
+  const prunedBrands = nextState.brands.filter((b) => validBrands.has(b));
+  const prunedColors = nextState.colors.filter((c) => validColors.has(c));
+  const prunedDynamic: Record<string, string[]> = {};
+  Object.entries(nextState.dynamicAttrs).forEach(([k, vals]) => {
+    const allowed = validDynamic.get(k);
+    if (!allowed) return;
+    const kept = vals.filter((v) => allowed.has(v));
+    if (kept.length > 0) prunedDynamic[k] = kept;
+  });
+
+  return {
+    ...nextState,
+    subCategories: validSubCategories,
+    brands: prunedBrands,
+    colors: prunedColors,
+    dynamicAttrs: prunedDynamic,
+  };
+}
+
 export function filterAndSortProducts(
   products: Product[],
   state: ShopFilterState

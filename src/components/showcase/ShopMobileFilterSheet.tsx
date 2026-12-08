@@ -654,8 +654,12 @@ export const ShopInlineFilterBar: React.FC<{
           ? (facets.subCategoriesByCategory[selectedMainCat] || [])
           : [];
         const hasScopedSubs = Boolean(selectedMainCat && scopedSubCategories.length > 0);
+        const hasScopedBrands = facets.brands.length > 0;
+        const colCount = 3 + (hasScopedSubs ? 1 : 0) + (hasScopedBrands ? 1 : 0);
+        const lgColsClass =
+          colCount >= 5 ? "lg:grid-cols-5" : colCount === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3";
         return (
-        <div className={`grid grid-cols-1 sm:grid-cols-2 ${hasScopedSubs ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-2 pt-1`}>
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${lgColsClass} gap-2 pt-1`}>
           {/* Category Select */}
           <select
             aria-label={isTr ? "Kategori" : "Category"}
@@ -699,25 +703,27 @@ export const ShopInlineFilterBar: React.FC<{
             </select>
           )}
 
-          {/* Brand Select */}
-          <select
-            aria-label={isTr ? "Marka" : "Brand"}
-            value={filterState.brands[0] || "all"}
-            onChange={(e) =>
-              onChangeFilter({
-                ...filterState,
-                brands: setSingleOrClear(e.target.value),
-              })
-            }
-            className="w-full min-h-[38px] px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
-          >
-            <option value="all">{isTr ? "Marka: Tümü (Varsayılan)" : "Brand: All (Default)"}</option>
-            {facets.brands.map((b) => (
-              <option key={b.value} value={b.value}>
-                {b.label} ({b.count})
-              </option>
-            ))}
-          </select>
+          {/* Brand Select (Scoped to selected category / subcategory) */}
+          {hasScopedBrands && (
+            <select
+              aria-label={isTr ? "Marka" : "Brand"}
+              value={filterState.brands[0] || "all"}
+              onChange={(e) =>
+                onChangeFilter({
+                  ...filterState,
+                  brands: setSingleOrClear(e.target.value),
+                })
+              }
+              className="w-full min-h-[38px] px-3 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
+            >
+              <option value="all">{isTr ? "Marka: Tümü (Varsayılan)" : "Brand: All (Default)"}</option>
+              {facets.brands.map((b) => (
+                <option key={b.value} value={b.value}>
+                  {b.label} ({b.count})
+                </option>
+              ))}
+            </select>
+          )}
 
           {/* Availability / Deal Select */}
           <select

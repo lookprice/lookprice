@@ -864,6 +864,12 @@ router.put("/stores/:id", async (req: any, res) => {
     }
 
     // Always keep store details in branding JSON synchronized with store record
+    delete currentBranding.plan;
+    delete currentBranding.max_products;
+    delete currentBranding.max_properties;
+    delete currentBranding.max_vehicles;
+    delete currentBranding.max_users;
+    delete currentBranding.max_customers;
     currentBranding.store_name = name;
     currentBranding.name = name;
     currentBranding.contact_person = contact_person || '';
@@ -1046,6 +1052,12 @@ router.put("/stores/:id/config", async (req: any, res) => {
       store_type: store_type || currentBr.store_type || currentStore.store_type || 'product',
       sub_sector: sub_sector !== undefined ? sub_sector : (currentBr.sub_sector || currentStore.sub_sector)
     };
+    delete updatedBranding.plan;
+    delete updatedBranding.max_products;
+    delete updatedBranding.max_properties;
+    delete updatedBranding.max_vehicles;
+    delete updatedBranding.max_users;
+    delete updatedBranding.max_customers;
 
     // Strict Sector Isolation for Marketplaces: only retail (shopLP) can have marketplaces
     const isRetail = (store_type || currentStore.store_type) === 'product' || !(store_type || currentStore.store_type);
@@ -2265,6 +2277,92 @@ router.post("/clean-gunes-plaza", async (req: any, res) => {
   } catch (e: any) {
     console.error("Clean Güneş Plaza error:", e);
     res.status(500).json({ error: e.message });
+  }
+});
+
+router.post("/clean-store-transactions", async (req: any, res) => {
+  const rawIds = Array.isArray(req.body?.storeIds)
+    ? req.body.storeIds
+    : (req.body?.storeId ? [req.body.storeId] : []);
+  const storeIds = rawIds.map((id: any) => Number(id)).filter((n: number) => Number.isFinite(n) && n > 0);
+  if (storeIds.length === 0) {
+    return res.status(400).json({ error: "Lütfen sıfırlanacak mağaza ID listesi (storeIds) belirtin." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const storesRes = await client.query(
+      "SELECT id, name, slug, store_type FROM stores WHERE id = ANY($1)",
+      [storeIds]
+    );
+    if (storesRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Belirtilen mağazalar bulunamadı." });
+    }
+
+    const { recalculateProductStockFromLedger } = await import("./store/products");
+    const affectedProdRes = await client.query(
+      `SELECT DISTINCT store_id, product_id FROM stock_movements
+       WHERE store_id = ANY($1)
+         AND product_id IS NOT NULL AND product_id > 0
+         AND (sale_id IS NOT NULL OR source IN ('pos', 'web', 'sale') OR invoice_type = 'sales' OR invoice_id IN (SELECT id FROM sales_invoices WHERE store_id = ANY($1)))`,
+      [storeIds]
+    );
+
+    const safeDel = async (sql: string, params: any[]) => {
+      await client.query("SAVEPOINT sp_clean");
+      try {
+        const r = await client.query(sql, params);
+        await client.query("RELEASE SAVEPOINT sp_clean");
+        return r.rowCount || 0;
+      } catch {
+        await client.query("ROLLBACK TO SAVEPOINT sp_clean");
+        return 0;
+      }
+    };
+
+    const counts: Record<string, number> = {};
+    counts.stock_movements = await safeDel(
+      `DELETE FROM stock_movements
+       WHERE store_id = ANY($1)
+         AND (sale_id IS NOT NULL OR source IN ('pos', 'web', 'sale') OR invoice_type = 'sales' OR invoice_id IN (SELECT id FROM sales_invoices WHERE store_id = ANY($1)))`,
+      [storeIds]
+    );
+    counts.quotation_items = await safeDel("DELETE FROM quotation_items WHERE quotation_id IN (SELECT id FROM quotations WHERE store_id = ANY($1))", [storeIds]);
+    counts.quotations = await safeDel("DELETE FROM quotations WHERE store_id = ANY($1)", [storeIds]);
+    counts.procurements = await safeDel("DELETE FROM procurements WHERE store_id = ANY($1) OR sale_id IN (SELECT id FROM sales WHERE store_id = ANY($1))", [storeIds]);
+    counts.return_requests = await safeDel("DELETE FROM return_requests WHERE store_id = ANY($1)", [storeIds]);
+    counts.sale_items = await safeDel("DELETE FROM sale_items WHERE sale_id IN (SELECT id FROM sales WHERE store_id = ANY($1))", [storeIds]);
+    counts.sale_payments = await safeDel("DELETE FROM sale_payments WHERE sale_id IN (SELECT id FROM sales WHERE store_id = ANY($1))", [storeIds]);
+    counts.sales_invoice_items = await safeDel("DELETE FROM sales_invoice_items WHERE sales_invoice_id IN (SELECT id FROM sales_invoices WHERE store_id = ANY($1))", [storeIds]);
+    counts.sales_invoices = await safeDel("DELETE FROM sales_invoices WHERE store_id = ANY($1)", [storeIds]);
+    counts.current_account_transactions = await safeDel("DELETE FROM current_account_transactions WHERE store_id = ANY($1)", [storeIds]);
+    counts.portfolio_transactions = await safeDel("DELETE FROM portfolio_transactions WHERE store_id = ANY($1)", [storeIds]);
+    counts.store_checks_notes = await safeDel("DELETE FROM store_checks_notes WHERE store_id = ANY($1)", [storeIds]);
+    counts.hotel_reservations = await safeDel("DELETE FROM hotel_reservations WHERE store_id = ANY($1)", [storeIds]);
+    counts.sales = await safeDel("DELETE FROM sales WHERE store_id = ANY($1)", [storeIds]);
+    counts.restaurant_tables_reset = await safeDel("UPDATE restaurant_tables SET status = 'empty' WHERE store_id = ANY($1) AND status <> 'empty'", [storeIds]);
+    counts.financial_accounts_reset = await safeDel("UPDATE store_financial_accounts SET initial_balance = 0 WHERE store_id = ANY($1) AND COALESCE(initial_balance, 0) <> 0", [storeIds]);
+
+    for (const row of affectedProdRes.rows) {
+      await recalculateProductStockFromLedger(client, Number(row.store_id), Number(row.product_id));
+    }
+
+    await client.query("COMMIT");
+    res.json({
+      success: true,
+      stores: storesRes.rows,
+      cleared: counts,
+      recalculatedProducts: affectedProdRes.rows.length
+    });
+  } catch (e: any) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Clean Store Transactions error:", e);
+    res.status(500).json({ error: e.message });
+  } finally {
+    client.release();
   }
 });
 

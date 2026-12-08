@@ -51,6 +51,18 @@ export const ShowcaseSidebar: React.FC<ShowcaseSidebarProps> = ({
   brandsLabel,
   brandLabel,
 }) => {
+  const alignGridIfOffscreen = () => {
+    const grid = document.getElementById("products-grid");
+    if (!grid) return;
+    const rect = grid.getBoundingClientRect();
+    if (rect.bottom < 160 || rect.top > window.innerHeight * 0.78) {
+      window.scrollTo({
+        top: Math.max(0, window.scrollY + rect.top - 96),
+        behavior: "smooth",
+      });
+    }
+  };
+
   return (
     <aside className="hidden lg:block lg:w-80 flex-shrink-0">
       <div className="sticky top-32 space-y-12">
@@ -66,7 +78,7 @@ export const ShowcaseSidebar: React.FC<ShowcaseSidebarProps> = ({
               onClick={() => {
                 setSelectedCategory(null);
                 setSelectedSubCategory(null);
-                document.getElementById("products-grid")?.scrollIntoView({ behavior: "smooth" });
+                alignGridIfOffscreen();
               }}
               className={`w-full text-left px-5 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between group ${
                 !selectedCategory
@@ -96,7 +108,7 @@ export const ShowcaseSidebar: React.FC<ShowcaseSidebarProps> = ({
                           setSelectedCategory(cat);
                           setSelectedSubCategory(null);
                           if (!expandedCategories.has(cat)) toggleCategory(cat);
-                          document.getElementById("products-grid")?.scrollIntoView({ behavior: "smooth" });
+                          alignGridIfOffscreen();
                         }
                       }}
                       className={`w-full text-left px-5 py-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-between group ${
@@ -129,7 +141,7 @@ export const ShowcaseSidebar: React.FC<ShowcaseSidebarProps> = ({
                                 key={`sidebar-sub-${sub || 'empty'}-${idx}`}
                                 onClick={() => {
                                   setSelectedSubCategory(sub);
-                                  document.getElementById("products-grid")?.scrollIntoView({ behavior: "smooth" });
+                                  alignGridIfOffscreen();
                                 }}
                                 className={`w-full text-left px-4 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-2 ${
                                   selectedSubCategory === sub ? "text-primary bg-primary/5" : "text-gray-400 hover:text-gray-600 hover:bg-gray-50"
@@ -188,7 +200,7 @@ export const ShowcaseSidebar: React.FC<ShowcaseSidebarProps> = ({
                         key={`sidebar-brand-${brand || 'empty'}-${idx}`}
                         onClick={() => {
                           setSelectedBrand(brand === selectedBrand ? null : brand);
-                          document.getElementById("products-grid")?.scrollIntoView({ behavior: "smooth" });
+                          alignGridIfOffscreen();
                         }}
                         className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all border ${
                           selectedBrand === brand

@@ -4,7 +4,7 @@ import path from "path";
 import fs from "fs";
 import * as XLSX from "xlsx";
 import { pool } from "../../models/db";
-import { checkProductLimit, PLAN_LIMITS } from "./utils";
+import { checkProductLimit, getEffectiveProductLimit } from "./utils";
 
 const router = express.Router();
 const upload = multer({ dest: path.join(process.cwd(), "uploads/") });
@@ -57,9 +57,7 @@ router.post("/", upload.single("file"), async (req: any, res) => {
     const canAddBatch = await checkProductLimit(storeId, data.length);
     if (!canAddBatch) {
       // Find out how many more we can add
-      const storeRes = await pool.query("SELECT plan FROM stores WHERE id = $1", [storeId]);
-      const plan = storeRes.rows[0]?.plan || 'free';
-      const limit = PLAN_LIMITS[plan] || 50;
+      const limit = await getEffectiveProductLimit(storeId);
       const currentCountRes = await pool.query("SELECT COUNT(*)::INT as count FROM products WHERE store_id = $1", [storeId]);
       const currentCount = currentCountRes.rows[0].count;
       const remaining = limit - currentCount;

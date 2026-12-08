@@ -27,6 +27,8 @@ import {
 } from "../../utils/storefrontTranslation";
 import {
   extractStoreFacets,
+  extractScopedStoreFacets,
+  reconcileScopedFilterState,
   filterAndSortProducts,
   createEmptyFilterState,
   countActiveFilters,
@@ -35,6 +37,7 @@ import {
   resolveColorHex,
   ShopFilterState,
 } from "../../utils/shopFacetEngine";
+import { useCatalogScrollAnchor } from "../../hooks/useCatalogScrollAnchor";
 import {
   ShopMobileFilterSheet,
   ShopDesktopFacetSidebar,
@@ -103,13 +106,30 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
     });
   };
 
-  const facets = useMemo(() => extractStoreFacets(products, lang), [products, lang]);
+  const baseFacets = useMemo(() => extractStoreFacets(products, lang), [products, lang]);
+  const facets = useMemo(
+    () => extractScopedStoreFacets(products, filterState, lang, baseFacets),
+    [products, filterState.categories, filterState.subCategories, lang, baseFacets]
+  );
   const filteredProducts = useMemo(
     () => filterAndSortProducts(products, filterState),
     [products, filterState]
   );
 
   const activeFilterCount = countActiveFilters(filterState);
+  const { inlineBarRef, catalogBodyRef, captureScrollAnchor } = useCatalogScrollAnchor(
+    filterState,
+    activeFilterCount
+  );
+
+  const applyFilterState = (
+    next: ShopFilterState,
+    source: "inline" | "sidebar" | "rail" | "reset" | "auto" = "auto"
+  ) => {
+    captureScrollAnchor(source);
+    setFilterState(reconcileScopedFilterState(products, next));
+  };
+
   const totalBasketCount = useMemo(
     () => basket.reduce((acc, i) => acc + (i.quantity || 1), 0),
     [basket]
@@ -181,14 +201,14 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
   // Curated horizontal snap-scroll category rails (top 4 categories when browsing home)
   const categoryRails = useMemo(() => {
     if (activeFilterCount > 0) return [];
-    return facets.categories
+    return baseFacets.categories
       .map((cat) => ({
         category: cat,
         items: products.filter((p) => p.category === cat.value).slice(0, 14),
       }))
       .filter((r) => r.items.length > 0)
       .slice(0, 4);
-  }, [facets.categories, products, activeFilterCount]);
+  }, [baseFacets.categories, products, activeFilterCount]);
 
   const renderCapsuleCard = (p: Product, horizontal = false) => {
     const name = getLocalizedProductName(p, lang);
@@ -684,15 +704,17 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
         )}
 
         {/* Accessible Collapsible Open/Close Dropdown Filter Bar */}
-        <ShopInlineFilterBar
-          facets={facets}
-          filterState={filterState}
-          onChangeFilter={setFilterState}
-          onOpenFullDrawer={() => setIsFilterOpen(true)}
-          lang={lang}
-          accentColor={accentColor}
-          totalCount={filteredProducts.length}
-        />
+        <div ref={inlineBarRef}>
+          <ShopInlineFilterBar
+            facets={facets}
+            filterState={filterState}
+            onChangeFilter={(next) => applyFilterState(next, "inline")}
+            onOpenFullDrawer={() => setIsFilterOpen(true)}
+            lang={lang}
+            accentColor={accentColor}
+            totalCount={filteredProducts.length}
+          />
+        </div>
 
         {/* 2. Curated Horizontal Snap-Scroll Category Rails with Web Left/Right Navigation */}
         {categoryRails.map((rail) => (
@@ -732,10 +754,14 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    setFilterState({
-                      ...filterState,
-                      categories: [rail.category.value],
-                    })
+                    applyFilterState(
+                      {
+                        ...filterState,
+                        categories: [rail.category.value],
+                        subCategories: [],
+                      },
+                      "rail"
+                    )
                   }
                   className="px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-zinc-800 hover:bg-stone-200 dark:hover:bg-zinc-700 text-xs font-semibold text-stone-800 dark:text-zinc-200 transition-colors cursor-pointer"
                 >
@@ -778,13 +804,17 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
 
         {/* 3. Full Catalog Browser with Sticky Left Filter Sidebar */}
         <section id="capsule-catalog" className="space-y-4">
-          <ActiveFacetBar filterState={filterState} onChangeFilter={setFilterState} lang={lang} />
+          <ActiveFacetBar
+            filterState={filterState}
+            onChangeFilter={(next) => applyFilterState(next, "auto")}
+            lang={lang}
+          />
 
-          <div className="flex gap-6 items-start">
+          <div ref={catalogBodyRef} className="flex gap-6 items-start">
             <ShopDesktopFacetSidebar
               facets={facets}
               filterState={filterState}
-              onChangeFilter={setFilterState}
+              onChangeFilter={(next) => applyFilterState(next, "sidebar")}
               lang={lang}
               accentColor={accentColor}
               currencySymbol={currencySymbol}
@@ -798,7 +828,7 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
                   </p>
                   <button
                     type="button"
-                    onClick={() => setFilterState(createEmptyFilterState())}
+                    onClick={() => applyFilterState(createEmptyFilterState(), "reset")}
                     className="px-5 py-2.5 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold cursor-pointer"
                   >
                     {isTr ? "Filtreleri Sıfırla" : "Reset"}
@@ -891,7 +921,7 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
         onClose={() => setIsFilterOpen(false)}
         facets={facets}
         filterState={filterState}
-        onChangeFilter={setFilterState}
+        onChangeFilter={(next) => applyFilterState(next, "auto")}
         previewCount={filteredProducts.length}
         lang={lang}
         accentColor={accentColor}

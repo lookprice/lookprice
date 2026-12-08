@@ -343,7 +343,7 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
   const storeTrackingUrl = storeBaseTrackUrl ? `${storeBaseTrackUrl}?track=${selectedSale.id}` : undefined;
   const waCustomerPhone = normalizeWhatsAppPhone(selectedSale.customer_phone);
 
-  const waHorecaNotificationText = React.useMemo(() => {
+  const waHorecaNotificationText = (() => {
     const custName = selectedSale?.customer_name && selectedSale?.customer_name !== "Hızlı Satış" ? selectedSale.customer_name : '';
     const storeTitle = branding?.store_name || branding?.name || 'Restoranımız';
     const orderId = selectedSale?.id || '';
@@ -352,7 +352,7 @@ export const SaleDetailsModal: React.FC<SaleDetailsModalProps> = ({
     const roomName = selectedSale.hotel_room_name || selectedSale.room_number;
     const locationInfo = tableName ? ` (${tableName})` : (roomName ? ` (${roomName})` : '');
     return `Sayın ${custName || 'Misafirimiz'},\n\n${storeTitle} siparişiniz${locationInfo} güncellendi: *${statusTr}*.\n\nSipariş / Adisyon No: #${orderId}\n\nAfiyet olsun!`;
-  }, [selectedSale, branding, statusMeta]);
+  })();
 
   const waHorecaHref = waCustomerPhone
     ? `https://wa.me/${waCustomerPhone}?text=${encodeURIComponent(waHorecaNotificationText)}`

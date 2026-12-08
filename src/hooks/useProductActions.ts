@@ -4,6 +4,18 @@ import { api } from "../services/api";
 import { Product } from "../types";
 import { resolveDomainId } from "../utils/sectorCapability";
 
+export const resolveClientProductLimit = (branding: any, planLimits: Record<string, number>): number => {
+  if (!branding || branding.__isHydrating) return Infinity;
+  const rawPlan = String(branding.plan || 'free').trim().toLowerCase();
+  const normalizedPlan = rawPlan === 'enterprice' ? 'enterprise' : rawPlan;
+  if (normalizedPlan === 'enterprise') return Infinity;
+  const rawMax = branding.max_products;
+  if (rawMax !== undefined && rawMax !== null && String(rawMax).trim() !== '' && Number(rawMax) > 0) {
+    return Number(rawMax);
+  }
+  return planLimits[normalizedPlan] ?? planLimits['free'] ?? 50;
+};
+
 export const useProductActions = (
   user: any, 
   currentStoreId: number | undefined, 
@@ -18,8 +30,7 @@ export const useProductActions = (
     e.preventDefault();
     const targetStoreId = (user.role === 'superadmin' || user.store_id !== currentStoreId) ? currentStoreId : undefined;
     
-    const currentPlan = branding.plan || 'free';
-    const limit = planLimits[currentPlan];
+    const limit = resolveClientProductLimit(branding, planLimits);
     if (!editingProduct && products.length >= limit) {
       toast.error(lang === 'tr' 
         ? `Hesap planı limitine ulaştınız (${limit} ürün). Lütfen planınızı yükseltin.` 

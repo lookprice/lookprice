@@ -165,17 +165,32 @@ export const ShopFilterSidebar: React.FC<ShopFilterSidebarProps> = ({
     });
   }, [products, lang, operatorCategories]);
 
-  // 2. Compute Brands
+  // 2. Compute Brands (Scoped to selected category / subcategory)
   const brandsWithCounts = React.useMemo(() => {
     const map = new Map<string, number>();
-    products.forEach((p) => {
+    const scoped = products.filter((p) => {
+      if (filterState.category && filterState.subCategory) {
+        const m1 = p.category === filterState.category && p.sub_category === filterState.subCategory;
+        const m2 = p.category_2 === filterState.category && p.sub_category_2 === filterState.subCategory;
+        const mAlt = p.category === filterState.category && !p.category_2 && p.sub_category_2 === filterState.subCategory;
+        return m1 || m2 || mAlt;
+      }
+      if (filterState.category && p.category !== filterState.category && p.category_2 !== filterState.category) {
+        return false;
+      }
+      if (filterState.subCategory && p.sub_category !== filterState.subCategory && p.sub_category_2 !== filterState.subCategory) {
+        return false;
+      }
+      return true;
+    });
+    scoped.forEach((p) => {
       if (p.brand && p.brand.trim()) {
         const b = p.brand.trim();
         map.set(b, (map.get(b) || 0) + 1);
       }
     });
     return Array.from(map.entries()).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
-  }, [products]);
+  }, [products, filterState.category, filterState.subCategory]);
 
   // Filter products matching current category/subcategory scope to calculate relevant variants.
   // CRITICAL: Variant filters (Renk, Beden, Attributes) should ONLY be computed and shown when a specific category or subcategory is selected!

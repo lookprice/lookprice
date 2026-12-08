@@ -80,9 +80,17 @@ router.post("/", async (req: any, res) => {
     if (cleanedBody.branding && typeof cleanedBody.branding === 'object') {
       delete cleanedBody.branding;
     }
+    const protectedStoreCols = ['plan', 'max_products', 'max_properties', 'max_vehicles', 'max_users', 'max_customers', 'status', 'is_approved'];
+    for (const colKey of protectedStoreCols) {
+      delete cleanedBody[colKey];
+      delete existingBranding[colKey];
+    }
 
     // Merge incoming cleaned body with existing branding
     const updatedBranding = await cleanDeepBase64({ ...existingBranding, ...cleanedBody }, `store_${targetStoreId}_branding`);
+    for (const colKey of protectedStoreCols) {
+      delete updatedBranding[colKey];
+    }
 
     // Helper to safely merge marketplace & integration settings without wiping out existing credentials
     const mergeProtectedSettings = (existingCol: any, existingBr: any, incoming: any, credKeys: string[]) => {
