@@ -1928,36 +1928,108 @@ export async function deduplicateInitialStockOnInvoiceMatch(
   targetProductId: number,
   itemQty: number,
   unitPrice: number,
-  taxRate?: number
+  taxRate?: number,
+  itemCurrency?: string,
+  invoiceExchangeRate?: number
 ): Promise<boolean> {
   if (!targetProductId || itemQty <= 0) return false;
   try {
     const prodRes = await clientOrPool.query(
-      "SELECT tax_rate FROM products WHERE id = $1 AND store_id = $2 LIMIT 1",
+      "SELECT barcode, labels, tax_rate, cost_price, cost_currency, price, currency, created_at FROM products WHERE id = $1 AND store_id = $2 LIMIT 1",
       [targetProductId, storeId]
     );
+    const prod = prodRes.rows[0];
     const effectiveTax = taxRate !== undefined && !isNaN(Number(taxRate))
       ? Number(taxRate)
-      : Number(prodRes.rows[0]?.tax_rate ?? 20);
+      : Number(prod?.tax_rate ?? 20);
     const taxMultiplier = 1 + Math.max(0, effectiveTax) / 100;
 
+    const storeRes = await clientOrPool.query(
+      "SELECT currency_rates, branding FROM stores WHERE id = $1 LIMIT 1",
+      [storeId]
+    );
+    const storeRates: Record<string, number> = {
+      ...(typeof storeRes.rows[0]?.branding?.currency_rates === 'object' ? storeRes.rows[0].branding.currency_rates : {}),
+      ...(typeof storeRes.rows[0]?.currency_rates === 'object' ? storeRes.rows[0].currency_rates : {})
+    };
+
     const initRes = await clientOrPool.query(
-      `SELECT id, quantity, unit_price, created_at
+      `SELECT id, quantity, unit_price, currency, description, created_at
        FROM stock_movements
        WHERE store_id = $1 AND product_id = $2 AND source = 'initial_stock' AND type = 'in'
        ORDER BY id DESC`,
       [storeId, targetProductId]
     );
+
+    const targetCur = String(itemCurrency || 'TRY').toUpperCase();
+    const exRate = Number(invoiceExchangeRate) || 1;
+
     for (const row of initRes.rows) {
       const initQty = Number(row.quantity) || 0;
       const initPrice = Number(row.unit_price) || 0;
-      const tol = Math.max(0.05, unitPrice * 0.01);
-      const priceMatchesExcl = unitPrice > 0 && initPrice > 0 && Math.abs(initPrice - unitPrice) <= tol;
-      const priceMatchesIncl = unitPrice > 0 && initPrice > 0 && Math.abs(initPrice - unitPrice * taxMultiplier) <= Math.max(0.05, unitPrice * taxMultiplier * 0.01);
-      const priceMatchesRev = unitPrice > 0 && initPrice > 0 && taxMultiplier > 1 && Math.abs(initPrice - unitPrice / taxMultiplier) <= tol;
-      const priceMatches = priceMatchesExcl || priceMatchesIncl || priceMatchesRev;
+      const initCur = String(row.currency || prod?.cost_currency || prod?.currency || 'TRY').toUpperCase();
+
+      const rawCandidates = [
+        unitPrice,
+        unitPrice * taxMultiplier,
+        taxMultiplier > 1 ? unitPrice / taxMultiplier : 0
+      ].filter(c => c > 0);
+      const convertedCandidates = [...rawCandidates];
+
+      if (initCur !== targetCur) {
+        if (exRate > 0) {
+          if (targetCur === 'TRY') {
+            rawCandidates.forEach(c => convertedCandidates.push(c / exRate));
+          } else {
+            rawCandidates.forEach(c => convertedCandidates.push(c * exRate));
+          }
+        }
+        const rateInit = initCur === 'TRY' ? 1 : Number(storeRates[initCur]);
+        const rateTarget = targetCur === 'TRY' ? 1 : Number(storeRates[targetCur]);
+        if (rateInit > 0 && rateTarget > 0) {
+          rawCandidates.forEach(c => convertedCandidates.push(c * (rateTarget / rateInit)));
+        }
+      }
+
+      const matchesPrice = (cand: number) => {
+        if (cand <= 0 || initPrice <= 0) return false;
+        const tol = Math.max(0.05, cand * 0.02);
+        return Math.abs(initPrice - cand) <= tol;
+      };
+
+      let priceMatches = initPrice === 0 || convertedCandidates.some(c => matchesPrice(c));
+
+      // Cross-currency ratio matching
+      if (!priceMatches && unitPrice > 0 && initPrice > 0 && initCur !== targetCur) {
+        const ratio = Math.max(unitPrice, initPrice) / Math.min(unitPrice, initPrice);
+        if (exRate > 0 && Math.abs(ratio - exRate) / exRate < 0.05) {
+          priceMatches = true;
+        } else if (storeRates[initCur] && Math.abs(ratio - Number(storeRates[initCur])) / Number(storeRates[initCur]) < 0.05) {
+          priceMatches = true;
+        } else if (storeRates[targetCur] && Math.abs(ratio - Number(storeRates[targetCur])) / Number(storeRates[targetCur]) < 0.05) {
+          priceMatches = true;
+        } else if (ratio >= 15 && ratio <= 65) {
+          priceMatches = true;
+        }
+      }
+
+      // Cost price matching
+      const prodCost = Number(prod?.cost_price) || 0;
+      const prodPrice = Number(prod?.price) || 0;
+      if (!priceMatches && initPrice > 0) {
+        if (prodCost > 0 && Math.abs(initPrice - prodCost) <= 0.05) {
+          priceMatches = true;
+        } else if (prodPrice > 0 && Math.abs(initPrice - prodPrice) <= 0.05) {
+          priceMatches = true;
+        }
+      }
+
+      const initTs = new Date(row.created_at || prod?.created_at || 0).getTime();
+      const nowTs = Date.now();
+      const isRecentlyCreatedOrSameDay = initTs > 0 && Math.abs(nowTs - initTs) <= 14 * 24 * 3600 * 1000;
       const qtyMatches = Math.abs(initQty - itemQty) < 0.001;
-      if (qtyMatches && (priceMatches || initPrice === 0)) {
+
+      if (qtyMatches && (priceMatches || isRecentlyCreatedOrSameDay)) {
         await clientOrPool.query("DELETE FROM stock_movements WHERE id = $1", [row.id]);
         await clientOrPool.query(
           "UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1::numeric) WHERE id = $2 AND store_id = $3",

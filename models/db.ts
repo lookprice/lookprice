@@ -351,6 +351,8 @@ export async function initDb() {
         UNIQUE(store_id, barcode)
       );
 
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS is_sellable BOOLEAN DEFAULT TRUE;
       ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_price REAL DEFAULT 0;
       ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_currency TEXT DEFAULT 'TRY';
       ALTER TABLE products ADD COLUMN IF NOT EXISTS tax_rate REAL DEFAULT 20;

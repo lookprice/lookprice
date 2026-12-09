@@ -3460,6 +3460,13 @@ router.post("/purchase", async (req: any, res) => {
           const unitCostExcl = qtyToStock > 0
             ? Number((pItem.itemTotalPrice / qtyToStock).toFixed(4))
             : (finalIsTaxInclusive && pItem.taxRate > 0 ? Number((pItem.price / (1 + pItem.taxRate / 100)).toFixed(4)) : pItem.price);
+
+          // Deduplicate any redundant initial_stock movement matching this purchase item
+          await deduplicateInitialStockOnInvoiceMatch(
+            pool, storeId, resolvedProductId, qtyToStock, unitCostExcl || 0,
+            pItem.taxRate, invoice.currency || currency || 'TRY', Number(invoice.exchange_rate) || 1
+          );
+
           await pool.query(
             "UPDATE products SET stock_quantity = stock_quantity + $1, cost_price = $2, cost_currency = $3 WHERE id = $4",
             [qtyToStock, unitCostExcl || 0, currency || 'TRY', resolvedProductId]
@@ -3508,8 +3515,14 @@ router.post("/purchase", async (req: any, res) => {
       }
     }
 
-    if (affectedProductIds.length > 0) {
-      syncProductStockToMarketplaces(affectedProductIds, storeId, { reason: `purchase_invoice_created_${invoice.id}` }).catch(err =>
+    const uniqueAffected = Array.from(new Set(affectedProductIds));
+    for (const pid of uniqueAffected) {
+      await recalculateProductStockFromLedger(pool, storeId, pid);
+      await recalculateProductReservedStock(pool, pid, storeId);
+    }
+
+    if (uniqueAffected.length > 0) {
+      syncProductStockToMarketplaces(uniqueAffected, storeId, { reason: `purchase_invoice_created_${invoice.id}` }).catch(err =>
         console.error("[Purchase Invoice Create Marketplace Sync Error]:", err?.message || err)
       );
     }
@@ -4678,7 +4691,10 @@ router.post("/purchase/:invoiceId/items/:itemId/match-product", async (req: any,
 
     if (!inv.is_expense && qty > 0) {
       // Remove any redundant 'initial_stock' movement that was created for this exact invoice item quantity/cost
-      await deduplicateInitialStockOnInvoiceMatch(pool, storeId, targetProd.id, qty, Number(item.unit_price || 0), Number(item.tax_rate ?? 20));
+      await deduplicateInitialStockOnInvoiceMatch(
+        pool, storeId, targetProd.id, qty, Number(item.unit_price || 0),
+        Number(item.tax_rate ?? 20), inv.currency || 'TRY', Number(inv.exchange_rate) || 1
+      );
 
       const movCheck = await pool.query(
         `SELECT 1 FROM stock_movements
@@ -4980,7 +4996,7 @@ router.put("/purchase/items/:itemId", async (req: any, res) => {
     await client.query("BEGIN");
 
     const itemRes = await client.query(
-      `SELECT pii.*, pi.invoice_number, pi.store_id, pi.is_expense, pi.tax_number as supplier_vkn, pi.currency, pi.supplier_name
+      `SELECT pii.*, pi.invoice_number, pi.store_id, pi.is_expense, pi.tax_number as supplier_vkn, pi.currency, pi.exchange_rate, pi.supplier_name
        FROM purchase_invoice_items pii
        JOIN purchase_invoices pi ON pii.purchase_invoice_id = pi.id
        WHERE pii.id = $1 AND pi.store_id = $2`,
@@ -5046,7 +5062,10 @@ router.put("/purchase/items/:itemId", async (req: any, res) => {
         }
 
         // Remove any redundant 'initial_stock' movement that was created for this exact invoice item quantity/cost
-        await deduplicateInitialStockOnInvoiceMatch(client, storeId, newProductId, itemQty, unitPrice);
+        await deduplicateInitialStockOnInvoiceMatch(
+          client, storeId, newProductId, itemQty, unitPrice,
+          Number(currentItem.tax_rate ?? 20), currentItem.currency || 'TRY', Number(currentItem.exchange_rate) || 1
+        );
 
         const existingMovCheck = await client.query(
           `SELECT 1 FROM stock_movements
@@ -5595,8 +5614,8 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
           const newProdRes = await client.query(
             `INSERT INTO products (
               store_id, name, barcode, product_code, sku, price, cost_price, cost_currency, currency,
-              tax_rate, stock_quantity, status, category, labels, updated_at
-            ) VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $7, $8, 0, 'active', $9, '["yeni_fatura_urunu"]'::jsonb, CURRENT_TIMESTAMP)
+              tax_rate, stock_quantity, is_sellable, category, labels, updated_at
+            ) VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $7, $8, 0, true, $9, '["yeni_fatura_urunu"]'::jsonb, CURRENT_TIMESTAMP)
             RETURNING id, barcode, COALESCE(product_code, sku, '') as product_code`,
             [
               storeId,
@@ -5673,7 +5692,10 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
 
           if (qtyToStock > 0) {
             if (action !== 'create') {
-              await deduplicateInitialStockOnInvoiceMatch(client, storeId, targetProdId, qtyToStock, rawUnitPrice, taxRate);
+              await deduplicateInitialStockOnInvoiceMatch(
+                client, storeId, targetProdId, qtyToStock, rawUnitPrice,
+                taxRate, inv.currency || 'TRY', Number(inv.exchange_rate) || 1
+              );
             }
             const movCheck = await client.query(
               `SELECT 1 FROM stock_movements

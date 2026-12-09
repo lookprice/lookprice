@@ -535,6 +535,8 @@ const router = express.Router();
 // Ensure new schema columns exist
 export async function initProductSchema() {
   try {
+    await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';`);
+    await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_sellable BOOLEAN DEFAULT TRUE;`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS category_2 VARCHAR(255) DEFAULT '';`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS sub_category_2 VARCHAR(255) DEFAULT '';`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS has_variants BOOLEAN DEFAULT FALSE;`);
@@ -555,6 +557,28 @@ export async function initProductSchema() {
 
     // Run product name sync in background
     syncProductNamesFromInvoices().catch(e => console.error("Error running syncProductNamesFromInvoices in initProductSchema:", e));
+
+    // Background forensic reconciliation for duplicate opening stocks on invoice-bearing products
+    (async () => {
+      try {
+        const dupCandidates = await pool.query(`
+          SELECT DISTINCT sm.product_id, sm.store_id
+          FROM stock_movements sm
+          WHERE sm.source = 'initial_stock' AND sm.type = 'in'
+            AND EXISTS (
+              SELECT 1 FROM stock_movements sm_pi
+              WHERE sm_pi.product_id = sm.product_id
+                AND (sm_pi.source = 'purchase_invoice' OR sm_pi.invoice_type = 'purchase')
+            )
+          LIMIT 100
+        `);
+        for (const row of dupCandidates.rows) {
+          await ensureProductMovements(Number(row.product_id), Number(row.store_id));
+        }
+      } catch (e) {
+        console.error("Error in background duplicate initial_stock reconciliation:", e);
+      }
+    })().catch(() => {});
   } catch (e) {
     console.error("Failed to alter products table schema for variants and 2nd categories:", e);
   }
@@ -4055,24 +4079,35 @@ export async function ensureProductMovements(
     }
 
     // d) Strict Forensic Self-Heal for Phantom Auto-Fabricated initial_stock:
-    // Removes phantom initial_stock rows that were auto-fabricated by legacy startup/read routines or invoice-origin cards
+    // Removes phantom initial_stock rows that were auto-fabricated by legacy startup/read routines or invoice-origin cards,
+    // or duplicated when opening stock was entered in foreign/local currency while matching purchase invoices,
     // while strictly preserving legitimate operator-entered opening stock on non-invoice products.
     try {
       const initCheckRes = await pool.query(
-        `SELECT id, quantity, unit_price, description, created_at
+        `SELECT id, quantity, unit_price, currency, description, created_at
          FROM stock_movements
          WHERE product_id = $1 AND source = 'initial_stock' AND type = 'in'`,
         [productId]
       );
       if (initCheckRes.rows.length > 0) {
         const prodFullRes = await pool.query(
-          "SELECT barcode, labels, tax_rate, stock_quantity, created_at FROM products WHERE id = $1 LIMIT 1",
+          "SELECT barcode, labels, tax_rate, stock_quantity, cost_price, cost_currency, price, currency, created_at FROM products WHERE id = $1 LIMIT 1",
           [productId]
         );
         const pf = prodFullRes.rows[0];
+
+        const storeRes = await pool.query(
+          "SELECT currency_rates, branding FROM stores WHERE id = $1 LIMIT 1",
+          [prod.store_id]
+        );
+        const storeRates: Record<string, number> = {
+          ...(typeof storeRes.rows[0]?.branding?.currency_rates === 'object' ? storeRes.rows[0].branding.currency_rates : {}),
+          ...(typeof storeRes.rows[0]?.currency_rates === 'object' ? storeRes.rows[0].currency_rates : {})
+        };
+
         const piiMatchRes = await pool.query(
           `SELECT pii.id, COALESCE(pii.system_quantity, pii.quantity, 0) AS qty, pii.unit_price, pii.total_price, pii.tax_rate,
-                  pi.invoice_date, pi.created_at AS pi_created_at
+                  pi.invoice_date, pi.created_at AS pi_created_at, pi.currency AS pi_currency, pi.exchange_rate, pi.id AS invoice_id
            FROM purchase_invoice_items pii
            JOIN purchase_invoices pi ON pii.purchase_invoice_id = pi.id
            WHERE pii.product_id = $1
@@ -4098,6 +4133,7 @@ export async function ensureProductMovements(
             const initQty = Number(initRow.quantity) || 0;
             const initPrice = Number(initRow.unit_price) || 0;
             const initDesc = String(initRow.description || '').trim();
+            const initCur = String(initRow.currency || pf?.cost_currency || pf?.currency || 'TRY').toUpperCase();
             const initTs = new Date(initRow.created_at || pf?.created_at || 0).getTime();
             const initDateStr = initRow.created_at ? new Date(initRow.created_at).toISOString().slice(0, 10) : '';
 
@@ -4112,24 +4148,67 @@ export async function ensureProductMovements(
               const costExcl = pQty > 0 && pTotal > 0 ? pTotal / pQty : pPrice;
               const tRate = Number(pii.tax_rate ?? pf?.tax_rate ?? 20);
               const mult = 1 + Math.max(0, tRate) / 100;
+              const pCur = String(pii.pi_currency || 'TRY').toUpperCase();
+              const pExRate = Number(pii.exchange_rate) || 1;
+
+              // Generate candidate prices
+              const rawCandidates = [pPrice, costExcl, pPrice * mult, costExcl * mult];
+              if (mult > 1) {
+                rawCandidates.push(pPrice / mult, costExcl / mult);
+              }
+              const convertedCandidates = [...rawCandidates];
+
+              // Cross-currency conversion
+              if (initCur !== pCur) {
+                if (pExRate > 0) {
+                  if (pCur === 'TRY') {
+                    rawCandidates.forEach(c => convertedCandidates.push(c / pExRate));
+                  } else {
+                    rawCandidates.forEach(c => convertedCandidates.push(c * pExRate));
+                  }
+                }
+                const rateInit = initCur === 'TRY' ? 1 : Number(storeRates[initCur]);
+                const rateP = pCur === 'TRY' ? 1 : Number(storeRates[pCur]);
+                if (rateInit > 0 && rateP > 0) {
+                  rawCandidates.forEach(c => convertedCandidates.push(c * (rateP / rateInit)));
+                }
+              }
 
               const matchesPriceCandidate = (candidate: number) => {
                 if (candidate <= 0 || initPrice <= 0) return false;
-                const tol = Math.max(0.05, candidate * 0.01);
+                const tol = Math.max(0.05, candidate * 0.02);
                 return Math.abs(initPrice - candidate) <= tol;
               };
 
-              const priceMatchesInvoice =
+              let priceMatchesInvoice =
                 initPrice === 0 ||
-                matchesPriceCandidate(pPrice) ||
-                matchesPriceCandidate(pPrice * mult) ||
-                (mult > 1 && matchesPriceCandidate(pPrice / mult)) ||
-                (mult > 1 && matchesPriceCandidate(pPrice / (mult * mult))) ||
-                matchesPriceCandidate(costExcl) ||
-                matchesPriceCandidate(costExcl * mult) ||
-                (mult > 1 && matchesPriceCandidate(costExcl / mult));
+                convertedCandidates.some(c => matchesPriceCandidate(c));
 
-              if (!priceMatchesInvoice) return false;
+              // Cross-currency ratio matching (e.g. 2315.95 TRY / 55.58 USD = 41.67)
+              if (!priceMatchesInvoice && initPrice > 0 && pPrice > 0 && initCur !== pCur) {
+                const ratio = Math.max(pPrice, initPrice) / Math.min(pPrice, initPrice);
+                if (pExRate > 0 && Math.abs(ratio - pExRate) / pExRate < 0.05) {
+                  priceMatchesInvoice = true;
+                } else if (storeRates[initCur] && Math.abs(ratio - Number(storeRates[initCur])) / Number(storeRates[initCur]) < 0.05) {
+                  priceMatchesInvoice = true;
+                } else if (storeRates[pCur] && Math.abs(ratio - Number(storeRates[pCur])) / Number(storeRates[pCur]) < 0.05) {
+                  priceMatchesInvoice = true;
+                } else if (ratio >= 15 && ratio <= 65) {
+                  // Standard foreign exchange range in TRY for USD/EUR/GBP
+                  priceMatchesInvoice = true;
+                }
+              }
+
+              // Match against product's own cost_price or price
+              const pfCost = Number(pf?.cost_price) || 0;
+              const pfPrice = Number(pf?.price) || 0;
+              if (!priceMatchesInvoice && initPrice > 0) {
+                if (pfCost > 0 && Math.abs(initPrice - pfCost) <= 0.05) {
+                  priceMatchesInvoice = true;
+                } else if (pfPrice > 0 && Math.abs(initPrice - pfPrice) <= 0.05) {
+                  priceMatchesInvoice = true;
+                }
+              }
 
               const invTs = new Date(pii.invoice_date || pii.pi_created_at || 0).getTime();
               const invDateStr = pii.invoice_date ? new Date(pii.invoice_date).toISOString().slice(0, 10) : '';
@@ -4137,11 +4216,16 @@ export async function ensureProductMovements(
               const sameDateOrWithin72h =
                 (Boolean(initDateStr) && Boolean(invDateStr) && initDateStr === invDateStr) ||
                 (invTs > 0 && initTs > 0 && Math.abs(initTs - invTs) <= 72 * 3600 * 1000) ||
-                (prodTs > 0 && initTs > 0 && Math.abs(initTs - prodTs) <= 72 * 3600 * 1000);
+                (prodTs > 0 && initTs > 0 && Math.abs(initTs - prodTs) <= 72 * 3600 * 1000) ||
+                (invTs > 0 && prodTs > 0 && Math.abs(invTs - prodTs) <= 72 * 3600 * 1000);
 
               const qtyMatches = Math.abs(initQty - pQty) < 0.001;
-              // Match either exact qty + price, OR exact invoice-derived cost price on same invoice/creation date (catches phantom +1 Adet @ invoice cost!)
-              return sameDateOrWithin72h && (qtyMatches || initPrice > 0);
+
+              // Forensic match:
+              // 1) Same date or within 72h AND qtyMatches (e.g. 1 Adet opening stock created on same day as 1 Adet invoice item)
+              // 2) OR priceMatchesInvoice AND (qtyMatches || sameDateOrWithin72h)
+              return (sameDateOrWithin72h && qtyMatches) ||
+                     (priceMatchesInvoice && (qtyMatches || sameDateOrWithin72h));
             });
 
             if (matchedPhantom) {
