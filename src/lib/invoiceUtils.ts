@@ -69,6 +69,7 @@ export const calculateInvoiceTotals = (items: any[], isTaxInclusive: boolean) =>
   let grandTotal = 0;
   
   items.forEach(item => {
+    if (item?.is_excluded) return;
     const qty = Number(String(item.quantity).replace(',', '.')) || 0;
     const price = Number(String(item.unit_price).replace(',', '.')) || 0;
     const taxRate = Number(String(item.tax_rate).replace(',', '.')) || 0;
@@ -121,6 +122,7 @@ export const resolvePurchaseItemEditUnitPrice = (
     tax_rate?: any;
     total_price?: any;
     tax_amount?: any;
+    is_excluded?: boolean;
   },
   editIsTaxIncl: boolean
 ): string => {
@@ -175,9 +177,11 @@ export const resolvePurchaseItemLineTotal = (
     tax_rate?: any;
     total_price?: any;
     tax_amount?: any;
+    is_excluded?: boolean;
   },
   isTaxInclusive?: boolean
 ): number => {
+  if (item?.is_excluded) return 0;
   const lineExcl = Number(item.total_price) || 0;
   const lineTax = Number(item.tax_amount) || 0;
   if (lineExcl > 0 || lineTax > 0) {

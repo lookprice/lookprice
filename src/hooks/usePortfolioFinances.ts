@@ -21,6 +21,7 @@ export interface PortfolioTransaction {
   employee_id?: number | null;
   payroll_item_type?: string | null;
   employee_name?: string | null;
+  expense_center?: string | null;
   created_at?: string;
   updated_at?: string;
 }

@@ -38,7 +38,10 @@ import {
   Banknote,
   Store,
   ArrowLeftRight,
-  Globe
+  Globe,
+  Sparkles,
+  Settings2,
+  Tag
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -233,6 +236,42 @@ export default function PortfolioFinancesTab({
   useEffect(() => {
     fetchAccounts();
   }, [fetchAccounts]);
+
+  // Shared Expense Centers (synced with Purchase Invoices)
+  const [expenseCenters, setExpenseCenters] = useState<Array<{ id?: number; key: string; name: string; keywords?: string | null; linked_category?: string | null }>>([]);
+  const [expenseCenterFilter, setExpenseCenterFilter] = useState<string>("all");
+  const [autoMatchingCenters, setAutoMatchingCenters] = useState(false);
+  const [addingExpenseCenterInModal, setAddingExpenseCenterInModal] = useState(false);
+  const [editingExpenseCenterInModal, setEditingExpenseCenterInModal] = useState(false);
+  const [modalCenterName, setModalCenterName] = useState("");
+  const [modalCenterKeywords, setModalCenterKeywords] = useState("");
+  const [modalCenterLinkedCat, setModalCenterLinkedCat] = useState("");
+  const [savingModalCenter, setSavingModalCenter] = useState(false);
+
+  const fetchExpenseCenters = useCallback(async () => {
+    if (!storeId) return;
+    try {
+      const res = await api.getExpenseCenters(storeId);
+      if (Array.isArray(res)) {
+        setExpenseCenters(res);
+      }
+    } catch {}
+  }, [storeId]);
+
+  useEffect(() => {
+    fetchExpenseCenters();
+    const onCentersUpdated = () => {
+      fetchExpenseCenters();
+    };
+    window.addEventListener("lp_expense_centers_updated", onCentersUpdated);
+    return () => window.removeEventListener("lp_expense_centers_updated", onCentersUpdated);
+  }, [fetchExpenseCenters]);
+
+  const getExpenseCenterLabel = useCallback((key?: string | null) => {
+    if (!key) return "";
+    const found = expenseCenters.find((c) => c.key === key);
+    return found ? found.name : key;
+  }, [expenseCenters]);
 
   // shopLP Marketplace Vaults Sync & Hakediş Virmanı States
   const [syncingMarketplaces, setSyncingMarketplaces] = useState(false);
@@ -605,7 +644,8 @@ export default function PortfolioFinancesTab({
     contact_name: "",
     description: "",
     employee_id: "" as string | number,
-    payroll_item_type: "salary"
+    payroll_item_type: "salary",
+    expense_center: ""
   });
 
   const paymentMethods = [
@@ -689,6 +729,8 @@ export default function PortfolioFinancesTab({
     const defaultCur = currencyFilter !== "all"
       ? currencyFilter
       : (selectedCashCurrencies.length === 1 ? selectedCashCurrencies[0] : (storeDefaultCurrency || defaultSectorCurrency));
+    setAddingExpenseCenterInModal(false);
+    setEditingExpenseCenterInModal(false);
     setFormData({
       type: "income",
       category: categories.income[0]?.id || "other",
@@ -704,7 +746,8 @@ export default function PortfolioFinancesTab({
       contact_name: "",
       description: "",
       employee_id: "",
-      payroll_item_type: "salary"
+      payroll_item_type: "salary",
+      expense_center: ""
     });
     setShowAddModal(true);
   };
@@ -713,6 +756,8 @@ export default function PortfolioFinancesTab({
   const handleOpenEditModal = (tx: PortfolioTransaction) => {
     setEditingTx(tx);
     setPortfolioSearch("");
+    setAddingExpenseCenterInModal(false);
+    setEditingExpenseCenterInModal(false);
     const txDateStr = tx.date ? new Date(tx.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0];
     const txCurr = tx.currency || storeDefaultCurrency || defaultSectorCurrency;
     const txMethod = normalizePaymentMethod(tx.payment_method);
@@ -734,7 +779,8 @@ export default function PortfolioFinancesTab({
       contact_name: tx.contact_name || "",
       description: tx.description || "",
       employee_id: tx.employee_id ? String(tx.employee_id) : "",
-      payroll_item_type: tx.payroll_item_type || "salary"
+      payroll_item_type: tx.payroll_item_type || "salary",
+      expense_center: tx.expense_center || ""
     });
     setShowAddModal(true);
   };
@@ -844,7 +890,8 @@ export default function PortfolioFinancesTab({
       contact_name: formData.contact_name.trim(),
       description: formData.description.trim(),
       employee_id: formData.type === "expense" && formData.category === "staff_payroll" && formData.employee_id ? Number(formData.employee_id) : null,
-      payroll_item_type: formData.type === "expense" && formData.category === "staff_payroll" && formData.employee_id ? formData.payroll_item_type : null
+      payroll_item_type: formData.type === "expense" && formData.category === "staff_payroll" && formData.employee_id ? formData.payroll_item_type : null,
+      expense_center: formData.type === "expense" ? (formData.expense_center || null) : null
     };
 
     try {
@@ -859,6 +906,65 @@ export default function PortfolioFinancesTab({
       setEditingTx(null);
     } catch (err: any) {
       toast.error(isTr ? "İşlem kaydedilirken hata oluştu." : "Error saving financial record.");
+    }
+  };
+
+  const handleSaveModalExpenseCenter = async () => {
+    const trimmed = modalCenterName.trim();
+    if (!trimmed) return;
+    setSavingModalCenter(true);
+    try {
+      let saved: any = null;
+      if (editingExpenseCenterInModal && formData.expense_center) {
+        saved = await api.updateExpenseCenter(
+          formData.expense_center,
+          { name: trimmed, keywords: modalCenterKeywords.trim(), linked_category: modalCenterLinkedCat.trim() },
+          storeId
+        );
+      } else {
+        saved = await api.addExpenseCenter(
+          { name: trimmed, keywords: modalCenterKeywords.trim(), linked_category: modalCenterLinkedCat.trim() },
+          storeId
+        );
+      }
+      const center = saved?.center || saved;
+      if (center?.key) {
+        await fetchExpenseCenters();
+        window.dispatchEvent(new CustomEvent("lp_expense_centers_updated"));
+        setFormData((p) => {
+          const linkedExists = center.linked_category && categories.expense.some((c) => c.id === center.linked_category);
+          return {
+            ...p,
+            expense_center: center.key,
+            category: linkedExists ? center.linked_category : p.category
+          };
+        });
+        setAddingExpenseCenterInModal(false);
+        setEditingExpenseCenterInModal(false);
+        setModalCenterName("");
+        setModalCenterKeywords("");
+        setModalCenterLinkedCat("");
+        toast.success(isTr ? `"${center.name}" gider yeri kaydedildi.` : `Saved expense center "${center.name}".`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || (isTr ? "Gider yeri kaydedilemedi." : "Could not save expense center."));
+    } finally {
+      setSavingModalCenter(false);
+    }
+  };
+
+  const handleAutoMatchCenters = async () => {
+    setAutoMatchingCenters(true);
+    try {
+      const res = await api.autoMatchExpenseCenters(storeId, false);
+      if (res?.error) throw new Error(res.error);
+      window.dispatchEvent(new CustomEvent("lp_expense_centers_updated"));
+      await Promise.all([fetchExpenseCenters(), fetchTransactions()]);
+      toast.success(res?.message || (isTr ? "Gider yerleri otomatik eşleştirildi." : "Expense centers auto-matched."));
+    } catch (err: any) {
+      toast.error(err?.message || (isTr ? "Otomatik eşleştirme başarısız." : "Auto-match failed."));
+    } finally {
+      setAutoMatchingCenters(false);
     }
   };
 
@@ -1553,6 +1659,7 @@ export default function PortfolioFinancesTab({
       const txCurr = (t.currency || "TRY").toUpperCase();
       const matchesType = typeFilter === "all" || t.type === typeFilter;
       const matchesCategory = categoryFilter === "all" || t.category === categoryFilter;
+      const matchesExpenseCenter = expenseCenterFilter === "all" || (t.expense_center || "") === expenseCenterFilter;
       const matchesCurrency = currencyFilter === "all" || txCurr === currencyFilter;
       const matchesMethod = methodFilter === "all" || (methodFilter === "cash" ? isCashVaultTx(t) : normMethod === methodFilter);
       const matchesVault = !hasVaultFilter || (
@@ -1569,11 +1676,12 @@ export default function PortfolioFinancesTab({
         (t.contact_name && t.contact_name.toLowerCase().includes(q)) ||
         (t.account_name && t.account_name.toLowerCase().includes(q)) ||
         (t.reference_no && t.reference_no.toLowerCase().includes(q)) ||
+        (t.expense_center && getExpenseCenterLabel(t.expense_center).toLowerCase().includes(q)) ||
         getCategoryLabel(t.type, t.category).toLowerCase().includes(q);
 
-      return matchesType && matchesCategory && matchesCurrency && matchesMethod && matchesVault && matchesProperty && matchesSearch;
+      return matchesType && matchesCategory && matchesExpenseCenter && matchesCurrency && matchesMethod && matchesVault && matchesProperty && matchesSearch;
     });
-  }, [statementAnalysis.periodTransactionsDesc, typeFilter, categoryFilter, currencyFilter, methodFilter, selectedCashCurrencies, selectedAccountIds, selectedPropertyFilter, searchQuery, categories, normalizePaymentMethod, isCashVaultTx, accountTypeMap]);
+  }, [statementAnalysis.periodTransactionsDesc, typeFilter, categoryFilter, expenseCenterFilter, currencyFilter, methodFilter, selectedCashCurrencies, selectedAccountIds, selectedPropertyFilter, searchQuery, categories, normalizePaymentMethod, isCashVaultTx, accountTypeMap, getExpenseCenterLabel]);
 
   // Pagination (max 25 rows per page so the ledger never stretches indefinitely)
   const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / LEDGER_PAGE_SIZE));
@@ -1585,7 +1693,7 @@ export default function PortfolioFinancesTab({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [startDate, endDate, typeFilter, categoryFilter, currencyFilter, methodFilter, selectedCashCurrencies, selectedAccountIds, selectedPropertyFilter, searchQuery]);
+  }, [startDate, endDate, typeFilter, categoryFilter, expenseCenterFilter, currencyFilter, methodFilter, selectedCashCurrencies, selectedAccountIds, selectedPropertyFilter, searchQuery]);
 
   // Export Statement to Excel (.xlsx)
   const handleExportExcel = () => {
@@ -1642,6 +1750,7 @@ export default function PortfolioFinancesTab({
         [isTr ? "Tarih" : "Date"]: t.date ? new Date(t.date).toLocaleDateString("tr-TR") : "",
         [isTr ? "Tür" : "Type"]: t.type === "income" ? (isTr ? "GELİR (+)" : "INCOME (+)") : (isTr ? "GİDER (-)" : "EXPENSE (-)"),
         [isTr ? "Kategori" : "Category"]: getCategoryLabel(t.type, t.category),
+        [isTr ? "Gider Yeri" : "Expense Center"]: t.expense_center ? getExpenseCenterLabel(t.expense_center) : "-",
         [isTr ? "İşlem Başlığı" : "Title"]: t.title || "",
         ...(isPortfolioSector ? { [isTr ? "İlişkili Portföy" : "Linked Property"]: t.property_title || "-" } : {}),
         [isTr ? "Hesap / Kasa" : "Account"]: getResolvedAccountName(t),
@@ -1714,6 +1823,7 @@ export default function PortfolioFinancesTab({
               ${isPortfolioSector ? "<th>İlişkili Portföy</th>" : ""}
               <th>Hesap / Yöntem</th>
               <th>Kategori</th>
+              <th>Gider Yeri</th>
               <th class="right">Giriş (+)</th>
               <th class="right">Çıkış (-)</th>
               <th class="right">Bakiye</th>
@@ -1727,6 +1837,7 @@ export default function PortfolioFinancesTab({
                 ${isPortfolioSector ? `<td>${escapeHtmlStr(t.property_title || "-")}</td>` : ""}
                 <td>${escapeHtmlStr(getResolvedAccountName(t))}</td>
                 <td>${escapeHtmlStr(getCategoryLabel(t.type, t.category))}</td>
+                <td>${escapeHtmlStr(t.expense_center ? getExpenseCenterLabel(t.expense_center) : "-")}</td>
                 <td class="right inc">${t.type === "income" ? `+${escapeHtmlStr(formatMoney(t.amount, t.currency))}` : "-"}</td>
                 <td class="right exp">${t.type === "expense" ? `-${escapeHtmlStr(formatMoney(t.amount, t.currency))}` : "-"}</td>
                 <td class="right bal">${t.runningBalance < 0 ? "-" : ""}${escapeHtmlStr(formatMoney(t.runningBalance, t.currency))}</td>
@@ -2644,6 +2755,7 @@ export default function PortfolioFinancesTab({
                     currencyFilter !== "all" ||
                     typeFilter !== "all" ||
                     categoryFilter !== "all" ||
+                    expenseCenterFilter !== "all" ||
                     methodFilter !== "all" ||
                     selectedPropertyFilter !== "all" ||
                     searchQuery ||
@@ -2658,6 +2770,7 @@ export default function PortfolioFinancesTab({
                         setCurrencyFilter("all");
                         setTypeFilter("all");
                         setCategoryFilter("all");
+                        setExpenseCenterFilter("all");
                         setMethodFilter("all");
                         setSelectedPropertyFilter("all");
                         setSearchQuery("");
@@ -3820,6 +3933,34 @@ export default function PortfolioFinancesTab({
                     </div>
                   )}
                 </div>
+
+                {/* 5. Gider Yeri Filtresi + Otomatik Eşleştirme */}
+                <div className="flex items-center gap-1 min-w-0">
+                  <select
+                    value={expenseCenterFilter}
+                    onChange={(e) => setExpenseCenterFilter(e.target.value)}
+                    className={`max-w-[155px] px-2 py-1 rounded-lg border text-[10.5px] sm:text-xs font-medium cursor-pointer outline-none transition-colors ${
+                      expenseCenterFilter !== "all"
+                        ? "bg-amber-600 text-white border-amber-600"
+                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                    }`}
+                    title={isTr ? "Gider Yerine Göre Filtrele (Alış Faturalarıyla Ortak)" : "Filter by Expense Center"}
+                  >
+                    <option value="all" className="bg-white text-slate-800">{isTr ? "Gider Yeri: Tümü" : "Expense Center: All"}</option>
+                    {expenseCenters.map((ec) => (
+                      <option key={ec.key} value={ec.key} className="bg-white text-slate-800">{ec.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={autoMatchingCenters}
+                    onClick={handleAutoMatchCenters}
+                    title={isTr ? "Tanımlı kurallara göre gider yerlerini faturalar ve kasa hareketleriyle otomatik eşleştir" : "Auto-match expense centers"}
+                    className="p-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${autoMatchingCenters ? "animate-spin" : ""}`} />
+                  </button>
+                </div>
               </div>
 
               {/* Search Input */}
@@ -3864,7 +4005,7 @@ export default function PortfolioFinancesTab({
                           ? (isTr ? "HESAP BAKİYESİ" : "ACCOUNT BALANCE")
                           : (selectedCashCurrencies.length > 0 && selectedAccountIds.length === 0) || (methodFilter === "cash" && selectedAccountIds.length === 0)
                           ? (isTr ? "KASA BAKİYESİ" : "CASH BALANCE")
-                          : (methodFilter !== "all" || typeFilter !== "all" || categoryFilter !== "all" || selectedPropertyFilter !== "all" || searchQuery)
+                          : (methodFilter !== "all" || typeFilter !== "all" || categoryFilter !== "all" || expenseCenterFilter !== "all" || selectedPropertyFilter !== "all" || searchQuery)
                           ? (isTr ? "DÖNEM BAKİYESİ" : "NET BALANCE")
                           : (isTr ? "HESAP / KASA BAKİYESİ" : "BALANCE")}
                       </th>
@@ -3935,6 +4076,13 @@ export default function PortfolioFinancesTab({
                                 }`}></span>
                                 {getCategoryLabel(t.type, t.category)}
                               </span>
+
+                              {t.expense_center && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9.5px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap ml-1">
+                                  <Tag className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                                  {getExpenseCenterLabel(t.expense_center)}
+                                </span>
+                              )}
 
                               <div className="text-[10px] text-slate-500 flex items-center gap-1">
                                 {normalizePaymentMethod(t.payment_method) === "bank_transfer" ? (
@@ -5183,6 +5331,129 @@ export default function PortfolioFinancesTab({
                     </select>
                   </div>
                 </div>
+
+                {/* Shared Expense Center Selection & Rule Definition (Only Expense) */}
+                {formData.type === "expense" && (
+                  <div className="bg-amber-50/60 border border-amber-200 rounded-lg p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[10px] font-semibold text-amber-900 uppercase tracking-wider flex items-center gap-1">
+                        <Tag className="w-3 h-3 text-amber-700" />
+                        {isTr ? "Gider Yeri (Alış Faturalarıyla Ortak)" : "Expense Center"}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {formData.expense_center && expenseCenters.some((c) => c.key === formData.expense_center) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cur = expenseCenters.find((c) => c.key === formData.expense_center);
+                              if (!cur) return;
+                              setModalCenterName(cur.name || "");
+                              setModalCenterKeywords(cur.keywords || "");
+                              setModalCenterLinkedCat(cur.linked_category || "");
+                              setAddingExpenseCenterInModal(false);
+                              setEditingExpenseCenterInModal((v) => !v);
+                            }}
+                            className="text-[10px] font-semibold text-slate-700 hover:text-indigo-700 inline-flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <Settings2 className="w-3 h-3" />
+                            {isTr ? "Düzenle" : "Edit"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingExpenseCenterInModal(false);
+                            setModalCenterName("");
+                            setModalCenterKeywords("");
+                            setModalCenterLinkedCat(formData.category || "");
+                            setAddingExpenseCenterInModal((v) => !v);
+                          }}
+                          className="text-[10px] font-semibold text-indigo-700 hover:text-indigo-900 cursor-pointer"
+                        >
+                          + {isTr ? "Yeni Gider Yeri" : "Add Center"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <select
+                      value={formData.expense_center}
+                      onChange={(e) => {
+                        const key = e.target.value;
+                        const found = expenseCenters.find((c) => c.key === key);
+                        setFormData((p) => {
+                          const linkedOk = found?.linked_category && categories.expense.some((c) => c.id === found.linked_category);
+                          return {
+                            ...p,
+                            expense_center: key,
+                            category: linkedOk ? (found!.linked_category as string) : p.category
+                          };
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-amber-200 rounded-lg font-medium text-xs text-slate-800 focus:outline-none cursor-pointer"
+                    >
+                      <option value="">{isTr ? "— Gider Yeri Seçin (Otomatik Eşleştirme İçin Boş Bırakabilirsiniz) —" : "— Select Expense Center —"}</option>
+                      {formData.expense_center && !expenseCenters.some((c) => c.key === formData.expense_center) && (
+                        <option value={formData.expense_center}>{formData.expense_center}</option>
+                      )}
+                      {expenseCenters.map((ec) => (
+                        <option key={ec.key} value={ec.key}>
+                          {ec.name}{ec.keywords ? ` (${ec.keywords})` : ""}
+                        </option>
+                      ))}
+                    </select>
+
+                    {(addingExpenseCenterInModal || editingExpenseCenterInModal) && (
+                      <div className="p-2 bg-white border border-indigo-200 rounded-lg space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase text-indigo-700">
+                          {editingExpenseCenterInModal ? (isTr ? "Gider Yeri Kuralını Güncelle" : "Update Expense Center Rule") : (isTr ? "Yeni Gider Yeri Tanımla" : "Define Expense Center")}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={modalCenterName}
+                            onChange={(e) => setModalCenterName(e.target.value)}
+                            placeholder={isTr ? "Gider yeri adı (Örn: Araç Muayene)" : "Center name..."}
+                            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 outline-none focus:border-indigo-500"
+                          />
+                          <select
+                            value={modalCenterLinkedCat}
+                            onChange={(e) => setModalCenterLinkedCat(e.target.value)}
+                            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs text-slate-800 outline-none focus:border-indigo-500"
+                          >
+                            <option value="">{isTr ? "Otomatik Kasa Kategorisi" : "Auto Category"}</option>
+                            {categories.expense.map((cat) => (
+                              <option key={cat.id} value={cat.id}>{cat.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <input
+                          type="text"
+                          value={modalCenterKeywords}
+                          onChange={(e) => setModalCenterKeywords(e.target.value)}
+                          placeholder={isTr ? "Anahtar kelimeler (virgülle ayırın: tüvtürk, muayene, egzoz)" : "Comma-separated keywords..."}
+                          className="w-full px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs text-slate-900 outline-none focus:border-indigo-500"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => { setAddingExpenseCenterInModal(false); setEditingExpenseCenterInModal(false); }}
+                            className="px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                          >
+                            {isTr ? "İptal" : "Cancel"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingModalCenter || !modalCenterName.trim()}
+                            onClick={handleSaveModalExpenseCenter}
+                            className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded text-[11px] font-semibold cursor-pointer"
+                          >
+                            {savingModalCenter ? "..." : (isTr ? "Kaydet" : "Save")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Bidirectional HR Payroll Linkage when category is staff_payroll */}
                 {formData.type === "expense" && formData.category === "staff_payroll" && (

@@ -325,9 +325,14 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
                      </thead>
                      <tbody className="divide-y divide-slate-100">
                         {invoice.items?.map((item: any, idx: number) => {
+                          const isExcluded = Boolean(item.is_excluded);
                           const sysQty = item.system_quantity != null ? Number(item.system_quantity) : Number(item.quantity);
                           const sysUnit = item.system_unit_code || item.unit_code || (isTr ? 'Adet' : 'Pcs');
-                          const itemTotal = item.total_price ? (Number(item.total_price) + Number(item.tax_amount || 0)) : (Number(item.quantity) * Number(item.unit_price) * (1 + Number(item.tax_rate) / 100));
+                          const itemTotal = isExcluded
+                            ? 0
+                            : ((item.total_price != null || item.tax_amount != null)
+                              ? (Number(item.total_price || 0) + Number(item.tax_amount || 0))
+                              : (Number(item.quantity) * Number(item.unit_price) * (1 + Number(item.tax_rate) / 100)));
                           const matchedProd = item.product_id
                             ? products.find((p: any) => Number(p.id) === Number(item.product_id))
                             : null;
@@ -347,14 +352,14 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
                             : [];
 
                           return (
-                            <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                            <tr key={idx} className={`${isExcluded ? 'bg-slate-100/75 opacity-75' : 'hover:bg-slate-50'} transition-colors`}>
                                <td className="p-4 whitespace-normal">
                                   <div className="flex flex-col gap-1.5">
                                     <div className="flex items-center gap-2 flex-wrap">
                                       <button 
                                         type="button"
                                         onClick={() => {
-                                          if (onEditProduct) {
+                                          if (onEditProduct && !isExcluded) {
                                             onEditProduct({
                                               ...item,
                                               inv_currency: invoice.currency || 'TRY',
@@ -363,11 +368,16 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
                                             });
                                           }
                                         }}
-                                        className={`text-left text-sm font-medium text-slate-900 tracking-tight hover:text-indigo-600 transition-colors ${onEditProduct ? 'cursor-pointer underline decoration-indigo-200 decoration-dashed underline-offset-4' : ''}`}
+                                        className={`text-left text-sm font-medium tracking-tight hover:text-indigo-600 transition-colors ${isExcluded ? 'line-through text-slate-500' : 'text-slate-900'} ${onEditProduct && !isExcluded ? 'cursor-pointer underline decoration-indigo-200 decoration-dashed underline-offset-4' : ''}`}
                                       >
                                         {item.product_name}
                                       </button>
-                                      {onEditProduct && (
+                                      {isExcluded && (
+                                        <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-200 text-slate-700 border border-slate-300 rounded">
+                                          {isTr ? 'Bilgi Satırı (Toplamdan Hariç)' : 'Informational (Excluded)'}
+                                        </span>
+                                      )}
+                                      {onEditProduct && !isExcluded && (
                                         <button
                                           type="button"
                                           onClick={() => onEditProduct({
@@ -388,7 +398,7 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
                                       {item.barcode ? `Barkod: ${item.barcode}` : (isTr ? 'Barkod Yok' : 'No Barcode')}{item.product_code ? ` • Kod: ${item.product_code}` : ''}
                                     </p>
 
-                                    {!invoice.is_expense && (
+                                    {!invoice.is_expense && !isExcluded && (
                                       <div className="flex items-center gap-1.5 flex-wrap">
                                         {item.product_id ? (
                                           <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-medium">

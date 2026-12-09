@@ -740,11 +740,12 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                   </thead>
                                   <tbody className="divide-y divide-slate-100">
                                     {items.map((item: any, idx: number) => {
+                                      const isExcluded = Boolean(item.is_excluded);
                                       const qty = Number(item.quantity) || 0;
                                       const unitPrice = Number(item.unit_price) || 0;
                                       const taxRate = Number(item.tax_rate) || 0;
-                                      const taxAmt = Number(item.tax_amount) || ((qty * unitPrice * taxRate) / 100);
-                                      const lineTotal = Number(item.total_price) || (qty * unitPrice);
+                                      const taxAmt = isExcluded ? 0 : (item.tax_amount != null ? Number(item.tax_amount) : ((qty * unitPrice * taxRate) / 100));
+                                      const lineTotal = isExcluded ? 0 : (item.total_price != null ? Number(item.total_price) : (qty * unitPrice));
                                       const matchedProd = item.product_id
                                         ? products.find((p: any) => Number(p.id) === Number(item.product_id))
                                         : null;
@@ -764,7 +765,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                         : [];
 
                                       return (
-                                        <tr key={item.id || idx} className="hover:bg-slate-50/80 transition-colors">
+                                        <tr key={item.id || idx} className={`${isExcluded ? 'bg-slate-100/75 opacity-75' : 'hover:bg-slate-50/80'} transition-colors`}>
                                           <td className="py-2.5 px-3 text-center font-medium text-slate-400">
                                             {idx + 1}
                                           </td>
@@ -775,7 +776,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                                   type="button"
                                                   onClick={(e) => {
                                                     e.stopPropagation();
-                                                    if (onEditProduct) {
+                                                    if (onEditProduct && !isExcluded) {
                                                       onEditProduct({
                                                         ...item,
                                                         inv_currency: invoice.currency || 'TRY',
@@ -784,10 +785,15 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                                       });
                                                     }
                                                   }}
-                                                  className={`text-left hover:text-indigo-600 transition-colors ${onEditProduct ? 'cursor-pointer underline decoration-indigo-200 decoration-dashed underline-offset-4' : ''}`}
+                                                  className={`text-left hover:text-indigo-600 transition-colors ${isExcluded ? 'line-through text-slate-500' : ''} ${onEditProduct && !isExcluded ? 'cursor-pointer underline decoration-indigo-200 decoration-dashed underline-offset-4' : ''}`}
                                                 >
                                                   {item.product_name || item.name || '-'}
                                                 </button>
+                                                {isExcluded && (
+                                                  <span className="text-[10px] px-1.5 py-0.5 bg-slate-200 text-slate-700 rounded border border-slate-300 font-semibold">
+                                                    {isTr ? 'Bilgi Satırı (Toplamdan Hariç)' : 'Informational (Excluded)'}
+                                                  </span>
+                                                )}
                                                 {item.variant_name && (
                                                   <span className="text-[10px] px-1.5 py-0.5 bg-indigo-50 text-indigo-700 rounded border border-indigo-100 font-semibold">
                                                     {item.variant_name}
@@ -806,7 +812,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                                 )}
                                               </div>
 
-                                              {!invoice.is_expense && (
+                                              {!invoice.is_expense && !isExcluded && (
                                                 <div className="flex items-center gap-1.5 flex-wrap">
                                                   {item.product_id ? (
                                                     <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-medium">

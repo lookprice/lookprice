@@ -293,6 +293,18 @@ router.get("/analytics", async (req: any, res) => {
       ORDER BY amount DESC
     `, [storeId, currentMonthStart, currentMonthEnd]);
 
+    const expenseCenters = await pool.query(`
+      SELECT COALESCE(pi.expense_center, 'other') as center,
+             COALESCE(sec.name, COALESCE(pi.expense_center, 'Diğer')) as name,
+             SUM(pi.total_amount * COALESCE(pi.exchange_rate, 1))::FLOAT as amount
+      FROM purchase_invoices pi
+      LEFT JOIN store_expense_centers sec
+        ON sec.store_id = pi.store_id AND sec.key = pi.expense_center
+      WHERE pi.store_id = $1 AND pi.is_expense = TRUE AND pi.invoice_date BETWEEN $2 AND $3
+      GROUP BY COALESCE(pi.expense_center, 'other'), COALESCE(sec.name, COALESCE(pi.expense_center, 'Diğer'))
+      ORDER BY amount DESC
+    `, [storeId, currentMonthStart, currentMonthEnd]);
+
     const monthlyHistory = [];
     for (let i = 0; i < 12; i++) {
         const monthStart = new Date(new Date().getFullYear(), new Date().getMonth() - i, 1);
@@ -612,6 +624,7 @@ router.get("/analytics", async (req: any, res) => {
       monthly_purchase_amount: monthlyPurchaseAmount,
       monthly_expense_amount: monthlyExpenseAmount,
       expense_categories: expenseCategories.rows,
+      expense_centers: expenseCenters.rows,
       monthly_history: monthlyHistory,
       daily_scans: dailyScans.rows,
       daily_sales: dailySales.rows,

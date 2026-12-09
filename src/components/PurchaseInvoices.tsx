@@ -426,6 +426,24 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
     return () => window.removeEventListener('lp_product_updated', handleProductUpdated);
   }, []);
 
+  const refreshExpenseCentersOnly = async () => {
+    try {
+      const targetStoreId = role === 'superadmin' ? storeId : undefined;
+      const centersRes = await api.getExpenseCenters(targetStoreId);
+      if (Array.isArray(centersRes) && centersRes.length > 0) {
+        setExpenseCenters(centersRes);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    const onCentersUpdated = () => {
+      refreshExpenseCentersOnly();
+    };
+    window.addEventListener('lp_expense_centers_updated', onCentersUpdated);
+    return () => window.removeEventListener('lp_expense_centers_updated', onCentersUpdated);
+  }, [storeId, role]);
+
   const fetchInvoicesData = async (searchStr?: string, sDate?: string, eDate?: string, silent = false) => {
     if (role === 'superadmin' && !storeId) return;
     if (!silent) setLoading(true);
@@ -453,23 +471,61 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
     }
   };
 
-  const handleAddExpenseCenter = async (name: string): Promise<ExpenseCenterOption | null> => {
+  const handleAddExpenseCenter = async (
+    data: string | { name: string; keywords?: string; linked_category?: string }
+  ): Promise<ExpenseCenterOption | null> => {
     try {
       const targetStoreId = role === 'superadmin' ? storeId : undefined;
-      const res = await api.addExpenseCenter(name, targetStoreId);
+      const res = await api.addExpenseCenter(data, targetStoreId);
       const created = res?.center || res;
       if (created?.key) {
         setExpenseCenters((prev) => {
           const exists = prev.some((c) => c.key === created.key);
-          return exists ? prev : [...prev, created];
+          return exists ? prev.map((c) => (c.key === created.key ? created : c)) : [...prev, created];
         });
-        toast.success(isTr ? `"${created.name}" gider yeri eklendi.` : `Added expense center "${created.name}".`);
+        window.dispatchEvent(new CustomEvent('lp_expense_centers_updated'));
+        toast.success(isTr ? `"${created.name}" gider yeri kaydedildi.` : `Saved expense center "${created.name}".`);
         return created;
       }
       return null;
     } catch (err: any) {
       toast.error(err?.message || (isTr ? 'Gider yeri eklenemedi.' : 'Could not add expense center.'));
       return null;
+    }
+  };
+
+  const handleUpdateExpenseCenter = async (
+    key: string,
+    data: { name?: string; keywords?: string; linked_category?: string }
+  ): Promise<ExpenseCenterOption | null> => {
+    try {
+      const targetStoreId = role === 'superadmin' ? storeId : undefined;
+      const res = await api.updateExpenseCenter(key, data, targetStoreId);
+      const updated = res?.center || res;
+      if (updated?.key) {
+        setExpenseCenters((prev) => prev.map((c) => (c.key === updated.key ? updated : c)));
+        window.dispatchEvent(new CustomEvent('lp_expense_centers_updated'));
+        toast.success(isTr ? `"${updated.name}" gider yeri kuralı güncellendi.` : `Updated expense center "${updated.name}".`);
+        return updated;
+      }
+      return null;
+    } catch (err: any) {
+      toast.error(err?.message || (isTr ? 'Gider yeri güncellenemedi.' : 'Could not update expense center.'));
+      return null;
+    }
+  };
+
+  const handleAutoMatchExpenseCenters = async () => {
+    try {
+      const targetStoreId = role === 'superadmin' ? storeId : undefined;
+      const res = await api.autoMatchExpenseCenters(targetStoreId, false);
+      if (res?.error) throw new Error(res.error);
+      window.dispatchEvent(new CustomEvent('lp_expense_centers_updated'));
+      await fetchInvoicesData(activeSearch, startDate, endDate, true);
+      if (onSave) await onSave(true);
+      toast.success(res?.message || (isTr ? 'Gider yerleri otomatik eşleştirildi.' : 'Auto-matched expense centers.'));
+    } catch (err: any) {
+      toast.error(err?.message || (isTr ? 'Otomatik eşleştirme başarısız oldu.' : 'Auto-match failed.'));
     }
   };
 
@@ -544,7 +600,8 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
           unit_price: unitPrice.toFixed(2),
           tax_rate: String(taxRate),
           variant_id: varId,
-          variant_name: varName
+          variant_name: varName,
+          is_excluded: false
         }];
       }
     });
@@ -552,13 +609,32 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
     setShowProductDropdown(false);
   };
 
+  const handleAddManualItem = () => {
+    setItems((prevItems) => [
+      ...prevItems,
+      {
+        product_id: null,
+        product_name: "",
+        barcode: "",
+        product_code: "",
+        quantity: "1",
+        unit_code: "Adet",
+        system_quantity: "",
+        system_unit_code: "",
+        unit_price: "0.00",
+        tax_rate: String(branding?.default_tax_rate ?? 20),
+        is_excluded: false
+      }
+    ]);
+  };
+
   const updateItem = (index: number, field: string, value: any) => {
     setItems(prevItems => {
       const newItems = [...prevItems];
       if (field === 'tax_rate') {
-        newItems[index][field] = value.replace(/[^0-9]/g, '').substring(0, 2);
+        newItems[index][field] = String(value).replace(/[^0-9]/g, '').substring(0, 2);
       } else if (field === 'quantity' || field === 'system_quantity') {
-        newItems[index][field] = value.replace(/[^0-9.,]/g, '');
+        newItems[index][field] = String(value).replace(/[^0-9.,]/g, '');
       } else {
         newItems[index][field] = value;
       }
@@ -571,21 +647,11 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleTaxInclusiveChange = (nextVal: boolean) => {
-    if (Boolean(editingInvoiceEttn)) {
-      if (nextVal) {
-        toast.info(
-          isTr
-            ? "Resmi e-Fatura tutarları GİB standartlarına göre KDV Hariç olarak kilitlidir."
-            : "Official e-Invoice totals are locked to VAT-Exclusive per tax authority rules."
-        );
-      }
-      setIsTaxInclusive(false);
-      return;
-    }
     if (nextVal === isTaxInclusive) return;
-    // Mathematically convert every line's unit_price so Matrah, KDV, and Genel Toplam NEVER change by toggling mode
+    // Mathematically convert every non-excluded line's unit_price so Matrah, KDV, and Genel Toplam stay consistent
     setItems((prevItems) =>
       prevItems.map((it) => {
+        if (it.is_excluded) return it;
         const up = Number(String(it.unit_price ?? 0).replace(',', '.')) || 0;
         const tr = Number(String(it.tax_rate ?? 0).replace(',', '.')) || 0;
         if (up <= 0 || tr <= 0) return it;
@@ -629,11 +695,15 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   React.useEffect(() => {
+    if (editingInvoiceId) return;
     if (companyId) {
       const selectedCompanyObj = (companies as any[]).find(c => String(c.id) === String(companyId));
       if (selectedCompanyObj) {
         const name = (selectedCompanyObj.title || selectedCompanyObj.name || '').toLowerCase();
-        if (name.includes('enerjisa') || name.includes('elektrik')) {
+        if (name.includes('tüvtürk') || name.includes('tuvturk') || name.includes('muayene')) {
+          setIsExpense(true);
+          setExpenseCategory('ARAC_MUAYENE');
+        } else if (name.includes('enerjisa') || name.includes('elektrik')) {
           setIsExpense(true);
           setExpenseCategory('ELEKTRIK');
         } else if (name.includes('iski') || name.includes('aski') || name.includes('su')) {
@@ -657,7 +727,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         }
       }
     }
-  }, [companyId, companies]);
+  }, [companyId, companies, editingInvoiceId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -689,7 +759,8 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
             quantity: Number(String(item.quantity).replace(',', '.')) || 0,
             system_quantity: item.system_quantity ? Number(String(item.system_quantity).replace(',', '.')) : null,
             unit_price: Number(String(item.unit_price).replace(',', '.')) || 0,
-            tax_rate: Number(String(item.tax_rate).replace(',', '.')) || 0
+            tax_rate: Number(String(item.tax_rate).replace(',', '.')) || 0,
+            is_excluded: Boolean(item.is_excluded)
           })),
           payment_method: paymentMethod,
           payment_status: paymentMethod === 'term' ? 'unpaid' : 'paid',
@@ -802,7 +873,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       setCheckBankName(data.check_bank_name || "");
       setCurrency(data.currency || 'TRY');
       setExchangeRate(String(data.exchange_rate || 1));
-      const editIsTaxIncl = isOfficial ? false : (data.is_tax_inclusive !== undefined ? Boolean(data.is_tax_inclusive) : false);
+      const editIsTaxIncl = data.is_tax_inclusive !== undefined ? Boolean(data.is_tax_inclusive) : false;
       setIsTaxInclusive(editIsTaxIncl);
       setIsExpense(!!data.is_expense);
       setExpenseCategory(data.expense_category || "");
@@ -824,7 +895,8 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
           variant_id: item.variant_id || null,
           variant_name: item.variant_name || null,
           reserved_quantity: item.reserved_quantity || 0,
-          reserved_for: item.reserved_for || ''
+          reserved_for: item.reserved_for || '',
+          is_excluded: Boolean(item.is_excluded)
         };
       }));
       setShowModal(true);
@@ -1465,6 +1537,9 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         onEditProduct={onEditProduct}
         expenseCenters={expenseCenters}
         onAddExpenseCenter={handleAddExpenseCenter}
+        onUpdateExpenseCenter={handleUpdateExpenseCenter}
+        onAutoMatchExpenseCenters={handleAutoMatchExpenseCenters}
+        onAddManualItem={handleAddManualItem}
       />
 
       <PurchaseInvoiceDetailsModal 

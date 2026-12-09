@@ -1193,14 +1193,17 @@ export function normalizeTurkishText(str: string): string {
 export function detectExpenseCategory(
   supplierTitle?: string | null,
   supplierVkn?: string | null,
-  notes?: string | null
+  notes?: string | null,
+  extraTexts?: Array<string | null | undefined>
 ): ExpenseDetectionResult {
   const rawTitle = (supplierTitle || "").trim();
   const rawNotes = (notes || "").trim();
+  const extraStr = Array.isArray(extraTexts) ? extraTexts.filter(Boolean).join(" ") : "";
   const normTitle = normalizeTurkishText(rawTitle);
   const normNotes = normalizeTurkishText(rawNotes);
+  const normExtra = normalizeTurkishText(extraStr);
   const titleLower = normTitle;
-  const combined = `${normTitle} ${normNotes}`;
+  const combined = `${normTitle} ${normNotes} ${normExtra}`;
   const vkn = String(supplierVkn || '').trim();
 
   // Known VKN / Tax Number overrides
@@ -1303,9 +1306,27 @@ export function detectExpenseCategory(
   ) {
     return {
       isExpense: true,
-      expenseCategory: 'YAKIT',
-      expenseCenter: 'office',
+      expenseCategory: 'AKARYAKIT',
+      expenseCenter: 'service',
       reason: 'Fuel / Gas / Energy'
+    };
+  }
+
+  // 4b. Vehicle Inspection (TÜVTÜRK) & Fleet Fees
+  if (
+    combined.includes('tuvturk') ||
+    combined.includes('tasit muayene') ||
+    combined.includes('arac muayene') ||
+    combined.includes('muayene istasyon') ||
+    combined.includes('egzoz gaz') ||
+    combined.includes('egzoz emisyon') ||
+    combined.includes('yola elverislilik')
+  ) {
+    return {
+      isExpense: true,
+      expenseCategory: 'AKARYAKIT',
+      expenseCenter: 'service',
+      reason: 'Vehicle Inspection (TÜVTÜRK)'
     };
   }
 
@@ -1567,6 +1588,250 @@ export async function revertInvoiceStockAndProducts(
  * 3. Keyword / VKN intelligent detection engine (detectExpenseCategory)
  * If detected as expense, optionally pins the supplier in companies table so future queries are instant.
  */
+export async function matchCustomExpenseCenter(
+  poolOrClient: any,
+  storeId: number,
+  texts: Array<string | null | undefined>
+): Promise<{ key: string; name: string; linkedCategory: string | null } | null> {
+  if (!storeId || !Array.isArray(texts)) return null;
+  const normalizedHaystack = normalizeTurkishText(texts.filter(Boolean).join(' '));
+  if (!normalizedHaystack) return null;
+
+  try {
+    const res = await poolOrClient.query(
+      `SELECT key, name, COALESCE(keywords, '') AS keywords, linked_category
+       FROM store_expense_centers
+       WHERE store_id = $1
+         AND COALESCE(is_active, true) = true
+         AND COALESCE(TRIM(keywords), '') <> ''
+       ORDER BY id ASC`,
+      [storeId]
+    );
+
+    let bestMatch: { key: string; name: string; linkedCategory: string | null; score: number } | null = null;
+    for (const row of res.rows) {
+      const tokens = String(row.keywords || '')
+        .split(/[,;\n]+/)
+        .map((t: string) => normalizeTurkishText(t))
+        .filter((t: string) => t.length >= 2);
+      for (const tok of tokens) {
+        if (normalizedHaystack.includes(tok)) {
+          if (!bestMatch || tok.length > bestMatch.score) {
+            bestMatch = {
+              key: row.key,
+              name: row.name,
+              linkedCategory: row.linked_category || null,
+              score: tok.length
+            };
+          }
+        }
+      }
+    }
+    return bestMatch ? { key: bestMatch.key, name: bestMatch.name, linkedCategory: bestMatch.linkedCategory } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function mapExpenseToTreasuryCategory(
+  expenseCategory?: string | null,
+  expenseCenter?: string | null,
+  linkedCategory?: string | null
+): string {
+  const cat = String(linkedCategory || expenseCategory || '').trim().toUpperCase();
+  const center = String(expenseCenter || '').trim().toLowerCase();
+
+  if (cat === 'KARGO' || center === 'shipping' || center === 'kargo') return 'shipping_logistics';
+  if (cat === 'PAZARLAMA' || center === 'marketing' || center === 'pazarlama') return 'marketing';
+  if (cat === 'PERSONEL' || cat === 'YEMEK' || center === 'personnel' || center === 'personel') return 'staff_payroll';
+  if (cat === 'PAZARYERI') return 'marketplace_commission';
+  if (cat === 'AKARYAKIT' || cat === 'ARAC' || cat === 'YAKIT' || cat === 'BAKIM_ONARIM') return 'vehicle';
+  if (cat === 'SIGORTA' || cat === 'VERGI' || cat === 'RESMI') return 'tax_official';
+  if (cat === 'OFIS' || cat === 'MARKET' || cat === 'KIRTASIYE' || cat === 'TEMIZLIK') return 'office_supplies';
+  if (cat === 'ELEKTRIK' || cat === 'SU' || cat === 'DOGALGAZ' || cat === 'TELEKOM' || cat === 'KIRA' || cat === 'KIRA_VE_AIDAT') {
+    return 'rent_utilities';
+  }
+  if (cat === 'OTHER' || cat === 'DIGER') return 'other';
+  if (cat === 'HIZMET') return 'rent_utilities';
+
+  const rawLower = String(linkedCategory || expenseCategory || '').trim().toLowerCase();
+  if ([
+    'rent_utilities', 'shipping_logistics', 'marketing', 'staff_payroll',
+    'marketplace_commission', 'vehicle', 'vehicle_maintenance', 'tax_official',
+    'office_supplies', 'supplier_payment', 'maintenance_cleaning', 'advertising',
+    'kitchen_supplies', 'delivery_commission', 'other'
+  ].includes(rawLower)) {
+    return rawLower;
+  }
+
+  return 'rent_utilities';
+}
+
+export function isInformationalExcludedInvoiceLine(productName?: string | null): boolean {
+  const norm = normalizeTurkishText(productName || '');
+  if (!norm) return false;
+  if (norm.includes('kartli odeme hizmetine konu toplam tutar')) return true;
+  if (norm.includes('kartli odeme') && norm.includes('konu toplam')) return true;
+  if (norm.includes('odeme araci') && norm.includes('toplam tutar')) return true;
+  if (norm.includes('bilgi satiri') || norm.includes('bilgi amacli satir')) return true;
+  return false;
+}
+
+export interface ParsedOfficialInvoiceLine {
+  productName: string;
+  sellerCode: string | null;
+  buyerCode: string | null;
+  barcode: string | null;
+  qty: number;
+  up: number;
+  tr: number;
+  taxAmount: number;
+  lineTotal: number;
+  isExcluded: boolean;
+}
+
+function parseTrNum(val: any, fallback: number = 0): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : fallback;
+  const s = String(val ?? '').replace(/[^\d.,-]/g, '').trim();
+  if (!s) return fallback;
+  // Handle Turkish formatted numbers like "2.500,00" vs "2500.00"
+  if (s.includes(',') && s.includes('.')) {
+    const lastComma = s.lastIndexOf(',');
+    const lastDot = s.lastIndexOf('.');
+    const clean = lastComma > lastDot ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    const n = Number(clean);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  if (s.includes(',')) {
+    const n = Number(s.replace(',', '.'));
+    return Number.isFinite(n) ? n : fallback;
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function parseOfficialInvoiceLines(rawInput: any): ParsedOfficialInvoiceLine[] {
+  if (!rawInput) return [];
+
+  // HTML table parsing fallback
+  if (typeof rawInput === 'string') {
+    const html = rawInput;
+    const trMatches = html.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+    const results: ParsedOfficialInvoiceLine[] = [];
+    for (const rowHtml of trMatches) {
+      if (/<th\b/i.test(rowHtml)) continue;
+      const cells = (rowHtml.match(/<td[\s\S]*?<\/td>/gi) || []).map((c) =>
+        c.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim()
+      );
+      if (cells.length < 4) continue;
+      const productName = cells[0] || 'Bilinmeyen Kalem';
+      const qty = parseTrNum(cells[1], 1) || 1;
+      const up = parseTrNum(cells[2], 0);
+      const trParsed = cells.length >= 4 ? parseTrNum(cells[3], 20) : 20;
+      const taxParsed = cells.length >= 5 ? parseTrNum(cells[4], NaN) : NaN;
+      const extParsed = cells.length >= 6 ? parseTrNum(cells[5], NaN) : NaN;
+      const isInfo = isInformationalExcludedInvoiceLine(productName);
+      const baseLineTotal = !isNaN(extParsed) ? extParsed : Number((qty * up).toFixed(2));
+      const explicitZeroTax = !isNaN(taxParsed) && taxParsed === 0 && baseLineTotal > 0;
+      const isExcluded = isInfo;
+      const finalTr = isExcluded ? 0 : (explicitZeroTax ? 0 : trParsed);
+      const finalTax = isExcluded ? 0 : (!isNaN(taxParsed) ? taxParsed : Number(((baseLineTotal * finalTr) / 100).toFixed(2)));
+      const finalLineTotal = isExcluded ? 0 : baseLineTotal;
+      results.push({
+        productName,
+        sellerCode: null,
+        buyerCode: null,
+        barcode: null,
+        qty,
+        up,
+        tr: finalTr,
+        taxAmount: finalTax,
+        lineTotal: finalLineTotal,
+        isExcluded
+      });
+    }
+    return results;
+  }
+
+  let rawLines = Array.isArray(rawInput)
+    ? rawInput
+    : (rawInput.detailList || rawInput.InvoiceLines || rawInput.lines || rawInput.InvoiceLine || rawInput.Lines || rawInput.invoiceLines || []);
+  if (rawLines && !Array.isArray(rawLines)) rawLines = [rawLines];
+  if (!Array.isArray(rawLines)) return [];
+
+  return rawLines.map((line: any) => {
+    const productName = String(
+      line.detailItem?.itemName || line.itemName || line.Item?.Name?.['#text'] || line.Item?.Name || line.Name || line.name || 'Bilinmeyen Ürün'
+    ).trim();
+
+    const sellerCodeRaw = line.detailItem?.sellersItemIdentificationId || line.detailItem?.sellersItemIdentification || line.Item?.SellersItemIdentification?.ID?.['#text'] || line.Item?.SellersItemIdentification?.ID || line.sellersItemIdentification;
+    const sellerCode = typeof sellerCodeRaw === 'string' ? sellerCodeRaw.trim() : (typeof sellerCodeRaw === 'number' ? String(sellerCodeRaw) : null);
+
+    const buyerCodeRaw = line.detailItem?.buyersItemIdentificationId || line.detailItem?.buyersItemIdentification || line.Item?.BuyersItemIdentification?.ID?.['#text'] || line.Item?.BuyersItemIdentification?.ID || line.buyersItemIdentification;
+    const buyerCode = typeof buyerCodeRaw === 'string' ? buyerCodeRaw.trim() : (typeof buyerCodeRaw === 'number' ? String(buyerCodeRaw) : null);
+
+    const barcodeRaw = line.Item?.StandardItemIdentification?.ID?.['#text'] || line.Item?.StandardItemIdentification?.ID || line.Item?.ItemInstance?.ProductTraceID;
+    const barcode = typeof barcodeRaw === 'string' ? barcodeRaw.trim() : (typeof barcodeRaw === 'number' ? String(barcodeRaw) : null);
+
+    const qtyRaw = line.invoicedQuantity ?? line.Quantity ?? line.quantity ?? line.InvoicedQuantity?.['#text'] ?? line.InvoicedQuantity ?? 1;
+    const qty = Number(String(qtyRaw).replace(',', '.')) || 1;
+
+    const upRaw = line.unitPrice ?? line.Price?.PriceAmount?.['#text'] ?? line.Price?.PriceAmount ?? line.Price ?? line.unit_price ?? 0;
+    const rawUp = Number(String(upRaw).replace(',', '.')) || 0;
+
+    const lineExtRaw = line.lineExtensionAmount ?? line.LineExtensionAmount?.['#text'] ?? line.LineExtensionAmount ?? null;
+    const lineExtNum = lineExtRaw !== null && lineExtRaw !== undefined ? Number(String(lineExtRaw).replace(',', '.')) : NaN;
+    const baseLineTotal = !isNaN(lineExtNum) && lineExtNum >= 0 ? lineExtNum : Number((qty * rawUp).toFixed(2));
+    const up = qty > 0 && !isNaN(lineExtNum) && lineExtNum > 0 && Math.abs(lineExtNum - qty * rawUp) > 0.02
+      ? Number((lineExtNum / qty).toFixed(4))
+      : rawUp;
+
+    const trRaw =
+      line.taxTotal?.taxSubtotalList?.[0]?.percent ??
+      line.taxTotal?.taxSubtotal?.[0]?.percent ??
+      line.TaxTotal?.TaxSubtotal?.Percent?.['#text'] ??
+      line.TaxTotal?.TaxSubtotal?.Percent ??
+      line.TaxRate ??
+      line.taxRate ??
+      line.tax_rate ??
+      20;
+    const trParsed = Number(String(trRaw).replace(',', '.'));
+    const safeTr = isNaN(trParsed) ? 20 : trParsed;
+
+    const lineTaxRaw =
+      line.taxTotal?.taxAmount ??
+      line.taxTotal?.taxSubtotalList?.[0]?.taxAmount ??
+      line.TaxTotal?.TaxAmount?.['#text'] ??
+      line.TaxTotal?.TaxAmount ??
+      null;
+    const lineTaxParsed = lineTaxRaw !== null && lineTaxRaw !== undefined ? Number(String(lineTaxRaw).replace(',', '.')) : NaN;
+
+    const isInfo = isInformationalExcludedInvoiceLine(productName);
+    const explicitZeroTax = !isNaN(lineTaxParsed) && lineTaxParsed === 0 && baseLineTotal > 0;
+    const isExcluded = isInfo;
+    const finalTr = isExcluded ? 0 : (explicitZeroTax ? 0 : safeTr);
+    const taxAmount = isExcluded
+      ? 0
+      : (!isNaN(lineTaxParsed) && lineTaxParsed >= 0
+          ? lineTaxParsed
+          : Number(((baseLineTotal * finalTr) / 100).toFixed(2)));
+    const lineTotal = isExcluded ? 0 : baseLineTotal;
+
+    return {
+      productName,
+      sellerCode,
+      buyerCode,
+      barcode,
+      qty,
+      up,
+      tr: finalTr,
+      taxAmount,
+      lineTotal,
+      isExcluded
+    };
+  });
+}
+
 export async function resolveExpenseClassification(
   poolOrClient: any,
   storeId: number,
@@ -1575,11 +1840,13 @@ export async function resolveExpenseClassification(
     supplierVkn?: string | null;
     companyId?: number | null;
     pinToCompany?: boolean;
+    extraTexts?: Array<string | null | undefined>;
   }
 ): Promise<ExpenseDetectionResult> {
-  const { supplierTitle, supplierVkn, companyId, pinToCompany = true } = params;
+  const { supplierTitle, supplierVkn, companyId, pinToCompany = true, extraTexts = [] } = params;
   const vkn = (supplierVkn || '').trim();
   const title = (supplierTitle || '').trim();
+  const allTexts = [title, ...extraTexts].filter(Boolean);
 
   // 1. Check pinned supplier in companies table
   if (companyId) {
@@ -1597,10 +1864,11 @@ export async function resolveExpenseClassification(
         };
       }
       if (compRes.rows[0].is_expense === true) {
+        const customMatch = await matchCustomExpenseCenter(poolOrClient, storeId, allTexts);
         return {
           isExpense: true,
-          expenseCategory: compRes.rows[0].expense_category || 'MARKET',
-          expenseCenter: compRes.rows[0].expense_center || 'office',
+          expenseCategory: compRes.rows[0].expense_category || customMatch?.linkedCategory || 'MARKET',
+          expenseCenter: customMatch?.key || compRes.rows[0].expense_center || 'office',
           reason: 'Pinned in Company Record'
         };
       }
@@ -1622,17 +1890,29 @@ export async function resolveExpenseClassification(
         };
       }
       if (compRes.rows[0].is_expense === true) {
+        const customMatch = await matchCustomExpenseCenter(poolOrClient, storeId, allTexts);
         return {
           isExpense: true,
-          expenseCategory: compRes.rows[0].expense_category || 'MARKET',
-          expenseCenter: compRes.rows[0].expense_center || 'office',
+          expenseCategory: compRes.rows[0].expense_category || customMatch?.linkedCategory || 'MARKET',
+          expenseCenter: customMatch?.key || compRes.rows[0].expense_center || 'office',
           reason: 'Pinned by Supplier VKN in Companies'
         };
       }
     }
   }
 
-  // 2. Check historical purchase invoices for this supplier in this store
+  // 2. Check custom keyword rules in store_expense_centers
+  const customRuleMatch = await matchCustomExpenseCenter(poolOrClient, storeId, allTexts);
+  if (customRuleMatch) {
+    return {
+      isExpense: true,
+      expenseCategory: customRuleMatch.linkedCategory || 'HIZMET',
+      expenseCenter: customRuleMatch.key,
+      reason: `Matched Expense Center Rule (${customRuleMatch.name})`
+    };
+  }
+
+  // 3. Check historical purchase invoices for this supplier in this store
   if (vkn || title) {
     const histRes = await poolOrClient.query(
       `SELECT expense_category, expense_center 
@@ -1650,7 +1930,6 @@ export async function resolveExpenseClassification(
       const cat = histRes.rows[0].expense_category || 'MARKET';
       const center = histRes.rows[0].expense_center || 'office';
 
-      // Pin to company if requested
       if (pinToCompany && (vkn || companyId)) {
         try {
           if (companyId) {
@@ -1678,10 +1957,9 @@ export async function resolveExpenseClassification(
     }
   }
 
-  // 3. Intelligent detection engine based on Title & VKN
-  const detected = detectExpenseCategory(title, vkn, null);
+  // 4. Intelligent detection engine based on Title, VKN & line texts
+  const detected = detectExpenseCategory(title, vkn, null, extraTexts);
   if (detected.isExpense) {
-    // Pin to company so future invoices are immediately recognized
     if (pinToCompany && (vkn || companyId)) {
       try {
         if (companyId) {

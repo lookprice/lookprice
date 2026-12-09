@@ -22,6 +22,8 @@ export interface ExpenseCenterOption {
   id?: number;
   key: string;
   name: string;
+  keywords?: string | null;
+  linked_category?: string | null;
 }
 
 interface PurchaseInvoiceApprovalModalProps {
@@ -31,7 +33,7 @@ interface PurchaseInvoiceApprovalModalProps {
   isTr: boolean;
   products: any[];
   expenseCenters: ExpenseCenterOption[];
-  onAddExpenseCenter: (name: string) => Promise<ExpenseCenterOption | null>;
+  onAddExpenseCenter: (data: string | { name: string; keywords?: string; linked_category?: string }) => Promise<ExpenseCenterOption | null>;
   handleViewHtml?: (id: number, inv?: any) => void;
   storeId?: number;
   warehouses?: Array<{ id: number; name: string; is_central_warehouse?: boolean }>;
@@ -111,13 +113,16 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
     const initialMap: Record<number, LineDecisionState> = {};
     const invItems = Array.isArray(invoice.items) ? invoice.items : [];
     for (const item of invItems) {
-      const hasMatched = Boolean(item.product_id);
-      const hasSuggested = Boolean(item.suggested_product_id);
-      const isFeeHint = String(item.match_note || "").toLowerCase().includes("hizmet");
+      const isExcluded = Boolean(item.is_excluded);
+      const hasMatched = !isExcluded && Boolean(item.product_id);
+      const hasSuggested = !isExcluded && Boolean(item.suggested_product_id);
+      const isFeeHint = isExcluded || String(item.match_note || "").toLowerCase().includes("hizmet");
 
       let defaultAction: "match" | "create" | "skip" = "create";
       let defaultTargetId: number | null = null;
-      if (hasMatched) {
+      if (isExcluded) {
+        defaultAction = "skip";
+      } else if (hasMatched) {
         defaultAction = "match";
         defaultTargetId = Number(item.product_id);
       } else if (hasSuggested) {
@@ -513,10 +518,19 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
                   </div>
                   <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
                     {invItems.map((item: any, i: number) => (
-                      <div key={item.id || i} className="px-3 py-2 flex items-center justify-between text-xs gap-2">
-                        <span className="font-medium text-slate-800 truncate">{item.product_name}</span>
+                      <div key={item.id || i} className={`px-3 py-2 flex items-center justify-between text-xs gap-2 ${item.is_excluded ? 'bg-slate-50 text-slate-400' : ''}`}>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`font-medium truncate ${item.is_excluded ? 'line-through text-slate-400' : 'text-slate-800'}`}>{item.product_name}</span>
+                          {item.is_excluded && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-semibold shrink-0">
+                              {isTr ? "Bilgi / Hariç" : "Excluded"}
+                            </span>
+                          )}
+                        </div>
                         <span className="font-mono text-slate-600 shrink-0">
-                          {Number(item.quantity || 0)} x {Number(item.unit_price || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })}
+                          {item.is_excluded
+                            ? "0,00"
+                            : `${Number(item.quantity || 0)} x ${Number(item.unit_price || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2 })}`}
                         </span>
                       </div>
                     ))}
@@ -568,7 +582,12 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-[10px] font-bold text-slate-400">#{idx + 1}</span>
-                            <span className="text-xs font-semibold text-slate-900">{item.product_name}</span>
+                            <span className={`text-xs font-semibold ${item.is_excluded ? 'line-through text-slate-400' : 'text-slate-900'}`}>{item.product_name}</span>
+                            {item.is_excluded && (
+                              <span className="px-1.5 py-0.5 bg-slate-200 text-slate-700 rounded text-[10px] font-semibold">
+                                {isTr ? "Bilgi Satırı (Hariç)" : "Info / Excluded"}
+                              </span>
+                            )}
                             {item.barcode && (
                               <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 border border-slate-200 rounded text-[10px] font-mono">
                                 {item.barcode}

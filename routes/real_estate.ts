@@ -13,7 +13,7 @@ import {
   ensureMarketplaceVaultAccount,
   isStoreIyzicoEnabled
 } from './store/treasurySync';
-import { isShopLPStore } from './store/invoiceMatching';
+import { isShopLPStore, matchCustomExpenseCenter } from './store/invoiceMatching';
 import {
   ensureHrSchema,
   syncPortfolioTransactionToPayroll,
@@ -1763,6 +1763,7 @@ async function ensurePortfolioTransactionsSchema() {
     await pool.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS account_name TEXT;`);
     await pool.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS employee_id INTEGER;`);
     await pool.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS payroll_item_type TEXT;`);
+    await pool.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS expense_center TEXT;`);
     await pool.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;`);
     await ensureTreasurySchema(pool);
     await ensureHrSchema(pool).catch(() => {});
@@ -1791,7 +1792,7 @@ router.get('/transactions', authenticate, async (req: any, res) => {
   }
 
   try {
-    const { startDate, endDate, currency, type, category } = req.query;
+    const { startDate, endDate, currency, type, category, expense_center } = req.query;
     const params: any[] = [storeId];
     let whereClause = `WHERE t.store_id = $1`;
 
@@ -1814,6 +1815,10 @@ router.get('/transactions', authenticate, async (req: any, res) => {
     if (category && category !== 'all') {
       params.push(String(category));
       whereClause += ` AND t.category = $${params.length}`;
+    }
+    if (expense_center && expense_center !== 'all') {
+      params.push(String(expense_center));
+      whereClause += ` AND t.expense_center = $${params.length}`;
     }
 
     let rows: any[] = [];
@@ -2757,7 +2762,7 @@ router.delete('/checks-notes/:id', authenticate, async (req: any, res) => {
 router.post('/transactions', authenticate, async (req: any, res) => {
   await ensurePortfolioTransactionsSchema();
   const storeId = resolveTransactionStoreId(req);
-  const { type, category, title, amount, currency, exchange_rate, date, property_id, company_id, description, payment_method, reference_no, contact_name, account_id, account_name, employee_id, payroll_item_type } = req.body;
+  const { type, category, title, amount, currency, exchange_rate, date, property_id, company_id, description, payment_method, reference_no, contact_name, account_id, account_name, employee_id, payroll_item_type, expense_center } = req.body;
 
   if (!storeId) {
     return res.status(400).json({ error: "Store ID is required." });
@@ -2781,14 +2786,22 @@ router.post('/transactions', authenticate, async (req: any, res) => {
   const txDate = date ? new Date(date).toISOString() : new Date().toISOString();
   const normalizedMethod = mapTreasuryMethod(payment_method || 'cash');
 
+  let finalExpenseCenter = expense_center ? String(expense_center).trim() : null;
+  if (type === 'expense' && !finalExpenseCenter) {
+    const matchedCenter = await matchCustomExpenseCenter(pool, storeId, [title, description, contact_name, reference_no]);
+    if (matchedCenter) {
+      finalExpenseCenter = matchedCenter.key;
+    }
+  }
+
   const accInfo = await resolveFinancialAccountInfo(pool, storeId, parsedAccountId, account_name, normalizedMethod, txCurr);
   const finalAccountId = accInfo.accountId;
   const resolvedAccName = accInfo.accountName;
 
   try {
     const result = await pool.query(
-      `INSERT INTO portfolio_transactions (store_id, type, category, title, amount, currency, exchange_rate, date, property_id, company_id, description, payment_method, reference_no, contact_name, account_id, account_name, employee_id, payroll_item_type)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+      `INSERT INTO portfolio_transactions (store_id, type, category, title, amount, currency, exchange_rate, date, property_id, company_id, description, payment_method, reference_no, contact_name, account_id, account_name, employee_id, payroll_item_type, expense_center)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
        RETURNING *`,
       [
         storeId, 
@@ -2808,7 +2821,8 @@ router.post('/transactions', authenticate, async (req: any, res) => {
         finalAccountId,
         resolvedAccName,
         parsedEmployeeId,
-        cleanPayrollItemType
+        cleanPayrollItemType,
+        finalExpenseCenter
       ]
     );
     
@@ -2854,7 +2868,7 @@ router.put('/transactions/:id', authenticate, async (req: any, res) => {
     return res.status(403).json({ error: "Unauthorized store context." });
   }
   const { id } = req.params;
-  const { type, category, title, amount, currency, exchange_rate, date, property_id, company_id, description, payment_method, reference_no, contact_name, account_id, account_name, employee_id, payroll_item_type } = req.body;
+  const { type, category, title, amount, currency, exchange_rate, date, property_id, company_id, description, payment_method, reference_no, contact_name, account_id, account_name, employee_id, payroll_item_type, expense_center } = req.body;
 
   if (!type || !category || !title || amount === undefined || amount === null) {
     return res.status(400).json({ error: "Type, category, title, and amount are required." });
@@ -2873,6 +2887,16 @@ router.put('/transactions/:id', authenticate, async (req: any, res) => {
   const txRate = Number(exchange_rate || 1) || 1;
   const txDate = date ? new Date(date).toISOString() : new Date().toISOString();
   const normalizedMethod = mapTreasuryMethod(payment_method || 'cash');
+
+  let finalExpenseCenter = expense_center !== undefined
+    ? (expense_center ? String(expense_center).trim() : null)
+    : null;
+  if (type === 'expense' && expense_center === undefined) {
+    const matchedCenter = await matchCustomExpenseCenter(pool, storeId, [title, description, contact_name, reference_no]);
+    if (matchedCenter) {
+      finalExpenseCenter = matchedCenter.key;
+    }
+  }
 
   const accInfo = await resolveFinancialAccountInfo(pool, storeId, parsedAccountId, account_name, normalizedMethod, txCurr);
   const finalAccountId = accInfo.accountId;
@@ -2898,8 +2922,9 @@ router.put('/transactions/:id', authenticate, async (req: any, res) => {
            account_name = $15,
            employee_id = $16,
            payroll_item_type = $17,
+           expense_center = $18,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $18 AND store_id = $19
+       WHERE id = $19 AND store_id = $20
        RETURNING *`,
       [
         type,
@@ -2919,6 +2944,7 @@ router.put('/transactions/:id', authenticate, async (req: any, res) => {
         resolvedAccName,
         parsedEmployeeId,
         cleanPayrollItemType,
+        finalExpenseCenter,
         Number(id),
         storeId
       ]

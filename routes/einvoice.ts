@@ -6,7 +6,7 @@ import { MySoftService } from "../src/services/backend/mysoftService";
 import { IntegrationService } from "../src/services/IntegrationService";
 import { UNIT_CODES, TAX_CODES } from "../src/lib/ubl-codes";
 import { numberToTurkishWords } from "../src/utils/formatUtils";
-import { findMatchingProduct, findOrCreateProductForInvoiceItem, saveSupplierMapping, sanitizeInvoiceItemCodes, isValidStandardBarcode, resolveExpenseClassification, isShopLPStore, isNonStockFeeOrServiceItem } from "./store/invoiceMatching";
+import { findMatchingProduct, findOrCreateProductForInvoiceItem, saveSupplierMapping, sanitizeInvoiceItemCodes, isValidStandardBarcode, resolveExpenseClassification, isShopLPStore, isNonStockFeeOrServiceItem, parseOfficialInvoiceLines } from "./store/invoiceMatching";
 
 const router = express.Router();
 
@@ -1923,9 +1923,14 @@ export async function importIncomingInvoicesForStore(
 
   const isShopLp = await isShopLPStore(pool, storeId);
 
+  await pool.query(`
+    ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS operator_revised BOOLEAN DEFAULT FALSE;
+    ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS is_excluded BOOLEAN DEFAULT FALSE;
+  `).catch(() => {});
+
   // Pre-load existing to avoid redundant calls
   const existingRows = await pool.query(
-    "SELECT id, ettn, invoice_number, document_number, supplier_name, grand_total, COALESCE(operator_status, 'completed') as operator_status, is_expense FROM purchase_invoices WHERE store_id = $1",
+    "SELECT id, ettn, invoice_number, document_number, supplier_name, grand_total, COALESCE(operator_status, 'completed') as operator_status, COALESCE(operator_revised, FALSE) as operator_revised, is_expense FROM purchase_invoices WHERE store_id = $1",
     [storeId]
   );
   const ettnMap = new Map();
@@ -1949,6 +1954,12 @@ export async function importIncomingInvoicesForStore(
 
       let existing = (ettn ? ettnMap.get(ettn) : null) || (docNum ? docNoMap.get(docNum.toLowerCase()) : null);
       
+      if (existing?.operator_revised) {
+        skippedCount++;
+        results.push({ documentNumber: existing.document_number || docNum, ettn, status: 'OPERATOR_REVISED', id: existing.id });
+        continue;
+      }
+
       const isComplete = existing && 
         existing.document_number && existing.document_number.trim() !== '' && 
         existing.supplier_name && existing.supplier_name !== 'Bilinmeyen Tedarikçi' &&
@@ -1977,6 +1988,11 @@ export async function importIncomingInvoicesForStore(
       if (!existing && finalDocNo) {
         existing = docNoMap.get(finalDocNo.toLowerCase());
       }
+      if (existing?.operator_revised) {
+        skippedCount++;
+        results.push({ documentNumber: existing.document_number || finalDocNo, ettn, status: 'OPERATOR_REVISED', id: existing.id });
+        continue;
+      }
 
       // Business Logic: Company, Expense resolve, Items mapping
       const senderVkn = (details.supplierInfo?.identifierNumber || details.SenderVkn || inv.senderVkn || '').toString().trim();
@@ -1997,18 +2013,22 @@ export async function importIncomingInvoicesForStore(
         }
       }
 
-      const rawLines = details.detailList || details.InvoiceLines || details.lines || [];
+      const parsedLines = parseOfficialInvoiceLines(details);
+      const lineNamesForClassify = parsedLines.map(l => l.productName).filter(Boolean);
 
       const expenseCheck = await resolveExpenseClassification(pool, storeId, {
         companyId,
         supplierTitle: senderTitle,
         supplierVkn: senderVkn,
-        pinToCompany: !isShopLp // On shopLP never auto-pin supplier as permanent expense without operator confirmation
+        pinToCompany: !isShopLp, // On shopLP never auto-pin supplier as permanent expense without operator confirmation
+        extraTexts: lineNamesForClassify
       });
 
-      const grandAmt = Number(details.legalMonetaryTotal?.payableAmount || details.PayableAmount || inv.payableAmount || 0);
-      const taxAmt = Number(details.taxTotal?.reduce((sum: number, t: any) => sum + Number(t.taxAmount || t.TaxAmount || 0), 0) || inv.taxAmount || 0);
-      const baseAmt = Number(details.legalMonetaryTotal?.taxExclusiveAmount || details.TaxExclusiveAmount || (grandAmt - taxAmt) || 0);
+      const lineBaseSum = parsedLines.reduce((s, l) => s + (l.isExcluded ? 0 : l.lineTotal), 0);
+      const lineTaxSum = parsedLines.reduce((s, l) => s + (l.isExcluded ? 0 : l.taxAmount), 0);
+      const grandAmt = Number(details.legalMonetaryTotal?.payableAmount || details.PayableAmount || inv.payableAmount || 0) || Number((lineBaseSum + lineTaxSum).toFixed(2));
+      const taxAmt = Number(details.taxTotal?.reduce((sum: number, t: any) => sum + Number(t.taxAmount || t.TaxAmount || 0), 0) || inv.taxAmount || 0) || Number(lineTaxSum.toFixed(2));
+      const baseAmt = Number(details.legalMonetaryTotal?.taxExclusiveAmount || details.TaxExclusiveAmount || (grandAmt - taxAmt) || 0) || Number(lineBaseSum.toFixed(2));
       const issueDate = normalizeDate(details.docDate || details.IssueDate || inv.issueDate);
 
       const docCurrency = (details.documentCurrencyCode || details.DocumentCurrencyCode || inv.currency || 'TRY').toUpperCase();
@@ -2096,21 +2116,27 @@ export async function importIncomingInvoicesForStore(
 
       // Items & Stock
       const existingItems = await pool.query("SELECT id FROM purchase_invoice_items WHERE purchase_invoice_id = $1 LIMIT 1", [invoiceId]);
-      if (existingItems.rows.length === 0 && Array.isArray(rawLines)) {
-        for (const line of rawLines) {
-          const pName = line.detailItem?.itemName || line.itemName || line.Item?.Name?.['#text'] || line.Item?.Name || 'Bilinmeyen Ürün';
-          const sellerCodeRaw = line.detailItem?.sellersItemIdentificationId || line.detailItem?.sellersItemIdentification || line.Item?.SellersItemIdentification?.ID?.['#text'] || line.Item?.SellersItemIdentification?.ID || line.sellersItemIdentification;
-          const sellerCode = typeof sellerCodeRaw === 'string' ? sellerCodeRaw.trim() : (typeof sellerCodeRaw === 'number' ? String(sellerCodeRaw) : null);
-          const buyerCodeRaw = line.detailItem?.buyersItemIdentificationId || line.detailItem?.buyersItemIdentification || line.Item?.BuyersItemIdentification?.ID?.['#text'] || line.Item?.BuyersItemIdentification?.ID || line.buyersItemIdentification;
-          const buyerCode = typeof buyerCodeRaw === 'string' ? buyerCodeRaw.trim() : (typeof buyerCodeRaw === 'number' ? String(buyerCodeRaw) : null);
-          const barcodeRaw = line.Item?.StandardItemIdentification?.ID?.['#text'] || line.Item?.StandardItemIdentification?.ID || line.Item?.ItemInstance?.ProductTraceID;
-          const barcode = typeof barcodeRaw === 'string' ? barcodeRaw.trim() : (typeof barcodeRaw === 'number' ? String(barcodeRaw) : null);
+      if (existingItems.rows.length === 0 && parsedLines.length > 0) {
+        for (const pl of parsedLines) {
+          const pName = pl.productName;
+          const sellerCode = pl.sellerCode;
+          const buyerCode = pl.buyerCode;
+          const barcode = pl.barcode;
+          const qty = pl.qty;
+          const up = pl.up;
+          const tr = pl.tr;
+          const lTax = pl.taxAmount;
+          const lTotal = pl.lineTotal;
 
-          const qty = Number(String(line.invoicedQuantity || line.Quantity || 0).replace(',','.')) || 0;
-          const up = Number(String(line.unitPrice || line.Price?.PriceAmount || 0).replace(',','.')) || 0;
-          const tr = Number(String(line.taxTotal?.taxSubtotalList?.[0]?.percent || line.TaxTotal?.TaxSubtotal?.Percent || 0).replace(',','.')) || 0;
-          const lTax = (qty * up * tr) / 100;
-          const lTotal = qty * up;
+          if (pl.isExcluded) {
+            await pool.query(
+              `INSERT INTO purchase_invoice_items
+                (purchase_invoice_id, product_id, match_status, match_note, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded)
+               VALUES ($1, NULL, 'excluded', 'Bilgi Satırı (Toplamdan Hariç)', $2, $3, $4, $5, $6, 0, 0, 0, true)`,
+              [invoiceId, pName, null, sellerCode || buyerCode || null, qty, up]
+            );
+            continue;
+          }
 
           if (stageForOperatorApproval) {
             // shopLP STAGING POLICY: Read-only 5-Gate match recommendation ONLY. Do NOT create products, update stock, or save supplier mappings!
@@ -2130,8 +2156,8 @@ export async function importIncomingInvoicesForStore(
 
             await pool.query(
               `INSERT INTO purchase_invoice_items
-                (purchase_invoice_id, product_id, suggested_product_id, match_status, match_note, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price)
-               VALUES ($1, NULL, $2, 'pending', $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                (purchase_invoice_id, product_id, suggested_product_id, match_status, match_note, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded)
+               VALUES ($1, NULL, $2, 'pending', $3, $4, $5, $6, $7, $8, $9, $10, $11, false)`,
               [invoiceId, match?.productId || null, matchNote, pName, sanitized.barcode, sanitized.productCode, qty, up, tr, lTax, lTotal]
             );
             continue;
@@ -2163,8 +2189,8 @@ export async function importIncomingInvoicesForStore(
           }
 
           await pool.query(
-            `INSERT INTO purchase_invoice_items (purchase_invoice_id, product_id, match_status, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            `INSERT INTO purchase_invoice_items (purchase_invoice_id, product_id, match_status, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false)`,
             [invoiceId, productId, productId ? 'matched' : (expenseCheck.isExpense ? 'skipped' : 'unmatched'), pName, finalBarcode, finalProductCode, qty, up, tr, lTax, lTotal]
           );
 

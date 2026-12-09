@@ -315,7 +315,7 @@ export const api = {
   addRealEstateContact: (data: any, storeId?: number) => api.post(`/api/real-estate/contacts${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   updateRealEstateContact: (id: string, data: any, storeId?: number) => api.put(`/api/real-estate/contacts/${id}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   deleteRealEstateContact: (id: string, storeId?: number) => api.delete(`/api/real-estate/contacts/${id}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
-  getPortfolioTransactions: (storeId?: number, filters?: { startDate?: string; endDate?: string; currency?: string; type?: string; category?: string }) => {
+  getPortfolioTransactions: (storeId?: number, filters?: { startDate?: string; endDate?: string; currency?: string; type?: string; category?: string; expenseCenter?: string }) => {
     const params = new URLSearchParams();
     if (storeId !== undefined && storeId !== null) params.set("storeId", String(storeId));
     if (filters?.startDate) params.set("startDate", filters.startDate);
@@ -323,6 +323,7 @@ export const api = {
     if (filters?.currency && filters.currency !== "all") params.set("currency", filters.currency);
     if (filters?.type && filters.type !== "all") params.set("type", filters.type);
     if (filters?.category && filters.category !== "all") params.set("category", filters.category);
+    if (filters?.expenseCenter && filters.expenseCenter !== "all") params.set("expense_center", filters.expenseCenter);
     const qs = params.toString();
     return api.get(`/api/real-estate/transactions${qs ? `?${qs}` : ""}`);
   },
@@ -418,7 +419,16 @@ export const api = {
   createProductFromPurchaseInvoiceItem: (itemId: number, data: { name?: string; barcode?: string; product_code?: string; price?: number; cost_price?: number }, storeId?: number) => api.post(`/api/store/purchase-invoices/items/${itemId}/create-product${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   reSyncPurchaseInvoiceMatching: (id: number, storeId?: number) => api.post(`/api/store/purchase-invoices/${id}/re-sync-matching${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, {}),
   getExpenseCenters: (storeId?: number) => api.get(`/api/store/purchase-invoices/expense-centers${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
-  addExpenseCenter: (data: { name: string; key?: string }, storeId?: number) => api.post(`/api/store/purchase-invoices/expense-centers${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
+  addExpenseCenter: (data: { name: string; key?: string; keywords?: string; linked_category?: string } | string, storeId?: number) => {
+    const payload = typeof data === "string" ? { name: data } : data;
+    return api.post(`/api/store/purchase-invoices/expense-centers${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, payload);
+  },
+  updateExpenseCenter: (key: string, data: { name?: string; keywords?: string; linked_category?: string }, storeId?: number) =>
+    api.put(`/api/store/purchase-invoices/expense-centers/${encodeURIComponent(key)}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
+  deleteExpenseCenter: (key: string, storeId?: number) =>
+    api.delete(`/api/store/purchase-invoices/expense-centers/${encodeURIComponent(key)}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
+  autoMatchExpenseCenters: (storeId?: number, overwriteExisting: boolean = false) =>
+    api.post(`/api/store/purchase-invoices/expense-centers/auto-match${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { overwriteExisting }),
   approvePurchaseInvoiceOperator: (id: number, data: any, storeId?: number) => api.post(`/api/store/purchase-invoices/${id}/operator-approve${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   updatePurchaseItemReserve: (invoiceId: number, itemId: number, data: { reserved_quantity: number; reserved_for: string }, storeId?: number) => api.post(`/api/store/purchase-invoices/${invoiceId}/items/${itemId}/reserve${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   releaseProductReserve: (productId: number, purchaseInvoiceItemId?: number, storeId?: number) => api.post(`/api/store/products/${productId}/release-reserve${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { item_id: purchaseInvoiceItemId, purchase_invoice_item_id: purchaseInvoiceItemId }),

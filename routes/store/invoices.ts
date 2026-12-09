@@ -3,7 +3,15 @@ import { pool, addStockMovement } from "../../models/db";
 import { getAuthorizedStoreId } from "../../middleware/auth";
 import { getEInvoiceService } from "../einvoice";
 import { getTurkishSearchSnippet, normalizeTurkishParam } from "./utils";
-import { findMatchingProduct, findOrCreateProductForInvoiceItem, deduplicateInitialStockOnInvoiceMatch, transferAndCleanupInvoiceGeneratedProduct, saveSupplierMapping, sanitizeInvoiceItemCodes, isValidStandardBarcode, resolveExpenseClassification, revertInvoiceStockAndProducts, detectExpenseCategory, generateTempBarcode, hasProductMatchConflict, invalidateStoreProductsCache, extractModelTokens, isShopLPStore, isNonStockFeeOrServiceItem, DEFAULT_EXPENSE_CENTERS } from "./invoiceMatching";
+import {
+  findMatchingProduct, findOrCreateProductForInvoiceItem, deduplicateInitialStockOnInvoiceMatch,
+  transferAndCleanupInvoiceGeneratedProduct, saveSupplierMapping, sanitizeInvoiceItemCodes,
+  isValidStandardBarcode, resolveExpenseClassification, revertInvoiceStockAndProducts,
+  detectExpenseCategory, generateTempBarcode, hasProductMatchConflict, invalidateStoreProductsCache,
+  extractModelTokens, isShopLPStore, isNonStockFeeOrServiceItem, DEFAULT_EXPENSE_CENTERS,
+  matchCustomExpenseCenter, mapExpenseToTreasuryCategory, parseOfficialInvoiceLines,
+  isInformationalExcludedInvoiceLine
+} from "./invoiceMatching";
 import { mergeProducts, recalculateProductStockFromLedger } from "./products";
 import { recalculateProductReservedStock, syncProductStockToMarketplaces } from "../../src/services/marketplaceSync";
 import { recordInboundToStore, reconcileProductDefaultLocation } from "../../src/services/backend/warehouseService";
@@ -93,6 +101,9 @@ export function ensureInvoiceQueryColumns(): Promise<void> {
         ALTER TABLE companies ADD COLUMN IF NOT EXISTS due_days INTEGER DEFAULT 0;
         ALTER TABLE companies ADD COLUMN IF NOT EXISTS late_interest_rate DECIMAL(5, 2) DEFAULT 0;
 
+        ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS operator_revised BOOLEAN DEFAULT FALSE;
+        ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS is_excluded BOOLEAN DEFAULT FALSE;
+
         DO $$
         BEGIN
           IF to_regclass('public.e_waybills') IS NOT NULL THEN
@@ -124,9 +135,11 @@ export async function initPurchaseInvoiceSchema() {
     await pool.query(`ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS match_note TEXT;`);
     await pool.query(`ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS reserved_quantity NUMERIC DEFAULT 0;`);
     await pool.query(`ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS reserved_for TEXT;`);
+    await pool.query(`ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS is_excluded BOOLEAN DEFAULT FALSE;`);
     await pool.query(`ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS operator_status VARCHAR(32) DEFAULT 'completed';`);
     await pool.query(`ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS operator_processed_at TIMESTAMP;`);
     await pool.query(`ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS suggested_is_expense BOOLEAN;`);
+    await pool.query(`ALTER TABLE purchase_invoices ADD COLUMN IF NOT EXISTS operator_revised BOOLEAN DEFAULT FALSE;`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS reserved_stock NUMERIC DEFAULT 0;`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS reserved_details JSONB DEFAULT '[]'::jsonb;`);
     await pool.query(`
@@ -135,10 +148,16 @@ export async function initPurchaseInvoiceSchema() {
         store_id INT NOT NULL,
         key VARCHAR(100) NOT NULL,
         name VARCHAR(255) NOT NULL,
+        keywords TEXT,
+        linked_category VARCHAR(100),
         is_active BOOLEAN DEFAULT true,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
+    await pool.query(`ALTER TABLE store_expense_centers ADD COLUMN IF NOT EXISTS keywords TEXT;`);
+    await pool.query(`ALTER TABLE store_expense_centers ADD COLUMN IF NOT EXISTS linked_category VARCHAR(100);`);
+    await pool.query(`ALTER TABLE store_expense_centers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;`);
     await pool.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_store_expense_centers_store_key
       ON store_expense_centers (store_id, key);
@@ -2571,6 +2590,12 @@ router.post("/sales/:id/create-from-sale", async (req: any, res) => {
 // --- Purchase Invoices ---
 
 async function ensureStoreExpenseCenters(storeId: number) {
+  await pool.query(`
+    ALTER TABLE store_expense_centers ADD COLUMN IF NOT EXISTS keywords TEXT;
+    ALTER TABLE store_expense_centers ADD COLUMN IF NOT EXISTS linked_category VARCHAR(100);
+    ALTER TABLE store_expense_centers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+  `).catch(() => {});
+
   const existing = await pool.query(
     "SELECT COUNT(*)::int as cnt FROM store_expense_centers WHERE store_id = $1",
     [storeId]
@@ -2608,7 +2633,7 @@ router.get("/purchase/expense-centers", async (req: any, res) => {
     const storeId = getAuthorizedStoreId(req, req.query.storeId);
     await ensureStoreExpenseCenters(storeId);
     const result = await pool.query(
-      "SELECT id, store_id, key, name, is_active, created_at FROM store_expense_centers WHERE store_id = $1 AND COALESCE(is_active, true) = true ORDER BY id ASC",
+      "SELECT id, store_id, key, name, keywords, linked_category, is_active, created_at, updated_at FROM store_expense_centers WHERE store_id = $1 AND COALESCE(is_active, true) = true ORDER BY id ASC",
       [storeId]
     );
     res.json(result.rows);
@@ -2621,24 +2646,28 @@ router.post("/purchase/expense-centers", async (req: any, res) => {
   try {
     const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body.storeId);
     const rawName = String(req.body?.name || '').trim();
+    const rawKeywords = req.body?.keywords !== undefined ? String(req.body.keywords || '').trim() : null;
+    const rawLinkedCat = req.body?.linked_category !== undefined && req.body.linked_category ? String(req.body.linked_category).trim() : null;
     if (!rawName) {
       return res.status(400).json({ error: "Gider yeri adı zorunludur." });
     }
     await ensureStoreExpenseCenters(storeId);
 
     const existingByName = await pool.query(
-      "SELECT id, store_id, key, name, is_active, created_at FROM store_expense_centers WHERE store_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2)) LIMIT 1",
+      "SELECT id, store_id, key, name, keywords, linked_category, is_active, created_at, updated_at FROM store_expense_centers WHERE store_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2)) LIMIT 1",
       [storeId, rawName]
     );
     if (existingByName.rows.length > 0) {
-      if (!existingByName.rows[0].is_active) {
-        const reactivated = await pool.query(
-          "UPDATE store_expense_centers SET is_active = true WHERE id = $1 RETURNING *",
-          [existingByName.rows[0].id]
-        );
-        return res.json(reactivated.rows[0]);
-      }
-      return res.json(existingByName.rows[0]);
+      const updated = await pool.query(
+        `UPDATE store_expense_centers
+         SET is_active = true,
+             keywords = COALESCE($1, keywords),
+             linked_category = COALESCE($2, linked_category),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3 RETURNING *`,
+        [rawKeywords || null, rawLinkedCat || null, existingByName.rows[0].id]
+      );
+      return res.json(updated.rows[0]);
     }
 
     let baseKey = req.body?.key ? slugifyExpenseCenterKey(req.body.key) : slugifyExpenseCenterKey(rawName);
@@ -2652,11 +2681,137 @@ router.post("/purchase/expense-centers", async (req: any, res) => {
     }
 
     const ins = await pool.query(
-      `INSERT INTO store_expense_centers (store_id, key, name, is_active)
-       VALUES ($1, $2, $3, true) RETURNING *`,
-      [storeId, finalKey, rawName]
+      `INSERT INTO store_expense_centers (store_id, key, name, keywords, linked_category, is_active)
+       VALUES ($1, $2, $3, $4, $5, true) RETURNING *`,
+      [storeId, finalKey, rawName, rawKeywords || null, rawLinkedCat || null]
     );
     res.status(201).json(ins.rows[0]);
+  } catch (e: any) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.put("/purchase/expense-centers/:key", async (req: any, res) => {
+  try {
+    const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body?.storeId);
+    const key = String(req.params.key || '').trim();
+    if (!key) return res.status(400).json({ error: "Gider yeri anahtarı zorunludur." });
+    await ensureStoreExpenseCenters(storeId);
+
+    const existing = await pool.query(
+      "SELECT * FROM store_expense_centers WHERE store_id = $1 AND key = $2 LIMIT 1",
+      [storeId, key]
+    );
+    if (existing.rows.length === 0) {
+      return res.status(404).json({ error: "Gider yeri bulunamadı." });
+    }
+
+    const rawName = req.body?.name !== undefined ? String(req.body.name || '').trim() : existing.rows[0].name;
+    if (!rawName) return res.status(400).json({ error: "Gider yeri adı zorunludur." });
+    const rawKeywords = req.body?.keywords !== undefined ? (String(req.body.keywords || '').trim() || null) : existing.rows[0].keywords;
+    const rawLinkedCat = req.body?.linked_category !== undefined ? (String(req.body.linked_category || '').trim() || null) : existing.rows[0].linked_category;
+
+    const upd = await pool.query(
+      `UPDATE store_expense_centers
+       SET name = $1, keywords = $2, linked_category = $3, is_active = true, updated_at = CURRENT_TIMESTAMP
+       WHERE store_id = $4 AND key = $5 RETURNING *`,
+      [rawName, rawKeywords, rawLinkedCat, storeId, key]
+    );
+    res.json(upd.rows[0]);
+  } catch (e: any) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post("/purchase/expense-centers/auto-match", async (req: any, res) => {
+  try {
+    const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body?.storeId);
+    await ensureStoreExpenseCenters(storeId);
+    await ensureTreasurySchema(pool);
+
+    const overwriteExisting = Boolean(req.body?.overwriteExisting);
+
+    // 1. Auto-match expense purchase invoices
+    const invRes = await pool.query(
+      `SELECT pi.id, pi.supplier_name, pi.tax_number, pi.notes, pi.expense_category, pi.expense_center,
+              COALESCE(string_agg(pii.product_name, ' '), '') AS line_names
+       FROM purchase_invoices pi
+       LEFT JOIN purchase_invoice_items pii ON pii.purchase_invoice_id = pi.id
+       WHERE pi.store_id = $1 AND COALESCE(pi.is_expense, FALSE) = TRUE
+       GROUP BY pi.id`,
+      [storeId]
+    );
+
+    let matchedInvoicesCount = 0;
+    for (const inv of invRes.rows) {
+      const texts = [inv.supplier_name, inv.tax_number, inv.notes, inv.line_names];
+      const customMatch = await matchCustomExpenseCenter(pool, storeId, texts);
+      const detected = customMatch ? null : detectExpenseCategory(inv.supplier_name, inv.tax_number, inv.notes, [inv.line_names]);
+      const nextCenter = customMatch?.key || (detected?.isExpense ? detected.expenseCenter : null);
+      const nextCat = customMatch?.linkedCategory || (detected?.isExpense ? detected.expenseCategory : null);
+
+      if (!nextCenter) continue;
+      const shouldUpdateCenter = overwriteExisting || !inv.expense_center || inv.expense_center === 'other' || inv.expense_center === 'office';
+      const targetCenter = shouldUpdateCenter ? nextCenter : inv.expense_center;
+      const targetCategory = (!inv.expense_category || overwriteExisting) && nextCat ? nextCat : inv.expense_category;
+
+      if (targetCenter !== inv.expense_center || targetCategory !== inv.expense_category) {
+        await pool.query(
+          "UPDATE purchase_invoices SET expense_center = $1, expense_category = COALESCE($2, expense_category) WHERE id = $3 AND store_id = $4",
+          [targetCenter, targetCategory, inv.id, storeId]
+        );
+        const mappedTreasuryCat = mapExpenseToTreasuryCategory(targetCategory, targetCenter, customMatch?.linkedCategory || null);
+        await pool.query(
+          `UPDATE portfolio_transactions
+           SET expense_center = $1, category = COALESCE($2, category), updated_at = CURRENT_TIMESTAMP
+           WHERE store_id = $3 AND source_type = 'purchase_invoice' AND source_id = $4`,
+          [targetCenter, mappedTreasuryCat, storeId, inv.id]
+        );
+        matchedInvoicesCount++;
+      }
+    }
+
+    // 2. Auto-match cash/treasury expense transactions
+    const txRes = await pool.query(
+      `SELECT id, title, description, contact_name, reference_no, category, expense_center
+       FROM portfolio_transactions
+       WHERE store_id = $1 AND type = 'expense'`,
+      [storeId]
+    );
+
+    let matchedTransactionsCount = 0;
+    for (const tx of txRes.rows) {
+      const texts = [tx.title, tx.description, tx.contact_name, tx.reference_no];
+      const customMatch = await matchCustomExpenseCenter(pool, storeId, texts);
+      const detected = customMatch ? null : detectExpenseCategory(tx.title, null, tx.description, [tx.contact_name, tx.reference_no]);
+      const nextCenter = customMatch?.key || (detected?.isExpense ? detected.expenseCenter : null);
+      if (!nextCenter) continue;
+
+      const shouldUpdateCenter = overwriteExisting || !tx.expense_center || tx.expense_center === 'other';
+      const targetCenter = shouldUpdateCenter ? nextCenter : tx.expense_center;
+      const targetTreasuryCat = customMatch?.linkedCategory
+        ? mapExpenseToTreasuryCategory(null, targetCenter, customMatch.linkedCategory)
+        : (detected?.isExpense ? mapExpenseToTreasuryCategory(detected.expenseCategory, targetCenter, null) : tx.category);
+
+      if (targetCenter !== tx.expense_center || (targetTreasuryCat && targetTreasuryCat !== tx.category)) {
+        await pool.query(
+          `UPDATE portfolio_transactions
+           SET expense_center = $1,
+               category = CASE WHEN category = 'other' OR category = 'rent_utilities' OR $4 = TRUE THEN COALESCE($2, category) ELSE category END,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $3 AND store_id = $5`,
+          [targetCenter, targetTreasuryCat, tx.id, Boolean(customMatch?.linkedCategory || overwriteExisting), storeId]
+        );
+        matchedTransactionsCount++;
+      }
+    }
+
+    res.json({
+      success: true,
+      matchedInvoicesCount,
+      matchedTransactionsCount,
+      message: `${matchedInvoicesCount} gider faturası ve ${matchedTransactionsCount} kasa/gider hareketi gider yerleriyle eşleştirildi.`
+    });
   } catch (e: any) {
     res.status(400).json({ error: e.message });
   }
@@ -2733,7 +2888,8 @@ router.get("/purchase", async (req: any, res) => {
                  'tax_amount', pii.tax_amount,
                  'total_price', pii.total_price,
                  'variant_id', pii.variant_id,
-                 'variant_name', pii.variant_name
+                 'variant_name', pii.variant_name,
+                 'is_excluded', COALESCE(pii.is_excluded, FALSE)
                ) ORDER BY pii.id), '[]'::json)
                FROM purchase_invoice_items pii
                LEFT JOIN products p_match ON pii.product_id = p_match.id
@@ -2897,6 +3053,9 @@ router.get("/purchase/:id", async (req: any, res) => {
          if (service) {
            const details = await service.getInvoiceDetailsByUuid(invoice.ettn);
            if (details) {
+              const parsedLines = parseOfficialInvoiceLines(details);
+              const extraTexts = parsedLines.map(l => l.productName).filter(Boolean);
+
               // Verify expense classification first
               let isInvoiceExpense = invoice.is_expense === true;
               let invExpenseCategory = invoice.expense_category;
@@ -2908,7 +3067,8 @@ router.get("/purchase/:id", async (req: any, res) => {
                   supplierTitle: invoice.supplier_name,
                   supplierVkn: invoice.tax_number,
                   companyId: invoice.company_id,
-                  pinToCompany: !stageForOperatorApproval
+                  pinToCompany: !stageForOperatorApproval,
+                  extraTexts
                 });
                 if (expenseCheck.isExpense) {
                   invExpenseCategory = invExpenseCategory || expenseCheck.expenseCategory;
@@ -2934,34 +3094,19 @@ router.get("/purchase/:id", async (req: any, res) => {
                 }
               }
 
-              let rawLines = details.detailList || details.InvoiceLines || details.lines || details.InvoiceLine || details.Lines || details.invoiceLines || [];
-              if (rawLines && !Array.isArray(rawLines)) {
-                rawLines = [rawLines];
-              }
-              if (Array.isArray(rawLines) && rawLines.length > 0) {
-                 for (const line of rawLines) {
-                   const productName = line.detailItem?.itemName || line.itemName || line.Item?.Name?.['#text'] || line.Item?.Name || line.Name || line.name || 'Bilinmeyen Ürün';
-                   
-                   const sellerCodeRaw = line.detailItem?.sellersItemIdentificationId || line.detailItem?.sellersItemIdentification || line.Item?.SellersItemIdentification?.ID?.['#text'] || line.Item?.SellersItemIdentification?.ID || line.sellersItemIdentification;
-                   const sellerCode = typeof sellerCodeRaw === 'string' ? sellerCodeRaw.trim() : (typeof sellerCodeRaw === 'number' ? String(sellerCodeRaw) : null);
+              if (parsedLines.length > 0) {
+                 for (const pl of parsedLines) {
+                   const { productName, sellerCode, buyerCode, barcode, qty, up, tr, taxAmount, lineTotal, isExcluded } = pl;
 
-                   const buyerCodeRaw = line.detailItem?.buyersItemIdentificationId || line.detailItem?.buyersItemIdentification || line.Item?.BuyersItemIdentification?.ID?.['#text'] || line.Item?.BuyersItemIdentification?.ID || line.buyersItemIdentification;
-                   const buyerCode = typeof buyerCodeRaw === 'string' ? buyerCodeRaw.trim() : (typeof buyerCodeRaw === 'number' ? String(buyerCodeRaw) : null);
-
-                   const barcodeRaw = line.Item?.StandardItemIdentification?.ID?.['#text'] || line.Item?.StandardItemIdentification?.ID || line.Item?.ItemInstance?.ProductTraceID;
-                   const barcode = typeof barcodeRaw === 'string' ? barcodeRaw.trim() : (typeof barcodeRaw === 'number' ? String(barcodeRaw) : null);
-
-                   const qtyRaw = line.invoicedQuantity || line.Quantity || line.quantity || line.InvoicedQuantity?.['#text'] || line.InvoicedQuantity || 1;
-                   const qty = Number(String(qtyRaw).replace(',', '.')) || 1;
-                   
-                   const upRaw = line.unitPrice || line.Price?.PriceAmount?.['#text'] || line.Price?.PriceAmount || line.Price || line.unitPrice || line.unit_price || 0;
-                   const up = Number(String(upRaw).replace(',', '.')) || 0;
-                   
-                   const trRaw = line.taxTotal?.taxSubtotalList?.[0]?.percent || line.TaxTotal?.TaxSubtotal?.Percent?.['#text'] || line.TaxTotal?.TaxSubtotal?.Percent || line.TaxRate || line.taxRate || line.tax_rate || 20;
-                   const tr = Number(String(trRaw).replace(',', '.')) || 20;
-                   
-                   const lineTotal = qty * up;
-                   const taxAmount = (lineTotal * tr) / 100;
+                   if (isExcluded) {
+                     await pool.query(
+                       `INSERT INTO purchase_invoice_items
+                        (purchase_invoice_id, product_id, match_status, match_note, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded)
+                        VALUES ($1, NULL, 'excluded', 'Bilgi Satırı (Toplamdan Hariç)', $2, NULL, $3, $4, $5, 0, 0, 0, true)`,
+                       [invoice.id, productName, sellerCode || buyerCode || null, qty, up]
+                     );
+                     continue;
+                   }
 
                    if (stageForOperatorApproval) {
                      // Read-only match hint ONLY on pending shopLP invoice (no product create, no stock update)
@@ -2981,8 +3126,8 @@ router.get("/purchase/:id", async (req: any, res) => {
 
                      await pool.query(
                        `INSERT INTO purchase_invoice_items
-                        (purchase_invoice_id, product_id, suggested_product_id, match_status, match_note, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price)
-                        VALUES ($1, NULL, $2, 'pending', $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                        (purchase_invoice_id, product_id, suggested_product_id, match_status, match_note, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded)
+                        VALUES ($1, NULL, $2, 'pending', $3, $4, $5, $6, $7, $8, $9, $10, $11, false)`,
                        [invoice.id, match?.productId || null, matchNote, productName, sanitized.barcode, sanitized.productCode, qty, up, tr, taxAmount, lineTotal]
                      );
                      continue;
@@ -2992,8 +3137,8 @@ router.get("/purchase/:id", async (req: any, res) => {
                      // EXPENSE INVOICE: NEVER match/create products, NEVER alter stock!
                      await pool.query(
                        `INSERT INTO purchase_invoice_items 
-                        (purchase_invoice_id, product_id, match_status, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price) 
-                        VALUES ($1, $2, 'skipped', $3, $4, $5, $6, $7, $8, $9, $10)`,
+                        (purchase_invoice_id, product_id, match_status, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded) 
+                        VALUES ($1, $2, 'skipped', $3, $4, $5, $6, $7, $8, $9, $10, false)`,
                        [invoice.id, null, productName, null, null, qty, up, tr, taxAmount, lineTotal]
                      );
                      continue;
@@ -3023,8 +3168,8 @@ router.get("/purchase/:id", async (req: any, res) => {
 
                    await pool.query(
                      `INSERT INTO purchase_invoice_items 
-                      (purchase_invoice_id, product_id, match_status, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price) 
-                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                      (purchase_invoice_id, product_id, match_status, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded) 
+                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false)`,
                      [invoice.id, productId, productId ? 'matched' : 'unmatched', productName, finalBarcode, finalProductCode, qty, up, tr, taxAmount, lineTotal]
                    );
 
@@ -3081,14 +3226,13 @@ router.get("/purchase/:id", async (req: any, res) => {
        }
     }
     
-    // On-the-fly official e-Fatura financial integrity check:
-    // If an incoming e-Fatura has is_tax_inclusive=true or internal line/header/stock_movement arithmetic drift,
-    // restore exact official GİB totals/line prices from MySoft without touching operator product matches or reserves.
-    if (invoice.ettn && Array.isArray(items) && items.length > 0) {
+    // On-the-fly official e-Fatura financial integrity check (ONLY if NOT explicitly revised by operator):
+    if (invoice.ettn && !Boolean(invoice.operator_revised) && Array.isArray(items) && items.length > 0) {
       try {
-        const itemsSumExcl = items.reduce((s: number, it: any) => s + (Number(it.total_price) || 0), 0);
-        const itemsSumTax = items.reduce((s: number, it: any) => s + (Number(it.tax_amount) || 0), 0);
-        const itemsSumQtyPrice = items.reduce((s: number, it: any) => s + ((Number(it.quantity) || 0) * (Number(it.unit_price) || 0)), 0);
+        const activeItems = items.filter((it: any) => !Boolean(it.is_excluded));
+        const itemsSumExcl = activeItems.reduce((s: number, it: any) => s + (Number(it.total_price) || 0), 0);
+        const itemsSumTax = activeItems.reduce((s: number, it: any) => s + (Number(it.tax_amount) || 0), 0);
+        const itemsSumQtyPrice = activeItems.reduce((s: number, it: any) => s + ((Number(it.quantity) || 0) * (Number(it.unit_price) || 0)), 0);
         const storedBase = Number(invoice.total_amount || 0);
         const storedTax = Number(invoice.tax_amount || 0);
         const storedGrand = Number(invoice.grand_total || 0);
@@ -3147,6 +3291,7 @@ router.post("/purchase", async (req: any, res) => {
       check_note_no, check_due_date, check_instrument_type, check_bank_name
     } = req.body;
 
+    const itemExtraTexts = Array.isArray(items) ? items.map((i: any) => i?.product_name).filter(Boolean) : [];
     const explicitNonExpense = is_expense === false || is_expense === 'false';
     let finalIsExpense = is_expense === true || is_expense === 'true';
     let finalExpenseCategory = expense_category || null;
@@ -3157,7 +3302,8 @@ router.post("/purchase", async (req: any, res) => {
         supplierTitle: supplier_name,
         supplierVkn: tax_number,
         companyId: company_id,
-        pinToCompany: true
+        pinToCompany: true,
+        extraTexts: itemExtraTexts
       });
       if (expenseCheck.isExpense) {
         finalIsExpense = true;
@@ -3165,6 +3311,13 @@ router.post("/purchase", async (req: any, res) => {
         finalExpenseCenter = finalExpenseCenter || expenseCheck.expenseCenter;
       }
     } else if (finalIsExpense) {
+      if (!finalExpenseCenter) {
+        const customMatch = await matchCustomExpenseCenter(pool, storeId, [supplier_name, tax_number, notes, ...itemExtraTexts]);
+        if (customMatch) {
+          finalExpenseCenter = customMatch.key;
+          finalExpenseCategory = finalExpenseCategory || customMatch.linkedCategory;
+        }
+      }
       // Pin manual expense to company
       if (company_id || tax_number) {
         try {
@@ -3187,7 +3340,7 @@ router.post("/purchase", async (req: any, res) => {
 
     const finalIsTaxInclusive = is_tax_inclusive === true || is_tax_inclusive === 'true';
 
-    // Calculate total_amount, tax_amount, grand_total if they are 0 or not provided
+    // Calculate total_amount, tax_amount, grand_total if they are 0 or not provided (skipping is_excluded lines)
     let calculatedTotalAmount = Number(total_amount) || 0;
     let calculatedTaxAmount = Number(tax_amount) || 0;
     let calculatedGrandTotal = Number(grand_total) || 0;
@@ -3196,6 +3349,7 @@ router.post("/purchase", async (req: any, res) => {
       let subtotal = 0;
       let taxTotal = 0;
       for (const item of items) {
+        if (Boolean(item.is_excluded)) continue;
         const qty = Number(item.quantity) || 0;
         const price = Number(item.unit_price) || 0;
         const taxRate = Number(item.tax_rate) || 0;
@@ -3284,6 +3438,8 @@ router.post("/purchase", async (req: any, res) => {
       paymentStatus: effectivePaymentStatus,
       status: status || 'pending',
       isExpense: finalIsExpense,
+      expenseCategory: finalExpenseCategory,
+      expenseCenter: finalExpenseCenter,
       companyId: finalCompanyId || null,
       supplierName: supplier_name || null,
       financialAccountId: financial_account_id ? Number(financial_account_id) : null,
@@ -3347,28 +3503,31 @@ router.post("/purchase", async (req: any, res) => {
     if (items && Array.isArray(items) && items.length > 0) {
       const processedInvoiceItems: any[] = [];
       for (const item of items) {
+        const isExcluded = Boolean(item.is_excluded);
         const qty = Number(item.quantity) || 0;
         const price = Number(item.unit_price) || 0;
-        const taxRate = Number(item.tax_rate) || 0;
+        const taxRate = isExcluded ? 0 : (Number(item.tax_rate) || 0);
         
         let itemTaxAmount = 0;
         let itemTotalPrice = 0;
         
-        if (finalIsTaxInclusive) {
-          const itemTotalIncl = qty * price;
-          const itemTotalExcl = itemTotalIncl / (1 + (taxRate / 100));
-          itemTaxAmount = itemTotalIncl - itemTotalExcl;
-          itemTotalPrice = itemTotalExcl;
-        } else {
-          const itemTotalExcl = qty * price;
-          itemTaxAmount = itemTotalExcl * (taxRate / 100);
-          itemTotalPrice = itemTotalExcl;
+        if (!isExcluded) {
+          if (finalIsTaxInclusive) {
+            const itemTotalIncl = qty * price;
+            const itemTotalExcl = itemTotalIncl / (1 + (taxRate / 100));
+            itemTaxAmount = itemTotalIncl - itemTotalExcl;
+            itemTotalPrice = itemTotalExcl;
+          } else {
+            const itemTotalExcl = qty * price;
+            itemTaxAmount = itemTotalExcl * (taxRate / 100);
+            itemTotalPrice = itemTotalExcl;
+          }
         }
 
         let resolvedProductId = null;
         let resolvedBarcode = null;
         let resolvedProductCode = null;
-        if (!finalIsExpense) {
+        if (!finalIsExpense && !isExcluded) {
           const resProd = await resolveProductInfo(pool, storeId, item.product_id, item.barcode, item.product_code, item.product_name);
           resolvedProductId = resProd.productId;
           resolvedBarcode = resProd.barcode;
@@ -3395,6 +3554,7 @@ router.post("/purchase", async (req: any, res) => {
 
         processedInvoiceItems.push({
           rawItem: item,
+          isExcluded,
           resolvedProductId,
           resolvedBarcode,
           resolvedProductCode,
@@ -3413,9 +3573,9 @@ router.post("/purchase", async (req: any, res) => {
 
         for (const pItem of processedInvoiceItems) {
           const item = pItem.rawItem;
-          const resQty = !finalIsExpense && Number(item.reserved_quantity) > 0 ? Number(item.reserved_quantity) : 0;
-          const resFor = !finalIsExpense && resQty > 0 && item.reserved_for ? String(item.reserved_for).trim() : null;
-          valueStrings.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++})`);
+          const resQty = !finalIsExpense && !pItem.isExcluded && Number(item.reserved_quantity) > 0 ? Number(item.reserved_quantity) : 0;
+          const resFor = !finalIsExpense && !pItem.isExcluded && resQty > 0 && item.reserved_for ? String(item.reserved_for).trim() : null;
+          valueStrings.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++})`);
           queryParams.push(
             invoice.id,
             pItem.resolvedProductId,
@@ -3433,13 +3593,14 @@ router.post("/purchase", async (req: any, res) => {
             item.variant_id || null,
             item.variant_name || null,
             resQty,
-            resFor
+            resFor,
+            pItem.isExcluded
           );
         }
 
         await pool.query(
           `INSERT INTO purchase_invoice_items 
-           (purchase_invoice_id, product_id, product_name, barcode, product_code, quantity, unit_code, system_quantity, system_unit_code, unit_price, tax_rate, tax_amount, total_price, variant_id, variant_name, reserved_quantity, reserved_for)
+           (purchase_invoice_id, product_id, product_name, barcode, product_code, quantity, unit_code, system_quantity, system_unit_code, unit_price, tax_rate, tax_amount, total_price, variant_id, variant_name, reserved_quantity, reserved_for, is_excluded)
            VALUES ${valueStrings.join(", ")}`,
           queryParams
         );
@@ -3450,7 +3611,7 @@ router.post("/purchase", async (req: any, res) => {
         const resolvedProductId = pItem.resolvedProductId;
         const resolvedProductCode = pItem.resolvedProductCode;
 
-        if (resolvedProductId && !finalIsExpense) {
+        if (resolvedProductId && !finalIsExpense && !pItem.isExcluded) {
           affectedProductIds.push(Number(resolvedProductId));
           if (tax_number && item.product_name) {
             await saveSupplierMapping(pool, storeId, tax_number, item.product_name, resolvedProductId, resolvedProductCode);
@@ -3556,7 +3717,7 @@ router.put("/purchase/:id", async (req: any, res) => {
     const oldPurchaseRow = checkRes.rows[0];
     const targetStoreId = oldPurchaseRow.store_id || storeId;
     const wasExpense = oldPurchaseRow?.is_expense === true;
-    const isOfficialEInvoice = Boolean(oldPurchaseRow.ettn && String(oldPurchaseRow.ettn).trim() !== '');
+    const itemExtraTexts = Array.isArray(items) ? items.map((i: any) => i?.product_name).filter(Boolean) : [];
 
     const rawRate = req.body.exchange_rate ?? req.body.exchangeRate;
     let cleanExchangeRate = checkRes.rows[0]?.exchange_rate ? Number(checkRes.rows[0].exchange_rate) : 1;
@@ -3584,13 +3745,13 @@ router.put("/purchase/:id", async (req: any, res) => {
             if (company_id) {
               await pool.query(
                 "UPDATE companies SET is_expense = false, expense_category = NULL, expense_center = NULL WHERE id = $1 AND store_id = $2",
-                [company_id, storeId]
+                [company_id, targetStoreId]
               );
             }
             if (tax_number) {
               await pool.query(
                 "UPDATE companies SET is_expense = false, expense_category = NULL, expense_center = NULL WHERE store_id = $1 AND tax_number = $2",
-                [storeId, tax_number]
+                [targetStoreId, tax_number]
               );
             }
           } catch (e) {
@@ -3598,6 +3759,13 @@ router.put("/purchase/:id", async (req: any, res) => {
           }
         }
       } else {
+        if (!finalExpenseCenter) {
+          const customMatch = await matchCustomExpenseCenter(pool, targetStoreId, [supplier_name, tax_number, notes, ...itemExtraTexts]);
+          if (customMatch) {
+            finalExpenseCenter = customMatch.key;
+            finalExpenseCategory = finalExpenseCategory || customMatch.linkedCategory;
+          }
+        }
         // Pin manual expense to company
         if (company_id || tax_number) {
           try {
@@ -3609,7 +3777,7 @@ router.put("/purchase/:id", async (req: any, res) => {
             } else if (tax_number) {
               await pool.query(
                 "UPDATE companies SET is_expense = true, expense_category = COALESCE(expense_category, $1), expense_center = COALESCE(expense_center, $2) WHERE store_id = $3 AND tax_number = $4",
-                [finalExpenseCategory, finalExpenseCenter, storeId, tax_number]
+                [finalExpenseCategory, finalExpenseCenter, targetStoreId, tax_number]
               );
             }
           } catch (e) {
@@ -3620,11 +3788,12 @@ router.put("/purchase/:id", async (req: any, res) => {
     } else {
       finalIsExpense = wasExpense;
       if (!finalIsExpense) {
-        const expenseCheck = await resolveExpenseClassification(pool, storeId, {
+        const expenseCheck = await resolveExpenseClassification(pool, targetStoreId, {
           supplierTitle: supplier_name,
           supplierVkn: tax_number,
           companyId: company_id,
-          pinToCompany: true
+          pinToCompany: true,
+          extraTexts: itemExtraTexts
         });
         if (expenseCheck.isExpense) {
           finalIsExpense = true;
@@ -3636,60 +3805,31 @@ router.put("/purchase/:id", async (req: any, res) => {
 
     // If invoice converted from regular to expense, clean up any stock and auto-created products:
     if (!wasExpense && finalIsExpense) {
-      await revertInvoiceStockAndProducts(pool, storeId, Number(id));
+      await revertInvoiceStockAndProducts(pool, targetStoreId, Number(id));
     }
 
-    // Official GİB e-Fatura (ettn) invoices are ALWAYS KDV Hariç (is_tax_inclusive = false)
-    // and their official financial totals / line prices MUST NEVER drift on edit or product matching.
-    const finalIsTaxInclusive = isOfficialEInvoice ? false : (is_tax_inclusive === true || is_tax_inclusive === 'true');
+    // Allow full operator revision (both manual and official e-Fatura)
+    const finalIsTaxInclusive = is_tax_inclusive === true || is_tax_inclusive === 'true';
 
-    // Load existing items BEFORE replacing them (used both for official e-Fatura price preservation and stock/reserve reversion)
+    // Load existing items BEFORE replacing them (used for reserve fallback & stock reversion)
     const oldItems = await pool.query(
-      "SELECT id, product_id, barcode, product_code, product_name, quantity, system_quantity, unit_price, tax_rate, tax_amount, total_price, variant_id, variant_name, reserved_quantity, reserved_for FROM purchase_invoice_items WHERE purchase_invoice_id = $1 ORDER BY id ASC",
+      "SELECT id, product_id, barcode, product_code, product_name, quantity, system_quantity, unit_price, tax_rate, tax_amount, total_price, variant_id, variant_name, reserved_quantity, reserved_for, COALESCE(is_excluded, FALSE) as is_excluded FROM purchase_invoice_items WHERE purchase_invoice_id = $1 ORDER BY id ASC",
       [id]
     );
 
-    // For official e-Faturas, lock line prices/quantities/VAT rates to authoritative DB values so editing metadata or matching products never mutates GİB totals
-    const effectiveItems = Array.isArray(items)
-      ? items.map((item: any, idx: number) => {
-          if (!isOfficialEInvoice || oldItems.rows.length === 0) return item;
-          const matchedOld =
-            (item.id ? oldItems.rows.find((oi: any) => Number(oi.id) === Number(item.id)) : null) ||
-            (oldItems.rows.length === items.length ? oldItems.rows[idx] : null) ||
-            oldItems.rows.find((oi: any) => String(oi.product_name || '').trim().toLowerCase() === String(item.product_name || '').trim().toLowerCase());
-          if (!matchedOld) return item;
-          const lockedQty = Number(matchedOld.quantity) || Number(item.quantity) || 0;
-          const lockedTotalExcl = Number(matchedOld.total_price) || 0;
-          const lockedUnitPrice = lockedQty > 0 && lockedTotalExcl > 0
-            ? Number((lockedTotalExcl / lockedQty).toFixed(4))
-            : (Number(matchedOld.unit_price) || Number(item.unit_price) || 0);
-          return {
-            ...item,
-            quantity: lockedQty,
-            unit_price: lockedUnitPrice,
-            tax_rate: Number(matchedOld.tax_rate ?? item.tax_rate ?? 0),
-            _locked_tax_amount: Number(matchedOld.tax_amount ?? 0),
-            _locked_total_price: lockedTotalExcl > 0 ? lockedTotalExcl : Number((lockedQty * lockedUnitPrice).toFixed(2))
-          };
-        })
-      : items;
+    const effectiveItems = Array.isArray(items) ? items : [];
 
-    // Calculate total_amount, tax_amount, grand_total
-    let calculatedTotalAmount = isOfficialEInvoice && Number(oldPurchaseRow.grand_total || 0) > 0
-      ? Number(oldPurchaseRow.total_amount || 0)
-      : (Number(total_amount) || 0);
-    let calculatedTaxAmount = isOfficialEInvoice && Number(oldPurchaseRow.grand_total || 0) > 0
-      ? Number(oldPurchaseRow.tax_amount || 0)
-      : (Number(tax_amount) || 0);
-    let calculatedGrandTotal = isOfficialEInvoice && Number(oldPurchaseRow.grand_total || 0) > 0
-      ? Number(oldPurchaseRow.grand_total || 0)
-      : (Number(grand_total) || 0);
+    // Calculate total_amount, tax_amount, grand_total from editable items (respecting is_excluded)
+    let calculatedTotalAmount = total_amount !== undefined && total_amount !== null ? (Number(total_amount) || 0) : 0;
+    let calculatedTaxAmount = tax_amount !== undefined && tax_amount !== null ? (Number(tax_amount) || 0) : 0;
+    let calculatedGrandTotal = grand_total !== undefined && grand_total !== null ? (Number(grand_total) || 0) : 0;
 
-    if (!isOfficialEInvoice && effectiveItems && Array.isArray(effectiveItems) && effectiveItems.length > 0) {
+    if (effectiveItems.length > 0) {
       let subtotal = 0;
       let taxTotal = 0;
       let grandTotal = 0;
       for (const item of effectiveItems) {
+        if (Boolean(item.is_excluded)) continue;
         const qty = Number(item.quantity) || 0;
         const price = Number(item.unit_price) || 0;
         const taxRate = Number(item.tax_rate) || 0;
@@ -3712,28 +3852,32 @@ router.put("/purchase/:id", async (req: any, res) => {
           grandTotal += lineIncl;
         }
       }
-      if (calculatedGrandTotal === 0) {
-        calculatedGrandTotal = Math.round(grandTotal * 100) / 100;
-      }
-      if (calculatedTaxAmount === 0) {
-        calculatedTaxAmount = Math.round(taxTotal * 100) / 100;
-      }
-      if (calculatedTotalAmount === 0) {
-        calculatedTotalAmount = finalIsTaxInclusive 
-          ? Math.round((calculatedGrandTotal - calculatedTaxAmount) * 100) / 100
-          : Math.round(subtotal * 100) / 100;
+      const allExcluded = effectiveItems.every((it: any) => Boolean(it.is_excluded));
+      if (allExcluded) {
+        calculatedTotalAmount = 0;
+        calculatedTaxAmount = 0;
+        calculatedGrandTotal = 0;
+      } else {
+        if (grand_total === undefined || grand_total === null || calculatedGrandTotal === 0) {
+          calculatedGrandTotal = Math.round(grandTotal * 100) / 100;
+        }
+        if (tax_amount === undefined || tax_amount === null || (calculatedTaxAmount === 0 && taxTotal > 0)) {
+          calculatedTaxAmount = Math.round(taxTotal * 100) / 100;
+        }
+        if (total_amount === undefined || total_amount === null || (calculatedTotalAmount === 0 && subtotal > 0)) {
+          calculatedTotalAmount = finalIsTaxInclusive 
+            ? Math.round((calculatedGrandTotal - calculatedTaxAmount) * 100) / 100
+            : Math.round(subtotal * 100) / 100;
+        }
       }
     }
 
     // Deduct old items stock before replacing them (and remember old reserves if form omitted them).
-    // CRITICAL: Only revert stock if the invoice was previously a stocked (non-expense, non-pending) invoice
-    // AND was NOT already reverted above by revertInvoiceStockAndProducts (!wasExpense && finalIsExpense).
     const affectedProductIds: number[] = [];
     const oldReserveByKey = new Map<string, { reserved_quantity: number; reserved_for: string | null }>();
     const wasAlreadyStocked = !wasExpense && oldPurchaseRow.operator_status !== 'pending';
     const shouldRevertOldStock = wasAlreadyStocked && !finalIsExpense;
 
-    // Look up exact previously posted purchase stock_movements for this invoice to avoid ever deducting stock that was never added
     const postedQtyByProduct = new Map<number, number>();
     if (shouldRevertOldStock) {
       const prevMovRes = await pool.query(
@@ -3762,11 +3906,11 @@ router.put("/purchase/:id", async (req: any, res) => {
           reserved_for: oldItem.reserved_for || null
         });
       }
-      if (!shouldRevertOldStock) continue;
+      if (!shouldRevertOldStock || Boolean(oldItem.is_excluded)) continue;
 
       let oldResolvedId = oldItem.product_id;
       if (!oldResolvedId) {
-        const { productId } = await resolveProductInfo(pool, storeId, null, oldItem.barcode, oldItem.product_code);
+        const { productId } = await resolveProductInfo(pool, targetStoreId, null, oldItem.barcode, oldItem.product_code);
         oldResolvedId = productId;
       }
       if (oldResolvedId) {
@@ -3775,7 +3919,6 @@ router.put("/purchase/:id", async (req: any, res) => {
         const qtyToRevert = oldItem.system_quantity != null ? Number(oldItem.system_quantity) : Number(oldItem.quantity || 1);
 
         if (postedQtyByProduct.size > 0) {
-          // Revert exact posted movement quantity once per product_id
           if (!revertedProductIds.has(pidNum)) {
             const postedQty = postedQtyByProduct.get(pidNum) || 0;
             if (postedQty > 0) {
@@ -3784,7 +3927,6 @@ router.put("/purchase/:id", async (req: any, res) => {
             revertedProductIds.add(pidNum);
           }
         } else {
-          // Legacy invoice without stock_movements row: fall back to item quantity
           await pool.query("UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1) WHERE id = $2", [qtyToRevert, pidNum]);
         }
 
@@ -3844,6 +3986,7 @@ router.put("/purchase/:id", async (req: any, res) => {
            invoice_date = $7, total_amount = $8, tax_amount = $9, grand_total = $10, currency = $11, exchange_rate = $12, 
            notes = $13, supplier_name = $14, is_expense = $15, expense_category = $16, expense_center = $17, status = $18, is_tax_inclusive = $19,
            payment_method = $20, payment_status = $21, operator_status = 'completed', operator_processed_at = COALESCE(operator_processed_at, NOW()),
+           operator_revised = TRUE,
            financial_account_id = $22, financial_account_name = $23, check_note_no = $24, check_due_date = $25, check_instrument_type = $26, check_bank_name = $27
        WHERE id = $28 AND store_id = $29 RETURNING *`,
       [
@@ -3893,6 +4036,15 @@ router.put("/purchase/:id", async (req: any, res) => {
       );
     }
 
+    let linkedCenterCat: string | null = null;
+    if (finalExpenseCenter) {
+      const ecRes = await pool.query(
+        "SELECT linked_category FROM store_expense_centers WHERE store_id = $1 AND key = $2 LIMIT 1",
+        [targetStoreId, finalExpenseCenter]
+      ).catch(() => ({ rows: [] as any[] }));
+      linkedCenterCat = ecRes.rows[0]?.linked_category || null;
+    }
+
     const purchUpdTreasuryRes = await syncPurchaseInvoiceTreasury(pool, {
       storeId: Number(targetStoreId),
       invoiceId: Number(invoice.id),
@@ -3905,8 +4057,12 @@ router.put("/purchase/:id", async (req: any, res) => {
       paymentStatus: effectivePaymentStatus,
       status: status || oldPurchaseRow.status || 'pending',
       isExpense: finalIsExpense,
+      expenseCategory: finalExpenseCategory,
+      expenseCenter: finalExpenseCenter,
+      linkedCategory: linkedCenterCat,
       companyId: finalCompanyId || null,
       supplierName: supplier_name || invoice.supplier_name || null,
+      taxNumber: tax_number || invoice.tax_number || null,
       financialAccountId: financial_account_id ? Number(financial_account_id) : null,
       financialAccountName: financial_account_name || null,
       checkNoteNo: check_note_no || null,
@@ -3966,38 +4122,38 @@ router.put("/purchase/:id", async (req: any, res) => {
     if (effectiveItems && Array.isArray(effectiveItems) && effectiveItems.length > 0) {
       const processedInvoiceItems: any[] = [];
       for (const item of effectiveItems) {
+        const isExcluded = Boolean(item.is_excluded);
         const qty = Number(item.quantity) || 0;
         const price = Number(item.unit_price) || 0;
-        const taxRate = Number(item.tax_rate) || 0;
+        const taxRate = isExcluded ? 0 : (Number(item.tax_rate) || 0);
         
         let itemTaxAmount = 0;
         let itemTotalPrice = 0;
         
-        if (isOfficialEInvoice && item._locked_total_price !== undefined) {
-          itemTotalPrice = Number(item._locked_total_price);
-          itemTaxAmount = Number(item._locked_tax_amount ?? ((itemTotalPrice * taxRate) / 100));
-        } else if (finalIsTaxInclusive) {
-          const itemTotalIncl = qty * price;
-          const itemTotalExcl = itemTotalIncl / (1 + (taxRate / 100));
-          itemTaxAmount = itemTotalIncl - itemTotalExcl;
-          itemTotalPrice = itemTotalExcl;
-        } else {
-          const itemTotalExcl = qty * price;
-          itemTaxAmount = itemTotalExcl * (taxRate / 100);
-          itemTotalPrice = itemTotalExcl;
+        if (!isExcluded) {
+          if (finalIsTaxInclusive) {
+            const itemTotalIncl = qty * price;
+            const itemTotalExcl = itemTotalIncl / (1 + (taxRate / 100));
+            itemTaxAmount = itemTotalIncl - itemTotalExcl;
+            itemTotalPrice = itemTotalExcl;
+          } else {
+            const itemTotalExcl = qty * price;
+            itemTaxAmount = itemTotalExcl * (taxRate / 100);
+            itemTotalPrice = itemTotalExcl;
+          }
         }
 
         let resolvedProductId = null;
         let resolvedBarcode = null;
         let resolvedProductCode = null;
-        if (!finalIsExpense) {
-          const resProd = await resolveProductInfo(pool, storeId, item.product_id, item.barcode, item.product_code, item.product_name);
+        if (!finalIsExpense && !isExcluded) {
+          const resProd = await resolveProductInfo(pool, targetStoreId, item.product_id, item.barcode, item.product_code, item.product_name);
           resolvedProductId = resProd.productId;
           resolvedBarcode = resProd.barcode;
           resolvedProductCode = resProd.productCode || item.product_code || null;
 
           if (!resolvedProductId && item.product_name) {
-            const resolved = await findOrCreateProductForInvoiceItem(pool, storeId, {
+            const resolved = await findOrCreateProductForInvoiceItem(pool, targetStoreId, {
               supplierVkn: tax_number,
               productName: item.product_name,
               barcode: item.barcode,
@@ -4017,6 +4173,7 @@ router.put("/purchase/:id", async (req: any, res) => {
 
         processedInvoiceItems.push({
           rawItem: item,
+          isExcluded,
           resolvedProductId,
           resolvedBarcode,
           resolvedProductCode,
@@ -4036,11 +4193,16 @@ router.put("/purchase/:id", async (req: any, res) => {
         for (const pItem of processedInvoiceItems) {
           const item = pItem.rawItem;
           const fallbackRes = oldReserveByKey.get(`${pItem.resolvedProductId || item.product_id || ''}:${String(item.product_name || '').trim().toLowerCase()}`);
-          const resQty = !finalIsExpense
+          const resQty = !finalIsExpense && !pItem.isExcluded
             ? (item.reserved_quantity !== undefined ? Math.max(0, Number(item.reserved_quantity) || 0) : (fallbackRes?.reserved_quantity || 0))
             : 0;
           const resFor = resQty > 0 ? ((item.reserved_for !== undefined ? item.reserved_for : fallbackRes?.reserved_for) || null) : null;
-          valueStrings.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++})`);
+          const matchStatusVal = pItem.isExcluded
+            ? 'excluded'
+            : (pItem.resolvedProductId ? 'matched' : (finalIsExpense ? 'skipped' : 'unmatched'));
+          const matchNoteVal = pItem.isExcluded ? 'Bilgi Satırı (Toplamdan Hariç)' : (item.match_note || null);
+
+          valueStrings.push(`($${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++}, $${pIdx++})`);
           queryParams.push(
             id,
             pItem.resolvedProductId,
@@ -4058,13 +4220,16 @@ router.put("/purchase/:id", async (req: any, res) => {
             item.variant_id || null,
             item.variant_name || null,
             resQty,
-            resFor
+            resFor,
+            pItem.isExcluded,
+            matchStatusVal,
+            matchNoteVal
           );
         }
 
         await pool.query(
           `INSERT INTO purchase_invoice_items 
-           (purchase_invoice_id, product_id, product_name, barcode, product_code, quantity, unit_code, system_quantity, system_unit_code, unit_price, tax_rate, tax_amount, total_price, variant_id, variant_name, reserved_quantity, reserved_for)
+           (purchase_invoice_id, product_id, product_name, barcode, product_code, quantity, unit_code, system_quantity, system_unit_code, unit_price, tax_rate, tax_amount, total_price, variant_id, variant_name, reserved_quantity, reserved_for, is_excluded, match_status, match_note)
            VALUES ${valueStrings.join(", ")}`,
           queryParams
         );
@@ -4075,7 +4240,7 @@ router.put("/purchase/:id", async (req: any, res) => {
         const resolvedProductId = pItem.resolvedProductId;
         const resolvedProductCode = pItem.resolvedProductCode;
 
-        if (resolvedProductId && !finalIsExpense) {
+        if (resolvedProductId && !finalIsExpense && !pItem.isExcluded) {
           affectedProductIds.push(Number(resolvedProductId));
           if (tax_number && item.product_name) {
             await saveSupplierMapping(pool, storeId, tax_number, item.product_name, resolvedProductId, resolvedProductCode);
@@ -4499,9 +4664,15 @@ router.post("/purchase/:id/convert-to-expense", async (req: any, res) => {
     if (invRes.rows.length === 0) return res.status(404).json({ error: "Fatura bulunamadı." });
     const inv = invRes.rows[0];
 
-    const detected = detectExpenseCategory(inv.supplier_name, inv.tax_number, null);
-    const finalCategory = expense_category || inv.expense_category || detected.expenseCategory || 'diger';
-    const finalCenter = expense_center || inv.expense_center || detected.expenseCenter || 'office';
+    const oldItemsRes = await pool.query(
+      "SELECT product_name FROM purchase_invoice_items WHERE purchase_invoice_id = $1",
+      [id]
+    );
+    const itemTexts = oldItemsRes.rows.map((r: any) => r.product_name).filter(Boolean);
+    const customMatch = await matchCustomExpenseCenter(pool, storeId, [inv.supplier_name, inv.tax_number, inv.notes, ...itemTexts]);
+    const detected = detectExpenseCategory(inv.supplier_name, inv.tax_number, inv.notes, itemTexts);
+    const finalCategory = expense_category || inv.expense_category || customMatch?.linkedCategory || detected.expenseCategory || 'diger';
+    const finalCenter = expense_center || inv.expense_center || customMatch?.key || detected.expenseCenter || 'office';
 
     const oldLinkedProds = await pool.query(
       "SELECT DISTINCT product_id FROM purchase_invoice_items WHERE purchase_invoice_id = $1 AND product_id IS NOT NULL",
@@ -4513,7 +4684,7 @@ router.post("/purchase/:id/convert-to-expense", async (req: any, res) => {
 
     // 2. Unlink item records from products & clear reserves so they are purely expense lines
     await pool.query(
-      "UPDATE purchase_invoice_items SET product_id = NULL, barcode = NULL, product_code = NULL, match_status = 'skipped', reserved_quantity = 0, reserved_for = NULL WHERE purchase_invoice_id = $1",
+      "UPDATE purchase_invoice_items SET product_id = NULL, barcode = NULL, product_code = NULL, match_status = CASE WHEN COALESCE(is_excluded, FALSE) = TRUE THEN 'excluded' ELSE 'skipped' END, reserved_quantity = 0, reserved_for = NULL WHERE purchase_invoice_id = $1",
       [id]
     );
 
@@ -4541,7 +4712,7 @@ router.post("/purchase/:id/convert-to-expense", async (req: any, res) => {
       );
     }
 
-    // 5. Auto-deduct from Marketplace Vault if this expense invoice belongs to a marketplace on shopLP
+    // 5. Auto-deduct from Marketplace Vault / sync Treasury with Expense Center
     const convInvNo = inv.invoice_number || inv.document_number || `PI-${inv.id}`;
     const convGrandTotal = Number(inv.grand_total || inv.total_amount || 0);
     const convTreasury = await syncPurchaseInvoiceTreasury(pool, {
@@ -4556,6 +4727,9 @@ router.post("/purchase/:id/convert-to-expense", async (req: any, res) => {
       paymentStatus: inv.payment_status || 'unpaid',
       status: inv.status || 'approved',
       isExpense: true,
+      expenseCategory: finalCategory,
+      expenseCenter: finalCenter,
+      linkedCategory: customMatch?.linkedCategory || null,
       companyId: inv.company_id ? Number(inv.company_id) : null,
       supplierName: inv.supplier_name || null,
       taxNumber: inv.tax_number || null,
@@ -5275,10 +5449,9 @@ router.post("/purchase/:id/re-sync-matching", async (req: any, res) => {
       return res.status(404).json({ error: "Entegratörden fatura kalemleri çekilemedi." });
     }
 
-    let rawLines = details.detailList || details.InvoiceLines || details.lines || details.InvoiceLine || details.Lines || details.invoiceLines || [];
-    if (rawLines && !Array.isArray(rawLines)) rawLines = [rawLines];
+    const parsedLines = parseOfficialInvoiceLines(details);
 
-    if (!Array.isArray(rawLines) || rawLines.length === 0) {
+    if (parsedLines.length === 0) {
       return res.status(400).json({ error: "Fatura içerisinde ürün satırı bulunamadı." });
     }
 
@@ -5296,36 +5469,26 @@ router.post("/purchase/:id/re-sync-matching", async (req: any, res) => {
     let sumBase = 0;
     let sumTax = 0;
     let processedCount = 0;
-    for (let idx = 0; idx < rawLines.length; idx++) {
-      const line = rawLines[idx];
-      const productName = line.detailItem?.itemName || line.itemName || line.Item?.Name?.['#text'] || line.Item?.Name || line.Name || line.name || 'Bilinmeyen Ürün';
-      
-      const sellerCodeRaw = line.detailItem?.sellersItemIdentificationId || line.detailItem?.sellersItemIdentification || line.Item?.SellersItemIdentification?.ID?.['#text'] || line.Item?.SellersItemIdentification?.ID || line.sellersItemIdentification;
-      const sellerCode = typeof sellerCodeRaw === 'string' ? sellerCodeRaw.trim() : (typeof sellerCodeRaw === 'number' ? String(sellerCodeRaw) : null);
+    for (let idx = 0; idx < parsedLines.length; idx++) {
+      const { productName, sellerCode, buyerCode, barcode, qty, up, tr, taxAmount, lineTotal, isExcluded } = parsedLines[idx];
 
-      const buyerCodeRaw = line.detailItem?.buyersItemIdentificationId || line.detailItem?.buyersItemIdentification || line.Item?.BuyersItemIdentification?.ID?.['#text'] || line.Item?.BuyersItemIdentification?.ID || line.buyersItemIdentification;
-      const buyerCode = typeof buyerCodeRaw === 'string' ? buyerCodeRaw.trim() : (typeof buyerCodeRaw === 'number' ? String(buyerCodeRaw) : null);
+      if (isExcluded) {
+        await pool.query(
+          `INSERT INTO purchase_invoice_items 
+           (purchase_invoice_id, product_id, match_status, match_note, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded) 
+           VALUES ($1, NULL, 'excluded', 'Bilgi Satırı (Toplamdan Hariç)', $2, NULL, $3, $4, $5, 0, 0, 0, true)`,
+          [invoice.id, productName, sellerCode || buyerCode || null, qty, up]
+        );
+        processedCount++;
+        continue;
+      }
 
-      const barcodeRaw = line.Item?.StandardItemIdentification?.ID?.['#text'] || line.Item?.StandardItemIdentification?.ID || line.Item?.ItemInstance?.ProductTraceID;
-      const barcode = typeof barcodeRaw === 'string' ? barcodeRaw.trim() : (typeof barcodeRaw === 'number' ? String(barcodeRaw) : null);
-
-      const qtyRaw = line.invoicedQuantity || line.Quantity || line.quantity || line.InvoicedQuantity?.['#text'] || line.InvoicedQuantity || 1;
-      const qty = Number(String(qtyRaw).replace(',', '.')) || 1;
-      
-      const upRaw = line.unitPrice || line.Price?.PriceAmount?.['#text'] || line.Price?.PriceAmount || line.Price || line.unit_price || 0;
-      const up = Number(String(upRaw).replace(',', '.')) || 0;
-      
-      const trRaw = line.taxTotal?.taxSubtotalList?.[0]?.percent || line.TaxTotal?.TaxSubtotal?.Percent?.['#text'] || line.TaxTotal?.TaxSubtotal?.Percent || line.TaxRate || line.taxRate || line.tax_rate || 20;
-      const tr = Number(String(trRaw).replace(',', '.')) || 20;
-      
-      const lineTotal = qty * up;
-      const taxAmount = (lineTotal * tr) / 100;
       sumBase += lineTotal;
       sumTax += taxAmount;
 
       const prevMatch = oldItemsList[idx] && (
         (oldItemsList[idx].product_name || '').trim().toLowerCase() === productName.trim().toLowerCase() ||
-        oldItemsList.length === rawLines.length
+        oldItemsList.length === parsedLines.length
       ) ? oldItemsList[idx] : null;
 
       // Match product with robust capacity-aware engine or auto-create invoice product
@@ -5372,8 +5535,8 @@ router.post("/purchase/:id/re-sync-matching", async (req: any, res) => {
 
       await pool.query(
         `INSERT INTO purchase_invoice_items 
-         (purchase_invoice_id, product_id, product_name, barcode, product_code, quantity, system_quantity, system_unit_code, unit_price, tax_rate, tax_amount, total_price, reserved_quantity, reserved_for) 
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+         (purchase_invoice_id, product_id, product_name, barcode, product_code, quantity, system_quantity, system_unit_code, unit_price, tax_rate, tax_amount, total_price, reserved_quantity, reserved_for, is_excluded) 
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, false)`,
         [invoice.id, productId, productName, finalBarcode, finalProductCode, qty, sysQty, sysUnit, up, tr, taxAmount, lineTotal, resQty, resFor]
       );
 
@@ -5495,9 +5658,11 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
     const dbItems = dbItemsRes.rows;
 
     if (mode === 'expense') {
-      const detected = detectExpenseCategory(inv.supplier_name, inv.tax_number, null);
-      const finalCategory = expense_category || inv.expense_category || detected.expenseCategory || 'diger';
-      const finalCenter = expense_center || inv.expense_center || detected.expenseCenter || 'office';
+      const dbLineNames = dbItems.map((d: any) => d.product_name).filter(Boolean);
+      const customMatch = await matchCustomExpenseCenter(client, storeId, [inv.supplier_name, inv.tax_number, inv.notes, ...dbLineNames]);
+      const detected = detectExpenseCategory(inv.supplier_name, inv.tax_number, inv.notes, dbLineNames);
+      const finalCategory = expense_category || inv.expense_category || customMatch?.linkedCategory || detected.expenseCategory || 'diger';
+      const finalCenter = expense_center || inv.expense_center || customMatch?.key || detected.expenseCenter || 'office';
 
       for (const dItem of dbItems) {
         if (dItem.product_id) {
@@ -5510,7 +5675,7 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
 
       await client.query(
         `UPDATE purchase_invoice_items
-         SET product_id = NULL, match_status = 'skipped', match_note = 'Gider olarak onaylandı', reserved_quantity = 0, reserved_for = NULL
+         SET product_id = NULL, match_status = CASE WHEN COALESCE(is_excluded, FALSE) = TRUE THEN 'excluded' ELSE 'skipped' END, match_note = CASE WHEN COALESCE(is_excluded, FALSE) = TRUE THEN 'Bilgi Satırı (Toplamdan Hariç)' ELSE 'Gider olarak onaylandı' END, reserved_quantity = 0, reserved_for = NULL
          WHERE purchase_invoice_id = $1`,
         [inv.id]
       );
@@ -5551,6 +5716,15 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
       }
 
       for (const dbItem of dbItems) {
+        if (Boolean(dbItem.is_excluded)) {
+          await client.query(
+            `UPDATE purchase_invoice_items
+             SET product_id = NULL, match_status = 'excluded', match_note = 'Bilgi Satırı (Toplamdan Hariç)', reserved_quantity = 0, reserved_for = NULL
+             WHERE id = $1`,
+            [dbItem.id]
+          );
+          continue;
+        }
         const decision = submittedByItemId.get(Number(dbItem.id)) || {
           action: dbItem.product_id ? 'match' : (dbItem.suggested_product_id ? 'match' : 'skip'),
           targetProductId: dbItem.product_id || dbItem.suggested_product_id || null,
@@ -5836,6 +6010,8 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
           paymentStatus: rInv.payment_status || 'unpaid',
           status: rInv.status || 'approved',
           isExpense: true,
+          expenseCategory: rInv.expense_category || null,
+          expenseCenter: rInv.expense_center || null,
           companyId: rInv.company_id ? Number(rInv.company_id) : null,
           supplierName: rInv.supplier_name || rInv.company_name || null,
           taxNumber: rInv.tax_number || rInv.company_tax_number || null,
@@ -5982,62 +6158,40 @@ async function syncOfficialEInvoiceFinancials(inv: {
   tax_amount?: any;
   grand_total?: any;
   is_tax_inclusive?: boolean | null;
+  operator_revised?: boolean | null;
 }): Promise<{ repaired: boolean; officialBase: number; officialTax: number; officialGrand: number } | null> {
   if (!inv?.ettn || !String(inv.ettn).trim()) return null;
+  if (Boolean(inv.operator_revised)) {
+    return {
+      repaired: false,
+      officialBase: Number(inv.total_amount || 0),
+      officialTax: Number(inv.tax_amount || 0),
+      officialGrand: Number(inv.grand_total || 0),
+    };
+  }
+  const revCheck = await pool.query(
+    "SELECT COALESCE(operator_revised, FALSE) as operator_revised FROM purchase_invoices WHERE id = $1 LIMIT 1",
+    [inv.id]
+  ).catch(() => ({ rows: [] as any[] }));
+  if (revCheck.rows[0]?.operator_revised === true) {
+    return {
+      repaired: false,
+      officialBase: Number(inv.total_amount || 0),
+      officialTax: Number(inv.tax_amount || 0),
+      officialGrand: Number(inv.grand_total || 0),
+    };
+  }
+
   const service = await getEInvoiceService(Number(inv.store_id));
   if (!service) return null;
   const details = await service.getInvoiceDetailsByUuid(String(inv.ettn).trim());
   if (!details) return null;
 
-  let rawLines = details.detailList || details.InvoiceLines || details.lines || details.InvoiceLine || details.Lines || details.invoiceLines || [];
-  if (rawLines && !Array.isArray(rawLines)) rawLines = [rawLines];
-  if (!Array.isArray(rawLines) || rawLines.length === 0) return null;
-
-  let sumBase = 0;
-  let sumTax = 0;
-  const parsedLines = rawLines.map((line: any) => {
-    const productName = String(
-      line.detailItem?.itemName || line.itemName || line.Item?.Name?.['#text'] || line.Item?.Name || line.Name || line.name || ''
-    ).trim();
-    const qtyRaw = line.invoicedQuantity ?? line.Quantity ?? line.quantity ?? line.InvoicedQuantity?.['#text'] ?? line.InvoicedQuantity ?? 1;
-    const qty = Number(String(qtyRaw).replace(',', '.')) || 1;
-    const upRaw = line.unitPrice ?? line.Price?.PriceAmount?.['#text'] ?? line.Price?.PriceAmount ?? line.Price ?? line.unit_price ?? 0;
-    const rawUp = Number(String(upRaw).replace(',', '.')) || 0;
-    const lineExtRaw = line.lineExtensionAmount ?? line.LineExtensionAmount?.['#text'] ?? line.LineExtensionAmount ?? null;
-    const lineExtNum = lineExtRaw !== null && lineExtRaw !== undefined ? Number(String(lineExtRaw).replace(',', '.')) : NaN;
-    const lineTotal = !isNaN(lineExtNum) && lineExtNum > 0 ? lineExtNum : Number((qty * rawUp).toFixed(2));
-    // If line has an allowance/discount (lineExtensionAmount < qty * rawUp), use effective net unit price so line math stays exact
-    const up = qty > 0 && !isNaN(lineExtNum) && lineExtNum > 0 && Math.abs(lineExtNum - qty * rawUp) > 0.02
-      ? Number((lineExtNum / qty).toFixed(4))
-      : rawUp;
-
-    const trRaw =
-      line.taxTotal?.taxSubtotalList?.[0]?.percent ??
-      line.taxTotal?.taxSubtotal?.[0]?.percent ??
-      line.TaxTotal?.TaxSubtotal?.Percent?.['#text'] ??
-      line.TaxTotal?.TaxSubtotal?.Percent ??
-      line.TaxRate ??
-      line.taxRate ??
-      line.tax_rate ??
-      20;
-    const tr = Number(String(trRaw).replace(',', '.'));
-    const safeTr = isNaN(tr) ? 20 : tr;
-
-    const lineTaxRaw =
-      line.taxTotal?.taxAmount ??
-      line.taxTotal?.taxSubtotalList?.[0]?.taxAmount ??
-      line.TaxTotal?.TaxAmount?.['#text'] ??
-      line.TaxTotal?.TaxAmount ??
-      null;
-    const lineTaxParsed = lineTaxRaw !== null && lineTaxRaw !== undefined ? Number(String(lineTaxRaw).replace(',', '.')) : NaN;
-    const taxAmount = !isNaN(lineTaxParsed) && lineTaxParsed >= 0
-      ? lineTaxParsed
-      : Number(((lineTotal * safeTr) / 100).toFixed(2));
-
-    sumBase += lineTotal;
-    sumTax += taxAmount;
-    return { productName, qty, up, tr: safeTr, lineTotal, taxAmount };
-  });
+  const parsedAll = parseOfficialInvoiceLines(details);
+  if (parsedAll.length === 0) return null;
+  const parsedLines = parsedAll.filter(l => !l.isExcluded);
+  const sumBase = parsedLines.reduce((s, l) => s + l.lineTotal, 0);
+  const sumTax = parsedLines.reduce((s, l) => s + l.taxAmount, 0);
 
   const taxTotalField = details.taxTotal ?? details.TaxTotal;
   let parsedHeaderTax = 0;
@@ -6063,7 +6217,7 @@ async function syncOfficialEInvoiceFinancials(inv: {
   const storedGrand = Number(inv.grand_total || 0);
 
   const itemsRes = await pool.query(
-    "SELECT id, product_id, product_name, quantity, system_quantity, unit_price, tax_rate, tax_amount, total_price FROM purchase_invoice_items WHERE purchase_invoice_id = $1 ORDER BY id ASC",
+    "SELECT id, product_id, product_name, quantity, system_quantity, unit_price, tax_rate, tax_amount, total_price, COALESCE(is_excluded, FALSE) as is_excluded FROM purchase_invoice_items WHERE purchase_invoice_id = $1 AND COALESCE(is_excluded, FALSE) = FALSE ORDER BY id ASC",
     [inv.id]
   );
 
@@ -6150,7 +6304,6 @@ async function syncOfficialEInvoiceFinancials(inv: {
         "UPDATE stock_movements SET unit_price = $1 WHERE invoice_id = $2 AND product_id = $3 AND (source = 'purchase_invoice' OR invoice_type = 'purchase')",
         [unitCostExcl, inv.id, dbIt.product_id]
       );
-      // Restore products.cost_price if this invoice poisoned it or is the latest purchase invoice for this product
       const mult = 1 + Math.max(0, off.tr) / 100;
       await pool.query(
         `UPDATE products
@@ -6178,15 +6331,17 @@ async function syncOfficialEInvoiceFinancials(inv: {
   return { repaired: true, officialBase, officialTax, officialGrand };
 }
 
-// One-time safe background repair for e-Fatura purchase invoices whose prices/totals were corrupted (regardless of is_tax_inclusive flag)
+// One-time safe background repair for e-Fatura purchase invoices whose prices/totals were corrupted (skipping operator_revised)
 setTimeout(async function repairDoubleVatEInvoices() {
   try {
     const candidateRes = await pool.query(`
       SELECT pi.id, pi.store_id, pi.ettn, pi.invoice_number, pi.document_number,
-             pi.total_amount, pi.tax_amount, pi.grand_total, pi.is_tax_inclusive
+             pi.total_amount, pi.tax_amount, pi.grand_total, pi.is_tax_inclusive,
+             COALESCE(pi.operator_revised, FALSE) as operator_revised
       FROM purchase_invoices pi
       WHERE pi.ettn IS NOT NULL
         AND TRIM(pi.ettn) != ''
+        AND COALESCE(pi.operator_revised, FALSE) = FALSE
         AND (
           pi.is_tax_inclusive = TRUE
           OR UPPER(COALESCE(pi.invoice_number, '')) LIKE '%DP02026000014423%'
@@ -6195,6 +6350,7 @@ setTimeout(async function repairDoubleVatEInvoices() {
           OR EXISTS (
             SELECT 1 FROM purchase_invoice_items pii
             WHERE pii.purchase_invoice_id = pi.id
+              AND COALESCE(pii.is_excluded, FALSE) = FALSE
               AND ABS((COALESCE(pii.quantity, 0) * COALESCE(pii.unit_price, 0)) - COALESCE(pii.total_price, 0)) > 0.25
           )
           OR ABS(
@@ -6202,12 +6358,14 @@ setTimeout(async function repairDoubleVatEInvoices() {
               SELECT SUM(COALESCE(pii.total_price, 0) + COALESCE(pii.tax_amount, 0))
               FROM purchase_invoice_items pii
               WHERE pii.purchase_invoice_id = pi.id
+                AND COALESCE(pii.is_excluded, FALSE) = FALSE
             ), COALESCE(pi.grand_total, 0))
           ) > 0.25
           OR EXISTS (
             SELECT 1 FROM stock_movements sm
             JOIN purchase_invoice_items pii ON pii.purchase_invoice_id = pi.id AND pii.product_id = sm.product_id
             WHERE sm.invoice_id = pi.id
+              AND COALESCE(pii.is_excluded, FALSE) = FALSE
               AND (sm.source = 'purchase_invoice' OR sm.invoice_type = 'purchase')
               AND COALESCE(pii.system_quantity, pii.quantity, 0) > 0
               AND ABS(COALESCE(sm.unit_price, 0) - (COALESCE(pii.total_price, 0) / NULLIF(COALESCE(pii.system_quantity, pii.quantity, 0), 0))) > 0.05

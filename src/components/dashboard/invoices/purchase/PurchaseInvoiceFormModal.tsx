@@ -11,7 +11,12 @@ import {
   CreditCard, 
   Percent, 
   TrendingUp, 
-  Loader2 
+  Loader2,
+  Edit3,
+  Sparkles,
+  RefreshCw,
+  Ban,
+  Settings2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AutocompleteSelect } from '../../../AutocompleteSelect';
@@ -79,9 +84,43 @@ interface PurchaseInvoiceFormModalProps {
   branding: any;
   onQuickCariAdd?: (searchStr: string) => void;
   onEditProduct?: (item: any) => void;
-  expenseCenters?: { id?: number; key: string; name: string }[];
-  onAddExpenseCenter?: (name: string) => Promise<{ id?: number; key: string; name: string } | null>;
+  expenseCenters?: { id?: number; key: string; name: string; keywords?: string | null; linked_category?: string | null }[];
+  onAddExpenseCenter?: (data: string | { name: string; keywords?: string; linked_category?: string }) => Promise<{ id?: number; key: string; name: string; keywords?: string | null; linked_category?: string | null } | null>;
+  onUpdateExpenseCenter?: (key: string, data: { name?: string; keywords?: string; linked_category?: string }) => Promise<{ id?: number; key: string; name: string; keywords?: string | null; linked_category?: string | null } | null>;
+  onAutoMatchExpenseCenters?: () => Promise<void>;
+  onAddManualItem?: () => void;
 }
+
+const EXPENSE_CATEGORIES = [
+  { value: 'ELEKTRIK', tr: 'Elektrik', en: 'Electricity' },
+  { value: 'SU', tr: 'Su', en: 'Water' },
+  { value: 'DOGALGAZ', tr: 'Doğalgaz / Isınma', en: 'Gas / Heating' },
+  { value: 'TELEKOM', tr: 'İnternet / Telekom', en: 'Internet / Telecom' },
+  { value: 'AKARYAKIT', tr: 'Akaryakıt / Taşıt', en: 'Fuel / Vehicle' },
+  { value: 'ARAC_MUAYENE', tr: 'Araç Muayene / Ekspertiz', en: 'Vehicle Inspection' },
+  { value: 'KARGO', tr: 'Kargo / Lojistik', en: 'Cargo / Logistics' },
+  { value: 'KIRA', tr: 'Kira / Aidat', en: 'Rent / Dues' },
+  { value: 'PAZARYERI_KOMISYON', tr: 'Pazaryeri Komisyon & Hizmet', en: 'Marketplace Commission' },
+  { value: 'HIZMET', tr: 'Genel Hizmet / Danışmanlık', en: 'Service / Consulting' },
+  { value: 'OFIS', tr: 'Ofis / Kırtasiye / Sarf', en: 'Office / Consumables' },
+  { value: 'VERGI', tr: 'Vergi / Harç / Resmi Ödeme', en: 'Tax / Official Fee' },
+  { value: 'PERSONEL', tr: 'Personel / Yan Hak', en: 'Staff / Benefits' },
+  { value: 'diger', tr: 'Diğer Gider', en: 'Other Expense' },
+];
+
+const LINKED_TREASURY_CATEGORIES = [
+  { value: '', tr: 'Otomatik Kategori', en: 'Auto Category' },
+  { value: 'rent_utilities', tr: 'Kira, Elektrik, Su & Faturalar', en: 'Rent & Utilities' },
+  { value: 'vehicle', tr: 'Taşıt, Muayene, Bakım & Yakıt', en: 'Vehicle & Fuel' },
+  { value: 'shipping_logistics', tr: 'Kargo, Lojistik & Paketleme', en: 'Shipping & Logistics' },
+  { value: 'marketplace_commission', tr: 'Pazaryeri Komisyon & Hizmet', en: 'Marketplace Fees' },
+  { value: 'marketing', tr: 'Reklam & Pazarlama', en: 'Marketing & Ads' },
+  { value: 'staff_payroll', tr: 'Personel Maaş & Yan Hak', en: 'Staff & Payroll' },
+  { value: 'tax_official', tr: 'Vergi, Resmi Harç & Noter', en: 'Tax & Official Fees' },
+  { value: 'office_supplies', tr: 'Ofis, Kırtasiye & Sarf', en: 'Office Supplies' },
+  { value: 'maintenance_cleaning', tr: 'Bakım, Onarım & Temizlik', en: 'Maintenance' },
+  { value: 'other', tr: 'Diğer Giderler', en: 'Other Expenses' },
+];
 
 export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> = ({
   isOpen,
@@ -146,12 +185,19 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
   onQuickCariAdd,
   onEditProduct,
   expenseCenters = [],
-  onAddExpenseCenter
+  onAddExpenseCenter,
+  onUpdateExpenseCenter,
+  onAutoMatchExpenseCenters,
+  onAddManualItem
 }) => {
   const isCafeRestaurant = branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'cafe_restaurant';
   const [addingCenter, setAddingCenter] = React.useState(false);
+  const [editingCenter, setEditingCenter] = React.useState(false);
   const [newCenterName, setNewCenterName] = React.useState('');
+  const [newCenterKeywords, setNewCenterKeywords] = React.useState('');
+  const [newCenterLinkedCat, setNewCenterLinkedCat] = React.useState('');
   const [savingCenter, setSavingCenter] = React.useState(false);
+  const [autoMatching, setAutoMatching] = React.useState(false);
 
   const effectiveCenters = expenseCenters.length > 0 ? expenseCenters : [
     { key: 'showroom', name: 'Showroom' },
@@ -163,19 +209,59 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
   ];
 
   const hasCurrentCenter = !expenseCenter || effectiveCenters.some((c) => c.key === expenseCenter);
+  const selectedCenterObj = effectiveCenters.find((c) => c.key === expenseCenter);
+
+  const handleOpenEditCenter = () => {
+    if (!selectedCenterObj) return;
+    setNewCenterName(selectedCenterObj.name || '');
+    setNewCenterKeywords(selectedCenterObj.keywords || '');
+    setNewCenterLinkedCat(selectedCenterObj.linked_category || '');
+    setAddingCenter(false);
+    setEditingCenter((prev) => !prev);
+  };
 
   const handleSaveNewCenter = async () => {
-    if (!newCenterName.trim() || !onAddExpenseCenter) return;
+    if (!newCenterName.trim()) return;
     setSavingCenter(true);
     try {
-      const created = await onAddExpenseCenter(newCenterName.trim());
-      if (created?.key) {
-        setExpenseCenter(created.key);
-        setAddingCenter(false);
-        setNewCenterName('');
+      if (editingCenter && expenseCenter && onUpdateExpenseCenter) {
+        const updated = await onUpdateExpenseCenter(expenseCenter, {
+          name: newCenterName.trim(),
+          keywords: newCenterKeywords.trim(),
+          linked_category: newCenterLinkedCat.trim()
+        });
+        if (updated?.key) {
+          setEditingCenter(false);
+          setNewCenterName('');
+          setNewCenterKeywords('');
+          setNewCenterLinkedCat('');
+        }
+      } else if (onAddExpenseCenter) {
+        const created = await onAddExpenseCenter({
+          name: newCenterName.trim(),
+          keywords: newCenterKeywords.trim(),
+          linked_category: newCenterLinkedCat.trim()
+        });
+        if (created?.key) {
+          setExpenseCenter(created.key);
+          setAddingCenter(false);
+          setNewCenterName('');
+          setNewCenterKeywords('');
+          setNewCenterLinkedCat('');
+        }
       }
     } finally {
       setSavingCenter(false);
+    }
+  };
+
+  const handleTriggerAutoMatch = async () => {
+    if (!onAutoMatchExpenseCenters) return;
+    setAutoMatching(true);
+    try {
+      await onAutoMatchExpenseCenters();
+    } finally {
+      setAutoMatching(false);
     }
   };
 
@@ -273,25 +359,23 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                     <div className="flex items-center justify-between px-1">
                       <label className="text-[10px] font-medium text-slate-400 uppercase tracking-widest">{isTr ? 'Fiyat Ayarı' : 'Tax Setting'}</label>
                       {isOfficialEInvoice && (
-                        <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
-                          {isTr ? 'GİB Korumalı' : 'e-Invoice Locked'}
+                        <span className="text-[9px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+                          {isTr ? 'e-Fatura • Revize Edilebilir' : 'e-Invoice • Editable'}
                         </span>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
                        <button
                          type="button"
-                         disabled={isOfficialEInvoice}
                          onClick={() => setIsTaxInclusive(true)}
-                         className={`flex-1 py-2 text-[11px] font-medium rounded-lg border transition-all ${isOfficialEInvoice ? 'opacity-45 cursor-not-allowed bg-slate-100 border-slate-200 text-slate-400' : 'cursor-pointer'} ${!isOfficialEInvoice && isTaxInclusive ? 'bg-indigo-600 text-white border-indigo-600' : !isOfficialEInvoice ? 'bg-white border-slate-200 text-slate-600 hover:border-indigo-500' : ''}`}
+                         className={`flex-1 py-2 text-[11px] font-medium rounded-lg border transition-all cursor-pointer ${isTaxInclusive ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-500'}`}
                        >
                          {isTr ? "KDV DAHİL" : "TAX INCL."}
                        </button>
                        <button
                          type="button"
-                         disabled={isOfficialEInvoice}
                          onClick={() => setIsTaxInclusive(false)}
-                         className={`flex-1 py-2 text-[11px] font-medium rounded-lg border transition-all ${isOfficialEInvoice ? 'cursor-not-allowed bg-indigo-600 text-white border-indigo-600' : 'cursor-pointer'} ${!isOfficialEInvoice && !isTaxInclusive ? 'bg-indigo-600 text-white border-indigo-600' : !isOfficialEInvoice ? 'bg-white border-slate-200 text-slate-600 hover:border-indigo-500' : ''}`}
+                         className={`flex-1 py-2 text-[11px] font-medium rounded-lg border transition-all cursor-pointer ${!isTaxInclusive ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-500'}`}
                        >
                          {isTr ? "KDV HARİÇ" : "TAX EXCL."}
                        </button>
@@ -319,56 +403,137 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                 </div>
 
                 {isExpense && (
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <div className="flex items-center justify-between px-1">
-                      <label className="text-[10px] font-medium text-amber-600 uppercase tracking-widest">{isTr ? 'Gider Yeri' : 'Expense Center'}</label>
-                      {onAddExpenseCenter && !addingCenter && (
-                        <button
-                          type="button"
-                          onClick={() => setAddingCenter(true)}
-                          className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                  <div className="space-y-2 sm:col-span-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-medium text-amber-700 uppercase tracking-wider px-1">
+                          {isTr ? 'Gider Kategorisi' : 'Expense Category'}
+                        </label>
+                        <select
+                          value={expenseCategory}
+                          onChange={(e) => setExpenseCategory(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl focus:border-amber-500 transition-all font-medium text-slate-700 text-xs"
                         >
-                          + {isTr ? 'Yeni Gider Yeri' : 'Add Center'}
-                        </button>
-                      )}
+                          <option value="">{isTr ? "Kategori Seçin" : "Select Category"}</option>
+                          {expenseCategory && !EXPENSE_CATEGORIES.some((ec) => ec.value === expenseCategory) && (
+                            <option value={expenseCategory}>{expenseCategory}</option>
+                          )}
+                          {EXPENSE_CATEGORIES.map((ec) => (
+                            <option key={ec.value} value={ec.value}>{isTr ? ec.tr : ec.en}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between px-1 gap-1.5">
+                          <label className="text-[10px] font-medium text-amber-700 uppercase tracking-wider">{isTr ? 'Gider Yeri' : 'Expense Center'}</label>
+                          <div className="flex items-center gap-2">
+                            {onUpdateExpenseCenter && expenseCenter && selectedCenterObj && (
+                              <button
+                                type="button"
+                                onClick={handleOpenEditCenter}
+                                className="text-[10px] font-semibold text-slate-600 hover:text-indigo-700 inline-flex items-center gap-0.5 cursor-pointer"
+                                title={isTr ? "Seçili gider yeri kuralını & anahtar kelimelerini düzenle" : "Edit expense center"}
+                              >
+                                <Settings2 className="w-3 h-3" />
+                                {isTr ? 'Düzenle' : 'Edit'}
+                              </button>
+                            )}
+                            {onAddExpenseCenter && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCenter(false);
+                                  setNewCenterName('');
+                                  setNewCenterKeywords('');
+                                  setNewCenterLinkedCat('');
+                                  setAddingCenter((prev) => !prev);
+                                }}
+                                className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                              >
+                                + {isTr ? 'Yeni' : 'Add'}
+                              </button>
+                            )}
+                            {onAutoMatchExpenseCenters && (
+                              <button
+                                type="button"
+                                disabled={autoMatching}
+                                onClick={handleTriggerAutoMatch}
+                                className="text-[10px] font-semibold text-amber-700 hover:text-amber-900 inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                                title={isTr ? "Tanımlı anahtar kelimelerle tüm gider faturalarını ve kasa hareketlerini eşleştir" : "Auto-match expense centers"}
+                              >
+                                <Sparkles className={`w-3 h-3 ${autoMatching ? 'animate-spin' : ''}`} />
+                                {isTr ? 'Oto. Eşleştir' : 'Auto-Match'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <select
+                          value={expenseCenter}
+                          onChange={(e) => setExpenseCenter(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl focus:border-amber-500 transition-all font-medium text-slate-700 text-xs"
+                        >
+                          <option value="">{isTr ? "Gider Yeri Seçin" : "Select Center"}</option>
+                          {!hasCurrentCenter && (
+                            <option value={expenseCenter}>{expenseCenter}</option>
+                          )}
+                          {effectiveCenters.map((c) => (
+                            <option key={c.key} value={c.key}>{c.name}</option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                    <select
-                      value={expenseCenter}
-                      onChange={(e) => setExpenseCenter(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl focus:border-amber-500 transition-all font-medium text-slate-700 text-xs"
-                    >
-                      <option value="">{isTr ? "Gider Yeri Seçin" : "Select Center"}</option>
-                      {!hasCurrentCenter && (
-                        <option value={expenseCenter}>{expenseCenter}</option>
-                      )}
-                      {effectiveCenters.map((c) => (
-                        <option key={c.key} value={c.key}>{c.name}</option>
-                      ))}
-                    </select>
-                    {addingCenter && (
-                      <div className="flex items-center gap-2 pt-1">
-                        <input
-                          type="text"
-                          value={newCenterName}
-                          onChange={(e) => setNewCenterName(e.target.value)}
-                          placeholder={isTr ? 'Örn: Kargo, Depo Kira...' : 'New center name...'}
-                          className="flex-1 px-2.5 py-1 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-indigo-500 text-slate-800"
-                        />
-                        <button
-                          type="button"
-                          disabled={savingCenter || !newCenterName.trim()}
-                          onClick={handleSaveNewCenter}
-                          className="px-2.5 py-1 text-xs font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
-                        >
-                          {savingCenter ? '...' : (isTr ? 'Ekle' : 'Add')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { setAddingCenter(false); setNewCenterName(''); }}
-                          className="px-2 py-1 text-xs text-slate-500 hover:text-slate-700 cursor-pointer"
-                        >
-                          {isTr ? 'İptal' : 'Cancel'}
-                        </button>
+
+                    {(addingCenter || editingCenter) && (
+                      <div className="p-2.5 bg-white border border-indigo-200 rounded-xl space-y-2 shadow-2xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                            {editingCenter ? (isTr ? 'Gider Yeri Kuralını Düzenle' : 'Edit Expense Center') : (isTr ? 'Yeni Gider Yeri Tanımla' : 'Define Expense Center')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => { setAddingCenter(false); setEditingCenter(false); }}
+                            className="text-[10px] text-slate-500 hover:text-slate-800 cursor-pointer"
+                          >
+                            {isTr ? 'Kapat' : 'Close'}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                          <input
+                            type="text"
+                            value={newCenterName}
+                            onChange={(e) => setNewCenterName(e.target.value)}
+                            placeholder={isTr ? 'Gider yeri adı (Örn: Araç Muayene)' : 'Center name...'}
+                            className="sm:col-span-4 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 text-slate-900"
+                          />
+                          <input
+                            type="text"
+                            value={newCenterKeywords}
+                            onChange={(e) => setNewCenterKeywords(e.target.value)}
+                            placeholder={isTr ? 'Otomatik eşleşme kelimeleri (virgüllü: tüvtürk, muayene)' : 'Comma-separated keywords...'}
+                            className="sm:col-span-5 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 text-slate-900"
+                          />
+                          <select
+                            value={newCenterLinkedCat}
+                            onChange={(e) => setNewCenterLinkedCat(e.target.value)}
+                            className="sm:col-span-3 px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg outline-none focus:border-indigo-500 text-slate-800"
+                            title={isTr ? "Kasa takibinde eşlenecek kategori" : "Linked treasury category"}
+                          >
+                            {LINKED_TREASURY_CATEGORIES.map((lc) => (
+                              <option key={lc.value} value={lc.value}>{isTr ? lc.tr : lc.en}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            disabled={savingCenter || !newCenterName.trim()}
+                            onClick={handleSaveNewCenter}
+                            className="px-3 py-1 text-xs font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                          >
+                            {savingCenter ? '...' : (editingCenter ? (isTr ? 'Kuralı Güncelle' : 'Update') : (isTr ? 'Kaydet & Seç' : 'Save & Select'))}
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -378,25 +543,20 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
 
           <div className="bg-slate-50/50 p-4 rounded-2xl border border-slate-200 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <h4 className="text-[10px] font-medium text-slate-400 uppercase tracking-[0.2em]">{isTr ? "KALEMLER" : "ITEMS"}</h4>
-              <div className="flex items-center gap-4">
-                {isExpense && (
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={expenseCenter}
-                      onChange={(e) => setExpenseCenter(e.target.value)}
-                      className="text-xs font-medium px-2 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg outline-none"
-                    >
-                      <option value="">{isTr ? "Gider Yeri Seçin" : "Select Expense Center"}</option>
-                      {!hasCurrentCenter && (
-                        <option value={expenseCenter}>{expenseCenter}</option>
-                      )}
-                      {effectiveCenters.map((c) => (
-                        <option key={c.key} value={c.key}>{c.name}</option>
-                      ))}
-                    </select>
-                  </div>
+              <div className="flex items-center gap-2.5">
+                <h4 className="text-[10px] font-medium text-slate-400 uppercase tracking-[0.2em]">{isTr ? "KALEMLER" : "ITEMS"}</h4>
+                {onAddManualItem && (
+                  <button
+                    type="button"
+                    onClick={onAddManualItem}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50 text-indigo-700 text-[11px] font-semibold transition-colors cursor-pointer shadow-2xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {isTr ? "Manuel Satır Ekle" : "Add Manual Row"}
+                  </button>
                 )}
+              </div>
+              <div className="flex items-center gap-4">
                 <label className="flex items-center gap-2 cursor-pointer group">
                   <input 
                     type="checkbox" 
@@ -406,13 +566,12 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                   />
                   <span className="text-xs font-medium text-slate-600 group-hover:text-amber-600 transition-colors">{isTr ? "GİDER OLARAK İŞLE" : "MARK AS EXPENSE"}</span>
                 </label>
-                <label className={`flex items-center gap-2 group ${isOfficialEInvoice ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                <label className="flex items-center gap-2 group cursor-pointer">
                   <input 
                     type="checkbox" 
                     checked={isTaxInclusive} 
-                    disabled={isOfficialEInvoice}
                     onChange={(e) => setIsTaxInclusive(e.target.checked)} 
-                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600 disabled:cursor-not-allowed"
+                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600 cursor-pointer"
                   />
                   <span className="text-xs font-medium text-slate-600 group-hover:text-indigo-600 transition-colors">{isTr ? "FİYATLAR KDV DAHİL" : "PRICES VAT INCLUSIVE"}</span>
                 </label>
@@ -569,43 +728,74 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                 </thead>
                 <tbody>
                   {items.map((item, index) => {
+                     const isExcluded = Boolean(item.is_excluded);
                      const qty = Number(String(item.quantity).replace(',','.')) || 0;
                      const price = Number(String(item.unit_price).replace(',','.')) || 0;
                      const tax = Number(String(item.tax_rate).replace(',','.')) || 0;
-                     const total = isTaxInclusive ? (qty * price) : (qty * price * (1 + tax / 100));
+                     const total = isExcluded ? 0 : (isTaxInclusive ? (qty * price) : (qty * price * (1 + tax / 100)));
 
                      return (
-                       <tr key={index} className="bg-white shadow-sm ring-1 ring-slate-200 rounded-xl">
-                         <td className="py-4 pl-4 rounded-l-xl">
-                           <div className="flex items-center gap-1.5 flex-wrap">
-                             <button
-                               type="button"
-                               onClick={(e) => {
-                                 e.preventDefault();
-                                 if (onEditProduct) {
+                       <tr key={index} className={`${isExcluded ? 'bg-slate-100/85 ring-1 ring-slate-300 opacity-80' : 'bg-white shadow-sm ring-1 ring-slate-200'} rounded-xl transition-colors`}>
+                         <td className="py-2.5 pl-3 pr-2 rounded-l-xl">
+                           <div className="flex items-center gap-1.5">
+                             <input
+                               type="text"
+                               value={item.product_name ?? item.name ?? ''}
+                               onChange={(e) => updateItem(index, 'product_name', e.target.value)}
+                               placeholder={isTr ? "Ürün / Hizmet adı..." : "Product / Service name..."}
+                               className={`flex-1 min-w-[180px] px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white focus:border-indigo-500 outline-none ${isExcluded ? 'line-through text-slate-500' : 'text-slate-900'}`}
+                             />
+                             {onEditProduct && item.product_id && !isExcluded && (
+                               <button
+                                 type="button"
+                                 onClick={(e) => {
+                                   e.preventDefault();
                                    onEditProduct({
                                      ...item,
                                      inv_currency: currency || 'TRY',
                                      currency: item.currency || currency || 'TRY',
                                      cost_currency: item.cost_currency || currency || 'TRY'
                                    });
-                                 }
-                               }}
-                               className={`text-left text-sm font-medium text-slate-900 tracking-tight hover:text-indigo-600 transition-colors ${onEditProduct ? 'cursor-pointer underline decoration-indigo-200 decoration-dashed underline-offset-4' : ''}`}
+                                 }}
+                                 className="p-1.5 text-indigo-600 hover:bg-indigo-50 border border-indigo-200 rounded-lg transition-colors shrink-0 cursor-pointer"
+                                 title={isTr ? "Stok ürün kartını aç" : "Open product card"}
+                               >
+                                 <Edit3 className="w-3.5 h-3.5" />
+                               </button>
+                             )}
+                             <button
+                               type="button"
+                               onClick={() => updateItem(index, 'is_excluded', !isExcluded)}
+                               className={`px-2 py-1 rounded-lg text-[10px] font-semibold border inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                                 isExcluded
+                                   ? 'bg-slate-800 text-white border-slate-800'
+                                   : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-300'
+                               }`}
+                               title={isTr ? "Bilgi satırı / toplamdan hariç tut (örn. ödeme bilgilendirme satırı)" : "Exclude informational line from totals"}
                              >
-                               {item.product_name || item.name || '-'}
+                               <Ban className="w-3 h-3" />
+                               {isExcluded ? (isTr ? 'Hariç Tutuldu' : 'Excluded') : (isTr ? 'Bilgi / Hariç' : 'Exclude')}
                              </button>
+                           </div>
+                           <div className="flex items-center gap-2 mt-1">
                              {item.variant_name && (
                                <span className="text-[10px] font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-md">
                                  {item.variant_name}
                                </span>
                              )}
+                             {item.barcode && (
+                               <span className="text-[10px] font-medium text-slate-400 uppercase">{item.barcode}</span>
+                             )}
+                             {isExcluded && (
+                               <span className="text-[10px] font-semibold text-amber-700">
+                                 {isTr ? 'Toplama & KDV’ye dahil edilmez' : 'Excluded from subtotal & VAT'}
+                               </span>
+                             )}
                            </div>
-                           <p className="text-[10px] font-medium text-slate-400 uppercase">{item.barcode || '-'}</p>
                          </td>
                          {isCafeRestaurant ? (
                            <>
-                             <td className="py-4">
+                             <td className="py-2.5">
                                <div className="flex flex-col gap-1 items-center">
                                  <input
                                    type="text"
@@ -613,7 +803,7 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                                    value={item.quantity || ''}
                                    onChange={(e) => updateItem(index, 'quantity', e.target.value)}
                                    placeholder={isTr ? "Miktar" : "Qty"}
-                                   className="w-24 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center text-xs font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
+                                   className="w-20 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center text-xs font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
                                  />
                                  <input
                                    type="text"
@@ -624,7 +814,7 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                                  />
                                </div>
                              </td>
-                             <td className="py-4">
+                             <td className="py-2.5">
                                <div className="flex flex-col gap-1 items-center">
                                  <input
                                    type="text"
@@ -632,7 +822,7 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                                    value={item.system_quantity || ''}
                                    onChange={(e) => updateItem(index, 'system_quantity', e.target.value)}
                                    placeholder={isTr ? "Sis. Miktar" : "Sys Qty"}
-                                   className="w-24 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center text-xs font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
+                                   className="w-20 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center text-xs font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
                                  />
                                  <input
                                    type="text"
@@ -645,57 +835,53 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                              </td>
                            </>
                          ) : (
-                            <td className="py-4">
+                            <td className="py-2.5">
                              <input
                                type="text"
                                inputMode="numeric"
-                               readOnly={isOfficialEInvoice}
                                value={item.quantity}
-                               onChange={(e) => !isOfficialEInvoice && updateItem(index, 'quantity', e.target.value)}
-                               className={`w-20 mx-auto block px-3 py-1.5 border border-slate-200 rounded-lg text-center text-sm font-medium outline-none transition-all ${isOfficialEInvoice ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:ring-2 focus:ring-indigo-500/20'}`}
+                               onChange={(e) => updateItem(index, 'quantity', e.target.value)}
+                               className="w-20 mx-auto block px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-center text-xs font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
                              />
                            </td>
                          )}
-                         <td className="py-4">
+                         <td className="py-2.5">
                            <input
                              type="text"
-                             readOnly={isOfficialEInvoice}
                              value={item.unit_price}
-                             onChange={(e) => !isOfficialEInvoice && updateItem(index, 'unit_price', e.target.value)}
-                             className={`w-28 ml-auto block px-3 py-1.5 border border-slate-200 rounded-lg text-right text-sm font-medium outline-none transition-all ${isOfficialEInvoice ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:ring-2 focus:ring-indigo-500/20'}`}
+                             onChange={(e) => updateItem(index, 'unit_price', e.target.value)}
+                             className="w-28 ml-auto block px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-right text-xs font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
                            />
                          </td>
-                         <td className="py-4 px-2">
+                         <td className="py-2.5 px-2">
                            <input
                              type="text"
                              maxLength={2}
-                             readOnly={isOfficialEInvoice}
                              value={Math.floor(Number(item.tax_rate) || 0)}
-                             onChange={(e) => !isOfficialEInvoice && updateItem(index, 'tax_rate', e.target.value)}
-                             className={`w-12 mx-auto block px-2 py-1.5 border border-slate-200 rounded-lg text-center text-sm font-medium outline-none transition-all ${isOfficialEInvoice ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:ring-2 focus:ring-indigo-500/20'}`}
+                             onChange={(e) => updateItem(index, 'tax_rate', e.target.value)}
+                             className="w-16 mx-auto block px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-center text-xs font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
                            />
                          </td>
-                         <td className="py-4 text-right pr-4 font-medium text-slate-900 text-sm">
+                         <td className={`py-2.5 text-right pr-3 font-medium text-xs ${isExcluded ? 'line-through text-slate-400' : 'text-slate-900'}`}>
                            {total.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                          </td>
-                         <td className="py-4 pr-4 rounded-r-xl">
-                           {!isOfficialEInvoice && (
-                             <button
-                               type="button"
-                               onClick={() => removeItem(index)}
-                               className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
-                             >
-                               <Trash2 className="h-4 w-4" />
-                             </button>
-                           )}
+                         <td className="py-2.5 pr-3 rounded-r-xl text-right">
+                           <button
+                             type="button"
+                             onClick={() => removeItem(index)}
+                             className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
+                             title={isTr ? "Satırı sil" : "Delete row"}
+                           >
+                             <Trash2 className="h-4 w-4" />
+                           </button>
                          </td>
                        </tr>
                      );
                   })}
                   {items.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center">
-                        <Package className="h-12 w-12 text-slate-200 mx-auto mb-3" />
+                      <td colSpan={7} className="py-10 text-center">
+                        <Package className="h-10 w-10 text-slate-200 mx-auto mb-2" />
                         <p className="text-xs font-medium text-slate-300 uppercase tracking-widest">{isTr ? "HENÜZ ÜRÜN EKLENMEMİŞ" : "NO ITEMS ADDED YET"}</p>
                       </td>
                     </tr>

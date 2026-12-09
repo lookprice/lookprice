@@ -1,6 +1,6 @@
 import { Pool, PoolClient } from "pg";
 import { pool } from "../../models/db";
-import { isShopLPStore } from "./invoiceMatching";
+import { isShopLPStore, mapExpenseToTreasuryCategory } from "./invoiceMatching";
 
 type DbConn = Pool | PoolClient;
 
@@ -366,6 +366,7 @@ export async function ensureTreasurySchema(db: DbConn = pool) {
     await db.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS check_id INTEGER;`);
     await db.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS exchange_rate NUMERIC DEFAULT 1;`);
     await db.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS company_id INTEGER;`);
+    await db.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS expense_center TEXT;`);
     await db.query(`ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;`);
     await db.query(`
       CREATE INDEX IF NOT EXISTS idx_portfolio_tx_source
@@ -698,6 +699,7 @@ export async function upsertPortfolioTxForSource(
     description?: string | null;
     companyId?: number | null;
     checkId?: number | null;
+    expenseCenter?: string | null;
   }
 ) {
   const existing = await db.query(
@@ -741,8 +743,9 @@ export async function upsertPortfolioTxForSource(
            exchange_rate = $13,
            company_id = $14,
            check_id = $15,
+           expense_center = $16,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $16 AND store_id = $17
+       WHERE id = $17 AND store_id = $18
        RETURNING *`,
       [
         params.type,
@@ -760,6 +763,7 @@ export async function upsertPortfolioTxForSource(
         rate,
         params.companyId || null,
         params.checkId || null,
+        params.expenseCenter || null,
         existingId,
         params.storeId,
       ]
@@ -769,8 +773,8 @@ export async function upsertPortfolioTxForSource(
 
   const ins = await db.query(
     `INSERT INTO portfolio_transactions
-      (store_id, type, category, title, amount, currency, date, description, payment_method, reference_no, contact_name, account_id, account_name, source_type, source_id, check_id, exchange_rate, company_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+      (store_id, type, category, title, amount, currency, date, description, payment_method, reference_no, contact_name, account_id, account_name, source_type, source_id, check_id, exchange_rate, company_id, expense_center)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
      RETURNING *`,
     [
       params.storeId,
@@ -791,6 +795,7 @@ export async function upsertPortfolioTxForSource(
       params.checkId || null,
       rate,
       params.companyId || null,
+      params.expenseCenter || null,
     ]
   );
   return ins.rows[0];
@@ -1239,6 +1244,9 @@ export async function syncPurchaseInvoiceTreasury(
     paymentStatus: string | null;
     status?: string | null;
     isExpense?: boolean;
+    expenseCategory?: string | null;
+    expenseCenter?: string | null;
+    linkedCategory?: string | null;
     companyId?: number | null;
     supplierName?: string | null;
     taxNumber?: string | null;
@@ -1294,12 +1302,17 @@ export async function syncPurchaseInvoiceTreasury(
       const vault = await ensureMarketplaceVaultAccount(db, params.storeId, detectedMp);
       if (vault) {
         const def = MARKETPLACE_VAULT_DEFS[detectedMp];
+        const mpCategory = mapExpenseToTreasuryCategory(
+          params.expenseCategory,
+          params.expenseCenter,
+          params.linkedCategory || "PAZARYERI"
+        );
         await upsertPortfolioTxForSource(db, {
           storeId: params.storeId,
           sourceType: "purchase_invoice",
           sourceId: params.invoiceId,
           type: "expense",
-          category: "marketplace_commission",
+          category: mpCategory,
           title: `${def.brandLabel} Masraf / Gider Faturası: ${params.invoiceNumber}`,
           amount: grandTotal,
           currency: curr,
@@ -1312,6 +1325,7 @@ export async function syncPurchaseInvoiceTreasury(
           contactName: resolvedSupplierName || def.brandLabel,
           description: `${def.brandLabel} Hakediş Mahsubu / Gider Faturası (#${params.invoiceNumber})`,
           companyId: params.companyId || null,
+          expenseCenter: params.expenseCenter || "marketing",
         });
 
         return {
@@ -1410,17 +1424,19 @@ export async function syncPurchaseInvoiceTreasury(
     curr
   );
 
+  const resolvedTreasuryCategory =
+    mappedMethod === "marketplace_vault"
+      ? mapExpenseToTreasuryCategory(params.expenseCategory, params.expenseCenter, params.linkedCategory || "PAZARYERI")
+      : params.isExpense
+      ? mapExpenseToTreasuryCategory(params.expenseCategory, params.expenseCenter, params.linkedCategory)
+      : "supplier_payment";
+
   await upsertPortfolioTxForSource(db, {
     storeId: params.storeId,
     sourceType: "purchase_invoice",
     sourceId: params.invoiceId,
     type: "expense",
-    category:
-      mappedMethod === "marketplace_vault"
-        ? "marketplace_commission"
-        : params.isExpense
-        ? "rent_utilities"
-        : "supplier_payment",
+    category: resolvedTreasuryCategory,
     title:
       mappedMethod === "marketplace_vault"
         ? `Pazaryeri Gider Mahsubu: ${params.invoiceNumber}`
@@ -1441,6 +1457,7 @@ export async function syncPurchaseInvoiceTreasury(
         ? `Gider Faturası (#${params.invoiceNumber})`
         : `Alış Faturası Ödemesi (#${params.invoiceNumber})`,
     companyId: params.companyId || null,
+    expenseCenter: params.isExpense ? (params.expenseCenter || null) : null,
   });
 
   return {
