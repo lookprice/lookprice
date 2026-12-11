@@ -5561,37 +5561,22 @@ export async function publishTrendyolProductV2Core(
     const stockQty = computeSellableStock(p.stock_quantity, p.reserved_stock);
     const cleanBarcode = String(p.barcode || p.sku || "").trim();
 
-    // 2. Check if product already exists in Trendyol inventory
+    // 2. Check if product already exists in Trendyol inventory via Product V2 endpoints
     let isExistingOnTrendyol = false;
     let existingItem: any = null;
 
     try {
-      const checkRes = await axios.get(
-        `https://apigw.trendyol.com/integration/product/sellers/${settings.merchantId.trim()}/products?barcode=${encodeURIComponent(cleanBarcode)}`,
-        { auth, headers, timeout: 8000 }
-      );
-      const foundItem = checkRes.data?.content?.[0];
+      const { TrendyolService } = await import("../src/services/backend/trendyolService");
+      const foundItem = await TrendyolService.getProductByBarcode(settings, cleanBarcode);
       if (foundItem) {
         isExistingOnTrendyol = true;
         existingItem = foundItem;
       }
-    } catch (e: any) {
-      try {
-        const checkResApproved = await axios.get(
-          `https://apigw.trendyol.com/integration/product/sellers/${settings.merchantId.trim()}/products/approved?barcode=${encodeURIComponent(cleanBarcode)}`,
-          { auth, headers, timeout: 8000 }
-        );
-        const foundAppr = checkResApproved.data?.content?.[0];
-        if (foundAppr) {
-          isExistingOnTrendyol = true;
-          existingItem = foundAppr;
-        }
-      } catch (e2) {}
-    }
+    } catch {}
 
     if (isExistingOnTrendyol && existingItem && Boolean(existingItem.approved)) {
       const isApproved = true;
-      const existingContentId = String(existingItem.productContentId || existingItem.productCode || existingItem.id || "");
+      const existingContentId = String(existingItem.contentId || existingItem.productContentId || existingItem.productCode || existingItem.id || "");
       const merchantId = String(settings.merchantId).trim();
       let existingProductUrl = existingItem.productUrl || (/^\d+$/.test(existingContentId) ? `https://www.trendyol.com/-p-${existingContentId}` : null);
       if (existingProductUrl && !existingProductUrl.includes("merchantId=")) {
@@ -6233,20 +6218,19 @@ router.post("/trendyol/check-product-status", authenticate, async (req: any, res
     let productUrl = p.trendyol_url || mpData?.trendyol?.productUrl || null;
     let rejectError: string | null = null;
 
-    // 1. Check seller product inventory by barcode
+    // 1. Check seller product inventory by barcode via Product V2 (/products/approved + /products/unapproved)
     try {
-      const checkRes = await axios.get(
-        `https://apigw.trendyol.com/integration/product/sellers/${settings.merchantId.trim()}/products?barcode=${encodeURIComponent(cleanBarcode)}`,
-        { auth, headers, timeout: 8000 }
-      );
-      const found = checkRes.data?.content?.[0];
+      const { TrendyolService } = await import("../src/services/backend/trendyolService");
+      const found = await TrendyolService.getProductByBarcode(settings, cleanBarcode);
       if (found) {
         const isApproved = Boolean(found.approved);
         const isRejected = Boolean(found.rejected);
-        const cid = String(found.productContentId || found.productCode || found.id || "");
+        const cid = String(found.contentId || found.productContentId || found.productCode || found.id || "");
         if (isRejected) {
           if (Array.isArray(found.rejectReasonDetails) && found.rejectReasonDetails.length > 0) {
             rejectError = found.rejectReasonDetails.map((d: any) => `${d.rejectReason || "Red Sebebi"}: ${d.rejectReasonDetail || ""}`).join(" | ");
+          } else if (found.rejectReason) {
+            rejectError = String(found.rejectReason);
           } else {
             rejectError = "Trendyol katalog standartlarına uygun olmadığı için reddedildi.";
           }
@@ -6264,22 +6248,7 @@ router.post("/trendyol/check-product-status", authenticate, async (req: any, res
           message = "Trendyol katalog onay kuyruğunda inceleniyor.";
         }
       }
-    } catch (e) {
-      try {
-        const checkRes2 = await axios.get(
-          `https://apigw.trendyol.com/integration/product/sellers/${settings.merchantId.trim()}/products/approved?barcode=${encodeURIComponent(cleanBarcode)}`,
-          { auth, headers, timeout: 8000 }
-        );
-        const found2 = checkRes2.data?.content?.[0];
-        if (found2) {
-          contentId = String(found2.productContentId || found2.productCode || found2.id || "");
-          productUrl = found2.productUrl || (contentId ? `https://www.trendyol.com/-p-${contentId}` : null);
-          const onSale = Boolean(found2.onSale) && Number(found2.quantity || 0) > 0;
-          isLive = onSale;
-          message = isLive ? "Ürün Trendyol'da onaylı ve satışta!" : "Ürün onaylı ancak Trendyol'da satış dışı.";
-        }
-      } catch (e2) {}
-    }
+    } catch {}
 
     // 2. If not live yet, check batchRequestId queue status if exists
     const batchId = mpData?.trendyol?.batchRequestId;

@@ -131,7 +131,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
 
   const [marketplaceFilter, setMarketplaceFilter] = useState<'all' | 'web' | 'trendyol' | 'hepsiburada' | 'amazon' | 'n11' | 'pazarama'>('all');
   const [showStats, setShowStats] = useState(false);
-  const [showSearchToolbar, setShowSearchToolbar] = useState(false);
+  const [showSearchToolbar, setShowSearchToolbar] = useState(true);
   const [showStatusFilters, setShowStatusFilters] = useState(false);
   const [page, setPage] = useState(1);
   const itemsPerPage = 15;
@@ -1515,7 +1515,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {showSearchToolbar && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}

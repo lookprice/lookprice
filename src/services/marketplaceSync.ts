@@ -913,19 +913,27 @@ export async function syncHepsiburadaOrders(client: any, storeId: number, settin
 }
 
 export async function syncTrendyolOrders(client: any, storeId: number, settings: any) {
+    const merchantId = String(settings?.merchantId || "").trim();
+    const apiKey = String(settings?.apiKey || "").trim();
+    const apiSecret = String(settings?.apiSecret || "").trim();
+    const storeFrontCode = (settings?.storeFrontCode && String(settings.storeFrontCode).trim() !== "1"
+        ? String(settings.storeFrontCode).trim()
+        : "TR").toUpperCase();
+
     const response = await fetchWithRetry(async () => {
-        return await axios.get(`https://apigw.trendyol.com/integration/order/sellers/${settings.merchantId}/orders`, {
-            auth: { username: settings.apiKey, password: settings.apiSecret },
+        return await axios.get(`https://apigw.trendyol.com/integration/order/sellers/${merchantId}/v2/orders`, {
+            auth: { username: apiKey, password: apiSecret },
             headers: {
-                "User-Agent": `${settings.merchantId} - SelfIntegration`,
-                "Accept": "application/json"
+                "User-Agent": `${merchantId} - SelfIntegration`,
+                "Accept": "application/json",
+                "storeFrontCode": storeFrontCode
             },
             timeout: 30000
         });
     }, "Trendyol", storeId);
     
     await logAction(storeId, null, "sync_trendyol", "marketplace_sync", null, "Trendyol Order Sync", null, response.data);
-    return response.data.content || [];
+    return response.data?.content || [];
 }
 
 export async function syncPazaramaOrders(client: any, storeId: number, settings: any) {
@@ -980,11 +988,20 @@ export async function testHepsiburadaConnection(settings: any) {
 
 export async function testTrendyolConnection(settings: any) {
     try {
-      const response = await axios.get(`https://apigw.trendyol.com/integration/order/sellers/${settings.merchantId}/orders?size=1`, {
-        auth: { username: settings.apiKey, password: settings.apiSecret },
+      const merchantId = String(settings?.merchantId || "").trim();
+      const apiKey = String(settings?.apiKey || "").trim();
+      const apiSecret = String(settings?.apiSecret || "").trim();
+      if (!merchantId || !apiKey || !apiSecret) return false;
+      const storeFrontCode = (settings?.storeFrontCode && String(settings.storeFrontCode).trim() !== "1"
+        ? String(settings.storeFrontCode).trim()
+        : "TR").toUpperCase();
+
+      const response = await axios.get(`https://apigw.trendyol.com/integration/order/sellers/${merchantId}/v2/orders?size=1`, {
+        auth: { username: apiKey, password: apiSecret },
         headers: {
-          "User-Agent": `${settings.merchantId} - SelfIntegration`,
-          "Accept": "application/json"
+          "User-Agent": `${merchantId} - SelfIntegration`,
+          "Accept": "application/json",
+          "storeFrontCode": storeFrontCode
         },
         timeout: 10000
       });

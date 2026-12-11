@@ -83,35 +83,151 @@ export class TrendyolService {
   }
 
   /**
-   * Fetch all products from Trendyol (/products API) with full pagination
+   * Fetch paged products from a Trendyol Product V2 endpoint (/products/approved or /products/unapproved)
+   * Supports page-based pagination and nextPageToken for large catalogs (>10,000 items).
+   */
+  private static async fetchPagedProducts(
+    settings: TrendyolSettings,
+    endpointSuffix: "products/approved" | "products/unapproved",
+    maxPages = 20
+  ): Promise<{ items: any[]; error?: any }> {
+    const merchantId = String(settings.merchantId || "").trim();
+    const auth = this.getAuth(settings);
+    const headers = this.getHeaders(settings);
+    const items: any[] = [];
+    const isApprovedEndpoint = endpointSuffix === "products/approved";
+
+    try {
+      let page = 0;
+      let totalPages = 1;
+      let nextPageToken: string | null = null;
+
+      while (page < totalPages && page < maxPages) {
+        const useToken = Boolean(nextPageToken && page >= 99);
+        const query = useToken
+          ? `nextPageToken=${encodeURIComponent(nextPageToken!)}&size=100`
+          : `page=${page}&size=100`;
+
+        const res = await axios.get(
+          `https://apigw.trendyol.com/integration/product/sellers/${merchantId}/${endpointSuffix}?${query}`,
+          { auth, headers, timeout: 15000 }
+        );
+        const content = Array.isArray(res.data?.content) ? res.data.content : [];
+        for (const item of content) {
+          items.push({ ...item, __fromApprovedEndpoint: isApprovedEndpoint });
+        }
+        totalPages = Number(res.data?.totalPages || 1);
+        nextPageToken = res.data?.nextPageToken ? String(res.data.nextPageToken) : null;
+        page++;
+        if (content.length === 0) break;
+        if (page >= 99 && !nextPageToken) break;
+      }
+      return { items };
+    } catch (err: any) {
+      return { items, error: err };
+    }
+  }
+
+  /**
+   * Normalize a Trendyol Product V2 content item + matching variant into a unified item shape
+   */
+  private static normalizeProductVariant(parent: any, variant: any, fromApproved?: boolean): any {
+    const p = parent || {};
+    const v = variant || p;
+    const rejected = Boolean(v.rejected ?? p.rejected);
+    const hasApprovedFlag = v.approved !== undefined || p.approved !== undefined;
+    const approved = !rejected && (hasApprovedFlag ? Boolean(v.approved ?? p.approved) : Boolean(fromApproved ?? p.__fromApprovedEndpoint));
+
+    return {
+      ...p,
+      ...v,
+      contentId: p.contentId ?? v.contentId ?? p.productContentId ?? v.productContentId ?? null,
+      productContentId: p.productContentId ?? p.contentId ?? v.productContentId ?? null,
+      productCode: p.productCode ?? v.productCode ?? p.contentId ?? null,
+      productMainId: p.productMainId ?? v.productMainId ?? null,
+      title: p.title ?? v.title ?? "",
+      brand: p.brand ?? v.brand ?? "",
+      categoryName: p.categoryName ?? v.categoryName ?? "",
+      barcode: v.barcode ?? p.barcode ?? "",
+      stockCode: v.stockCode ?? p.stockCode ?? "",
+      salePrice: v.salePrice ?? p.salePrice ?? 0,
+      listPrice: v.listPrice ?? p.listPrice ?? 0,
+      quantity: v.quantity ?? p.quantity ?? 0,
+      onSale: Boolean(v.onSale ?? p.onSale),
+      approved,
+      rejected,
+      productUrl: v.productUrl ?? p.productUrl ?? null,
+      rejectReasonDetails:
+        Array.isArray(v.rejectReasonDetails) && v.rejectReasonDetails.length > 0
+          ? v.rejectReasonDetails
+          : p.rejectReasonDetails,
+      rejectReason: v.rejectReason || p.rejectReason || null,
+      __fromApprovedEndpoint: Boolean(fromApproved ?? p.__fromApprovedEndpoint)
+    };
+  }
+
+  /**
+   * Fetch single product/variant by barcode using Trendyol Product V2 endpoints (/products/approved & /products/unapproved)
+   */
+  static async getProductByBarcode(settings: TrendyolSettings, barcode: string): Promise<any | null> {
+    const merchantId = String(settings.merchantId || "").trim();
+    const cleanBc = String(barcode || "").trim();
+    if (!merchantId || !settings.apiKey || !settings.apiSecret || !cleanBc) return null;
+
+    const auth = this.getAuth(settings);
+    const headers = this.getHeaders(settings);
+    const normTarget = cleanBc.toLowerCase();
+    const normTargetNoZero = normTarget.replace(/^0+/, "");
+
+    const pickMatchingVariant = (parent: any, fromApproved: boolean) => {
+      const variants = Array.isArray(parent?.variants) && parent.variants.length > 0 ? parent.variants : [parent];
+      const exactVar =
+        variants.find((v: any) => {
+          const vb = String(v?.barcode || "").trim().toLowerCase();
+          return vb && (vb === normTarget || vb.replace(/^0+/, "") === normTargetNoZero);
+        }) || variants[0];
+      return this.normalizeProductVariant(parent, exactVar, fromApproved);
+    };
+
+    for (const endpointSuffix of ["products/approved", "products/unapproved"] as const) {
+      try {
+        const res = await axios.get(
+          `https://apigw.trendyol.com/integration/product/sellers/${merchantId}/${endpointSuffix}?barcode=${encodeURIComponent(cleanBc)}`,
+          { auth, headers, timeout: 8000 }
+        );
+        const found = res.data?.content?.[0];
+        if (found) {
+          return pickMatchingVariant(found, endpointSuffix === "products/approved");
+        }
+      } catch {
+        // Try next endpoint if unavailable
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Fetch all products from Trendyol Product V2 API (/products/approved + /products/unapproved) with full pagination
    */
   static async getAllProducts(settings: TrendyolSettings, maxPages = 20): Promise<any[]> {
     const merchantId = String(settings.merchantId || "").trim();
     if (!merchantId || !settings.apiKey || !settings.apiSecret) return [];
 
-    const auth = this.getAuth(settings);
-    const headers = this.getHeaders(settings);
-    const allItems: any[] = [];
+    const [approvedRes, unapprovedRes] = await Promise.all([
+      this.fetchPagedProducts(settings, "products/approved", maxPages),
+      this.fetchPagedProducts(settings, "products/unapproved", maxPages)
+    ]);
 
-    try {
-      let page = 0;
-      let totalPages = 1;
-      while (page < totalPages && page < maxPages) {
-        const res = await axios.get(
-          `https://apigw.trendyol.com/integration/product/sellers/${merchantId}/products?page=${page}&size=100`,
-          { auth, headers, timeout: 15000 }
-        );
-        const content = res.data?.content || [];
-        allItems.push(...content);
-        totalPages = Number(res.data?.totalPages || 1);
-        page++;
-        if (content.length === 0) break;
-      }
-    } catch (err: any) {
+    if (approvedRes.error && unapprovedRes.error) {
+      const err = approvedRes.error;
       console.warn("[TrendyolService.getAllProducts Error]:", err?.response?.data || err?.message);
+    } else if (approvedRes.error) {
+      const err = approvedRes.error;
+      console.warn("[TrendyolService.getAllProducts /approved Error]:", err?.response?.data || err?.message);
     }
 
-    return allItems;
+    return [...approvedRes.items, ...unapprovedRes.items];
   }
 
   /**
@@ -229,24 +345,39 @@ export class TrendyolService {
           return `${reason}: ${detail}`;
         }).join(" | ");
       }
+      if (item.rejectReason) {
+        return String(item.rejectReason);
+      }
       return "Trendyol katalog standartlarına uygun olmadığı için reddedildi.";
     };
 
+    // Expand V2 content items into per-variant normalized records so multi-variant products match every local SKU/barcode
+    const expandedRemoteProducts: any[] = [];
     for (const rp of remoteProducts) {
-      const v = rp.variants?.[0] || rp;
-      const rpBarcode = String(v.barcode || rp.barcode || "").trim().toLowerCase();
+      if (Array.isArray(rp.variants) && rp.variants.length > 0) {
+        for (const v of rp.variants) {
+          expandedRemoteProducts.push(this.normalizeProductVariant(rp, v, rp.__fromApprovedEndpoint));
+        }
+      } else {
+        expandedRemoteProducts.push(this.normalizeProductVariant(rp, rp, rp.__fromApprovedEndpoint));
+      }
+    }
+
+    for (const rp of expandedRemoteProducts) {
+      const rpRawBarcode = String(rp.barcode || "").trim();
+      const rpBarcode = rpRawBarcode.toLowerCase();
       const rpCleanBarcode = rpBarcode.replace(/^0+/, "");
-      const rpStock = String(v.stockCode || rp.stockCode || "").trim().toLowerCase();
+      const rpStock = String(rp.stockCode || "").trim().toLowerCase();
       const rpMainId = String(rp.productMainId || "").trim().toLowerCase();
       const rpContentId = String(rp.contentId || rp.productContentId || rp.productCode || rp.id || "").trim();
 
-      const isApproved = Boolean(rp.approved);
       const isRejected = Boolean(rp.rejected);
-      const isOnSale = Boolean(v.onSale ?? rp.onSale) && Number(v.quantity ?? rp.quantity ?? 0) > 0;
+      const isApproved = Boolean(rp.approved) && !isRejected;
+      const isOnSale = Boolean(rp.onSale) && Number(rp.quantity || 0) > 0;
 
       // Extract public product URL ONLY if approved and numeric/valid -p- ID exists
       let publicUrl: string | null = null;
-      const rawUrl = String(v.productUrl || rp.productUrl || "").trim();
+      const rawUrl = String(rp.productUrl || "").trim();
       if (isApproved && rawUrl.startsWith("http") && /-p-\d+/.test(rawUrl)) {
         publicUrl = rawUrl.includes("merchantId=")
           ? rawUrl
@@ -312,11 +443,11 @@ export class TrendyolService {
           }
 
           if (calculatedPrice > 0 && rpBarcode) {
-            const remotePrice = Number(rp.salePrice || v.salePrice || 0);
-            const remoteStock = Number(rp.quantity ?? v.quantity ?? -1);
+            const remotePrice = Number(rp.salePrice || 0);
+            const remoteStock = Number(rp.quantity ?? -1);
             if (Math.abs(remotePrice - calculatedPrice) >= 0.05 || remoteStock !== pStock) {
               priceSyncBatch.push({
-                barcode: rp.barcode || v.barcode,
+                barcode: rpRawBarcode,
                 quantity: pStock,
                 salePrice: calculatedPrice,
                 listPrice: calculatedPrice
@@ -338,7 +469,7 @@ export class TrendyolService {
         mpData.trendyol = {
           ...(mpData.trendyol || {}),
           contentId: isApproved && /^\d+$/.test(rpContentId) ? rpContentId : (isApproved ? (rp.productContentId || null) : null),
-          barcode: rp.barcode || v.barcode,
+          barcode: rpRawBarcode,
           productCode: rp.productCode || rpContentId,
           title: rp.title,
           categoryName: rp.categoryName,
@@ -409,35 +540,36 @@ export class TrendyolService {
             const bItem = items[0];
 
             if (bItem?.status === "SUCCESS" || (bData?.status === "COMPLETED" && (bData?.failedItemCount === 0 || (Number(bData?.itemCount) > 0 && !bItem?.failureReasons?.length)))) {
-              // Batch succeeded on Trendyol! Check if live listing is ready by barcode
+              // Batch succeeded on Trendyol! Check if live listing is ready by barcode (Product V2)
               const cleanBc = String(lp.barcode || lp.sku || "").trim();
               try {
-                const bcRes = await axios.get(
-                  `https://apigw.trendyol.com/integration/product/sellers/${merchantId}/products?barcode=${encodeURIComponent(cleanBc)}`,
-                  { auth: tyAuth, headers: tyHeaders, timeout: 6000 }
-                );
-                const foundItem = bcRes.data?.content?.[0];
+                const foundItem = await this.getProductByBarcode(settings, cleanBc);
                 if (foundItem) {
                   const isApproved = Boolean(foundItem.approved);
-                  const cid = String(foundItem.productContentId || foundItem.productCode || foundItem.id || "");
+                  const isRejected = Boolean(foundItem.rejected);
+                  const cid = String(foundItem.contentId || foundItem.productContentId || foundItem.productCode || foundItem.id || "");
                   const rawU = String(foundItem.productUrl || "");
-                  const pUrl = (rawU.startsWith("http") && /-p-\d+/.test(rawU)) ? rawU : (cid ? `https://www.trendyol.com/-p-${cid}` : null);
-                  const onSale = Boolean(foundItem.onSale) && Number(foundItem.quantity || 0) > 0;
+                  const pUrl = (rawU.startsWith("http") && /-p-\d+/.test(rawU)) ? rawU : (isApproved && /^\d+$/.test(cid) ? `https://www.trendyol.com/-p-${cid}` : null);
+                  const onSale = isApproved && !isRejected && Boolean(foundItem.onSale) && Number(foundItem.quantity || 0) > 0;
 
-                  ty.status = onSale ? "ACTIVE" : (isApproved ? "INACTIVE" : "PENDING_APPROVAL");
+                  ty.status = isRejected ? "ERROR" : (onSale ? "ACTIVE" : (isApproved ? "INACTIVE" : "PENDING_APPROVAL"));
                   ty.approved = isApproved;
+                  ty.rejected = isRejected;
                   ty.onSale = onSale;
-                  ty.contentId = cid || null;
-                  ty.productUrl = pUrl;
-                  ty.lastError = onSale ? null : (isApproved ? "Onaylı, satış dışı." : "Trendyol katalog onay kuyruğunda inceleniyor.");
+                  ty.contentId = isApproved ? (cid || null) : null;
+                  ty.productUrl = isApproved ? pUrl : null;
+                  ty.lastError = isRejected
+                    ? `Trendyol Reddi: ${formatRejectReasons(foundItem)}`
+                    : (onSale ? null : (isApproved ? "Onaylı, satış dışı." : "Trendyol katalog onay kuyruğunda inceleniyor."));
                   ty.lastSync = new Date().toISOString();
 
                   await poolInstance.query(
                     "UPDATE products SET is_trendyol_active = $1, trendyol_id = $2, trendyol_url = $3, trendyol_last_error = $4, marketplace_data = $5 WHERE id = $6 AND store_id = $7",
-                    [onSale, cid || null, pUrl, ty.lastError, JSON.stringify(mpData), lp.id, storeId]
+                    [onSale, ty.contentId, ty.productUrl, ty.lastError, JSON.stringify(mpData), lp.id, storeId]
                   );
                   batchResolved = true;
-                  if (onSale) activeCount++;
+                  if (isRejected) rejectedCount++;
+                  else if (onSale) activeCount++;
                   else pendingCount++;
                 }
               } catch (bcErr) {}

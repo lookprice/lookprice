@@ -69,13 +69,13 @@ export const DashboardSidebar = ({
     project_hub: true,
     corporate_ops: true,
     website_cms: true,
-    dashboard: true,
+    dashboard: false,
     sales: true,
     operations: true,
     real_estate: true,
     finance_operations: true,
     team: true,
-    integrations: true,
+    integrations: false,
     settings: false
   });
 

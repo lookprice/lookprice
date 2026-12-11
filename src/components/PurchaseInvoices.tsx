@@ -108,7 +108,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const itemsPerPage = 15;
 
   const [showStats, setShowStats] = useState(false);
-  const [showToolbar, setShowToolbar] = useState(false);
+  const [showToolbar, setShowToolbar] = useState(true);
   const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
   const statusDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -1136,7 +1136,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {showToolbar && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}
