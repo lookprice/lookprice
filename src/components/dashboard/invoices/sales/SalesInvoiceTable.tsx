@@ -163,13 +163,15 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
     const clean = String(curr || 'TRY').toUpperCase();
     if (clean === 'TRY' || clean === 'TL' || clean === '₺') return 1;
     const numInvRate = Number(invRate) || 0;
-    if (numInvRate > 1.05) return numInvRate;
+    if (numInvRate > 0 && Math.abs(numInvRate - 1) > 0.00001) {
+      if (defaultCurrency !== 'TRY' && numInvRate < 1) {
+        const defToTry = Number(storeRates?.[defaultCurrency] || storeRates?.[defaultCurrency.toLowerCase()] || 0);
+        if (defToTry > 0) return numInvRate * defToTry;
+      }
+      return numInvRate;
+    }
     const fromStore = Number(storeRates?.[clean] || storeRates?.[clean.toLowerCase()] || 0);
     if (fromStore > 0) return fromStore;
-    if (numInvRate > 0 && numInvRate < 0.95 && defaultCurrency !== 'TRY') {
-      const defToTry = Number(storeRates?.[defaultCurrency] || storeRates?.[defaultCurrency.toLowerCase()] || 0);
-      if (defToTry > 0) return numInvRate * defToTry;
-    }
     return 1;
   };
 

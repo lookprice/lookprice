@@ -49,6 +49,7 @@ import { StoreFooter } from "../showcase/StoreFooter";
 import {
   ShopThemeLayoutProps,
   ShopResilientImage,
+  StoreLogoImage,
   InlineOptInLocaleControls,
   resolveStoreAnnouncementBar,
   resolveStoreHeroConfig,
@@ -310,11 +311,12 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
             className="flex items-center gap-2.5 shrink-0 cursor-pointer text-left"
           >
             {logoUrl && (
-              <img
+              <StoreLogoImage
                 src={logoUrl}
-                alt={storeName}
-                referrerPolicy="no-referrer"
+                storeName={storeName}
+                accentColor={accentColor}
                 className="w-8 h-8 rounded-lg object-contain border border-stone-200 dark:border-zinc-800 bg-white"
+                fallbackClassName="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
               />
             )}
             <span className="font-serif text-lg sm:text-xl font-semibold tracking-tight whitespace-nowrap">

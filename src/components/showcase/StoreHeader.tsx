@@ -13,6 +13,7 @@ import {
   Moon,
   Truck
 } from 'lucide-react';
+import { StoreLogoImage } from '../themes/shopThemeTypes';
 
 interface StoreHeaderProps {
   store: any;
@@ -93,23 +94,14 @@ export const StoreHeader: React.FC<StoreHeaderProps> = ({
             className="flex items-center gap-3 cursor-pointer group"
             onClick={() => navigate(getStorePath("/"))}
           >
-            {store?.logo_url ? (
-              <img 
-                src={store.logo_url}
-                alt={displayName}
-                className="h-8 md:h-10 w-auto object-contain"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div
-                className="h-9 w-9 md:h-11 md:w-11 rounded-xl flex items-center justify-center text-white"
-                style={{
-                  backgroundColor: primaryColor,
-                }}
-              >
-                <StoreIcon className="w-5 h-5 md:w-6 md:h-6" />
-              </div>
-            )}
+            <StoreLogoImage
+              src={store?.logo_url || store?.branding?.logo_url}
+              storeName={displayName}
+              accentColor={primaryColor}
+              className="h-8 md:h-10 w-auto object-contain"
+              fallbackClassName="h-9 w-9 md:h-11 md:w-11 rounded-xl flex items-center justify-center text-white shrink-0"
+              fallbackIcon={<StoreIcon className="w-5 h-5 md:w-6 md:h-6" />}
+            />
             <h1 className="text-lg font-semibold text-slate-950 tracking-tight hidden sm:block">
               {displayName}
             </h1>

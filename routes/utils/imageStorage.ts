@@ -2,11 +2,11 @@ import fs from 'fs';
 import path from 'path';
 import { supabase } from '../../src/services/supabaseService';
 import { pool } from '../../models/db';
-import { mirrorMediaTo5TBDrive, fetchMediaFrom5TBDrive } from '../googleDrive';
+import { mirrorMediaTo5TBDrive, fetchMediaFrom5TBDriveDetailed } from '../googleDrive';
 import {
   isR2Configured,
   uploadBufferToR2,
-  getBufferFromR2,
+  getBufferFromR2Detailed,
   getR2PublicUrl,
   getR2Config,
 } from '../../src/services/backend/r2StorageService';
@@ -16,9 +16,9 @@ if (!fs.existsSync(uploadsStoresDir)) {
   fs.mkdirSync(uploadsStoresDir, { recursive: true });
 }
 
-// Negative cache to prevent repeated BYTEA/R2 queries for non-existent files
+// Negative cache to prevent repeated BYTEA/R2 queries for genuinely missing files (never cached on transient errors)
 const missingDbFilesCache = new Map<string, number>();
-const MISSING_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const MISSING_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 export async function saveBufferToDatabase(filename: string, mimetype: string, buffer: Buffer): Promise<boolean> {
   // Asynchronously mirror uploaded media into the 5 TB Google Drive Vault ('LookPrice_5TB_Media')
@@ -50,11 +50,16 @@ export async function saveBufferToDatabase(filename: string, mimetype: string, b
   }
 }
 
-export async function getFileFromDatabase(
+export interface StorageDbResult {
+  file: { buffer: Buffer; mimetype: string; filename?: string; source?: string } | null;
+  transientError: boolean;
+}
+
+export async function getFileFromDatabaseDetailed(
   filenameOrVariants: string | string[]
-): Promise<{ buffer: Buffer; mimetype: string; filename?: string; source?: string } | null> {
+): Promise<StorageDbResult> {
   const candidates = (Array.isArray(filenameOrVariants) ? filenameOrVariants : [filenameOrVariants]).filter(Boolean);
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0) return { file: null, transientError: false };
 
   const now = Date.now();
   const uncheckedCandidates = candidates.filter((fn) => {
@@ -65,22 +70,31 @@ export async function getFileFromDatabase(
   });
 
   if (uncheckedCandidates.length === 0) {
-    return null;
+    return { file: null, transientError: false };
   }
+
+  let hadTransientError = false;
 
   // 1. Primary Zero-Egress Read: Cloudflare R2 (0 Supabase DB queries, $0 bandwidth)
   if (isR2Configured()) {
     try {
-      const r2File = await getBufferFromR2(uncheckedCandidates);
-      if (r2File) {
+      const r2Res = await getBufferFromR2Detailed(uncheckedCandidates);
+      if (r2Res.file) {
         return {
-          filename: r2File.filename,
-          buffer: r2File.buffer,
-          mimetype: r2File.mimetype || 'image/jpeg',
-          source: 'CLOUDFLARE-R2',
+          file: {
+            filename: r2Res.file.filename,
+            buffer: r2Res.file.buffer,
+            mimetype: r2Res.file.mimetype || 'image/jpeg',
+            source: 'CLOUDFLARE-R2',
+          },
+          transientError: false,
         };
       }
+      if (r2Res.transientError) {
+        hadTransientError = true;
+      }
     } catch (r2Err: any) {
+      hadTransientError = true;
       console.warn(`[Storage R2] Read error for ${uncheckedCandidates[0]}:`, r2Err?.message || r2Err);
     }
   }
@@ -102,42 +116,64 @@ export async function getFileFromDatabase(
         uploadBufferToR2(fn, mime, buf).catch(() => {});
       }
       return {
-        filename: fn,
-        buffer: buf,
-        mimetype: mime,
-        source: 'PG-LEGACY',
+        file: {
+          filename: fn,
+          buffer: buf,
+          mimetype: mime,
+          source: 'PG-LEGACY',
+        },
+        transientError: false,
       };
     }
+  } catch (err: any) {
+    hadTransientError = true;
+    console.warn(`[Storage DB] Error fetching ${uncheckedCandidates[0]} from PostgreSQL:`, err?.message || err);
+  }
 
-    // 3. Fallback: Check 5 TB Google Drive Vault ('LookPrice_5TB_Media') before marking missing
-    const primaryCandidate = uncheckedCandidates[0];
-    if (primaryCandidate) {
-      const driveFile = await fetchMediaFrom5TBDrive(primaryCandidate);
-      if (driveFile) {
-        if (isR2Configured()) {
-          uploadBufferToR2(primaryCandidate, driveFile.mimetype, driveFile.buffer).catch(() => {});
-        }
-        return {
-          filename: primaryCandidate,
-          buffer: driveFile.buffer,
-          mimetype: driveFile.mimetype,
-          source: '5TB-DRIVE-VAULT',
-        };
+  // 3. Fallback: Check ALL extension variants in 5 TB Google Drive Vault ('LookPrice_5TB_Media')
+  try {
+    const driveRes = await fetchMediaFrom5TBDriveDetailed(uncheckedCandidates);
+    if (driveRes.file) {
+      const matchedName = driveRes.file.filename || uncheckedCandidates[0];
+      if (isR2Configured()) {
+        uploadBufferToR2(matchedName, driveRes.file.mimetype, driveRes.file.buffer).catch(() => {});
       }
+      return {
+        file: {
+          filename: matchedName,
+          buffer: driveRes.file.buffer,
+          mimetype: driveRes.file.mimetype,
+          source: '5TB-DRIVE-VAULT',
+        },
+        transientError: false,
+      };
     }
+    if (driveRes.transientError) {
+      hadTransientError = true;
+    }
+  } catch (driveErr: any) {
+    hadTransientError = true;
+    console.warn(`[5TB Drive] Unexpected error fetching ${uncheckedCandidates[0]}:`, driveErr?.message || driveErr);
+  }
 
-    // Mark candidates as missing in RAM to prevent repeated DB/R2 queries
+  // Only negative-cache when NO transient backend error occurred
+  if (!hadTransientError) {
     if (missingDbFilesCache.size > 5000) {
       missingDbFilesCache.clear();
     }
     for (const fn of uncheckedCandidates) {
       missingDbFilesCache.set(fn, now + MISSING_TTL_MS);
     }
-    return null;
-  } catch (err: any) {
-    console.warn(`[Storage DB] Error fetching ${uncheckedCandidates[0]} from PostgreSQL:`, err?.message || err);
-    return null;
   }
+
+  return { file: null, transientError: hadTransientError };
+}
+
+export async function getFileFromDatabase(
+  filenameOrVariants: string | string[]
+): Promise<{ buffer: Buffer; mimetype: string; filename?: string; source?: string } | null> {
+  const res = await getFileFromDatabaseDetailed(filenameOrVariants);
+  return res.file;
 }
 
 export function resolvePublicMediaUrl(filename: string): string {
@@ -304,6 +340,11 @@ export function normalizeStorageUrl(rawUrl: string | null | undefined, storeId?:
     storagePath = trimmed.replace('/uploads/', '');
   } else if (trimmed.startsWith('/api/storage/')) {
     storagePath = trimmed.replace('/api/storage/', '');
+  } else if (trimmed.startsWith('api/storage/')) {
+    storagePath = trimmed.replace('api/storage/', '');
+  } else if (/^https?:\/\/[^/]+\/api\/storage\/(.+)$/i.test(trimmed)) {
+    const match = trimmed.match(/^https?:\/\/[^/]+\/api\/storage\/(.+)$/i);
+    if (match?.[1]) storagePath = match[1];
   }
 
   if (!storagePath) {
@@ -321,6 +362,78 @@ export function normalizeStorageUrl(rawUrl: string | null | undefined, storeId?:
   }
   const qs = params.toString();
   return `/api/storage/${cleanPath}${qs ? `?${qs}` : ''}`;
+}
+
+export function normalizeProductMedia<T extends Record<string, any>>(item: T, fallbackStoreId?: number | string | null): T {
+  if (!item || typeof item !== 'object') return item;
+  const effStoreId = item.store_id ?? fallbackStoreId;
+  const copy: any = { ...item };
+
+  if (typeof copy.image_url === 'string' && copy.image_url.trim()) {
+    copy.image_url = normalizeStorageUrl(copy.image_url, effStoreId);
+  }
+
+  if (Array.isArray(copy.images)) {
+    copy.images = copy.images.map((img: any) => (typeof img === 'string' ? normalizeStorageUrl(img, effStoreId) : img));
+  } else if (typeof copy.images === 'string' && copy.images.trim()) {
+    const rawStr = copy.images.trim();
+    if (rawStr.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(rawStr);
+        if (Array.isArray(parsed)) {
+          copy.images = JSON.stringify(parsed.map((img: any) => (typeof img === 'string' ? normalizeStorageUrl(img, effStoreId) : img)));
+        }
+      } catch {
+        // leave unparseable string untouched
+      }
+    } else if (rawStr.startsWith('http') || rawStr.startsWith('/') || rawStr.startsWith('api/storage/')) {
+      copy.images = normalizeStorageUrl(rawStr, effStoreId);
+    }
+  }
+
+  if (Array.isArray(copy.variants)) {
+    copy.variants = copy.variants.map((v: any) => {
+      if (!v || typeof v !== 'object') return v;
+      const vCopy = { ...v };
+      if (typeof vCopy.image_url === 'string' && vCopy.image_url.trim()) {
+        vCopy.image_url = normalizeStorageUrl(vCopy.image_url, effStoreId);
+      }
+      if (Array.isArray(vCopy.images)) {
+        vCopy.images = vCopy.images.map((img: any) => (typeof img === 'string' ? normalizeStorageUrl(img, effStoreId) : img));
+      }
+      return vCopy;
+    });
+  } else if (typeof copy.variants === 'string' && copy.variants.trim().startsWith('[')) {
+    try {
+      const parsedVars = JSON.parse(copy.variants);
+      if (Array.isArray(parsedVars)) {
+        copy.variants = JSON.stringify(
+          parsedVars.map((v: any) => {
+            if (!v || typeof v !== 'object') return v;
+            const vCopy = { ...v };
+            if (typeof vCopy.image_url === 'string' && vCopy.image_url.trim()) {
+              vCopy.image_url = normalizeStorageUrl(vCopy.image_url, effStoreId);
+            }
+            if (Array.isArray(vCopy.images)) {
+              vCopy.images = vCopy.images.map((img: any) => (typeof img === 'string' ? normalizeStorageUrl(img, effStoreId) : img));
+            }
+            return vCopy;
+          })
+        );
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+
+  if (copy.sector_data && typeof copy.sector_data === 'object' && Array.isArray(copy.sector_data.images)) {
+    copy.sector_data = {
+      ...copy.sector_data,
+      images: copy.sector_data.images.map((img: any) => (typeof img === 'string' ? normalizeStorageUrl(img, effStoreId) : img)),
+    };
+  }
+
+  return copy;
 }
 
 export function normalizeHotelRoomsMedia(rooms: any[], storeId?: number | string | null): any[] {

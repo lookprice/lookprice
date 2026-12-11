@@ -10,6 +10,7 @@ import { getPredefinedSectorPackages, seedStoreSectorTaxonomy, autoBridgeStoreCa
 import { computeSellableStock, recalculateProductReservedStock, syncProductStockToMarketplaces } from "../../src/services/marketplaceSync";
 import { matchProductSearch, expandAuthorQueryTerms } from "../../src/lib/searchUtils";
 import { isWarehouseEligibleStore, reconcileProductDefaultLocation } from "../../src/services/backend/warehouseService";
+import { normalizeProductMedia } from "../utils/imageStorage";
 
 export function cleanMpString(val: any): string | null {
   if (val === undefined || val === null) return null;
@@ -2090,7 +2091,11 @@ router.get("/", async (req: any, res) => {
       }
     }
 
-    res.json(rows);
+    const normalizedRows = Array.isArray(rows)
+      ? rows.map((r: any) => normalizeProductMedia(r, storeId))
+      : rows;
+
+    res.json(normalizedRows);
   } catch (error) {
     console.error("Fetch products error:", error);
     res.status(500).json({ error: "Internal server error" });

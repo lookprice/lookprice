@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Package } from "lucide-react";
 import { Product, Store as StoreInfo } from "../../types";
 import { normalizeImageUrl } from "../../utils/imageUtils";
@@ -48,6 +48,10 @@ export const ShopResilientImage: React.FC<{
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
   const normalized = src ? normalizeImageUrl(src) || src : "";
 
+  useEffect(() => {
+    setStage(0);
+  }, [src]);
+
   if (!normalized || stage === 3) {
     return (
       <div className="w-full h-full bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 flex flex-col items-center justify-center p-4 text-center select-none">
@@ -62,8 +66,13 @@ export const ShopResilientImage: React.FC<{
   }
 
   let resolvedSrc = normalized;
-  if (stage === 1 && (normalized.startsWith("/api/storage/") || normalized.startsWith("uploads/"))) {
-    resolvedSrc = `${typeof window !== "undefined" ? window.location.origin : ""}${normalized.startsWith("/") ? "" : "/"}${normalized}`;
+  if (stage === 1) {
+    if (normalized.startsWith("/api/storage/") || normalized.startsWith("uploads/") || normalized.startsWith("/uploads/")) {
+      const sep = normalized.includes("?") ? "&" : "?";
+      resolvedSrc = `${normalized.startsWith("/") ? "" : "/"}${normalized}${sep}r=1`;
+    } else if (normalized.startsWith("http") && !normalized.includes("/api/proxy-image")) {
+      resolvedSrc = `/api/proxy-image?url=${encodeURIComponent(normalized)}`;
+    }
   } else if (stage === 2 && normalized.startsWith("http") && !normalized.includes("/api/proxy-image")) {
     resolvedSrc = `/api/proxy-image?url=${encodeURIComponent(normalized)}`;
   }
@@ -77,15 +86,72 @@ export const ShopResilientImage: React.FC<{
       className={`${className} object-center mx-auto my-auto block`}
       onError={() => {
         if (stage === 0) {
-          if (normalized.startsWith("/api/storage/") || normalized.startsWith("uploads/")) setStage(1);
+          if (normalized.startsWith("/api/storage/") || normalized.startsWith("uploads/") || normalized.startsWith("/uploads/")) setStage(1);
           else if (normalized.startsWith("http") && !normalized.includes("/api/proxy-image")) setStage(2);
           else setStage(3);
         } else if (stage === 1) {
-          if (normalized.startsWith("http")) setStage(2);
+          if (normalized.startsWith("http") && !normalized.includes("/api/proxy-image")) setStage(2);
           else setStage(3);
         } else {
           setStage(3);
         }
+      }}
+    />
+  );
+};
+
+export const StoreLogoImage: React.FC<{
+  src?: string | null;
+  storeName: string;
+  accentColor?: string;
+  className?: string;
+  fallbackClassName?: string;
+  fallbackIcon?: React.ReactNode;
+}> = ({
+  src,
+  storeName,
+  accentColor = "#4f46e5",
+  className = "w-8 h-8 rounded-lg object-contain border border-slate-200 dark:border-slate-800 bg-white",
+  fallbackClassName = "w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0",
+  fallbackIcon,
+}) => {
+  const [stage, setStage] = useState<0 | 1 | 2>(0);
+  const normalized = src ? normalizeImageUrl(src) || src : "";
+
+  useEffect(() => {
+    setStage(0);
+  }, [src]);
+
+  if (!normalized || stage === 2) {
+    return (
+      <div
+        className={fallbackClassName}
+        style={{ backgroundColor: accentColor }}
+        aria-label={storeName}
+      >
+        {fallbackIcon || (storeName || "M").trim().charAt(0).toUpperCase()}
+      </div>
+    );
+  }
+
+  let resolvedSrc = normalized;
+  if (stage === 1) {
+    if (normalized.startsWith("/api/storage/") || normalized.startsWith("uploads/") || normalized.startsWith("/uploads/")) {
+      const sep = normalized.includes("?") ? "&" : "?";
+      resolvedSrc = `${normalized.startsWith("/") ? "" : "/"}${normalized}${sep}r=1`;
+    } else if (normalized.startsWith("http") && !normalized.includes("/api/proxy-image")) {
+      resolvedSrc = `/api/proxy-image?url=${encodeURIComponent(normalized)}`;
+    }
+  }
+
+  return (
+    <img
+      src={resolvedSrc}
+      alt={storeName}
+      referrerPolicy="no-referrer"
+      className={className}
+      onError={() => {
+        setStage((prev) => (prev === 0 ? 1 : 2));
       }}
     />
   );

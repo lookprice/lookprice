@@ -1633,9 +1633,12 @@ router.get("/digital-menu/:storeIdentifier/products", async (req, res) => {
       ORDER BY COALESCE(p.is_bestseller, false) DESC, p.category ASC, p.name ASC
     `, [store.id]);
 
-    publicApiCache.set(cacheKey, productsRes.rows, 300);
+    const { normalizeProductMedia } = await import("./utils/imageStorage");
+    const normalizedProducts = productsRes.rows.map((p: any) => normalizeProductMedia(p, store.id));
+
+    publicApiCache.set(cacheKey, normalizedProducts, 300);
     res.setHeader('Cache-Control', 'public, max-age=180');
-    res.json(productsRes.rows);
+    res.json(normalizedProducts);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -1979,7 +1982,8 @@ router.get("/store/:slug/products", async (req, res) => {
     }
   });
 
-  const finalProducts = Array.from(groupedProductsMap.values());
+  const { normalizeProductMedia } = await import("./utils/imageStorage");
+  const finalProducts = Array.from(groupedProductsMap.values()).map((p: any) => normalizeProductMedia(p, store.id));
   publicApiCache.set(cacheKey, finalProducts, 300);
   res.header('Cache-Control', PUBLIC_CACHE_CONTROL);
   res.json(finalProducts);

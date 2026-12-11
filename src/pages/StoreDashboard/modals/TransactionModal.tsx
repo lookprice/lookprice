@@ -889,7 +889,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     const v = parseFloat(rawRates[k]);
                     if (ku === 'TRY') {
                       tryRates.TRY = 1;
-                    } else if (!isNaN(v) && v > 1.05) {
+                    } else if (!isNaN(v) && v > 0 && Math.abs(v - 1) > 0.00001) {
                       tryRates[ku] = v;
                     }
                   });
@@ -899,7 +899,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   const c = (curr || defaultCurr).toUpperCase();
                   if (c === 'TRY') return 1;
                   const r = Number(customRate || 0);
-                  if (!isNaN(r) && r > 1.05) return r;
+                  if (!isNaN(r) && r > 0 && Math.abs(r - 1) > 0.00001) return r;
                   return tryRates[c] || 1;
                 };
 
@@ -937,7 +937,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
                   if (selectedCurrency === 'ALL') {
                     if (isCrossFromTRY) {
-                      const effTryRate = rawCrossRate > 1.05 ? rawCrossRate : getTryRate(txCurr, tx.exchange_rate);
+                      const effTryRate = (rawCrossRate > 0 && Math.abs(rawCrossRate - 1) > 0.00001) ? rawCrossRate : getTryRate(txCurr, tx.exchange_rate);
                       const tryAmt = rawCrossAmt > 0 ? rawCrossAmt : Number((rawAmt * effTryRate).toFixed(2));
                       const baseConv = convertCurrency(rawAmt, txCurr, defaultCurr, effTryRate);
                       enrichedTransactions.push({
@@ -958,7 +958,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     }
 
                     if (isCrossToFX) {
-                      const effTryRate = rawCrossRate > 1.05
+                      const effTryRate = (rawCrossRate > 0 && Math.abs(rawCrossRate - 1) > 0.00001)
                         ? rawCrossRate
                         : (rawCrossAmt > 0 && rawAmt > 0
                           ? Number((rawAmt / rawCrossAmt).toFixed(4))
@@ -1040,7 +1040,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     
                     if (hasCrossOffset) {
                       const offsetCurr = (txCrossCurr && txCrossCurr !== activeTabCurr) ? txCrossCurr : 'TRY';
-                      const explicitRate = rawCrossRate > 1.05
+                      const explicitRate = (rawCrossRate > 0 && Math.abs(rawCrossRate - 1) > 0.00001)
                         ? rawCrossRate
                         : (rawCrossAmt > 0 && rawAmt > 0
                           ? Number((activeTabCurr === 'TRY' ? (rawAmt / rawCrossAmt) : (rawCrossAmt / rawAmt)).toFixed(4))
@@ -1090,7 +1090,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
                   // 2. Transaction recorded in TRY targeting activeTabCurr (e.g. legacy entry in TRY offsetting USD)
                   if (txCurr === 'TRY' && txCrossCurr === activeTabCurr) {
-                    const effRate = rawCrossRate > 1.05 ? rawCrossRate : (rawCrossAmt > 0 ? Number((rawAmt / rawCrossAmt).toFixed(4)) : getTryRate(activeTabCurr, tx.exchange_rate));
+                    const effRate = (rawCrossRate > 0 && Math.abs(rawCrossRate - 1) > 0.00001) ? rawCrossRate : (rawCrossAmt > 0 ? Number((rawAmt / rawCrossAmt).toFixed(4)) : getTryRate(activeTabCurr, tx.exchange_rate));
                     const fxAmt = rawCrossAmt > 0 ? rawCrossAmt : (effRate > 0 ? Number((rawAmt / effRate).toFixed(2)) : 0);
                     const baseConv = convertCurrency(fxAmt, activeTabCurr, defaultCurr, effRate);
                     enrichedTransactions.push({

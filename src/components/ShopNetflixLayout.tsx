@@ -52,6 +52,7 @@ import {
   hasStoreWhatsAppSupport,
   triggerStoreWhatsAppSupport,
   triggerStoreOrderTracking,
+  StoreLogoImage,
 } from "./themes/shopThemeTypes";
 
 export const getProductImageUrl = (p: Product): string => {
@@ -682,22 +683,13 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
       <header className="sticky top-0 z-50 bg-white/95 dark:bg-slate-950/90 backdrop-blur-xl border-b border-slate-200/90 dark:border-slate-800/80 px-4 sm:px-8 py-3 flex items-center justify-between transition-all shadow-xs dark:shadow-none">
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-3 cursor-pointer" onClick={() => { setActiveTab('home'); setSelectedCategory('all'); setSelectedBadge('all'); }}>
-            {storeLogo ? (
-              <img 
-                src={storeLogo} 
-                alt={storeName} 
-                referrerPolicy="no-referrer"
-                onError={(e) => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
-                className="h-9 w-9 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs" 
-              />
-            ) : (
-              <div
-                className="h-9 w-9 rounded-xl flex items-center justify-center font-black text-white shadow-md"
-                style={{ background: `linear-gradient(135deg, ${accentColor}, ${primaryColor !== '#ffffff' ? primaryColor : accentColor})` }}
-              >
-                {storeName.charAt(0)}
-              </div>
-            )}
+            <StoreLogoImage
+              src={storeLogo}
+              storeName={storeName}
+              accentColor={accentColor || (primaryColor !== '#ffffff' ? primaryColor : '#4f46e5')}
+              className="h-9 w-9 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs"
+              fallbackClassName="h-9 w-9 rounded-xl flex items-center justify-center font-black text-white shadow-md shrink-0"
+            />
             <div className="flex flex-col">
               <span className="font-black text-sm tracking-tight text-slate-900 dark:text-white">{storeName}</span>
               <span className="text-[10px] font-bold uppercase tracking-widest" style={{ color: accentColor }}>

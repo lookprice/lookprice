@@ -54,31 +54,42 @@ function getOAuth2Client(req: express.Request, customClientId?: string, customCl
   );
 }
 
-async function getSuperAdminDriveConfig(): Promise<any | null> {
+let cachedDriveConfigRecord: { value: any | null; fetchedAt: number } | null = null;
+const DRIVE_CONFIG_CACHE_TTL_MS = 5 * 60 * 1000;
+
+async function getSuperAdminDriveConfig(forceRefresh = false): Promise<any | null> {
+  if (!forceRefresh && cachedDriveConfigRecord && Date.now() - cachedDriveConfigRecord.fetchedAt < DRIVE_CONFIG_CACHE_TTL_MS) {
+    return cachedDriveConfigRecord.value;
+  }
   try {
     const res = await pool.query(
       "SELECT id, client_id, client_secret, config, updated_at FROM integrator_configs WHERE marketplace = 'google_drive_5tb' ORDER BY id DESC LIMIT 1"
     );
-    if (res.rows.length === 0) return null;
+    if (res.rows.length === 0) {
+      cachedDriveConfigRecord = { value: null, fetchedAt: Date.now() };
+      return null;
+    }
     const row = res.rows[0];
     let cfg = row.config;
     if (typeof cfg === "string") {
       try { cfg = JSON.parse(cfg); } catch { cfg = {}; }
     }
-    return {
+    const record = {
       id: row.id,
       client_id: row.client_id,
       client_secret: row.client_secret,
       config: cfg || {},
       updated_at: row.updated_at
     };
+    cachedDriveConfigRecord = { value: record, fetchedAt: Date.now() };
+    return record;
   } catch {
-    return null;
+    return cachedDriveConfigRecord?.value || null;
   }
 }
 
 async function saveSuperAdminDriveConfig(configData: any): Promise<void> {
-  const existing = await getSuperAdminDriveConfig();
+  const existing = await getSuperAdminDriveConfig(true);
   const clientId = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || existing?.client_id || "";
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || existing?.client_secret || "";
   const mergedConfig = {
@@ -97,6 +108,7 @@ async function saveSuperAdminDriveConfig(configData: any): Promise<void> {
       [clientId, clientSecret, JSON.stringify(mergedConfig)]
     );
   }
+  cachedDriveConfigRecord = null;
 }
 
 // SuperAdmin: Get 5 TB Google Drive Status & Quota
@@ -343,6 +355,173 @@ export async function runAutomatedSuperAdminDriveBackup(req?: express.Request) {
 
 let cachedMediaFolderId: string | null = null;
 
+interface DriveMediaMeta {
+  id: string;
+  name: string;
+  mimeType: string;
+}
+
+export interface DriveFetchResult {
+  file: { buffer: Buffer; mimetype: string; filename: string } | null;
+  transientError: boolean;
+}
+
+let sharedDriveAuthClient: { key: string; client: InstanceType<typeof google.auth.OAuth2>; refreshPromise: Promise<void> | null } | null = null;
+const driveMediaIndex = new Map<string, DriveMediaMeta>();
+let driveMediaIndexFetchedAt = 0;
+let driveMediaIndexPromise: Promise<void> | null = null;
+const DRIVE_MEDIA_INDEX_TTL_MS = 10 * 60 * 1000;
+
+const inFlightDriveDownloads = new Map<string, Promise<DriveFetchResult>>();
+const MAX_CONCURRENT_DRIVE_DOWNLOADS = 6;
+let activeDriveDownloads = 0;
+const driveDownloadWaiters: Array<() => void> = [];
+
+async function withDriveDownloadSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeDriveDownloads >= MAX_CONCURRENT_DRIVE_DOWNLOADS) {
+    await new Promise<void>((resolve) => driveDownloadWaiters.push(resolve));
+  }
+  activeDriveDownloads++;
+  try {
+    return await fn();
+  } finally {
+    activeDriveDownloads = Math.max(0, activeDriveDownloads - 1);
+    const next = driveDownloadWaiters.shift();
+    if (next) next();
+  }
+}
+
+function isTransientDriveError(err: any): boolean {
+  const status = Number(err?.code || err?.status || err?.response?.status || 0);
+  if (status === 429 || status >= 500) return true;
+  if (status === 403) {
+    const reason = String(
+      err?.errors?.[0]?.reason ||
+      err?.response?.data?.error?.errors?.[0]?.reason ||
+      err?.message ||
+      ""
+    ).toLowerCase();
+    return (
+      reason.includes("ratelimit") ||
+      reason.includes("userratelimit") ||
+      reason.includes("quota") ||
+      reason.includes("backend") ||
+      reason.includes("limit")
+    );
+  }
+  const code = String(err?.code || "").toUpperCase();
+  if (["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "ENOTFOUND", "ECONNABORTED", "UND_ERR_CONNECT_TIMEOUT"].includes(code)) {
+    return true;
+  }
+  const msg = String(err?.message || "").toLowerCase();
+  return msg.includes("timeout") || msg.includes("socket") || msg.includes("network") || msg.includes("rate limit");
+}
+
+async function getShared5TBDriveContext(): Promise<{
+  drive: ReturnType<typeof google.drive>;
+  mediaFolderId: string | null;
+  cfg: any;
+} | null> {
+  const record = await getSuperAdminDriveConfig();
+  const cfg = record?.config || {};
+  if (!cfg.connected || !cfg.refresh_token) return null;
+
+  const clientKey = `${record?.client_id || ""}:${cfg.refresh_token}`;
+  if (!sharedDriveAuthClient || sharedDriveAuthClient.key !== clientKey) {
+    const client = getStandaloneSuperAdminOAuth2Client(record?.client_id, record?.client_secret);
+    client.setCredentials({
+      access_token: cfg.access_token,
+      refresh_token: cfg.refresh_token,
+      expiry_date: cfg.expiry_date
+    });
+    client.on("tokens", (tokens) => {
+      if (tokens.access_token) {
+        saveSuperAdminDriveConfig({
+          access_token: tokens.access_token,
+          ...(tokens.expiry_date ? { expiry_date: tokens.expiry_date } : {}),
+          ...(tokens.refresh_token ? { refresh_token: tokens.refresh_token } : {})
+        }).catch(() => {});
+      }
+    });
+    sharedDriveAuthClient = { key: clientKey, client, refreshPromise: null };
+  }
+
+  const creds = sharedDriveAuthClient.client.credentials || {};
+  const needsRefresh = !creds.access_token || (creds.expiry_date && Date.now() >= Number(creds.expiry_date) - 60_000);
+  if (needsRefresh) {
+    if (!sharedDriveAuthClient.refreshPromise) {
+      sharedDriveAuthClient.refreshPromise = sharedDriveAuthClient.client
+        .getAccessToken()
+        .then(() => undefined)
+        .finally(() => {
+          if (sharedDriveAuthClient) sharedDriveAuthClient.refreshPromise = null;
+        });
+    }
+    await sharedDriveAuthClient.refreshPromise;
+  }
+
+  const drive = google.drive({ version: "v3", auth: sharedDriveAuthClient.client });
+  const mediaFolderId = cachedMediaFolderId || cfg.mediaFolderId || null;
+  if (mediaFolderId && !cachedMediaFolderId) {
+    cachedMediaFolderId = mediaFolderId;
+  }
+  return { drive, mediaFolderId, cfg };
+}
+
+async function ensureDriveMediaIndex(
+  drive: ReturnType<typeof google.drive>,
+  knownFolderId: string | null
+): Promise<string | null> {
+  if (driveMediaIndex.size > 0 && Date.now() - driveMediaIndexFetchedAt < DRIVE_MEDIA_INDEX_TTL_MS) {
+    return knownFolderId || cachedMediaFolderId;
+  }
+  if (!driveMediaIndexPromise) {
+    driveMediaIndexPromise = (async () => {
+      let folderId = knownFolderId || cachedMediaFolderId;
+      if (!folderId) {
+        const folderSearch = await drive.files.list({
+          q: "mimeType='application/vnd.google-apps.folder' and name='LookPrice_5TB_Media' and trashed=false",
+          fields: "files(id, name)",
+          pageSize: 5
+        });
+        folderId = folderSearch.data.files?.[0]?.id || null;
+        if (folderId) {
+          cachedMediaFolderId = folderId;
+          saveSuperAdminDriveConfig({ mediaFolderId: folderId }).catch(() => {});
+        }
+      }
+
+      if (!folderId) return;
+
+      let pageToken: string | undefined = undefined;
+      for (let page = 0; page < 20; page++) {
+        const listRes: any = await drive.files.list({
+          q: `'${folderId}' in parents and trashed=false`,
+          fields: "nextPageToken, files(id, name, mimeType)",
+          pageSize: 1000,
+          ...(pageToken ? { pageToken } : {})
+        });
+        for (const f of listRes.data.files || []) {
+          if (f.id && f.name && f.mimeType !== "application/vnd.google-apps.folder") {
+            driveMediaIndex.set(f.name, {
+              id: f.id,
+              name: f.name,
+              mimeType: f.mimeType || "application/octet-stream"
+            });
+          }
+        }
+        pageToken = listRes.data.nextPageToken || undefined;
+        if (!pageToken) break;
+      }
+      driveMediaIndexFetchedAt = Date.now();
+    })().finally(() => {
+      driveMediaIndexPromise = null;
+    });
+  }
+  await driveMediaIndexPromise;
+  return knownFolderId || cachedMediaFolderId;
+}
+
 export async function mirrorMediaTo5TBDrive(filename: string, mimetype: string, buffer: Buffer): Promise<string | null> {
   try {
     const record = await getSuperAdminDriveConfig();
@@ -398,6 +577,14 @@ export async function mirrorMediaTo5TBDrive(filename: string, mimetype: string, 
       fields: "id"
     });
 
+    if (uploadRes.data.id) {
+      driveMediaIndex.set(filename, {
+        id: uploadRes.data.id,
+        name: filename,
+        mimeType: mimetype || "application/octet-stream"
+      });
+    }
+
     return uploadRes.data.id || null;
   } catch (err: any) {
     console.warn(`[5TB Drive Media Mirror] Could not mirror ${filename}:`, err?.message || err);
@@ -405,42 +592,127 @@ export async function mirrorMediaTo5TBDrive(filename: string, mimetype: string, 
   }
 }
 
-export async function fetchMediaFrom5TBDrive(filename: string): Promise<{ buffer: Buffer; mimetype: string } | null> {
-  try {
-    const record = await getSuperAdminDriveConfig();
-    const cfg = record?.config || {};
-    if (!cfg.connected || !cfg.refresh_token) return null;
+export async function fetchMediaFrom5TBDriveDetailed(
+  filenameOrVariants: string | string[]
+): Promise<DriveFetchResult> {
+  const candidates = Array.from(
+    new Set((Array.isArray(filenameOrVariants) ? filenameOrVariants : [filenameOrVariants]).filter(Boolean))
+  );
+  if (candidates.length === 0) return { file: null, transientError: false };
 
-    const oauth2Client = getStandaloneSuperAdminOAuth2Client(record?.client_id, record?.client_secret);
-    oauth2Client.setCredentials({
-      access_token: cfg.access_token,
-      refresh_token: cfg.refresh_token,
-      expiry_date: cfg.expiry_date
-    });
-
-    const drive = google.drive({ version: "v3", auth: oauth2Client });
-    const safeName = filename.replace(/'/g, "\\'");
-    const listRes = await drive.files.list({
-      q: `name='${safeName}' and trashed=false`,
-      fields: "files(id, name, mimeType)",
-      pageSize: 1
-    });
-
-    const fileMeta = listRes.data.files?.[0];
-    if (!fileMeta?.id) return null;
-
-    const fileData = await drive.files.get(
-      { fileId: fileMeta.id, alt: "media" },
-      { responseType: "arraybuffer" }
-    );
-
-    return {
-      buffer: Buffer.from(fileData.data as ArrayBuffer),
-      mimetype: fileMeta.mimeType || "image/png"
-    };
-  } catch {
-    return null;
+  const dedupeKey = candidates.join("|");
+  const existingFlight = inFlightDriveDownloads.get(dedupeKey);
+  if (existingFlight) {
+    return existingFlight;
   }
+
+  const job = (async (): Promise<DriveFetchResult> => {
+    try {
+      const ctx = await getShared5TBDriveContext();
+      if (!ctx) return { file: null, transientError: false };
+
+      try {
+        await ensureDriveMediaIndex(ctx.drive, ctx.mediaFolderId);
+      } catch (idxErr: any) {
+        if (isTransientDriveError(idxErr)) {
+          return { file: null, transientError: true };
+        }
+      }
+
+      let fileMeta: DriveMediaMeta | null = null;
+      for (const candidate of candidates) {
+        const hit = driveMediaIndex.get(candidate);
+        if (hit) {
+          fileMeta = hit;
+          break;
+        }
+      }
+
+      // Targeted fallback search across Drive in case the file is newly mirrored or outside LookPrice_5TB_Media
+      if (!fileMeta) {
+        const nameClauses = candidates
+          .slice(0, 5)
+          .map((c) => `name='${c.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`)
+          .join(" or ");
+        const listRes = await withDriveDownloadSlot(() =>
+          ctx.drive.files.list({
+            q: `(${nameClauses}) and trashed=false`,
+            fields: "files(id, name, mimeType)",
+            pageSize: candidates.length
+          })
+        );
+        const foundList = listRes.data.files || [];
+        for (const candidate of candidates) {
+          const matched = foundList.find((f) => f.name === candidate && f.id);
+          if (matched?.id && matched.name) {
+            fileMeta = {
+              id: matched.id,
+              name: matched.name,
+              mimeType: matched.mimeType || "image/jpeg"
+            };
+            driveMediaIndex.set(fileMeta.name, fileMeta);
+            break;
+          }
+        }
+      }
+
+      if (!fileMeta?.id) {
+        return { file: null, transientError: false };
+      }
+
+      // Download binary with bounded concurrency & quick transient retry
+      let lastErr: any = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const fileData = await withDriveDownloadSlot(() =>
+            ctx.drive.files.get(
+              { fileId: fileMeta!.id, alt: "media" },
+              { responseType: "arraybuffer" }
+            )
+          );
+          return {
+            file: {
+              filename: fileMeta.name,
+              buffer: Buffer.from(fileData.data as ArrayBuffer),
+              mimetype: fileMeta.mimeType || "image/jpeg"
+            },
+            transientError: false
+          };
+        } catch (dlErr: any) {
+          lastErr = dlErr;
+          if (Number(dlErr?.code || dlErr?.status || dlErr?.response?.status) === 404) {
+            driveMediaIndex.delete(fileMeta.name);
+            return { file: null, transientError: false };
+          }
+          if (isTransientDriveError(dlErr) && attempt < 2) {
+            const delayMs = 250 * Math.pow(2, attempt) + Math.floor(Math.random() * 120);
+            await new Promise((r) => setTimeout(r, delayMs));
+            continue;
+          }
+          throw dlErr;
+        }
+      }
+
+      return { file: null, transientError: Boolean(lastErr) };
+    } catch (err: any) {
+      const transient = isTransientDriveError(err);
+      if (transient) {
+        console.warn(`[5TB Drive Fetch] Transient error for ${candidates[0]}:`, err?.message || err);
+      }
+      return { file: null, transientError: transient };
+    }
+  })().finally(() => {
+    inFlightDriveDownloads.delete(dedupeKey);
+  });
+
+  inFlightDriveDownloads.set(dedupeKey, job);
+  return job;
+}
+
+export async function fetchMediaFrom5TBDrive(filename: string): Promise<{ buffer: Buffer; mimetype: string } | null> {
+  const res = await fetchMediaFrom5TBDriveDetailed([filename]);
+  if (!res.file) return null;
+  return { buffer: res.file.buffer, mimetype: res.file.mimetype };
 }
 
 // SuperAdmin: Trigger Immediate Full System Database Backup to 5 TB Google Drive

@@ -244,12 +244,20 @@ export const ShopRetailProductCard: React.FC<ShopRetailProductCardProps> = ({
             loading="lazy"
             onError={(e) => {
               const target = e.currentTarget;
-              if (!target.dataset.fallback && displayImage && displayImage.startsWith('http') && !displayImage.includes('/api/proxy-image')) {
-                target.dataset.fallback = 'proxy';
-                target.src = `/api/proxy-image?url=${encodeURIComponent(displayImage)}`;
-              } else {
-                target.src = getProductFallbackSvg(product.name, product.category);
+              if (!target.dataset.fallback && displayImage) {
+                if (displayImage.startsWith('/api/storage/') || displayImage.startsWith('/uploads/') || displayImage.startsWith('uploads/')) {
+                  target.dataset.fallback = 'retry';
+                  const sep = displayImage.includes('?') ? '&' : '?';
+                  target.src = `${displayImage.startsWith('/') ? '' : '/'}${displayImage}${sep}r=1`;
+                  return;
+                }
+                if (displayImage.startsWith('http') && !displayImage.includes('/api/proxy-image')) {
+                  target.dataset.fallback = 'proxy';
+                  target.src = `/api/proxy-image?url=${encodeURIComponent(displayImage)}`;
+                  return;
+                }
               }
+              target.src = getProductFallbackSvg(product.name, product.category);
             }}
           />
         ) : (

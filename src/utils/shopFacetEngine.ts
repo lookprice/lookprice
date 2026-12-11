@@ -2,6 +2,7 @@ import { Product, Store as StoreInfo } from "../types";
 import { matchProductSearch } from "../lib/searchUtils";
 import { getLabels } from "../utils/showcase";
 import { translateStoreBadge, translateStoreCategory } from "./storefrontTranslation";
+import { normalizeImageUrl } from "./imageUtils";
 
 export type StorefrontArchitecture =
   | "netflix"
@@ -300,19 +301,21 @@ function normalizeFacetKeySlug(raw: string): string {
 
 export function resolveProductImage(p: Product | any): string {
   if (!p) return "";
-  if (p.image_url && typeof p.image_url === "string" && p.image_url.trim()) return p.image_url.trim();
-  if (p.cover_image && typeof p.cover_image === "string" && p.cover_image.trim()) return p.cover_image.trim();
-  if (Array.isArray(p.images) && p.images.length > 0 && p.images[0]) return String(p.images[0]).trim();
-  if (typeof p.images === "string" && p.images.trim()) {
+  let raw = "";
+  if (p.image_url && typeof p.image_url === "string" && p.image_url.trim()) raw = p.image_url.trim();
+  else if (p.cover_image && typeof p.cover_image === "string" && p.cover_image.trim()) raw = p.cover_image.trim();
+  else if (Array.isArray(p.images) && p.images.length > 0 && p.images[0]) raw = String(p.images[0]).trim();
+  else if (typeof p.images === "string" && p.images.trim()) {
     try {
       const parsed = JSON.parse(p.images);
-      if (Array.isArray(parsed) && parsed[0]) return String(parsed[0]).trim();
+      if (Array.isArray(parsed) && parsed[0]) raw = String(parsed[0]).trim();
     } catch {
-      if (p.images.startsWith("http") || p.images.startsWith("/")) return p.images.trim();
+      if (p.images.startsWith("http") || p.images.startsWith("/")) raw = p.images.trim();
     }
+  } else if (Array.isArray(p.photos) && p.photos[0]) {
+    raw = String(p.photos[0]).trim();
   }
-  if (Array.isArray(p.photos) && p.photos[0]) return String(p.photos[0]).trim();
-  return "";
+  return raw ? normalizeImageUrl(raw) || raw : "";
 }
 
 export function resolveProductSecondaryImage(p: Product | any): string {
@@ -327,13 +330,15 @@ export function resolveProductSecondaryImage(p: Product | any): string {
   }
   if (imgs.length > 1) {
     const primary = resolveProductImage(p);
-    const alt = imgs.find((i) => i !== primary);
+    const alt = imgs.map((i) => normalizeImageUrl(i) || i).find((i) => i !== primary);
     if (alt) return alt;
   }
   if (Array.isArray(p.variants)) {
     const primary = resolveProductImage(p);
-    const varImg = p.variants.find((v: any) => v?.image_url && v.image_url !== primary)?.image_url;
-    if (varImg) return String(varImg);
+    const varImg = p.variants
+      .map((v: any) => (v?.image_url ? normalizeImageUrl(String(v.image_url)) || String(v.image_url) : ""))
+      .find((u: string) => Boolean(u) && u !== primary);
+    if (varImg) return varImg;
   }
   return "";
 }

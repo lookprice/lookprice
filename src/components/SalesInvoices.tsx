@@ -616,7 +616,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         setExchangeRate("1");
       } else {
         const passedRate = Number(initialData.exchange_rate);
-        if (passedRate > 0 && (defaultCurr !== 'TRY' || passedRate > 1)) {
+        if (passedRate > 0 && (defaultCurr !== 'TRY' || Math.abs(passedRate - 1) > 0.00001)) {
           setExchangeRate(String(passedRate));
         } else {
           const rates = branding?.currency_rates || {};
@@ -913,7 +913,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
     const defaultCurr = String(branding?.default_currency || 'TRY').toUpperCase();
     if (String(currency || defaultCurr).toUpperCase() !== defaultCurr) {
       const rateNum = Number(String(exchangeRate || '').replace(',', '.'));
-      if (!rateNum || rateNum <= 0 || (defaultCurr === 'TRY' && rateNum <= 1)) {
+      if (!rateNum || rateNum <= 0 || (defaultCurr === 'TRY' && Math.abs(rateNum - 1) <= 0.00001)) {
         toast.error(isTr ? "Lütfen geçerli bir döviz kuru girin. Kur 1.0000 olamaz." : "Please enter a valid exchange rate. Rate cannot be 1.0000.");
         return;
       }
@@ -1081,7 +1081,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         setExchangeRate(String(rawRateNum > 0 ? rawRateNum : 1));
       } else {
         const rates = branding?.currency_rates || {};
-        const targetTry = invCurr === 'TRY' ? 1 : (rawRateNum > 1.05 ? rawRateNum : Number(rates[invCurr] || 0));
+        const targetTry = invCurr === 'TRY' ? 1 : ((rawRateNum > 0 && Math.abs(rawRateNum - 1) > 0.00001) ? rawRateNum : Number(rates[invCurr] || 0));
         const defTry = defaultCurr === 'TRY' ? 1 : Number(rates[defaultCurr] || 0);
         const crossRate = (targetTry > 0 && defTry > 0) ? Number((targetTry / defTry).toFixed(4)) : 0;
         if (defaultCurr !== 'TRY' && (Math.abs(rawRateNum - 1) < 0.001 || (invCurr === 'TRY' && rawRateNum >= 1))) {
@@ -1429,7 +1429,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
     if (invCurr === defCurr) return num;
     const rates = branding?.currency_rates || {};
     const rawRate = Number(inv?.exchange_rate) || 0;
-    const invToTry = invCurr === 'TRY' ? 1 : (rawRate > 1.05 ? rawRate : (Number(rates[invCurr] || rates[invCurr.toLowerCase()] || 0) || 1));
+    const invToTry = invCurr === 'TRY' ? 1 : ((rawRate > 0 && Math.abs(rawRate - 1) > 0.00001) ? rawRate : (Number(rates[invCurr] || rates[invCurr.toLowerCase()] || 0) || 1));
     const defToTry = defCurr === 'TRY' ? 1 : (Number(rates[defCurr] || rates[defCurr.toLowerCase()] || 0) || 1);
     const inTry = invCurr === 'TRY' ? num : (num * invToTry);
     return defCurr === 'TRY' ? inTry : (defToTry > 0 ? (inTry / defToTry) : inTry);

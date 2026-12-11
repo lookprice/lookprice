@@ -213,15 +213,17 @@ export async function uploadBufferToR2(
 
 let r2PublicUrlBlockedUntil = 0;
 
-export async function getBufferFromR2(
+export async function getBufferFromR2Detailed(
   filenameOrVariants: string | string[]
-): Promise<{ buffer: Buffer; mimetype: string; filename: string } | null> {
+): Promise<{ file: { buffer: Buffer; mimetype: string; filename: string } | null; transientError: boolean }> {
   const cfg = getR2Config();
-  if (!cfg.configured) return null;
+  if (!cfg.configured) return { file: null, transientError: false };
 
   const candidates = (Array.isArray(filenameOrVariants) ? filenameOrVariants : [filenameOrVariants])
     .map(normalizeR2Key)
     .filter(Boolean);
+
+  let transientError = false;
 
   for (const key of candidates) {
     try {
@@ -234,9 +236,12 @@ export async function getBufferFromR2(
         if (pubResp.ok) {
           const arr = await pubResp.arrayBuffer();
           return {
-            filename: key,
-            buffer: Buffer.from(arr),
-            mimetype: pubResp.headers.get("content-type") || "application/octet-stream",
+            file: {
+              filename: key,
+              buffer: Buffer.from(arr),
+              mimetype: pubResp.headers.get("content-type") || "application/octet-stream",
+            },
+            transientError: false,
           };
         }
         if (pubResp.status === 401 || pubResp.status === 403) {
@@ -244,6 +249,8 @@ export async function getBufferFromR2(
           console.warn(`[Storage R2] Public URL returned HTTP ${pubResp.status} — switching to authenticated SigV4 R2 reads for 6h.`);
         } else if (pubResp.status === 404) {
           continue;
+        } else if (pubResp.status >= 500 || pubResp.status === 429) {
+          transientError = true;
         }
       }
 
@@ -269,17 +276,30 @@ export async function getBufferFromR2(
       if (resp.ok) {
         const arr = await resp.arrayBuffer();
         return {
-          filename: key,
-          buffer: Buffer.from(arr),
-          mimetype: resp.headers.get("content-type") || "application/octet-stream",
+          file: {
+            filename: key,
+            buffer: Buffer.from(arr),
+            mimetype: resp.headers.get("content-type") || "application/octet-stream",
+          },
+          transientError: false,
         };
       }
+      if (resp.status >= 500 || resp.status === 429) {
+        transientError = true;
+      }
     } catch {
-      // Try next variant
+      transientError = true;
     }
   }
 
-  return null;
+  return { file: null, transientError };
+}
+
+export async function getBufferFromR2(
+  filenameOrVariants: string | string[]
+): Promise<{ buffer: Buffer; mimetype: string; filename: string } | null> {
+  const res = await getBufferFromR2Detailed(filenameOrVariants);
+  return res.file;
 }
 
 export async function testR2Connection(): Promise<{

@@ -159,7 +159,7 @@ export const useCompanyExport = (
       const c = (curr || 'TRY').toUpperCase();
       if (c === 'TRY') return 1;
       const r = Number(txRate || 0);
-      if (!isNaN(r) && r > 1) return r;
+      if (!isNaN(r) && r > 0 && Math.abs(r - 1) > 0.00001) return r;
       return tryRates[c] || 35;
     };
 
@@ -176,10 +176,10 @@ export const useCompanyExport = (
       const c = (curr || defaultCurr).toUpperCase();
       if (c === defaultCurr) return 1;
       const r = Number(txRate || 0);
-      if (!isNaN(r) && r > 1.05) return r;
+      if (!isNaN(r) && r > 0 && Math.abs(r - 1) > 0.00001) return r;
       if (tx) {
         const alt = Number(tx.resolved_exchange_rate || tx.si_exchange_rate || tx.pi_exchange_rate || tx.exchange_rate || tx.fallback_sales_invoice_exchange_rate || tx.fallback_purchase_invoice_exchange_rate || 0);
-        if (!isNaN(alt) && alt > 1.05) return alt;
+        if (!isNaN(alt) && alt > 0 && Math.abs(alt - 1) > 0.00001) return alt;
       }
       return getTryRate(c, txRate);
     };
@@ -205,7 +205,7 @@ export const useCompanyExport = (
 
       if (selectedCurrency === 'ALL') {
         if (isCrossFromTRY) {
-          const effRate = crossRate > 1 ? crossRate : getTryRate(txCurr, tx.exchange_rate);
+          const effRate = (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : getTryRate(txCurr, tx.exchange_rate);
           const tryAmt = rawCrossAmt > 0 ? rawCrossAmt : Number((rawAmt * effRate).toFixed(2));
           const baseAmt = defaultCurr === 'TRY' ? tryAmt : convertCurrency(rawAmt, txCurr, defaultCurr, effRate);
           enrichedTransactions.push({
@@ -226,7 +226,7 @@ export const useCompanyExport = (
         }
 
         if (isCrossToTRY) {
-          const effRate = crossRate > 1 ? crossRate : getTryRate(txCrossCurr);
+          const effRate = (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : getTryRate(txCrossCurr);
           const fxAmt = rawCrossAmt > 0 ? rawCrossAmt : (effRate > 0 ? Number((rawAmt / effRate).toFixed(2)) : null);
           const baseAmt = defaultCurr === 'TRY' ? rawAmt : convertCurrency(rawAmt, 'TRY', defaultCurr);
           enrichedTransactions.push({
@@ -275,7 +275,7 @@ export const useCompanyExport = (
           statementRate: effDisplayRate,
           fxCurr,
           fxAmt,
-          fxRate: crossRate > 1 ? crossRate : effDisplayRate,
+          fxRate: (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : effDisplayRate,
           baseAmt,
           targetBalCurr: txCurr,
           targetBalAmt: rawAmt,
@@ -300,7 +300,7 @@ export const useCompanyExport = (
           (activeTabCurr !== 'TRY' && (descLower.includes('tl tahsilat') || descLower.includes('tl ödeme') || descLower.includes('tl:')));
         const convertedToDefault = convertCurrency(rawAmt, activeTabCurr, defaultCurr, tx.exchange_rate);
         const displayRate = activeTabCurr === 'TRY' ? 1 : getTryRate(activeTabCurr, tx.exchange_rate);
-        const effRate = crossRate > 1 ? crossRate : displayRate;
+        const effRate = (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : displayRate;
         const counterCurr = (txCrossCurr && txCrossCurr !== activeTabCurr) ? txCrossCurr : (activeTabCurr === 'TRY' ? defaultCurr : 'TRY');
         const convCounter = convertCurrency(rawAmt, activeTabCurr, counterCurr, effRate);
         const counterAmt = rawCrossAmt > 0 ? rawCrossAmt : convCounter;
@@ -322,7 +322,7 @@ export const useCompanyExport = (
       }
 
       if (txCurr === 'TRY' && txCrossCurr === activeTabCurr) {
-        const effRate = crossRate > 1 ? crossRate : getTryRate(activeTabCurr, tx.exchange_rate);
+        const effRate = (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : getTryRate(activeTabCurr, tx.exchange_rate);
         const fxAmt = rawCrossAmt > 0 ? rawCrossAmt : (effRate > 0 ? Number((rawAmt / effRate).toFixed(2)) : 0);
         const baseAmt = convertCurrency(fxAmt, activeTabCurr, defaultCurr, effRate);
         enrichedTransactions.push({
@@ -605,7 +605,7 @@ export const useCompanyExport = (
       const c = (curr || 'TRY').toUpperCase();
       if (c === 'TRY') return 1;
       const r = Number(txRate || 0);
-      if (!isNaN(r) && r > 1) return r;
+      if (!isNaN(r) && r > 0 && Math.abs(r - 1) > 0.00001) return r;
       return tryRates[c] || 35;
     };
 
@@ -622,10 +622,10 @@ export const useCompanyExport = (
       const c = (curr || defaultCurr).toUpperCase();
       if (c === defaultCurr) return 1;
       const r = Number(txRate || 0);
-      if (!isNaN(r) && r > 1.05) return r;
+      if (!isNaN(r) && r > 0 && Math.abs(r - 1) > 0.00001) return r;
       if (tx) {
         const alt = Number(tx.resolved_exchange_rate || tx.si_exchange_rate || tx.pi_exchange_rate || tx.exchange_rate || tx.fallback_sales_invoice_exchange_rate || tx.fallback_purchase_invoice_exchange_rate || 0);
-        if (!isNaN(alt) && alt > 1.05) return alt;
+        if (!isNaN(alt) && alt > 0 && Math.abs(alt - 1) > 0.00001) return alt;
       }
       return getTryRate(c, txRate);
     };
@@ -738,9 +738,9 @@ export const useCompanyExport = (
       const descLower = (tx.description || '').toLowerCase();
       const isKurFarki = descLower.includes('kur fark');
 
-      if (txCurr !== defaultCurr && rate > 1) {
+      if (txCurr !== defaultCurr && rate > 0 && Math.abs(rate - 1) > 0.00001) {
         lastKnownFxRate = rate;
-      } else if (crossRate > 1) {
+      } else if (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) {
         lastKnownFxRate = crossRate;
       }
 
@@ -750,7 +750,7 @@ export const useCompanyExport = (
 
       if (selectedCurrency === 'ALL') {
         if (isCrossFromTRY) {
-          const effRate = crossRate > 1 ? crossRate : getTryRate(txCurr, tx.exchange_rate);
+          const effRate = (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : getTryRate(txCurr, tx.exchange_rate);
           const tryAmt = rawCrossAmt > 0 ? rawCrossAmt : Number((rawAmt * effRate).toFixed(2));
           const baseAmt = defaultCurr === 'TRY' ? tryAmt : convertCurrency(rawAmt, txCurr, defaultCurr, effRate);
           enrichedExcelTxs.push({
@@ -772,7 +772,7 @@ export const useCompanyExport = (
         }
 
         if (isCrossToTRY) {
-          const effRate = crossRate > 1 ? crossRate : (rate > 1 ? rate : lastKnownFxRate);
+          const effRate = (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : ((rate > 0 && Math.abs(rate - 1) > 0.00001) ? rate : lastKnownFxRate);
           const fxAmt = rawCrossAmt > 0 ? rawCrossAmt : (effRate > 0 ? Number((rawAmt / effRate).toFixed(2)) : null);
           const baseAmt = defaultCurr === 'TRY' ? rawAmt : convertCurrency(rawAmt, 'TRY', defaultCurr);
           enrichedExcelTxs.push({
@@ -822,7 +822,7 @@ export const useCompanyExport = (
           statementRate: effDisplayRate,
           fxCurr,
           fxAmt,
-          fxRate: crossRate > 1 ? crossRate : effDisplayRate,
+          fxRate: (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : effDisplayRate,
           baseAmt,
           targetBalCurr: txCurr,
           targetBalAmt: rawAmt,
@@ -845,7 +845,7 @@ export const useCompanyExport = (
 
       if (txCurr === activeTabCurr) {
         const hasTryCross = Boolean(txCrossCurr && txCrossCurr !== activeTabCurr) || descLower.includes('tl tahsilat') || descLower.includes('tl ödeme') || descLower.includes('tl:');
-        const effRate = crossRate > 1 ? crossRate : (activeTabCurr === 'TRY' ? 1 : getTryRate(activeTabCurr, tx.exchange_rate));
+        const effRate = (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : (activeTabCurr === 'TRY' ? 1 : getTryRate(activeTabCurr, tx.exchange_rate));
         const convertedToDefault = convertCurrency(rawAmt, activeTabCurr, defaultCurr, tx.exchange_rate);
         const counterCurr = (txCrossCurr && txCrossCurr !== activeTabCurr) ? txCrossCurr : (activeTabCurr === 'TRY' ? defaultCurr : 'TRY');
         const convCounter = convertCurrency(rawAmt, activeTabCurr, counterCurr, effRate);
@@ -869,7 +869,7 @@ export const useCompanyExport = (
       }
 
       if (txCurr === 'TRY' && txCrossCurr === activeTabCurr) {
-        const effRate = crossRate > 1 ? crossRate : getTryRate(activeTabCurr, tx.exchange_rate);
+        const effRate = (crossRate > 0 && Math.abs(crossRate - 1) > 0.00001) ? crossRate : getTryRate(activeTabCurr, tx.exchange_rate);
         const fxAmt = rawCrossAmt > 0 ? rawCrossAmt : (effRate > 0 ? Number((rawAmt / effRate).toFixed(2)) : 0);
         const baseAmt = convertCurrency(fxAmt, activeTabCurr, defaultCurr, effRate);
         enrichedExcelTxs.push({

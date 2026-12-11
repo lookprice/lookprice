@@ -541,7 +541,7 @@ router.get("/:id/transactions", async (req: any, res) => {
               const val = parseFloat(rates[k]);
               if (ku === 'TRY') {
                 storeRates.TRY = 1;
-              } else if (!isNaN(val) && val > 1.05) {
+              } else if (!isNaN(val) && val > 0 && Math.abs(val - 1) > 0.00001) {
                 storeRates[ku] = val;
               }
             });
@@ -556,7 +556,8 @@ router.get("/:id/transactions", async (req: any, res) => {
       const f = (fromCurr || defaultCurrency).toUpperCase();
       const t = defaultCurrency.toUpperCase();
       if (f === t) return Number(amt.toFixed(2));
-      const fTry = f === 'TRY' ? 1 : ((customRate && customRate > 1.05) ? customRate : (storeRates[f] || 1));
+      const hasCustomRate = typeof customRate === 'number' && !isNaN(customRate) && customRate > 0 && Math.abs(customRate - 1) > 0.00001;
+      const fTry = f === 'TRY' ? 1 : (hasCustomRate ? customRate : (storeRates[f] || 1));
       const tTry = t === 'TRY' ? 1 : (storeRates[t] || 1);
       return tTry > 0 ? Number(((amt * fTry) / tTry).toFixed(2)) : Number(amt.toFixed(2));
     };
@@ -861,7 +862,7 @@ router.get("/:id/transactions", async (req: any, res) => {
       // Currency and Exchange Rate Consolidation (against TRY base)
       const curr = (row.currency || row.si_currency || row.pi_currency || defaultCurrency).toUpperCase();
       let rate = Number(row.resolved_exchange_rate || row.exchange_rate || row.si_exchange_rate || row.pi_exchange_rate || row.fallback_sales_invoice_exchange_rate || row.fallback_purchase_invoice_exchange_rate || 0);
-      if (isNaN(rate) || rate <= 0 || (curr !== 'TRY' && rate <= 1.05)) {
+      if (isNaN(rate) || rate <= 0 || (curr !== 'TRY' && Math.abs(rate - 1) <= 0.00001)) {
         rate = curr !== 'TRY' ? (storeRates[curr] || 1) : 1;
       }
 

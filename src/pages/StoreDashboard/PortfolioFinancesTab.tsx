@@ -142,7 +142,7 @@ export default function PortfolioFinancesTab({
     if (typeof raw === "object" && raw !== null) {
       Object.keys(raw).forEach(k => {
         const v = parseFloat(raw[k]);
-        if (!isNaN(v) && v > 1.05) base[k.toUpperCase()] = v;
+        if (!isNaN(v) && v > 0 && Math.abs(v - 1) > 0.00001) base[k.toUpperCase()] = v;
       });
     }
     base.TRY = 1;
@@ -158,7 +158,7 @@ export default function PortfolioFinancesTab({
         const next = { ...prev };
         Object.keys(branding.currency_rates).forEach(k => {
           const v = parseFloat(branding.currency_rates[k]);
-          if (!isNaN(v) && v > 1.05) next[k.toUpperCase()] = v;
+          if (!isNaN(v) && v > 0 && Math.abs(v - 1) > 0.00001) next[k.toUpperCase()] = v;
         });
         next.TRY = 1;
         return next;
@@ -186,7 +186,7 @@ export default function PortfolioFinancesTab({
         if (typeof rawRates === "object" && rawRates !== null) {
           Object.keys(rawRates).forEach(k => {
             const v = parseFloat(rawRates[k]);
-            if (!isNaN(v) && v > 1.05) parsedRates[k.toUpperCase()] = v;
+            if (!isNaN(v) && v > 0 && Math.abs(v - 1) > 0.00001) parsedRates[k.toUpperCase()] = v;
           });
         }
         parsedRates["TRY"] = 1;

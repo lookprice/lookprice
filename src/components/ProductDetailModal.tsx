@@ -51,6 +51,7 @@ import { getColorHex } from "../utils/variantPresets";
 import { getLabels } from "../utils/showcase";
 import { isBookstoreStore } from "../utils/storeType";
 import { DemoWhatsAppInterceptModal } from "./common/DemoWhatsAppInterceptModal";
+import { normalizeImageUrl } from "../utils/imageUtils";
 
 const MAP_KEY = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || "";
 
@@ -156,30 +157,26 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   // Premium dynamic image gallery integration with guaranteed non-empty fallback
   const productImages = React.useMemo(() => {
     const list: string[] = [];
-    if (product?.image_url && typeof product.image_url === "string" && product.image_url.trim()) {
-      list.push(product.image_url.trim());
-    }
+    const pushNormalized = (raw?: any) => {
+      if (!raw || typeof raw !== "string" || !raw.trim()) return;
+      const norm = normalizeImageUrl(raw.trim()) || raw.trim();
+      if (norm && !list.includes(norm)) list.push(norm);
+    };
+
+    pushNormalized(product?.image_url);
     const rawImages = (product as any)?.images;
     if (rawImages) {
       if (Array.isArray(rawImages)) {
-        rawImages.forEach((img: any) => {
-          if (img && typeof img === "string" && img.trim() && !list.includes(img.trim())) {
-            list.push(img.trim());
-          }
-        });
+        rawImages.forEach(pushNormalized);
       } else if (typeof rawImages === "string" && rawImages.trim()) {
         try {
           const parsed = JSON.parse(rawImages);
           if (Array.isArray(parsed)) {
-            parsed.forEach((img: any) => {
-              if (img && typeof img === "string" && img.trim() && !list.includes(img.trim())) {
-                list.push(img.trim());
-              }
-            });
+            parsed.forEach(pushNormalized);
           }
         } catch (e) {
-          if ((rawImages.startsWith("http") || rawImages.startsWith("/")) && !list.includes(rawImages.trim())) {
-            list.push(rawImages.trim());
+          if (rawImages.startsWith("http") || rawImages.startsWith("/")) {
+            pushNormalized(rawImages);
           }
         }
       }
@@ -187,11 +184,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
     const rawPhotos = (product as any)?.photos;
     if (Array.isArray(rawPhotos)) {
-      rawPhotos.forEach((img: any) => {
-        if (img && typeof img === "string" && img.trim() && !list.includes(img.trim())) {
-          list.push(img.trim());
-        }
-      });
+      rawPhotos.forEach(pushNormalized);
     }
 
     // Also include images from variants if they exist
@@ -201,11 +194,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         try { vars = JSON.parse(vars); } catch (e) { vars = []; }
       }
       if (Array.isArray(vars)) {
-        vars.forEach((v: any) => {
-          if (v?.image_url && typeof v.image_url === 'string' && v.image_url.trim() && !list.includes(v.image_url.trim())) {
-            list.push(v.image_url.trim());
-          }
-        });
+        vars.forEach((v: any) => pushNormalized(v?.image_url));
       }
     }
 
@@ -521,13 +510,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   // Helper to get annotated image URL for Sold/Rented status
   const getAnnotatedImageUrl = (originalUrl: string) => {
     if (!product || !originalUrl) return originalUrl;
-    let url = originalUrl;
-    if (url.includes('.r2.dev/')) {
-      const key = url.split('.r2.dev/')[1]?.replace(/^\/+/, '');
-      if (key) url = `/api/storage/${key}`;
-    } else if (url.includes("/api/storage/")) {
-      url = url.replace(/^https?:\/\/[^\/]+\/api\/storage\//, '/api/storage/');
-    }
+    const url = normalizeImageUrl(originalUrl) || originalUrl;
 
     const status = (product as any).status || product.sector_data?.status;
     const labels = getLabels(product.labels).map(l => l.toLowerCase());
@@ -543,16 +526,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       return `${origin}/api/annotate-image?imageUrl=${encodeURIComponent(absoluteUrl)}&status=${normalizedStatus}`;
     }
 
-    // Pre-emptively proxy domains known to enforce strict Hotlink / NotSameOrigin 403 blocks
-    if (
-      url &&
-      !url.includes("/api/proxy-image") &&
-      (url.includes("shopdelta.eu") ||
-        url.includes("extrememobiles.com.cy") ||
-        url.includes("wp-content/uploads/woocommerce"))
-    ) {
-      return `/api/proxy-image?url=${encodeURIComponent(url)}`;
-    }
     return url;
   };
 
@@ -607,7 +580,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     "@type": "Product",
     name: product.name,
     description: product.description || `Buy ${product.name} at ${store?.name}`,
-    image: product.image_url,
+    image: normalizeImageUrl(product.image_url) || product.image_url,
     sku: product.barcode,
     brand: {
       "@type": "Brand",
@@ -887,9 +860,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     const target = e.currentTarget;
                     const src = productImages[activeImageIdx];
                     if (!target.dataset.fallback && src) {
-                      if (src.startsWith('/api/storage/') || src.startsWith('uploads/')) {
+                      if (src.startsWith('/api/storage/') || src.startsWith('/uploads/') || src.startsWith('uploads/')) {
                         target.dataset.fallback = 'relative';
-                        target.src = `${window.location.origin}${src.startsWith('/') ? '' : '/'}${src}?v=${Date.now()}`;
+                        const sep = src.includes('?') ? '&' : '?';
+                        target.src = `${window.location.origin}${src.startsWith('/') ? '' : '/'}${src}${sep}r=1`;
                       } else if (src.startsWith('http') && !src.includes('/api/proxy-image')) {
                         target.dataset.fallback = 'proxy';
                         target.src = `/api/proxy-image?url=${encodeURIComponent(src)}`;

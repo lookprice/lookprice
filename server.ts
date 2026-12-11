@@ -815,6 +815,7 @@ function sanitizeFilename(originalName: string): string {
     contentLength: number;
     etag: string;
     timestamp: number;
+    ttlMs?: number;
   }
 
   class BoundedStorageCache {
@@ -823,12 +824,13 @@ function sanitizeFilename(originalName: string): string {
     private readonly maxEntries = 80;
     private readonly maxTotalBytes = 12 * 1024 * 1024; // 12 MB hard cap (files are already persisted on local disk)
     private readonly maxItemBytes = 512 * 1024;        // Skip RAM caching blobs > 512 KB (disk serves them directly)
-    private readonly ttlMs = 30 * 60 * 1000;           // 30 minutes TTL
+    private readonly ttlMs = 30 * 60 * 1000;           // 30 minutes default TTL
 
     get(key: string): StorageCacheEntry | undefined {
       const entry = this.cache.get(key);
       if (!entry) return undefined;
-      if (Date.now() - entry.timestamp > this.ttlMs) {
+      const effectiveTtl = entry.ttlMs ?? this.ttlMs;
+      if (Date.now() - entry.timestamp > effectiveTtl) {
         this.totalBytes = Math.max(0, this.totalBytes - entry.buffer.length);
         this.cache.delete(key);
         return undefined;
@@ -842,7 +844,8 @@ function sanitizeFilename(originalName: string): string {
     sweepExpired(): void {
       const now = Date.now();
       for (const [k, v] of this.cache.entries()) {
-        if (now - v.timestamp > this.ttlMs) {
+        const effectiveTtl = v.ttlMs ?? this.ttlMs;
+        if (now - v.timestamp > effectiveTtl) {
           this.totalBytes = Math.max(0, this.totalBytes - v.buffer.length);
           this.cache.delete(k);
         }
@@ -931,6 +934,14 @@ function sanitizeFilename(originalName: string): string {
     failedSupabaseStorageSet.set(key, now + 60 * 60 * 1000);
   };
 
+  const inFlightStorageFetches = new Map<
+    string,
+    Promise<{
+      file: { buffer: Buffer; mimetype: string; etag: string; source: string } | null;
+      transientError: boolean;
+    }>
+  >();
+
   app.get("/api/storage/*", async (req, res) => {
     // Add CORS headers to prevent cross-origin blocks for custom domains
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -974,7 +985,8 @@ function sanitizeFilename(originalName: string): string {
     }
 
     // 1. Check local file system with strict directory bounds
-    const allowedRoots = [path.resolve(lookdocuDir), path.resolve(uploadsDir)];
+    const resolvedLookdocuRoot = path.resolve(lookdocuDir);
+    const allowedRoots = [resolvedLookdocuRoot, path.resolve(uploadsDir)];
     
     // Generate alternate extension variants (e.g. .jpg <-> .webp <-> .png) for cross-marketplace compatibility
     const fileVariants = [filePath];
@@ -995,12 +1007,13 @@ function sanitizeFilename(originalName: string): string {
 
     for (const localPath of possibleLocalPaths) {
       const resolved = path.resolve(localPath);
-      const isAllowed = allowedRoots.some(root => resolved.startsWith(root));
+      const isAllowed = allowedRoots.some(root => resolved === root || resolved.startsWith(root + path.sep));
       if (!isAllowed) continue;
 
       if (fs.existsSync(resolved)) {
         try {
           const stats = fs.statSync(resolved);
+          if (!stats.isFile()) continue;
           const etag = `"${stats.size}-${stats.mtimeMs}"`;
           res.setHeader("X-LookPrice-Storage-Source", "LOCAL-DISK");
           if (req.headers["if-none-match"] === etag) {
@@ -1015,115 +1028,150 @@ function sanitizeFilename(originalName: string): string {
       }
     }
 
-    // 2. Check Cloudflare R2 (Primary $0 egress), legacy PostgreSQL (app_storage_files), & 5 TB Google Drive Vault
-    try {
-      const { getFileFromDatabase } = await import("./routes/utils/imageStorage");
-      const dbFile = await getFileFromDatabase(fileVariants);
-      if (dbFile) {
-        const etag = `"${dbFile.buffer.length}-${dbFile.source || 'db'}"`;
-        res.setHeader("X-LookPrice-Storage-Source", dbFile.source || "CLOUDFLARE-R2");
-        if (req.headers["if-none-match"] === etag) {
-          return res.status(304).end();
-        }
+    // 2 & 3. Coalesced remote lookup (R2 -> Legacy PG -> 5TB Drive Vault -> Supabase fallback)
+    let fetchPromise = inFlightStorageFetches.get(filePath);
+    if (!fetchPromise) {
+      fetchPromise = (async () => {
+        let transientError = false;
 
-        // Cache in bounded LRU+TTL RAM
-        storageRamCache.set(filePath, {
-          buffer: dbFile.buffer,
-          contentType: dbFile.mimetype || 'image/jpeg',
-          contentLength: dbFile.buffer.length,
-          etag,
-          timestamp: Date.now(),
-        });
-
-        // Cache on local disk so subsequent requests never hit PostgreSQL or Google Drive
         try {
-          const destPath = path.join(lookdocuDir, filePath);
-          fs.promises.writeFile(destPath, dbFile.buffer).catch(() => {});
-        } catch (e) {}
+          const { getFileFromDatabaseDetailed } = await import("./routes/utils/imageStorage");
+          const dbRes = await getFileFromDatabaseDetailed(fileVariants);
+          if (dbRes.file) {
+            const dbFile = dbRes.file;
+            const etag = `"${dbFile.buffer.length}-${dbFile.source || 'db'}"`;
+            const contentType = dbFile.mimetype || 'image/jpeg';
 
-        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-        res.setHeader("ETag", etag);
-        res.setHeader("Content-Type", dbFile.mimetype || 'image/jpeg');
-        res.setHeader("Content-Length", dbFile.buffer.length);
-        return res.send(dbFile.buffer);
-      }
-    } catch (dbErr) {
-      // Continue to Supabase / store fallback
-    }
-
-    // 3. Fetch from Supabase as remote fallback ONLY if circuit-breaker is closed and file is not in negative cache
-    const sbMissUntil = failedSupabaseStorageSet.get(filePath);
-    const sbCircuitOpen = Date.now() < supabaseStorageCircuitOpenUntil;
-    if (!sbCircuitOpen && process.env.DISABLE_SUPABASE_STORAGE !== "true" && (!sbMissUntil || Date.now() >= sbMissUntil)) {
-      try {
-        const supabaseUrl = process.env.SUPABASE_URL || process.env.project_url;
-        if (supabaseUrl) {
-          const url = `${supabaseUrl}/storage/v1/object/public/lookdocu/${filePath}`;
-          const response = await fetch(url);
-          
-          if (response.ok) {
-            const contentType = response.headers.get("content-type") || (isImage ? "image/jpeg" : "application/octet-stream");
-            const arrayBuffer = await response.arrayBuffer();
-            const buffer = Buffer.from(arrayBuffer);
-            const etag = `"${buffer.length}-${Date.now()}"`;
-
-            // Save to bounded RAM cache
             storageRamCache.set(filePath, {
-              buffer,
+              buffer: dbFile.buffer,
               contentType,
-              contentLength: buffer.length,
+              contentLength: dbFile.buffer.length,
               etag,
               timestamp: Date.now(),
             });
 
-            // Save to local disk & PostgreSQL so it's permanently stored locally and never fetched from Supabase again
             try {
-              const destPath = path.join(lookdocuDir, filePath);
-              fs.promises.writeFile(destPath, buffer).catch(() => {});
-              const { saveBufferToDatabase } = await import("./routes/utils/imageStorage");
-              saveBufferToDatabase(filePath, contentType, buffer).catch(() => {});
-            } catch (saveErr) {}
+              const destPath = path.resolve(resolvedLookdocuRoot, filePath);
+              if (destPath.startsWith(resolvedLookdocuRoot + path.sep)) {
+                fs.promises.writeFile(destPath, dbFile.buffer).catch(() => {});
+              }
+            } catch {}
 
-            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-            res.setHeader("ETag", etag);
-            res.setHeader("Content-Type", contentType);
-            res.setHeader("Content-Length", buffer.length);
-            return res.send(buffer);
-          } else {
-            if (response.status === 402 || response.status === 429) {
-              // Global 6-hour circuit breaker: stop hammering Supabase Storage when quota/402 is hit
-              supabaseStorageCircuitOpenUntil = Date.now() + 6 * 60 * 60 * 1000;
-              console.warn(`[STORAGE-SHIELD] Supabase Storage returned HTTP ${response.status} — pausing remote Supabase Storage fallback for 6 hours.`);
+            return {
+              file: {
+                buffer: dbFile.buffer,
+                mimetype: contentType,
+                etag,
+                source: dbFile.source || "CLOUDFLARE-R2",
+              },
+              transientError: false,
+            };
+          }
+          if (dbRes.transientError) {
+            transientError = true;
+          }
+        } catch {
+          transientError = true;
+        }
+
+        // 3. Fetch from Supabase as remote fallback ONLY if circuit-breaker is closed and file is not in negative cache
+        const sbMissUntil = failedSupabaseStorageSet.get(filePath);
+        const sbCircuitOpen = Date.now() < supabaseStorageCircuitOpenUntil;
+        if (!sbCircuitOpen && process.env.DISABLE_SUPABASE_STORAGE !== "true" && (!sbMissUntil || Date.now() >= sbMissUntil)) {
+          try {
+            const supabaseUrl = process.env.SUPABASE_URL || process.env.project_url;
+            if (supabaseUrl) {
+              const url = `${supabaseUrl}/storage/v1/object/public/lookdocu/${filePath}`;
+              const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+
+              if (response.ok) {
+                const contentType = response.headers.get("content-type") || (isImage ? "image/jpeg" : "application/octet-stream");
+                const arrayBuffer = await response.arrayBuffer();
+                const buffer = Buffer.from(arrayBuffer);
+                const etag = `"${buffer.length}-${Date.now()}"`;
+
+                storageRamCache.set(filePath, {
+                  buffer,
+                  contentType,
+                  contentLength: buffer.length,
+                  etag,
+                  timestamp: Date.now(),
+                });
+
+                try {
+                  const destPath = path.resolve(resolvedLookdocuRoot, filePath);
+                  if (destPath.startsWith(resolvedLookdocuRoot + path.sep)) {
+                    fs.promises.writeFile(destPath, buffer).catch(() => {});
+                  }
+                  const { saveBufferToDatabase } = await import("./routes/utils/imageStorage");
+                  saveBufferToDatabase(filePath, contentType, buffer).catch(() => {});
+                } catch {}
+
+                return {
+                  file: {
+                    buffer,
+                    mimetype: contentType,
+                    etag,
+                    source: "SUPABASE-MIGRATED",
+                  },
+                  transientError: false,
+                };
+              } else {
+                if (response.status === 402 || response.status === 429) {
+                  supabaseStorageCircuitOpenUntil = Date.now() + 6 * 60 * 60 * 1000;
+                  console.warn(`[STORAGE-SHIELD] Supabase Storage returned HTTP ${response.status} — pausing remote Supabase Storage fallback for 6 hours.`);
+                }
+                if (response.status >= 500 || response.status === 429) {
+                  transientError = true;
+                } else {
+                  markStorageNegativeMiss(filePath);
+                }
+              }
             }
-            markStorageNegativeMiss(filePath); // Cache 400/402/404 for 1 hour
+          } catch {
+            transientError = true;
+            failedSupabaseStorageSet.set(filePath, Date.now() + 5 * 60 * 1000);
           }
         }
-      } catch (sbErr: any) {
-        failedSupabaseStorageSet.set(filePath, Date.now() + 30 * 60 * 1000);
-      }
+
+        return { file: null, transientError };
+      })().finally(() => {
+        inFlightStorageFetches.delete(filePath);
+      });
+      inFlightStorageFetches.set(filePath, fetchPromise);
     }
 
-    // 4. Intelligent Dynamic Store Logo / Brand Monogram Fallback (Cached in RAM to prevent repeated DB queries)
+    const remoteResult = await fetchPromise;
+    if (remoteResult.file) {
+      const f = remoteResult.file;
+      res.setHeader("X-LookPrice-Storage-Source", f.source);
+      if (req.headers["if-none-match"] === f.etag) {
+        return res.status(304).end();
+      }
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("ETag", f.etag);
+      res.setHeader("Content-Type", f.mimetype);
+      res.setHeader("Content-Length", f.buffer.length);
+      return res.send(f.buffer);
+    }
+
+    const hadTransientError = remoteResult.transientError;
+
+    // 4. Dynamic Store Logo / Brand Monogram Fallback ONLY for actual store logos/favicons (NEVER mask missing product images with "LOGO" SVGs or cache transient failures!)
     if (isImage) {
       const qStoreId = req.query.storeId ? parseInt(String(req.query.storeId), 10) : null;
       const qBrand = req.query.brand ? String(req.query.brand).trim() : '';
       const qColor = req.query.color ? String(req.query.color).trim() : '';
-      const fallbackCacheKey = `${filePath}__s:${qStoreId || ''}__b:${qBrand || ''}`;
+      const isExplicitLogoPath =
+        /^store_\d+_/.test(filePath) ||
+        /(?:^|[_\-\/])(logo|favicon|brand)(?:[_\-\.]|$)/i.test(filePath) ||
+        Boolean(qStoreId && !isNaN(qStoreId)) ||
+        Boolean(qBrand);
 
-      const cachedFallback = storageRamCache.get(fallbackCacheKey);
-      if (cachedFallback) {
-        res.setHeader("Content-Type", "image/svg+xml");
-        res.setHeader("Cache-Control", "public, max-age=3600");
-        res.setHeader("ETag", cachedFallback.etag);
-        return res.status(200).send(cachedFallback.buffer);
-      }
-
-      let svgContent = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80" viewBox="0 0 240 80"><rect width="240" height="80" rx="8" fill="#1e293b"/><text x="120" y="46" font-family="system-ui,-apple-system,sans-serif" font-weight="600" font-size="18" fill="#ffffff" text-anchor="middle" letter-spacing="1">LOGO</text></svg>`;
+      let storeInfo: any = null;
       try {
-        // Find if this file belongs to a store (lightweight projection: no full branding blob)
         const storeMatch = filePath.match(/^store_(\d+)_/);
         const targetStoreId = qStoreId && !isNaN(qStoreId) ? qStoreId : (storeMatch && storeMatch[1] ? parseInt(storeMatch[1], 10) : null);
-        let storeInfo: any = null;
 
         if (targetStoreId) {
           const sRes = await pool.query(
@@ -1140,20 +1188,37 @@ function sanitizeFilename(originalName: string): string {
           );
           if (sRes.rows.length > 0) storeInfo = sRes.rows[0];
         }
-
-        if (storeInfo || qBrand) {
-          const brandName = (storeInfo?.store_name || storeInfo?.name || qBrand || "SEÇKİN MAĞAZA").trim();
-          const primaryColor = storeInfo?.primary_color || qColor || "#4f46e5";
-          const isFavicon = filePath.includes("favicon");
-          const displayBrand = brandName.length > 22 ? brandName.substring(0, 21) + "…" : brandName;
-          
-          svgContent = isFavicon
-            ? `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${escapeXml(primaryColor)}"/><text x="32" y="41" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="28" fill="#ffffff" text-anchor="middle">${escapeXml(brandName.charAt(0).toUpperCase())}</text></svg>`
-            : `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96"><defs><linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${escapeXml(primaryColor)}"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs><rect width="360" height="96" rx="14" fill="url(#brandGrad)"/><rect x="2" y="2" width="356" height="92" rx="12" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="2"/><circle cx="50" cy="48" r="26" fill="rgba(255,255,255,0.12)"/><text x="50" y="57" font-family="system-ui, -apple-system, sans-serif" font-weight="950" font-size="24" fill="#ffffff" text-anchor="middle">${escapeXml(brandName.charAt(0).toUpperCase())}</text><text x="92" y="55" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="18" fill="#ffffff" letter-spacing="0.5">${escapeXml(displayBrand.toUpperCase())}</text></svg>`;
-        }
       } catch (genErr) {
-        console.warn("Dynamic brand monogram generation error:", genErr);
+        console.warn("Dynamic brand monogram lookup error:", genErr);
       }
+
+      const isLogoRequest = Boolean(storeInfo || qBrand || isExplicitLogoPath);
+
+      // Never serve an SVG placeholder if a transient storage/Drive error occurred OR for non-logo product images
+      if (hadTransientError || !isLogoRequest) {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        return res.status(hadTransientError ? 503 : 404).json({
+          error: hadTransientError ? "Storage temporarily unavailable" : "Storage image not found",
+        });
+      }
+
+      const fallbackCacheKey = `${filePath}__s:${qStoreId || ''}__b:${qBrand || ''}`;
+      const cachedFallback = storageRamCache.get(fallbackCacheKey);
+      if (cachedFallback) {
+        res.setHeader("Content-Type", "image/svg+xml");
+        res.setHeader("Cache-Control", "public, max-age=60");
+        res.setHeader("ETag", cachedFallback.etag);
+        return res.status(200).send(cachedFallback.buffer);
+      }
+
+      const brandName = (storeInfo?.store_name || storeInfo?.name || qBrand || "SEÇKİN MAĞAZA").trim();
+      const primaryColor = storeInfo?.primary_color || qColor || "#4f46e5";
+      const isFavicon = filePath.toLowerCase().includes("favicon");
+      const displayBrand = brandName.length > 22 ? brandName.substring(0, 21) + "…" : brandName;
+
+      const svgContent = isFavicon
+        ? `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${escapeXml(primaryColor)}"/><text x="32" y="41" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="28" fill="#ffffff" text-anchor="middle">${escapeXml(brandName.charAt(0).toUpperCase())}</text></svg>`
+        : `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96"><defs><linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${escapeXml(primaryColor)}"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs><rect width="360" height="96" rx="14" fill="url(#brandGrad)"/><rect x="2" y="2" width="356" height="92" rx="12" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="2"/><circle cx="50" cy="48" r="26" fill="rgba(255,255,255,0.12)"/><text x="50" y="57" font-family="system-ui, -apple-system, sans-serif" font-weight="950" font-size="24" fill="#ffffff" text-anchor="middle">${escapeXml(brandName.charAt(0).toUpperCase())}</text><text x="92" y="55" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="18" fill="#ffffff" letter-spacing="0.5">${escapeXml(displayBrand.toUpperCase())}</text></svg>`;
 
       const svgBuffer = Buffer.from(svgContent, "utf-8");
       const etag = `"${svgBuffer.length}-svg-fallback"`;
@@ -1163,15 +1228,17 @@ function sanitizeFilename(originalName: string): string {
         contentLength: svgBuffer.length,
         etag,
         timestamp: Date.now(),
+        ttlMs: 60 * 1000, // 1 minute max TTL so re-uploaded or restored files recover rapidly
       });
 
       res.setHeader("Content-Type", "image/svg+xml");
-      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("Cache-Control", "public, max-age=60");
       res.setHeader("ETag", etag);
       return res.status(200).send(svgBuffer);
     }
 
-    res.status(404).json({ error: "Storage item unavailable" });
+    res.setHeader("Cache-Control", "no-store");
+    res.status(hadTransientError ? 503 : 404).json({ error: "Storage item unavailable" });
   });
 
   // Root route for debugging
@@ -1276,7 +1343,7 @@ function sanitizeFilename(originalName: string): string {
     max: 600,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => req.path === "/health" || req.path.startsWith("/pos-bridge/agent/"),
+    skip: (req) => req.path === "/health" || req.path.startsWith("/pos-bridge/agent/") || req.path.startsWith("/storage/"),
     message: { error: "İstek sınırı aşıldı. Lütfen biraz bekleyin." }
   });
 
