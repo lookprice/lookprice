@@ -326,16 +326,28 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const [currency, setCurrency] = useState(branding?.default_currency || 'TRY');
   const [exchangeRate, setExchangeRate] = useState("1");
   const [companySearch, setCompanySearch] = useState("");
+  const getStoreDefaultTaxRate = () => {
+    const raw = branding?.default_tax_rate ?? branding?.branding?.default_tax_rate;
+    if (raw !== undefined && raw !== null && String(raw).trim() !== "" && !isNaN(Number(raw))) {
+      return String(Number(raw));
+    }
+    return "20";
+  };
+  const buildEmptyQuickProductForm = (initialQuery = "") => {
+    const trimmed = String(initialQuery || "").trim();
+    const isBarcode = /^\d{8,14}$/.test(trimmed);
+    return {
+      name: trimmed,
+      price: "",
+      barcode: isBarcode ? trimmed : "",
+      category: "",
+      sub_category: "",
+      tax_rate: getStoreDefaultTaxRate(),
+      currency: currency || branding?.default_currency || "TRY"
+    };
+  };
   const [showQuickProductModal, setShowQuickProductModal] = useState(false);
-  const [quickProductForm, setQuickProductForm] = useState({ 
-    name: "", 
-    price: "", 
-    barcode: "", 
-    category: "",
-    sub_category: "",
-    tax_rate: String(branding?.default_tax_rate ?? 20),
-    currency: branding?.default_currency || 'TRY'
-  });
+  const [quickProductForm, setQuickProductForm] = useState(() => buildEmptyQuickProductForm(""));
   const [showQuickCariModal, setShowQuickCariModal] = useState(false);
   const [quickCariSearchInitial, setQuickCariSearchInitial] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1511,6 +1523,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         filteredProducts={filteredProducts}
         handleAddProduct={handleAddProduct}
         setShowQuickProductModal={setShowQuickProductModal}
+        onOpenQuickProduct={(initialQuery) => {
+          setQuickProductForm(buildEmptyQuickProductForm(initialQuery));
+          setShowQuickProductModal(true);
+        }}
         paymentMethod={paymentMethod}
         setPaymentMethod={setPaymentMethod}
         financialAccounts={financialAccounts}
@@ -1671,18 +1687,42 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
 
       <QuickProductModal 
         isOpen={showQuickProductModal}
-        onClose={() => setShowQuickProductModal(false)}
+        onClose={() => {
+          setShowQuickProductModal(false);
+          setQuickProductForm(buildEmptyQuickProductForm(""));
+        }}
         isTr={isTr}
+        priceLabel={isTr ? "Fiyatı" : "Price"}
         quickProductForm={quickProductForm}
         setQuickProductForm={setQuickProductForm}
         handleQuickProductSubmit={async (e) => {
            e.preventDefault();
            try {
-             const res = await api.addProduct({ ...quickProductForm, stock_quantity: 0, status: 'active' }, role === 'superadmin' ? storeId : undefined);
-             setProducts(p => [...p, res]);
+             const rawTax = quickProductForm.tax_rate;
+             const resolvedTaxRate =
+               rawTax !== undefined && rawTax !== null && String(rawTax).trim() !== "" && !isNaN(Number(rawTax))
+                 ? Number(rawTax)
+                 : Number(getStoreDefaultTaxRate());
+             const payload = {
+               ...quickProductForm,
+               name: String(quickProductForm.name || "").trim(),
+               price: String(quickProductForm.price || "").replace(",", "."),
+               tax_rate: resolvedTaxRate,
+               stock_quantity: 0,
+               status: 'active'
+             };
+             const res = await api.addProduct(payload, role === 'superadmin' ? storeId : undefined);
+             if (!res || res.error || !res.id) {
+               throw new Error(res?.error || (isTr ? "Ürün kaydedilemedi." : "Failed to save product."));
+             }
+             setProducts((p: any[]) => [...p, res]);
              handleAddProduct(res);
+             setQuickProductForm(buildEmptyQuickProductForm(""));
              setShowQuickProductModal(false);
-           } catch(err) { toast.error("Hata"); }
+             toast.success(isTr ? `"${res.name}" eklendi ve faturaya işlendi.` : `"${res.name}" added.`);
+           } catch(err: any) {
+             toast.error(err?.message || (isTr ? "Ürün eklenirken hata oluştu." : "Error adding product."));
+           }
         }}
       />
 

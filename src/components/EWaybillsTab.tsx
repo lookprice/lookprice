@@ -151,12 +151,53 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
   const [matbuDate, setMatbuDate] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
 
+  const getStoreDefaultTaxRate = () => {
+    const raw = branding?.default_tax_rate ?? branding?.branding?.default_tax_rate;
+    if (raw !== undefined && raw !== null && String(raw).trim() !== "" && !isNaN(Number(raw))) {
+      return String(Number(raw));
+    }
+    return "20";
+  };
   const [showProductDropdown, setShowProductDropdown] = useState<number | null>(null);
   const [showQuickProductModal, setShowQuickProductModal] = useState(false);
   const [quickProductRowIdx, setQuickProductRowIdx] = useState<number | null>(null);
-  const [quickProductForm, setQuickProductForm] = useState<any>({
-    name: "", category: "", sub_category: "", barcode: "", tax_rate: "20", price: "0", currency: "TRY"
-  });
+  const [quickProductForm, setQuickProductForm] = useState<any>(() => ({
+    name: "", category: "", sub_category: "", barcode: "", tax_rate: getStoreDefaultTaxRate(), price: "", currency: branding?.default_currency || "TRY"
+  }));
+  const handleOpenQuickProductForWaybill = (open: boolean) => {
+    if (open) {
+      const rowName = quickProductRowIdx !== null ? String(items[quickProductRowIdx]?.product_name || "").trim() : "";
+      const isBarcode = /^\d{8,14}$/.test(rowName);
+      setQuickProductForm({
+        name: rowName,
+        category: "",
+        sub_category: "",
+        barcode: isBarcode ? rowName : "",
+        tax_rate: getStoreDefaultTaxRate(),
+        price: "",
+        currency: currency || branding?.default_currency || "TRY"
+      });
+    } else {
+      setQuickProductForm({
+        name: "", category: "", sub_category: "", barcode: "", tax_rate: getStoreDefaultTaxRate(), price: "", currency: currency || branding?.default_currency || "TRY"
+      });
+    }
+    setShowQuickProductModal(open);
+  };
+
+  useEffect(() => {
+    if (!showQuickProductModal) return;
+    const rowName = quickProductRowIdx !== null ? String(items[quickProductRowIdx]?.product_name || "").trim() : "";
+    const isBarcode = /^\d{8,14}$/.test(rowName);
+    setQuickProductForm((prev: any) => ({
+      ...prev,
+      name: rowName,
+      barcode: isBarcode ? rowName : "",
+      tax_rate: getStoreDefaultTaxRate(),
+      price: "",
+      currency: currency || branding?.default_currency || "TRY"
+    }));
+  }, [showQuickProductModal, quickProductRowIdx]);
 
   const [customerSearch, setCustomerSearch] = useState("");
   const [showQuickCariModal, setShowQuickCariModal] = useState(false);
@@ -448,14 +489,29 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
   const handleQuickProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const tax = Number(quickProductForm.tax_rate) || 20;
-      const n = await api.addProduct({ ...quickProductForm, tax_rate: tax, stock_quantity: 0, status: 'active' }, storeId);
+      const rawTax = quickProductForm.tax_rate;
+      const tax =
+        rawTax !== undefined && rawTax !== null && String(rawTax).trim() !== "" && !isNaN(Number(rawTax))
+          ? Number(rawTax)
+          : Number(getStoreDefaultTaxRate());
+      const n = await api.addProduct({
+        ...quickProductForm,
+        name: String(quickProductForm.name || "").trim(),
+        price: String(quickProductForm.price || "").replace(",", "."),
+        tax_rate: tax,
+        stock_quantity: 0,
+        status: 'active'
+      }, storeId);
+      if (!n || n.error || !n.id) {
+        throw new Error(n?.error || (isTr ? "Ürün kaydedilemedi." : "Failed to save product."));
+      }
       setProducts(prev => [...prev, n]);
       if (quickProductRowIdx !== null) selectProductForLine(quickProductRowIdx, n);
       else handleAddItemRow();
       toast.success(isTr ? "Ürün kaydedildi." : "Product saved.");
-      setShowQuickProductModal(false); setQuickProductRowIdx(null);
-    } catch (err) { toast.error("Error"); }
+      handleOpenQuickProductForWaybill(false);
+      setQuickProductRowIdx(null);
+    } catch (err: any) { toast.error(err?.message || "Error"); }
   };
 
   const handleQuickCariSubmit = async (data: any) => {
@@ -722,7 +778,7 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
             handleAddItemRow={handleAddItemRow} handleRemoveItemRow={handleRemoveItemRow}
             selectProductForLine={selectProductForLine} showProductDropdown={showProductDropdown}
             setShowProductDropdown={setShowProductDropdown} handleSaveWaybill={handleSaveWaybill}
-            setShowQuickProductModal={setShowQuickProductModal} setQuickProductRowIdx={setQuickProductRowIdx}
+            setShowQuickProductModal={handleOpenQuickProductForWaybill} setQuickProductRowIdx={setQuickProductRowIdx}
             setShowQuickCariModal={setShowQuickCariModal} setQuickCariSearchInitial={setQuickCariSearchInitial}
             orderNumber={orderNumber} setOrderNumber={setOrderNumber} orderDate={orderDate} setOrderDate={setOrderDate}
             matbuNumber={matbuNumber} setMatbuNumber={setMatbuNumber} matbuDate={matbuDate} setMatbuDate={setMatbuDate}
@@ -810,7 +866,7 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
       <WaybillConvertModal isOpen={showConvertModal} onClose={() => setShowConvertModal(false)} isTr={isTr} selectedIds={selectedIds} convertForm={convertForm} setConvertForm={setConvertForm} handleBulkConversionSubmit={handleBulkConversionSubmit} />
 
       <QuickProductModal 
-        isOpen={showQuickProductModal} onClose={() => { setShowQuickProductModal(false); setQuickProductRowIdx(null); }}
+        isOpen={showQuickProductModal} onClose={() => { handleOpenQuickProductForWaybill(false); setQuickProductRowIdx(null); }}
         isTr={isTr} quickProductForm={quickProductForm} setQuickProductForm={setQuickProductForm} handleQuickProductSubmit={handleQuickProductSubmit}
       />
 

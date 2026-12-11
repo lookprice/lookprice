@@ -383,16 +383,28 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   const [customerSearch, setCustomerSearch] = useState("");
   const deferredCustomerSearch = useDeferredValue(customerSearch);
   const [lastEditedId, setLastEditedId] = useState<number | null>(null);
+  const getStoreDefaultTaxRate = () => {
+    const raw = branding?.default_tax_rate ?? branding?.branding?.default_tax_rate;
+    if (raw !== undefined && raw !== null && String(raw).trim() !== "" && !isNaN(Number(raw))) {
+      return String(Number(raw));
+    }
+    return "20";
+  };
+  const buildEmptyQuickProductForm = (initialQuery = "") => {
+    const trimmed = String(initialQuery || "").trim();
+    const isBarcode = /^\d{8,14}$/.test(trimmed);
+    return {
+      name: trimmed,
+      price: "",
+      barcode: isBarcode ? trimmed : "",
+      category: "",
+      sub_category: "",
+      tax_rate: getStoreDefaultTaxRate(),
+      currency: currency || branding?.default_currency || "TRY"
+    };
+  };
   const [showQuickProductModal, setShowQuickProductModal] = useState(false);
-  const [quickProductForm, setQuickProductForm] = useState({
-    name: "",
-    price: "",
-    barcode: "",
-    category: "",
-    sub_category: "",
-    tax_rate: String(branding?.default_tax_rate ?? 20),
-    currency: branding?.default_currency || 'TRY'
-  });
+  const [quickProductForm, setQuickProductForm] = useState(() => buildEmptyQuickProductForm(""));
 
   const [showQuickCariModal, setShowQuickCariModal] = useState(false);
   const [quickCariSearchInitial, setQuickCariSearchInitial] = useState("");
@@ -1326,20 +1338,28 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   const handleQuickProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const taxRate = Number(quickProductForm.tax_rate) || 20;
-      const price = Number(quickProductForm.price);
-      const cur = quickProductForm.currency;
+      const rawTax = quickProductForm.tax_rate;
+      const taxRate =
+        rawTax !== undefined && rawTax !== null && String(rawTax).trim() !== "" && !isNaN(Number(rawTax))
+          ? Number(rawTax)
+          : Number(getStoreDefaultTaxRate());
       const newProduct = await api.addProduct({
         ...quickProductForm,
+        name: String(quickProductForm.name || "").trim(),
+        price: String(quickProductForm.price || "").replace(",", "."),
         tax_rate: taxRate,
         stock_quantity: 0,
         status: 'active'
       }, role === 'superadmin' ? storeId : undefined);
-      setProducts(prev => [...prev, newProduct]);
+      if (!newProduct || newProduct.error || !newProduct.id) {
+        throw new Error(newProduct?.error || (isTr ? "Ürün ekleme hatası" : "Product add error"));
+      }
+      setProducts((prev: any[]) => [...prev, newProduct]);
       handleAddProduct(newProduct);
+      setQuickProductForm(buildEmptyQuickProductForm(""));
       setShowQuickProductModal(false);
-    } catch (error) {
-      toast.error(isTr ? "Ürün ekleme hatası" : "Product add error");
+    } catch (error: any) {
+      toast.error(error?.message || (isTr ? "Ürün ekleme hatası" : "Product add error"));
     }
   };
 
@@ -2058,7 +2078,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
 
       <QuickProductModal 
         isOpen={showQuickProductModal}
-        onClose={() => setShowQuickProductModal(false)}
+        onClose={() => {
+          setShowQuickProductModal(false);
+          setQuickProductForm(buildEmptyQuickProductForm(""));
+        }}
         isTr={isTr}
         quickProductForm={quickProductForm}
         setQuickProductForm={setQuickProductForm}

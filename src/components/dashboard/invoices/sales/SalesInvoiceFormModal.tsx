@@ -973,7 +973,22 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              setQuickProductForm({ name: productSearch, price: "", tax_rate: "20", category: "", sub_category: "", type: "product" }); 
+                              const trimmed = String(productSearch || "").trim();
+                              const isBarcode = /^\d{8,14}$/.test(trimmed);
+                              const rawDefaultTax = branding?.default_tax_rate ?? branding?.branding?.default_tax_rate;
+                              const resolvedTax =
+                                rawDefaultTax !== undefined && rawDefaultTax !== null && String(rawDefaultTax).trim() !== "" && !isNaN(Number(rawDefaultTax))
+                                  ? String(Number(rawDefaultTax))
+                                  : "20";
+                              setQuickProductForm({
+                                name: trimmed,
+                                price: "",
+                                barcode: isBarcode ? trimmed : "",
+                                tax_rate: resolvedTax,
+                                category: "",
+                                sub_category: "",
+                                currency: currency || branding?.default_currency || "TRY"
+                              });
                               setShowQuickProductModal(true);
                               setShowProductDropdown(false);
                             }}

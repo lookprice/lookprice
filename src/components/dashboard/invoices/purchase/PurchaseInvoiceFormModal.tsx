@@ -59,6 +59,7 @@ interface PurchaseInvoiceFormModalProps {
   filteredProducts: any[];
   handleAddProduct: (product: any, variant?: any) => void;
   setShowQuickProductModal: (val: boolean) => void;
+  onOpenQuickProduct?: (initialQuery: string) => void;
   paymentMethod: 'term' | 'cash' | 'credit_card' | 'bank' | 'check_promissory' | 'marketplace_vault';
   setPaymentMethod: (val: any) => void;
   financialAccounts?: any[];
@@ -159,6 +160,7 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
   filteredProducts,
   handleAddProduct,
   setShowQuickProductModal,
+  onOpenQuickProduct,
   paymentMethod,
   setPaymentMethod,
   financialAccounts = [],
@@ -606,7 +608,11 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                       <button
                         type="button"
                         onClick={() => {
-                          setShowQuickProductModal(true);
+                          if (onOpenQuickProduct) {
+                            onOpenQuickProduct(productSearch);
+                          } else {
+                            setShowQuickProductModal(true);
+                          }
                           setShowProductDropdown(false);
                         }}
                         className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-indigo-50 border border-indigo-100 rounded-xl text-xs font-medium text-indigo-600 hover:bg-indigo-100 transition-all shadow-sm"

@@ -25,7 +25,9 @@
     "@types/ws": "^8.18.2",
     "@types/xml2js": "^0.4.14",
     "@vis.gl/react-google-maps": "^1.8.3",
+    "@vitejs/plugin-react": "^6.3.1",
     "adm-zip": "^0.5.17",
+    "autoprefixer": "^10.4.21",
     "axios": "^1.14.0",
     "bcryptjs": "^3.0.3",
     "cheerio": "^1.2.0",
@@ -71,7 +73,10 @@
     "sharp": "^0.35.3",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
+    "tailwindcss": "^4.1.14",
     "three": "^0.187.0",
+    "typescript": "~5.8.2",
+    "vite": "^8.4.2",
     "ws": "^8.23.0",
     "xlsx": "^0.18.5",
     "xml2js": "^0.6.2"
@@ -92,11 +97,6 @@
     "@types/pg": "^8.16.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.3.1",
-    "autoprefixer": "^10.4.21",
-    "tailwindcss": "^4.1.14",
-    "tsx": "^4.22.4",
-    "typescript": "~5.8.2",
-    "vite": "^8.4.2"
+    "tsx": "^4.22.4"
   }
 }
