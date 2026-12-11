@@ -1,6 +1,7 @@
 export interface ProductsTabProps {
   products: any[];
   loading: boolean;
+  productsError?: string | null;
   isViewer: boolean;
   onDeleteAll: () => void;
   onBulkDelete?: (ids: number[]) => void;

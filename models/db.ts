@@ -107,12 +107,26 @@ class ResilientPool {
       }
     }
 
-    const res = await pgl.query(text, params);
-    return {
-      rows: res.rows || [],
-      rowCount: res.rows ? res.rows.length : (res.affectedRows || 0),
-      fields: res.fields || []
-    };
+    try {
+      const res = await pgl.query(text, params);
+      return {
+        rows: res.rows || [],
+        rowCount: res.rows ? res.rows.length : (res.affectedRows || 0),
+        fields: res.fields || []
+      };
+    } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (msg.includes("cannot insert multiple commands into a prepared statement")) {
+        const results = await pgl.exec(text);
+        const last = Array.isArray(results) && results.length > 0 ? results[results.length - 1] : { rows: [], affectedRows: 0 };
+        return {
+          rows: (last as any)?.rows || [],
+          rowCount: (last as any)?.rows ? (last as any).rows.length : ((last as any)?.affectedRows || 0),
+          fields: (last as any)?.fields || []
+        };
+      }
+      throw err;
+    }
   }
 
   async connect(): Promise<any> {
@@ -127,7 +141,50 @@ class ResilientPool {
 
     const pgl = await this.getPgLiteInstance();
     return {
-      query: (text: string, params?: any[]) => pgl.query(text, params),
+      query: async (text: string, params?: any[]) => {
+        if (!params || params.length === 0) {
+          try {
+            const res = await pgl.query(text);
+            return {
+              rows: res.rows || [],
+              rowCount: res.rows ? res.rows.length : (res.affectedRows || 0),
+              fields: res.fields || []
+            };
+          } catch (err: any) {
+            const msg = String(err?.message || "");
+            if (msg.includes("cannot insert multiple commands into a prepared statement")) {
+              const results = await pgl.exec(text);
+              const last = Array.isArray(results) && results.length > 0 ? results[results.length - 1] : { rows: [], affectedRows: 0 };
+              return {
+                rows: (last as any)?.rows || [],
+                rowCount: (last as any)?.rows ? (last as any).rows.length : ((last as any)?.affectedRows || 0),
+                fields: (last as any)?.fields || []
+              };
+            }
+            throw err;
+          }
+        }
+        try {
+          const res = await pgl.query(text, params);
+          return {
+            rows: res.rows || [],
+            rowCount: res.rows ? res.rows.length : (res.affectedRows || 0),
+            fields: res.fields || []
+          };
+        } catch (err: any) {
+          const msg = String(err?.message || "");
+          if (msg.includes("cannot insert multiple commands into a prepared statement")) {
+            const results = await pgl.exec(text);
+            const last = Array.isArray(results) && results.length > 0 ? results[results.length - 1] : { rows: [], affectedRows: 0 };
+            return {
+              rows: (last as any)?.rows || [],
+              rowCount: (last as any)?.rows ? (last as any).rows.length : ((last as any)?.affectedRows || 0),
+              fields: (last as any)?.fields || []
+            };
+          }
+          throw err;
+        }
+      },
       exec: (text: string) => pgl.exec(text),
       release: () => {},
       on: () => {}
@@ -158,17 +215,23 @@ export async function initDb() {
       -- Update existing columns to REAL if they are INTEGER
       DO $$ 
       BEGIN 
-        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='stock_quantity' AND data_type='integer') THEN
-          ALTER TABLE products ALTER COLUMN stock_quantity TYPE REAL;
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='products') THEN
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='stock_quantity' AND data_type='integer') THEN
+            ALTER TABLE products ALTER COLUMN stock_quantity TYPE REAL;
+          END IF;
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='min_stock_level' AND data_type='integer') THEN
+            ALTER TABLE products ALTER COLUMN min_stock_level TYPE REAL;
+          END IF;
         END IF;
-        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='min_stock_level' AND data_type='integer') THEN
-          ALTER TABLE products ALTER COLUMN min_stock_level TYPE REAL;
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='stock_movements') THEN
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='stock_movements' AND column_name='quantity' AND data_type='integer') THEN
+            ALTER TABLE stock_movements ALTER COLUMN quantity TYPE REAL;
+          END IF;
         END IF;
-        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='stock_movements' AND column_name='quantity' AND data_type='integer') THEN
-          ALTER TABLE stock_movements ALTER COLUMN quantity TYPE REAL;
-        END IF;
-        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice_items' AND column_name='quantity' AND data_type='integer') THEN
-          ALTER TABLE purchase_invoice_items ALTER COLUMN quantity TYPE REAL;
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='purchase_invoice_items') THEN
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice_items' AND column_name='quantity' AND data_type='integer') THEN
+            ALTER TABLE purchase_invoice_items ALTER COLUMN quantity TYPE REAL;
+          END IF;
         END IF;
       END $$;
 
@@ -247,6 +310,7 @@ export async function initDb() {
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS store_type VARCHAR(50) DEFAULT 'shop';
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS parent_id INTEGER REFERENCES stores(id) ON DELETE SET NULL;
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS branch_name VARCHAR(100);
+      ALTER TABLE stores ADD COLUMN IF NOT EXISTS bookstore_module_enabled BOOLEAN DEFAULT FALSE;
 
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -262,6 +326,34 @@ export async function initDb() {
         address TEXT,
         is_active BOOLEAN DEFAULT TRUE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS portfolio_transactions (
+        id SERIAL PRIMARY KEY,
+        store_id INTEGER NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        category TEXT,
+        title TEXT NOT NULL,
+        amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+        currency TEXT DEFAULT 'TRY',
+        date DATE NOT NULL,
+        property_id INTEGER,
+        company_id INTEGER,
+        description TEXT,
+        payment_method TEXT DEFAULT 'cash',
+        reference_no TEXT,
+        contact_name TEXT,
+        account_id INTEGER,
+        account_name TEXT,
+        source_type TEXT,
+        source_id INTEGER,
+        check_id INTEGER,
+        exchange_rate NUMERIC(12,4) DEFAULT 1,
+        employee_id INTEGER,
+        payroll_item_type TEXT,
+        expense_center TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
       CREATE TABLE IF NOT EXISTS customers (

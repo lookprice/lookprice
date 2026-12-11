@@ -1860,7 +1860,14 @@ router.post("/categories/bulk-web-sale", async (req: any, res) => {
 // GET /products
 router.get("/", async (req: any, res) => {
   const currentStoreId = req.user.store_id;
-  const requestedStoreId = req.query.storeId || currentStoreId;
+  const rawQueryStoreId = req.query.storeId !== undefined && req.query.storeId !== null ? String(req.query.storeId).trim() : "";
+  const cleanQueryStoreId =
+    rawQueryStoreId &&
+    rawQueryStoreId.toLowerCase() !== "undefined" &&
+    rawQueryStoreId.toLowerCase() !== "null"
+      ? rawQueryStoreId
+      : null;
+  const requestedStoreId = cleanQueryStoreId || currentStoreId;
   console.log("Fetching products. req.user.store_id:", currentStoreId, "req.query.storeId:", req.query.storeId, "requestedStoreId:", requestedStoreId);
 
   const includeBranches = req.query.includeBranches === 'true';
@@ -1870,7 +1877,7 @@ router.get("/", async (req: any, res) => {
 
   try {
     const storeIdNum = Number(requestedStoreId);
-    if (isNaN(storeIdNum)) return res.status(400).json({ error: "Invalid Store ID" });
+    if (isNaN(storeIdNum) || storeIdNum <= 0) return res.status(400).json({ error: "Invalid Store ID" });
 
     let storeIds = [storeIdNum];
 
@@ -1894,7 +1901,7 @@ router.get("/", async (req: any, res) => {
 
       // Rule: Parent store can view any store in their group
       const unauthorizedIds = await pool.query(
-        "SELECT id FROM stores WHERE id = ANY($1) AND id != $2 AND parent_id != $2",
+        "SELECT id FROM stores WHERE id = ANY($1) AND id != $2 AND COALESCE(parent_id, 0) != $2",
         [storeIds, userParentId]
       );
 
@@ -1907,7 +1914,7 @@ router.get("/", async (req: any, res) => {
     let query = `
       SELECT p.*, s.name as store_name 
       FROM products p 
-      JOIN stores s ON p.store_id = s.id 
+      LEFT JOIN stores s ON p.store_id = s.id 
       WHERE p.store_id = ANY($1)
     `;
     const params: any[] = [storeIds];
@@ -1917,7 +1924,7 @@ router.get("/", async (req: any, res) => {
     }
 
     const categoryFilter = req.query.category as string;
-    const subCategoryFilter = req.query.sub_category as string;
+    const subCategoryFilter = (req.query.subCategory || req.query.sub_category) as string;
 
     if (categoryFilter) {
       const pIdx = params.length + 1;
@@ -2092,8 +2099,15 @@ router.get("/", async (req: any, res) => {
     }
 
     const normalizedRows = Array.isArray(rows)
-      ? rows.map((r: any) => normalizeProductMedia(r, storeId))
-      : rows;
+      ? rows.map((r: any) => {
+          try {
+            return normalizeProductMedia(r, r?.store_id ?? storeIdNum);
+          } catch (mediaErr: any) {
+            console.warn("[Products GET] normalizeProductMedia fallback for product", r?.id, mediaErr?.message);
+            return r;
+          }
+        })
+      : [];
 
     res.json(normalizedRows);
   } catch (error) {

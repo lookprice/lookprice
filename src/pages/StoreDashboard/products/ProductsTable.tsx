@@ -1,5 +1,5 @@
 import React from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, PackageSearch, RefreshCw, RotateCcw } from "lucide-react";
 import { ProductTableRow } from "./ProductTableRow";
 
 interface ProductsTableProps {
@@ -7,6 +7,13 @@ interface ProductsTableProps {
   paginatedProducts: any[];
   filteredProducts: any[];
   loading: boolean;
+  productsError?: string | null;
+  productsInStoreScopeCount?: number;
+  zeroStockHiddenCount?: number;
+  includeZeroStock?: boolean;
+  onShowZeroStock?: () => void;
+  hasActiveFilters?: boolean;
+  onResetFilters?: () => void;
   isViewer: boolean;
   isCafe: boolean;
   isCafeRestaurant?: boolean;
@@ -61,6 +68,13 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
   paginatedProducts,
   filteredProducts,
   loading,
+  productsError,
+  productsInStoreScopeCount = 0,
+  zeroStockHiddenCount = 0,
+  includeZeroStock = true,
+  onShowZeroStock,
+  hasActiveFilters = false,
+  onResetFilters,
   isViewer,
   isCafe,
   isCafeRestaurant,
@@ -163,9 +177,78 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   <p className="text-slate-500 text-[11px] font-medium uppercase tracking-wider">{t.loading}</p>
                 </td>
               </tr>
+            ) : (productsError && products.length === 0) ? (
+              <tr>
+                <td colSpan={10} className="px-4 py-8 text-center">
+                  <div className="max-w-md mx-auto rounded-xl border border-rose-200 bg-rose-50 px-4 py-4 text-rose-900">
+                    <div className="flex items-center justify-center gap-2 font-semibold text-xs mb-1">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>{lang === 'tr' ? 'Ürünler yüklenemedi' : 'Failed to load products'}</span>
+                    </div>
+                    <p className="text-[11px] text-rose-700 mb-3 break-words">{productsError}</p>
+                    {onRefresh && (
+                      <button
+                        type="button"
+                        onClick={() => onRefresh()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{lang === 'tr' ? 'Tekrar Dene' : 'Retry'}</span>
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ) : (products.length > 0 && paginatedProducts.length === 0) ? (
+              <tr>
+                <td colSpan={10} className="px-4 py-8 text-center">
+                  <div className="max-w-lg mx-auto rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-slate-900">
+                    <div className="flex items-center justify-center gap-2 font-semibold text-xs mb-1 text-amber-900">
+                      <PackageSearch className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span>
+                        {lang === 'tr'
+                          ? `Kayıtlı ${productsInStoreScopeCount || products.length} ürün var ancak aktif filtreler nedeniyle gizli`
+                          : `${productsInStoreScopeCount || products.length} products exist but are hidden by active filters`}
+                      </span>
+                    </div>
+                    {!includeZeroStock && zeroStockHiddenCount > 0 && (
+                      <p className="text-[11px] text-amber-800 mb-3">
+                        {lang === 'tr'
+                          ? `${zeroStockHiddenCount} ürün sıfır stoklu olduğu için gizlenmiş durumda.`
+                          : `${zeroStockHiddenCount} products are hidden because stock is 0.`}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-center gap-2 flex-wrap mt-2">
+                      {!includeZeroStock && zeroStockHiddenCount > 0 && onShowZeroStock && (
+                        <button
+                          type="button"
+                          onClick={onShowZeroStock}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                        >
+                          <span>
+                            {lang === 'tr'
+                              ? `0 Stoklu Ürünleri Göster (${zeroStockHiddenCount})`
+                              : `Show Out-of-Stock (${zeroStockHiddenCount})`}
+                          </span>
+                        </button>
+                      )}
+                      {hasActiveFilters && onResetFilters && (
+                        <button
+                          type="button"
+                          onClick={onResetFilters}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{lang === 'tr' ? 'Tüm Filtreleri Temizle' : 'Clear All Filters'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </td>
+              </tr>
             ) : paginatedProducts.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-3.5 py-10 text-center text-slate-400 text-[11px] font-medium uppercase tracking-wider italic">
+                <td colSpan={10} className="px-3.5 py-10 text-center text-slate-500 text-[11px] font-medium uppercase tracking-wider italic">
                   {t.noProducts}
                 </td>
               </tr>

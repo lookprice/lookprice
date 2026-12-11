@@ -390,6 +390,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
     handleBulkRename,
     handleReformatProductNames,
     fetchData: fetchProductsData,
+    productsError, setProductsError,
     currentStoreId
   } = useProducts(user, slug, includeBranches, branding, planLimits, lang);
 
@@ -421,13 +422,14 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
 
   const normalizedRouteSlug = slug ? slug.trim().toLowerCase() : '';
   const normalizedBrandingSlug = String(branding?.slug || '').trim().toLowerCase();
+  const normalizedResolvedRouteSlug = String(branding?.__resolvedRouteSlug || '').trim().toLowerCase();
   const isStoreIdentityReady = !normalizedRouteSlug
     ? Boolean(currentStoreId && branding?.id && !branding?.__isHydrating)
     : Boolean(
         branding?.id &&
         !branding?.__isHydrating &&
-        normalizedBrandingSlug === normalizedRouteSlug &&
-        Number(currentStoreId) === Number(branding.id)
+        (normalizedBrandingSlug === normalizedRouteSlug || normalizedResolvedRouteSlug === normalizedRouteSlug) &&
+        Number(currentStoreId || branding.id) === Number(branding.id)
       );
 
   useEffect(() => {
@@ -647,7 +649,11 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
 
         if (storeInfo && storeInfo.id) {
           targetStoreId = storeInfo.id;
-          resolvedBranding = { ...storeInfo, __isHydrating: false };
+          resolvedBranding = {
+            ...storeInfo,
+            __resolvedRouteSlug: slug.trim().toLowerCase(),
+            __isHydrating: false
+          };
           setStoreAccessError(null);
           setBranding(resolvedBranding);
         } else {
@@ -678,6 +684,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
       }
 
       if (targetStoreId === undefined || targetStoreId === null) {
+        setProductsError(isTr ? 'Mağaza kimliği belirlenemediği için ürünler yüklenemedi.' : 'Store ID could not be resolved.');
         if (!silent) setLoading(false);
         return;
       }
@@ -700,6 +707,14 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
 
       if (Array.isArray(productsRes)) {
         setProducts(productsRes);
+        setProductsError(null);
+      } else {
+        const errMsg = String(
+          productsRes?.error ||
+          productsRes?.message ||
+          (isTr ? 'Ürün listesi alınamadı.' : 'Failed to load products.')
+        );
+        setProductsError(errMsg);
       }
 
       if (!resolvedBranding) {
@@ -714,14 +729,15 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
       }
 
       hasDashboardInitialLoaded.current = true;
-    } catch (error) {
+    } catch (error: any) {
       console.error("Fetch error in StoreDashboard:", error);
+      setProductsError(error?.message || (isTr ? 'Ürünler yüklenirken bağlantı hatası oluştu.' : 'Connection error while loading products.'));
     } finally {
       if (dashboardFetchSeqRef.current === seq && !silent) {
         setLoading(false);
       }
     }
-  }, [includeBranches, user.role, user.store_id, user?.store_slug, slug, setProducts, setBranding, setLoading, navigate, isTr]);
+  }, [includeBranches, user.role, user.store_id, user?.store_slug, slug, setProducts, setProductsError, setBranding, setLoading, navigate, isTr]);
 
   const fetchDailySalesReport = async () => {
     if (!currentStoreId) return;
@@ -1708,6 +1724,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
                 <ProductsTab 
                   products={products}
                   loading={loading}
+                  productsError={productsError}
                   isViewer={isViewer || (isCafeRestaurant && activeStaffRole !== 'manager')}
                   onDeleteAll={handleDeleteAllProducts}
                   onBulkDelete={handleBulkDelete}
@@ -1751,6 +1768,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
                   onApplyTaxRule={handleApplyTaxRule}
                   onNavigateToProducts={(cat) => {
                     if (cat && typeof window !== "undefined") {
+                      localStorage.setItem(`productsTabCategory_${currentStoreId || 'default'}`, cat);
                       localStorage.setItem("productsTabCategory", cat);
                     }
                     setActiveTab("products");

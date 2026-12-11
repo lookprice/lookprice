@@ -106,7 +106,8 @@ export const useDashboardController = (user: any, slug?: string) => {
     if (branding.__isHydrating) return;
 
     const brandingSlug = String(branding.slug || "").trim().toLowerCase();
-    if (normalizedSlug && brandingSlug !== normalizedSlug) return;
+    const resolvedRouteSlug = String(branding.__resolvedRouteSlug || "").trim().toLowerCase();
+    if (normalizedSlug && brandingSlug !== normalizedSlug && resolvedRouteSlug !== normalizedSlug) return;
 
     if (branding.whatsapp_number === "905428655000") {
       setBranding((prev: any) => ({ ...prev, whatsapp_number: "905488902309" }));

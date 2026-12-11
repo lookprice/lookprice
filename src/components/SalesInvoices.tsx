@@ -510,7 +510,16 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       setInvoices(Array.isArray(invRes) ? invRes : []);
       setCustomers(Array.isArray(custRes) ? custRes : []);
       setCompanies(Array.isArray(compRes) ? compRes : []);
-      setProducts(Array.isArray(prodRes) ? prodRes : []);
+      if (Array.isArray(prodRes)) {
+        setProducts(prodRes);
+      } else {
+        if (prodRes && (prodRes as any).error) {
+          console.warn("SalesInvoices getProducts error:", (prodRes as any).error);
+        }
+        if (Array.isArray(propProducts) && propProducts.length > 0) {
+          setProducts((prev) => (prev.length > 0 ? prev : propProducts));
+        }
+      }
       setFinancialAccounts(Array.isArray(accRes) ? accRes : []);
     } catch (error) {
       console.error("Error fetching sales invoices data:", error);

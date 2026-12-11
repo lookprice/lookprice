@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Globe, EyeOff, FolderTree, CheckSquare, X, Loader2 } from "lucide-react";
 import { api } from "@/services/api";
@@ -22,6 +22,7 @@ import CategoriesTab from "./CategoriesTab";
 export const ProductsTab: React.FC<ProductsTabProps> = ({
   products,
   loading,
+  productsError,
   isViewer,
   onBulkDelete,
   onBulkWebSale,
@@ -48,21 +49,36 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
   const t = translations[lang]?.dashboard || translations.tr.dashboard;
 
   // Primary filtering and pagination state
+  const categoryStorageKey = `productsTabCategory_${currentStoreId || 'default'}`;
   const [localSearch, setLocalSearch] = useState("");
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>(() => {
     if (typeof window !== "undefined") {
-      return localStorage.getItem("productsTabCategory") || "all";
+      return localStorage.getItem(categoryStorageKey) || localStorage.getItem("productsTabCategory") || "all";
     }
     return "all";
   });
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem("productsTabCategory", selectedCategory || "all");
+    if (typeof window === "undefined") return;
+    const saved = localStorage.getItem(categoryStorageKey);
+    if (saved !== null) {
+      setSelectedCategory(saved || "all");
+    } else if (currentStoreId) {
+      setSelectedCategory("all");
     }
-  }, [selectedCategory]);
+  }, [categoryStorageKey, currentStoreId]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem(categoryStorageKey, selectedCategory || "all");
+    }
+  }, [selectedCategory, categoryStorageKey]);
+
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const zeroStockExplicitRef = useRef<boolean>(
+    typeof window !== "undefined" ? localStorage.getItem("products_include_zero_stock") !== null : false
+  );
   const [includeZeroStock, setIncludeZeroStockState] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("products_include_zero_stock");
@@ -72,6 +88,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
   });
 
   const setIncludeZeroStock = (val: boolean) => {
+    zeroStockExplicitRef.current = true;
     setIncludeZeroStockState(val);
     if (typeof window !== "undefined") {
       localStorage.setItem("products_include_zero_stock", String(val));
@@ -780,6 +797,94 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     });
   }, [products, search, selectedCategory, includeZeroStock, showcaseFilter, marketplaceFilter, isShopLp, hasShowcaseVisibility, currentStoreId, includeBranches, effectiveShowStoreName, optimisticBadges]);
 
+  // Self-heal stale/non-existent category filters for the current store
+  useEffect(() => {
+    if (loading || products.length === 0 || selectedCategory === 'all') return;
+    if (selectedCategory === '__uncategorized__') {
+      if (uncategorizedCount === 0) setSelectedCategory('all');
+      return;
+    }
+    if (selectedCategory === '__has_variants__') {
+      if (variantProductsCount === 0) setSelectedCategory('all');
+      return;
+    }
+    if (selectedCategory === 'bestsellers') {
+      const hasBest = products.some((p) => getIsBestseller(p));
+      if (!isCafe || !hasBest) setSelectedCategory('all');
+      return;
+    }
+    if (selectedCategory.startsWith('badge_')) {
+      const badgeId = selectedCategory.replace('badge_', '');
+      const hasBadge = products.some((p) => hasProductBadgeLocal(p, badgeId));
+      if (!isBookstore || !hasBadge) setSelectedCategory('all');
+      return;
+    }
+    if (!categories.includes(selectedCategory)) {
+      setSelectedCategory('all');
+    }
+  }, [loading, products, selectedCategory, categories, uncategorizedCount, variantProductsCount, isCafe, isBookstore]);
+
+  // Auto-reveal all products when catalog has items but all have <= 0 stock and preference was not explicitly set
+  const { productsInStoreScopeCount, positiveStockInStoreCount, zeroStockHiddenCount } = useMemo(() => {
+    let scopeCount = 0;
+    let positiveCount = 0;
+    let hiddenCount = 0;
+    products.forEach((p) => {
+      if (currentStoreId && p.store_id && Number(p.store_id) !== Number(currentStoreId) && !includeBranches) {
+        return;
+      }
+      scopeCount++;
+      let vars: any[] = [];
+      if (p.variants) {
+        if (typeof p.variants === 'string') {
+          try { vars = JSON.parse(p.variants); } catch { vars = []; }
+        } else if (Array.isArray(p.variants)) {
+          vars = p.variants;
+        }
+      }
+      const effectiveStock = vars.length > 0
+        ? vars.reduce((sum, v) => sum + (Number(v.stock_quantity) || Number(v.stock) || 0), 0)
+        : Number(p.stock_quantity) || 0;
+      const isVisibleStock = effectiveStock > 0 || p.product_type === 'service';
+      if (isVisibleStock) {
+        positiveCount++;
+      } else {
+        hiddenCount++;
+      }
+    });
+    return {
+      productsInStoreScopeCount: scopeCount,
+      positiveStockInStoreCount: positiveCount,
+      zeroStockHiddenCount: hiddenCount
+    };
+  }, [products, currentStoreId, includeBranches]);
+
+  useEffect(() => {
+    if (loading || zeroStockExplicitRef.current) return;
+    if (productsInStoreScopeCount > 0 && positiveStockInStoreCount === 0 && !includeZeroStock) {
+      setIncludeZeroStockState(true);
+    }
+  }, [loading, productsInStoreScopeCount, positiveStockInStoreCount, includeZeroStock]);
+
+  const hasActiveFilters = Boolean(
+    localSearch.trim() ||
+    search.trim() ||
+    selectedCategory !== 'all' ||
+    marketplaceFilter !== 'all' ||
+    showcaseFilter !== 'all' ||
+    !includeZeroStock
+  );
+
+  const handleResetAllFilters = () => {
+    setLocalSearch("");
+    setSearch("");
+    setSelectedCategory("all");
+    setMarketplaceFilter("all");
+    setShowcaseFilter("all");
+    setIncludeZeroStock(true);
+    setPage(1);
+  };
+
   // Counts for quick chips
   const { 
     marketplaceActiveCount, 
@@ -1039,6 +1144,13 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         paginatedProducts={paginatedProducts}
         filteredProducts={filteredProducts}
         loading={loading}
+        productsError={productsError}
+        productsInStoreScopeCount={productsInStoreScopeCount}
+        zeroStockHiddenCount={zeroStockHiddenCount}
+        includeZeroStock={includeZeroStock}
+        onShowZeroStock={() => { setIncludeZeroStock(true); setPage(1); }}
+        hasActiveFilters={hasActiveFilters}
+        onResetFilters={handleResetAllFilters}
         isViewer={isViewer}
         isCafe={isCafe}
         isCafeRestaurant={isCafeRestaurant}

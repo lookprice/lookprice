@@ -5,7 +5,7 @@ import { useProductUtils } from "./useProductUtils";
 import { useProductImport } from "./useProductImport";
 
 export const useProducts = (user: any, slug: string | undefined, includeBranches: boolean, branding: any, planLimits: Record<string, number>, lang: string) => {
-  const { products, setProducts, loading, setLoading, fetchData, currentStoreId } = useProductData(user, slug, includeBranches);
+  const { products, setProducts, loading, setLoading, productsError, setProductsError, fetchData, currentStoreId } = useProductData(user, slug, includeBranches);
   
   const [showProductModal, setShowProductModal] = useState(false);
   const [showDescription, setShowDescription] = useState(false);
@@ -17,6 +17,7 @@ export const useProducts = (user: any, slug: string | undefined, includeBranches
   return {
     products, setProducts,
     loading, setLoading,
+    productsError, setProductsError,
     showProductModal, setShowProductModal,
     showBulkPriceModal, setShowBulkPriceModal,
     bulkPriceForm, setBulkPriceForm,

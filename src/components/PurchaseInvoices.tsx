@@ -459,7 +459,11 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       ]);
       setInvoices(Array.isArray(invRes) ? invRes : []);
       setCompanies(Array.isArray(compRes) ? compRes : []);
-      setProducts(Array.isArray(prodRes) ? prodRes : []);
+      if (Array.isArray(prodRes)) {
+        setProducts(prodRes);
+      } else if (prodRes && (prodRes as any).error) {
+        console.warn("PurchaseInvoices getProducts error:", (prodRes as any).error);
+      }
       setFinancialAccounts(Array.isArray(accountsRes) ? accountsRes : []);
       if (Array.isArray(centersRes) && centersRes.length > 0) {
         setExpenseCenters(centersRes);

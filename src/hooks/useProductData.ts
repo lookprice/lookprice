@@ -5,6 +5,7 @@ import { Product } from "../types";
 export const useProductData = (user: any, slug: string | undefined, includeBranches: boolean) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [currentStoreId, setCurrentStoreId] = useState<number | undefined>(() => {
     return slug ? undefined : (user?.store_id || undefined);
@@ -17,6 +18,7 @@ export const useProductData = (user: any, slug: string | undefined, includeBranc
     if (lastSlugRef.current !== slug) {
       lastSlugRef.current = slug;
       setProducts([]);
+      setProductsError(null);
       setHasLoadedOnce(false);
       setLoading(true);
       setCurrentStoreId(slug ? undefined : (user?.store_id || undefined));
@@ -41,6 +43,7 @@ export const useProductData = (user: any, slug: string | undefined, includeBranc
           console.error("Store branding error:", storeInfo.error);
           setCurrentStoreId(undefined);
           setProducts([]);
+          setProductsError(String(storeInfo.message || storeInfo.error || "Mağaza bilgisi alınamadı"));
           if (!background) setLoading(false);
           return;
         }
@@ -51,6 +54,7 @@ export const useProductData = (user: any, slug: string | undefined, includeBranc
 
       if (targetStoreId === undefined || targetStoreId === null) {
         console.warn("No target store ID found for products fetch");
+        setProductsError("Mağaza kimliği belirlenemedi");
         if (!background) setLoading(false);
         return;
       }
@@ -63,11 +67,17 @@ export const useProductData = (user: any, slug: string | undefined, includeBranc
 
       if (Array.isArray(productsRes)) {
         setProducts(productsRes);
+        setProductsError(null);
       } else {
+        const errMsg = String(productsRes?.error || productsRes?.message || "Ürün listesi sunucudan alınamadı");
         console.warn("getProducts returned non-array:", productsRes);
+        setProductsError(errMsg);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Fetch products error in useProductData:", error);
+      if (fetchSeqRef.current === seq) {
+        setProductsError(error?.message || "Ürünler yüklenirken bir hata oluştu");
+      }
     } finally {
       if (fetchSeqRef.current === seq) {
         setHasLoadedOnce(true);
@@ -80,5 +90,5 @@ export const useProductData = (user: any, slug: string | undefined, includeBranc
     fetchData();
   }, [fetchData]);
 
-  return { products, setProducts, loading, setLoading, fetchData, currentStoreId };
+  return { products, setProducts, loading, setLoading, productsError, setProductsError, fetchData, currentStoreId };
 };
