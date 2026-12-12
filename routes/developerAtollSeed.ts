@@ -11,7 +11,7 @@ export const ATOLL_DEFAULT_WEB_CONFIG = {
   sketch_morph_duration: 4.0,
   hero_slide_duration: 4.5,
   hero_autoplay_enabled: true,
-  sketch_card_morph_enabled: true,
+  sketch_card_morph_enabled: false,
   default_language: 'tr',
   enabled_languages: ['tr', 'en', 'ru'],
   custom_colors: {
@@ -577,7 +577,201 @@ export async function ensureAtollStoreData(
       },
     ];
 
+    const ATOLL_STANDARD_TECHNICAL_SECTIONS = [
+      {
+        code: '01',
+        title_tr: 'Taşıyıcı sistem',
+        title_en: 'Structural system',
+        title_ru: 'Несущая система',
+        items_tr: [
+          'Betonarme karkas sistem',
+          '25 cm dış tuğla duvarlar',
+          'Ses yalıtımlı iç tuğla duvarlar',
+        ],
+        items_en: [
+          'Reinforced concrete frame system',
+          '25 cm exterior brick walls',
+          'Sound-insulated interior brick walls',
+        ],
+        items_ru: [
+          'Монолитный железобетонный каркас',
+          'Наружные кирпичные стены 25 см',
+          'Звукоизолированные внутренние кирпичные стены',
+        ],
+      },
+      {
+        code: '02',
+        title_tr: 'Cephe ve yalıtım',
+        title_en: 'Facade & insulation',
+        title_ru: 'Фасад и теплоизоляция',
+        items_tr: [
+          'Çatıda ısı ve su yalıtımı',
+          'Silikon esaslı dış cephe boyası',
+          'PVC doğramalı çift camlı alüminyum pencere ve balkon kapıları',
+        ],
+        items_en: [
+          'Thermal & water insulation on roof terrace',
+          'Silicone-based exterior facade coating',
+          'Double-glazed aluminum windows & balcony doors with thermal-break frames',
+        ],
+        items_ru: [
+          'Тепло- и гидроизоляция кровли',
+          'Фасадная краска на силиконовой основе',
+          'Двухкамерные окна и балконные двери с алюминиевым профилем',
+        ],
+      },
+      {
+        code: '03',
+        title_tr: 'İç mekân ve bitişler',
+        title_en: 'Interiors & finishes',
+        title_ru: 'Интерьер и отделка',
+        items_tr: [
+          'Doğal bej mermer merdiven basamakları',
+          'İç duvarlarda alçı sıva üzerine üç kat mat plastik boya',
+          'Alçı asma tavanlarda plastik boya',
+          'Alüminyum ve cam merdiven/balkon korkulukları',
+          'Renk seçeneğine sahip MDF veya profilli mutfak dolapları',
+          'Paslanmaz çelik evye',
+          'TSE belgeli birinci sınıf banyo armatürleri',
+          'Çelik giriş kapısı',
+          'Amerikan pres iç kapılar',
+        ],
+        items_en: [
+          'Natural beige marble staircase steps',
+          'Three coats of matte interior paint over gypsum plaster walls',
+          'Gypsum suspended ceiling finishes with matte acoustic coating',
+          'Aluminum & tempered glass staircase/balcony balustrades',
+          'Custom MDF or profiled kitchen cabinetry with selectable color palette',
+          'Brushed stainless-steel kitchen sink & quartz countertop',
+          'TSE-certified first-class bathroom fixtures & concealed cisterns',
+          'Reinforced steel security entrance door',
+          'American press interior doors',
+        ],
+        items_ru: [
+          'Лестничные ступени из натурального бежевого мрамора',
+          'Три слоя матовой краски по гипсовой штукатурке на внутренних стенах',
+          'Подвесные гипсокартонные потолки с матовым покрытием',
+          'Алюминиевые и стеклянные ограждения лестниц и балконов',
+          'Кухонные шкафы из МДФ с выбором цветовой палитры',
+          'Мойка из нержавеющей стали',
+          'Сертифицированная сантехника TSE первого класса',
+          'Стальная входная дверь повышенной безопасности',
+          'Межкомнатные двери с фрезеровкой',
+        ],
+      },
+      {
+        code: '04',
+        title_tr: 'Bina sistemleri',
+        title_en: 'Building systems',
+        title_ru: 'Инженерные системы',
+        items_tr: [
+          'Tüm odalarda klima ve TV altyapısı',
+          'Birinci sınıf TSE belgeli sıhhi tesisat ve elektrik malzemeleri',
+          'Hidrofor sistemi',
+          'Her konut için bir güneş paneli',
+        ],
+        items_en: [
+          'Multi-split air conditioning & central TV/Fiber infrastructure in all rooms',
+          'First-class TSE-certified plumbing & electrical distribution equipment',
+          'Pressurized hydrofor water booster system',
+          'Dedicated solar hot-water panel for every residence',
+        ],
+        items_ru: [
+          'Разводка под кондиционеры и ТВ/интернет во всех комнатах',
+          'Сертифицированные TSE сантехнические и электрические коммуникации',
+          'Насосная гидрофорная система водоснабжения',
+          'Индивидуальная солнечная панель нагрева воды для каждой квартиры',
+        ],
+      },
+      {
+        code: '05',
+        title_tr: 'Dış alanlar',
+        title_en: 'Exterior spaces',
+        title_ru: 'Придомовая территория',
+        items_tr: [
+          'Teras ve balkonlarda seramik zemin',
+          'Alüminyum ve cam korkuluklar',
+          'Peyzaj',
+          'Dış aydınlatma',
+          'Huzur taşı yerleştirmeleri',
+        ],
+        items_en: [
+          'Non-slip ceramic tile flooring on terraces & balconies',
+          'Aluminum & laminated glass outdoor railings',
+          'Botanical Mediterranean landscape & irrigation architecture',
+          'Architectural dusk-to-dawn exterior lighting',
+          'Natural stone paved walkways & courtyard plazas',
+        ],
+        items_ru: [
+          'Противоскользящая керамическая плитка на террасах и балконах',
+          'Алюминиевые и стеклянные наружные ограждения',
+          'Средиземноморский ландшафтный дизайн',
+          'Архитектурная наружная подсветка',
+          'Мощение дорожек натуральным камнем',
+        ],
+      },
+      {
+        code: '06',
+        title_tr: 'Garantiler',
+        title_en: 'Warranties',
+        title_ru: 'Гарантии',
+        items_tr: [
+          '2 yıl inşaat / işçilik garantisi',
+          'Tamamlanmadan itibaren ana taşıyıcı sistem için 5 yıl garanti',
+        ],
+        items_en: [
+          '2-year comprehensive construction & workmanship warranty',
+          '5-year primary structural system warranty from completion',
+        ],
+        items_ru: [
+          '2 года гарантии на строительные и отделочные работы',
+          '5 лет гарантии на несущий конструктив со дня сдачи',
+        ],
+      },
+    ];
+
+    const buildTechSectionsForProject = (code: string) => {
+      const cloned = ATOLL_STANDARD_TECHNICAL_SECTIONS.map((sec) => ({
+        ...sec,
+        items_tr: [...sec.items_tr],
+        items_en: [...sec.items_en],
+        items_ru: [...sec.items_ru],
+      }));
+      if (code === 'ATL-07') {
+        cloned[4].items_tr.unshift('Müstakil 4x8m sonsuzluk havuzu ve özel bahçe duvarı');
+        cloned[4].items_en.unshift('Private 4x8m infinity swimming pool & perimeter garden wall');
+        cloned[4].items_ru.unshift('Частный инфинити-бассейн 4x8 м и приватный сад');
+      }
+      return cloned;
+    };
+
+    const UNIT_DOC_TEMPLATES = [
+      { key: '1p1_garden', type: '1+1 Bahçe Katı', gross: 72, net: 60, terrace: 18, mult: 1.0, img: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg' },
+      { key: '2p1_seaview', type: '2+1 Deniz Manzaralı', gross: 108, net: 92, terrace: 22, mult: 1.32, img: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg' },
+      { key: '2p1_penthouse', type: '2+1 Penthouse + Çatı Terası', gross: 124, net: 96, terrace: 55, mult: 1.58, img: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg' },
+      { key: '2p1_duplex', type: '2+1 Bahçe Dubleks', gross: 132, net: 112, terrace: 34, mult: 1.44, img: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg' },
+      { key: '3p1_corner', type: '3+1 Köşe Rezidans', gross: 165, net: 142, terrace: 38, mult: 1.85, img: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg' },
+      { key: '1p1_loft', type: '1+1 Loft Teraslı', gross: 84, net: 68, terrace: 26, mult: 1.15, img: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg' },
+    ];
+
+    const buildUnitTypePdfDocs = (pCode: string, pName: string, startPrice: number) =>
+      UNIT_DOC_TEMPLATES.map((ut) => ({
+        id: `media_${pCode}_fp_${ut.key}`,
+        name: `${pName} — ${ut.type} Kat Planı & Teknik Föy (${ut.gross} m² Brüt).pdf`,
+        type: 'masterplan',
+        category: 'Kat Planları & Daire Föyleri',
+        media_role: 'floorplan',
+        unit_type_match: ut.type,
+        gross_sqm: ut.gross,
+        net_sqm: ut.net,
+        terrace_sqm: ut.terrace,
+        starting_price: Math.round((Number(startPrice) || 129000) * ut.mult),
+        url: ut.img,
+        size: '1.8 MB',
+      }));
+
     for (const p of atollProjects) {
+      const techSections = buildTechSectionsForProject(p.code);
       const vault = [
         {
           id: `media_${p.code}_ext`,
@@ -588,26 +782,6 @@ export async function ensureAtollStoreData(
           unit_type_match: '__common_area__',
           url: p.cover,
           size: '4.2 MB',
-        },
-        {
-          id: `media_${p.code}_sk`,
-          name: `${p.name} — Mimari Konsept Eskiz Çizimi.jpg`,
-          type: 'photos',
-          category: 'Teknik & Mimari Planlar',
-          media_role: 'masterplan',
-          unit_type_match: '__common_area__',
-          url: p.sketch,
-          size: '3.6 MB',
-        },
-        {
-          id: `media_${p.code}_fp`,
-          name: `${p.name} — 3B Ölçekli Kat Kesiti & Yerleşim.jpg`,
-          type: 'photos',
-          category: 'Masterplan & Kat Planları',
-          media_role: 'floorplan',
-          unit_type_match: '__common_area__',
-          url: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg',
-          size: '2.9 MB',
         },
         {
           id: `media_${p.code}_int`,
@@ -621,7 +795,7 @@ export async function ensureAtollStoreData(
         },
         {
           id: `media_${p.code}_price`,
-          name: `${p.name} — Güncel Canlı Fiyat & Ödeme Listesi (GBP).pdf`,
+          name: `${p.name} — Genel Proje Fiyat Listesi (GBP) & Ödeme Planı.pdf`,
           type: 'pricelist',
           category: 'Fiyat Listesi & Ödeme Planı',
           media_role: 'document',
@@ -629,6 +803,7 @@ export async function ensureAtollStoreData(
           url: p.cover,
           size: '1.1 MB',
         },
+        ...buildUnitTypePdfDocs(p.code, p.name, p.price),
       ];
 
       const insProj = await pool.query(
@@ -636,8 +811,8 @@ export async function ensureAtollStoreData(
           store_id, project_code, folder_prefix, name, region, sub_region, concept_tagline,
           status, completion_date, construction_progress, total_units, available_units,
           optioned_units, sold_units, starting_price, currency, default_commission_rate,
-          cover_image, sketch_image_url, latitude, longitude, architectural_specs, lifestyle_facilities, payment_plan, investment_metrics, media_vault
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'GBP',8,$16,$17,$18,$19,$20::jsonb,$21::jsonb,$22::jsonb,$23::jsonb,$24::jsonb)
+          cover_image, sketch_image_url, latitude, longitude, architectural_specs, technical_specs_sections, lifestyle_facilities, payment_plan, investment_metrics, media_vault
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'GBP',8,$16,$17,$18,$19,$20::jsonb,$21::jsonb,$22::jsonb,$23::jsonb,$24::jsonb,$25::jsonb)
         RETURNING id`,
         [
           storeId,
@@ -660,6 +835,7 @@ export async function ensureAtollStoreData(
           (p as any).lat ?? null,
           (p as any).lng ?? null,
           JSON.stringify(p.specs),
+          JSON.stringify(techSections),
           JSON.stringify(p.facilities),
           JSON.stringify(p.plan),
           JSON.stringify(p.metrics),
@@ -769,6 +945,211 @@ export async function ensureAtollStoreData(
        AND (latitude IS NULL OR longitude IS NULL)`,
     [storeId]
   );
+
+  // Safe backfill: 6-category technical_specs_sections + unit-type-specific floorplan PDFs for existing Atoll projects
+  const BACKFILL_TECH_SECTIONS = [
+    {
+      code: '01',
+      title_tr: 'Taşıyıcı sistem',
+      title_en: 'Structural system',
+      title_ru: 'Несущая система',
+      items_tr: ['Betonarme karkas sistem', '25 cm dış tuğla duvarlar', 'Ses yalıtımlı iç tuğla duvarlar'],
+      items_en: ['Reinforced concrete frame system', '25 cm exterior brick walls', 'Sound-insulated interior brick walls'],
+      items_ru: ['Монолитный железобетонный каркас', 'Наружные кирпичные стены 25 см', 'Звукоизолированные внутренние кирпичные стены'],
+    },
+    {
+      code: '02',
+      title_tr: 'Cephe ve yalıtım',
+      title_en: 'Facade & insulation',
+      title_ru: 'Фасад и теплоизоляция',
+      items_tr: ['Çatıda ısı ve su yalıtımı', 'Silikon esaslı dış cephe boyası', 'PVC doğramalı çift camlı alüminyum pencere ve balkon kapıları'],
+      items_en: ['Thermal & water insulation on roof terrace', 'Silicone-based exterior facade coating', 'Double-glazed aluminum windows & balcony doors with thermal-break frames'],
+      items_ru: ['Тепло- и гидроизоляция кровли', 'Фасадная краска на силиконовой основе', 'Двухкамерные окна и балконные двери с алюминиевым профилем'],
+    },
+    {
+      code: '03',
+      title_tr: 'İç mekân ve bitişler',
+      title_en: 'Interiors & finishes',
+      title_ru: 'Интерьер и отделка',
+      items_tr: [
+        'Doğal bej mermer merdiven basamakları',
+        'İç duvarlarda alçı sıva üzerine üç kat mat plastik boya',
+        'Alçı asma tavanlarda plastik boya',
+        'Alüminyum ve cam merdiven/balkon korkulukları',
+        'Renk seçeneğine sahip MDF veya profilli mutfak dolapları',
+        'Paslanmaz çelik evye',
+        'TSE belgeli birinci sınıf banyo armatürleri',
+        'Çelik giriş kapısı',
+        'Amerikan pres iç kapılar',
+      ],
+      items_en: [
+        'Natural beige marble staircase steps',
+        'Three coats of matte interior paint over gypsum plaster walls',
+        'Gypsum suspended ceiling finishes with matte acoustic coating',
+        'Aluminum & tempered glass staircase/balcony balustrades',
+        'Custom MDF or profiled kitchen cabinetry with selectable color palette',
+        'Brushed stainless-steel kitchen sink & quartz countertop',
+        'TSE-certified first-class bathroom fixtures & concealed cisterns',
+        'Reinforced steel security entrance door',
+        'American press interior doors',
+      ],
+      items_ru: [
+        'Лестничные ступени из натурального бежевого мрамора',
+        'Три слоя матовой краски по гипсовой штукатурке на внутренних стенах',
+        'Подвесные гипсокартонные потолки с матовым покрытием',
+        'Алюминиевые и стеклянные ограждения лестниц и балконов',
+        'Кухонные шкафы из МДФ с выбором цветовой палитры',
+        'Мойка из нержавеющей стали',
+        'Сертифицированная сантехника TSE первого класса',
+        'Стальная входная дверь повышенной безопасности',
+        'Межкомнатные двери с фрезеровкой',
+      ],
+    },
+    {
+      code: '04',
+      title_tr: 'Bina sistemleri',
+      title_en: 'Building systems',
+      title_ru: 'Инженерные системы',
+      items_tr: [
+        'Tüm odalarda klima ve TV altyapısı',
+        'Birinci sınıf TSE belgeli sıhhi tesisat ve elektrik malzemeleri',
+        'Hidrofor sistemi',
+        'Her konut için bir güneş paneli',
+      ],
+      items_en: [
+        'Multi-split air conditioning & central TV/Fiber infrastructure in all rooms',
+        'First-class TSE-certified plumbing & electrical distribution equipment',
+        'Pressurized hydrofor water booster system',
+        'Dedicated solar hot-water panel for every residence',
+      ],
+      items_ru: [
+        'Разводка под кондиционеры и ТВ/интернет во всех комнатах',
+        'Сертифицированные TSE сантехнические и электрические коммуникации',
+        'Насосная гидрофорная система водоснабжения',
+        'Индивидуальная солнечная панель нагрева воды для каждой квартиры',
+      ],
+    },
+    {
+      code: '05',
+      title_tr: 'Dış alanlar',
+      title_en: 'Exterior spaces',
+      title_ru: 'Придомовая территория',
+      items_tr: ['Teras ve balkonlarda seramik zemin', 'Alüminyum ve cam korkuluklar', 'Peyzaj', 'Dış aydınlatma', 'Huzur taşı yerleştirmeleri'],
+      items_en: [
+        'Non-slip ceramic tile flooring on terraces & balconies',
+        'Aluminum & laminated glass outdoor railings',
+        'Botanical Mediterranean landscape & irrigation architecture',
+        'Architectural dusk-to-dawn exterior lighting',
+        'Natural stone paved walkways & courtyard plazas',
+      ],
+      items_ru: [
+        'Противоскользящая керамическая плитка на террасах и балконах',
+        'Алюминиевые и стеклянные наружные ограждения',
+        'Средиземноморский ландшафтный дизайн',
+        'Архитектурная наружная подсветка',
+        'Мощение дорожек натуральным камнем',
+      ],
+    },
+    {
+      code: '06',
+      title_tr: 'Garantiler',
+      title_en: 'Warranties',
+      title_ru: 'Гарантии',
+      items_tr: ['2 yıl inşaat / işçilik garantisi', 'Tamamlanmadan itibaren ana taşıyıcı sistem için 5 yıl garanti'],
+      items_en: ['2-year comprehensive construction & workmanship warranty', '5-year primary structural system warranty from completion'],
+      items_ru: ['2 года гарантии на строительные и отделочные работы', '5 лет гарантии на несущий конструктив со дня сдачи'],
+    },
+  ];
+
+  const existingAtollProjects = await pool.query(
+    'SELECT id, project_code, name, starting_price, cover_image, technical_specs_sections, media_vault FROM developer_projects WHERE store_id = $1 ORDER BY id ASC',
+    [storeId]
+  );
+
+  const unitTemplatesForBackfill = [
+    { key: '1p1_garden', type: '1+1 Bahçe Katı', gross: 72, net: 60, terrace: 18, mult: 1.0 },
+    { key: '2p1_seaview', type: '2+1 Deniz Manzaralı', gross: 108, net: 92, terrace: 22, mult: 1.32 },
+    { key: '2p1_penthouse', type: '2+1 Penthouse + Çatı Terası', gross: 124, net: 96, terrace: 55, mult: 1.58 },
+    { key: '2p1_duplex', type: '2+1 Bahçe Dubleks', gross: 132, net: 112, terrace: 34, mult: 1.44 },
+    { key: '3p1_corner', type: '3+1 Köşe Rezidans', gross: 165, net: 142, terrace: 38, mult: 1.85 },
+    { key: '1p1_loft', type: '1+1 Loft Teraslı', gross: 84, net: 68, terrace: 26, mult: 1.15 },
+  ];
+
+  for (const row of existingAtollProjects.rows) {
+    const curTech = Array.isArray(row.technical_specs_sections) ? row.technical_specs_sections : [];
+    const curVault = Array.isArray(row.media_vault) ? row.media_vault : [];
+    let needsTech = curTech.length === 0;
+    const pCode = String(row.project_code || `ATL-${row.id}`);
+    const pName = String(row.name || 'Atoll');
+    const basePrice = Number(row.starting_price) || 129000;
+
+    // Normalize generic floorplan item names if present and append unit-type-labeled floorplan PDFs safely
+    const normalizedVault = curVault.map((doc: any) => {
+      if (doc?.id === `media_${pCode}_price` && String(doc?.name || '').includes('Güncel Canlı Fiyat')) {
+        return {
+          ...doc,
+          name: `${pName} — Genel Proje Fiyat Listesi (GBP) & Ödeme Planı.pdf`,
+        };
+      }
+      return doc;
+    });
+
+    const existingUnitMatchedIds = new Set(normalizedVault.map((d: any) => String(d?.id || '')));
+    const existingUnitMatchTypes = new Set(
+      normalizedVault
+        .filter((d: any) => d?.unit_type_match && d.unit_type_match !== '__common_area__')
+        .map((d: any) => String(d.unit_type_match))
+    );
+
+    const addedDocs: any[] = [];
+    for (const ut of unitTemplatesForBackfill) {
+      const targetId = `media_${pCode}_fp_${ut.key}`;
+      if (!existingUnitMatchedIds.has(targetId) && !existingUnitMatchTypes.has(ut.type)) {
+        addedDocs.push({
+          id: targetId,
+          name: `${pName} — ${ut.type} Kat Planı & Teknik Föy (${ut.gross} m² Brüt).pdf`,
+          type: 'masterplan',
+          category: 'Kat Planları & Daire Föyleri',
+          media_role: 'floorplan',
+          unit_type_match: ut.type,
+          gross_sqm: ut.gross,
+          net_sqm: ut.net,
+          terrace_sqm: ut.terrace,
+          starting_price: Math.round(basePrice * ut.mult),
+          url: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg',
+          size: '1.8 MB',
+        });
+      }
+    }
+
+    const vaultChanged =
+      addedDocs.length > 0 ||
+      JSON.stringify(normalizedVault) !== JSON.stringify(curVault);
+
+    if (needsTech || vaultChanged) {
+      const nextTech = needsTech
+        ? BACKFILL_TECH_SECTIONS.map((s) => {
+            const copy = {
+              ...s,
+              items_tr: [...s.items_tr],
+              items_en: [...s.items_en],
+              items_ru: [...s.items_ru],
+            };
+            if (pCode === 'ATL-07' && copy.code === '05') {
+              copy.items_tr.unshift('Müstakil 4x8m sonsuzluk havuzu ve özel bahçe duvarı');
+              copy.items_en.unshift('Private 4x8m infinity swimming pool & perimeter garden wall');
+              copy.items_ru.unshift('Частный инфинити-бассейн 4x8 м и приватный сад');
+            }
+            return copy;
+          })
+        : curTech;
+
+      await pool.query(
+        'UPDATE developer_projects SET technical_specs_sections = $1::jsonb, media_vault = $2::jsonb WHERE id = $3',
+        [JSON.stringify(nextTech), JSON.stringify([...normalizedVault, ...addedDocs]), row.id]
+      );
+    }
+  }
 
   // 3. Sync Global Agency Pool into Atoll & enrich contract metadata for live demo
   await syncGlobalPoolFn(storeId);

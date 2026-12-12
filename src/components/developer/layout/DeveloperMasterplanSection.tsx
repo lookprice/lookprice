@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ArrowUpRight,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -23,13 +24,14 @@ import {
   getYouTubeThumbnailUrl,
   isRenderableImageUrl,
   isYouTubeUrl,
+  printUnitTypeDossierPdf,
   resolveDisplayImageUrl
 } from "../developerProjectUtils";
+import { resolveTechnicalSectionsForProject } from "../developerTechnicalSpecs";
 import {
   DeveloperCustomColors,
   DeveloperCustomCopy,
   DeveloperThemeMeta,
-  atollHeroSketchAsset,
   formatGbp,
   getFallbackVisualForProject,
   getMasterplanGalleryForProject,
@@ -37,10 +39,11 @@ import {
   MasterplanGalleryItem,
   masterplanAerialSunlitAsset
 } from "./developerThemesAndHelpers";
-import { SketchMorphMode, SketchToRealityImage } from "./SketchToRealityImage";
+import { SketchMorphMode } from "./SketchToRealityImage";
 import {
   DEVELOPER_WEBSITE_COPY_I18N,
   translateMediaLabel,
+  translateUnitType,
   WebLang
 } from "./developerWebsiteI18n";
 
@@ -61,6 +64,8 @@ interface DeveloperMasterplanSectionProps {
   selectedRegion: string;
   onSelectRegion: (region: string) => void;
   activeProject: any;
+  projectUnits?: any[];
+  activeCompany?: any;
   activeProjectMasterplanGallery: MasterplanGalleryItem[];
   masterplanSlideIndex: number;
   onChangeMasterplanSlideIndex: React.Dispatch<React.SetStateAction<number>>;
@@ -76,9 +81,9 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
   webLang = "tr",
   customColors,
   customCopy,
-  sketchCardMorphEnabled = true,
-  sketchMorphMode = "dual_image",
-  sketchMorphDuration = 4.5,
+  sketchCardMorphEnabled: _sketchCardMorphEnabled = false,
+  sketchMorphMode: _sketchMorphMode = "dual_image",
+  sketchMorphDuration: _sketchMorphDuration = 4.5,
   cardInteractiveClass,
   loading,
   projects,
@@ -87,6 +92,8 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
   selectedRegion,
   onSelectRegion,
   activeProject,
+  projectUnits = [],
+  activeCompany,
   activeProjectMasterplanGallery,
   masterplanSlideIndex,
   onChangeMasterplanSlideIndex,
@@ -98,6 +105,78 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
   const I18N = DEVELOPER_WEBSITE_COPY_I18N[webLang] || DEVELOPER_WEBSITE_COPY_I18N.tr;
   const P = I18N.portfolio;
   const [showPortfolioMap, setShowPortfolioMap] = useState(true);
+  const [docUnitFilter, setDocUnitFilter] = useState<string>("all");
+  const [specExpandedState, setSpecExpandedState] = useState<Record<string, boolean>>({});
+
+  React.useEffect(() => {
+    setDocUnitFilter("all");
+  }, [activeProject?.id]);
+
+  const techSections = useMemo(
+    () => (activeProject ? resolveTechnicalSectionsForProject(activeProject) : []),
+    [activeProject]
+  );
+
+  const areAllSpecsOpen = useMemo(
+    () => techSections.every((s) => specExpandedState[s.code] !== false),
+    [techSections, specExpandedState]
+  );
+
+  const toggleAllTechSpecs = () => {
+    const nextOpen = !areAllSpecsOpen;
+    const nextMap: Record<string, boolean> = {};
+    techSections.forEach((s) => {
+      nextMap[s.code] = nextOpen;
+    });
+    setSpecExpandedState(nextMap);
+  };
+
+  const docFilterOptions = useMemo(() => {
+    const docs: any[] = Array.isArray(activeProject?.media_vault) ? activeProject.media_vault : [];
+    const seen = new Set<string>();
+    let hasGeneral = false;
+    docs.forEach((d) => {
+      const m = String(d?.unit_type_match || "").trim();
+      if (!m || m === "__common_area__") {
+        hasGeneral = true;
+      } else {
+        seen.add(m);
+      }
+    });
+    const out: Array<{ value: string; label: string }> = [{ value: "all", label: P.allDocUnits }];
+    if (hasGeneral) {
+      out.push({ value: "__common_area__", label: P.generalProjectDoc });
+    }
+    Array.from(seen).forEach((ut) => {
+      out.push({ value: ut, label: translateUnitType(ut, webLang) });
+    });
+    return out;
+  }, [activeProject?.media_vault, P.allDocUnits, P.generalProjectDoc, webLang]);
+
+  const triggerDocPdfDossier = (doc: any) => {
+    if (!activeProject) return;
+    const unitMatch = String(doc?.unit_type_match || "").trim();
+    const isSpecific = Boolean(unitMatch && unitMatch !== "__common_area__");
+    const matchingUnits = isSpecific
+      ? projectUnits.filter(
+          (u: any) =>
+            String(u?.unit_type || "").trim().toLowerCase() === unitMatch.toLowerCase()
+        )
+      : projectUnits;
+    printUnitTypeDossierPdf({
+      project: activeProject,
+      docName: translateMediaLabel(doc?.name, webLang),
+      unitType: isSpecific ? translateUnitType(unitMatch, webLang) : undefined,
+      grossSqm: Number(doc?.gross_sqm) || undefined,
+      netSqm: Number(doc?.net_sqm) || undefined,
+      terraceSqm: Number(doc?.terrace_sqm) || undefined,
+      floorplanUrl: doc?.url,
+      matchingUnits,
+      companyDisplayName: companyName,
+      activeCompany,
+      webLang
+    });
+  };
   const activeCoords = activeProject ? resolveProjectCoordinates(activeProject) : null;
   const activeMapEmbedUrl = activeCoords
     ? buildGoogleMapsEmbedUrl(
@@ -178,21 +257,6 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
             const fallbackSrc = getFallbackVisualForProject(idx);
             const projGallery = getMasterplanGalleryForProject(proj, idx);
             const cardCoverUrl = projGallery[0]?.url || fallbackSrc;
-            const rawCardSketch = String(proj.sketch_image_url || "").trim();
-            const hasCustomProjectSketch =
-              Boolean(rawCardSketch) &&
-              rawCardSketch !== atollHeroSketchAsset &&
-              !rawCardSketch.endsWith("/atoll_hero_sketch.jpg");
-            const cardSketchUrl = hasCustomProjectSketch
-              ? rawCardSketch
-              : idx === 0
-              ? atollHeroSketchAsset
-              : undefined;
-            const effectiveCardMode: SketchMorphMode = hasCustomProjectSketch
-              ? "dual_image"
-              : sketchMorphMode === "dual_image" && !cardSketchUrl
-              ? "contour_pencil_auto"
-              : sketchMorphMode;
             return (
               <div
                 key={proj.id}
@@ -215,15 +279,18 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
               >
                 <div>
                   <div className="relative aspect-video w-full overflow-hidden bg-stone-200">
-                    <SketchToRealityImage
-                      renderSrc={cardCoverUrl}
-                      sketchSrc={cardSketchUrl}
+                    <img
+                      src={cardCoverUrl}
                       alt={proj.name}
-                      enabled={sketchCardMorphEnabled}
-                      mode={effectiveCardMode}
-                      durationSec={sketchMorphDuration + (idx % 3) * 0.6}
-                      triggerOnHoverOnly={false}
-                      className="w-full h-full"
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget as HTMLImageElement;
+                        if (target.src !== fallbackSrc) {
+                          target.src = fallbackSrc;
+                        }
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent" />
                     <div className="pointer-events-none absolute top-3 left-3 right-3 flex items-center justify-between text-xs text-white font-mono">
@@ -763,23 +830,55 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                 </div>
               )}
 
-              {/* Proje Görselleri, Videolar & 2D Kat Planları */}
-              <div className="space-y-2.5">
-                <div className={`text-xs font-medium ${theme.textMuted}`}>
-                  {P.docsAndPlansTitle} ({(activeProject.media_vault || []).length})
+              {/* Proje Görselleri, Videolar & Daire Tipine Göre Kat Planları / PDF Föyler */}
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className={`text-xs font-medium ${theme.textMuted}`}>
+                    {P.docsAndPlansTitle} ({(activeProject.media_vault || []).length})
+                  </div>
+                  {docFilterOptions.length > 2 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {docFilterOptions.map((opt) => {
+                        const isActiveFilter = docUnitFilter === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setDocUnitFilter(opt.value)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                              isActiveFilter
+                                ? "bg-[#101926] text-white border-[#101926]"
+                                : `${theme.surfaceBg} ${theme.borderClass} ${theme.textSecondary} hover:border-[#C5A059]`
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {(() => {
                     const allDocs: any[] = Array.isArray(activeProject.media_vault)
                       ? activeProject.media_vault
                       : [];
-                    const videoDocs = allDocs.filter(
+                    const filteredDocs = allDocs.filter((d) => {
+                      if (docUnitFilter === "all") return true;
+                      const matchVal = String(d?.unit_type_match || "").trim();
+                      if (docUnitFilter === "__common_area__") {
+                        return !matchVal || matchVal === "__common_area__";
+                      }
+                      return matchVal === docUnitFilter;
+                    });
+                    const videoDocs = filteredDocs.filter(
                       (d) => d?.type === "video" || d?.media_role === "video" || isYouTubeUrl(d?.url)
                     );
-                    const nonVideoDocs = allDocs.filter(
+                    const nonVideoDocs = filteredDocs.filter(
                       (d) => !(d?.type === "video" || d?.media_role === "video" || isYouTubeUrl(d?.url))
                     );
-                    return [...videoDocs, ...nonVideoDocs].slice(0, 8);
+                    return [...videoDocs, ...nonVideoDocs];
                   })().map((doc: any, dIdx: number) => {
                     const fallbackMp =
                       activeProjectMasterplanGallery[0]?.url || masterplanAerialSunlitAsset;
@@ -792,53 +891,193 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                       : fallbackMp;
                     const localizedDocName = translateMediaLabel(doc.name, webLang);
                     const localizedDocCat = translateMediaLabel(doc.category, webLang) || P.defaultCategory;
+                    const unitMatchRaw = String(doc?.unit_type_match || "").trim();
+                    const isSpecificUnitDoc = Boolean(unitMatchRaw && unitMatchRaw !== "__common_area__");
+                    const isPdfOrDossier =
+                      !isVideo &&
+                      (doc.media_role === "floorplan" ||
+                        doc.type === "pricelist" ||
+                        String(doc.name || "").toLowerCase().endsWith(".pdf") ||
+                        isSpecificUnitDoc);
+                    const matchingCount = isSpecificUnitDoc
+                      ? projectUnits.filter(
+                          (u: any) =>
+                            String(u?.unit_type || "").trim().toLowerCase() === unitMatchRaw.toLowerCase()
+                        ).length
+                      : 0;
+                    const unitLabelLocalized = isSpecificUnitDoc
+                      ? translateUnitType(unitMatchRaw, webLang)
+                      : P.generalProjectDoc;
+                    const metaParts: string[] = [isSpecificUnitDoc ? unitLabelLocalized : localizedDocCat];
+                    if (doc.gross_sqm) {
+                      metaParts.push(`${doc.gross_sqm} m² ${I18N.inventory.grossShort}`);
+                    }
+                    if (doc.starting_price) {
+                      metaParts.push(`${formatGbp(doc.starting_price)}+`);
+                    } else if (matchingCount > 0) {
+                      metaParts.push(`${matchingCount}`);
+                    }
+                    const openModalForDoc = () => {
+                      onOpenMediaModal(
+                        {
+                          name: localizedDocName,
+                          category: isSpecificUnitDoc ? unitLabelLocalized : localizedDocCat || P.defaultMediaTitle,
+                          type: isVideo ? "video" : doc.type || "photos",
+                          url: doc.url,
+                          videoUrl: isVideo ? doc.url : undefined,
+                          cover: docCover,
+                          projectName: activeProject.name,
+                          onPrintDossier: isPdfOrDossier ? () => triggerDocPdfDossier(doc) : undefined
+                        },
+                        0
+                      );
+                    };
                     return (
-                      <button
+                      <div
                         key={doc.id || dIdx}
-                        type="button"
-                        onClick={() => {
-                          onOpenMediaModal(
-                            {
-                              name: localizedDocName,
-                              category: localizedDocCat || P.defaultMediaTitle,
-                              type: isVideo ? "video" : doc.type || "photos",
-                              url: doc.url,
-                              videoUrl: isVideo ? doc.url : undefined,
-                              cover: docCover,
-                              projectName: activeProject.name
-                            },
-                            0
-                          );
+                        role="button"
+                        tabIndex={0}
+                        onClick={openModalForDoc}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            openModalForDoc();
+                          }
                         }}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${theme.surfaceBg} ${theme.borderClass} hover:border-[#C5A059]`}
                       >
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={`text-[11px] font-medium ${theme.accentText}`}>
-                              {localizedDocCat}
-                            </span>
-                            {isYt && (
-                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-semibold">
-                                YouTube
-                              </span>
-                            )}
+                        <div className="space-y-0.5 min-w-0 flex-1">
+                          <div className={`text-[11px] font-medium truncate ${theme.accentText}`}>
+                            {metaParts.join(" · ")}
+                            {isYt ? " · YouTube" : ""}
                           </div>
                           <div className="text-xs font-medium truncate">{localizedDocName}</div>
                         </div>
-                        {isVideo ? (
-                          <Play className="w-4 h-4 text-rose-600 shrink-0" />
-                        ) : doc.type === "pricelist" ? (
-                          <FileText className="w-4 h-4 text-sky-600 shrink-0" />
-                        ) : (
-                          <Eye className="w-4 h-4 opacity-70 shrink-0" />
-                        )}
-                      </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isPdfOrDossier && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                triggerDocPdfDossier(doc);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#101926] hover:bg-slate-800 text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                              title={P.downloadPdfDossierBtn}
+                            >
+                              <FileText className="w-3 h-3 text-[#C5A059]" />
+                              <span>{P.downloadPdfDossierBtn}</span>
+                            </button>
+                          )}
+                          {isVideo ? (
+                            <Play className="w-4 h-4 text-rose-600 shrink-0" />
+                          ) : (
+                            <Eye className="w-4 h-4 opacity-70 shrink-0" />
+                          )}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
               </div>
             </div>
           </div>
+
+          {/* Complete 6-Category Project Technical Specifications */}
+          {techSections.length > 0 && (
+            <div
+              id="project-technical-specs"
+              className={`pt-8 border-t ${theme.borderClass}`}
+              style={customColors ? { borderColor: `${customColors.muted_color}25` } : undefined}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5">
+                <h3
+                  className={`text-2xl lg:text-3xl font-semibold ${theme.headingFontClass}`}
+                  style={customColors ? { color: customColors.heading_color } : undefined}
+                >
+                  {P.techSpecsTitle}
+                </h3>
+                <button
+                  type="button"
+                  onClick={toggleAllTechSpecs}
+                  className={`px-3.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto ${theme.surfaceBg} ${theme.borderClass}`}
+                >
+                  {areAllSpecsOpen ? P.collapseAllLabel : P.expandAllLabel}
+                </button>
+              </div>
+
+              <div
+                className={`border-b ${theme.borderClass}`}
+                style={customColors ? { borderColor: `${customColors.muted_color}30` } : undefined}
+              >
+                {techSections.map((sec) => {
+                  const isOpen = specExpandedState[sec.code] !== false;
+                  const sectionTitle =
+                    webLang === "en" ? sec.title_en : webLang === "ru" ? sec.title_ru : sec.title_tr;
+                  const sectionItems =
+                    webLang === "en" ? sec.items_en : webLang === "ru" ? sec.items_ru : sec.items_tr;
+                  return (
+                    <div
+                      key={sec.code}
+                      className={`border-t ${theme.borderClass}`}
+                      style={customColors ? { borderColor: `${customColors.muted_color}30` } : undefined}
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setSpecExpandedState((prev) => ({
+                            ...prev,
+                            [sec.code]: !(prev[sec.code] !== false)
+                          }))
+                        }
+                        className="w-full py-4 flex items-center justify-between gap-4 text-left cursor-pointer group"
+                      >
+                        <div className="flex items-baseline gap-6 min-w-0">
+                          <span className={`font-mono tabular-nums text-xs ${theme.textMuted}`}>
+                            {sec.code}
+                          </span>
+                          <span
+                            className={`text-sm sm:text-base font-semibold transition-colors ${theme.textPrimary}`}
+                            style={customColors ? { color: customColors.heading_color } : undefined}
+                          >
+                            {sectionTitle}
+                          </span>
+                        </div>
+                        <ChevronDown
+                          className={`w-4 h-4 shrink-0 transition-transform duration-200 ${theme.textMuted} ${
+                            isOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {isOpen && (
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-6 pb-5 pt-1 pl-10 sm:pl-12">
+                          <div className="md:col-span-4">
+                            <span
+                              className={`text-xs font-semibold ${theme.accentText}`}
+                              style={customColors ? { color: customColors.accent_color } : undefined}
+                            >
+                              {P.specsColumnLabel}
+                            </span>
+                          </div>
+                          <div className="md:col-span-8 space-y-1.5">
+                            {sectionItems.map((itemText, itemIdx) => (
+                              <div
+                                key={`${sec.code}_it_${itemIdx}`}
+                                className={`text-xs sm:text-sm leading-relaxed ${theme.textSecondary}`}
+                              >
+                                {itemText}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>

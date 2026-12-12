@@ -1,5 +1,5 @@
 import React from "react";
-import { ChevronLeft, ChevronRight, Copy, ExternalLink, Share2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, ExternalLink, FileText, Share2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   getGoogleDrivePreviewUrl,
@@ -214,6 +214,16 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
             {isYt ? LB.ytNote : LB.highResNote}
           </span>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            {typeof activeMediaModal.onPrintDossier === "function" && (
+              <button
+                type="button"
+                onClick={() => activeMediaModal.onPrintDossier()}
+                className="px-3 py-1.5 rounded-lg bg-[#C5A059] hover:bg-[#b58e44] text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{LB.downloadPdfBtn}</span>
+              </button>
+            )}
             {shareTargetUrl && (
               <>
                 <button

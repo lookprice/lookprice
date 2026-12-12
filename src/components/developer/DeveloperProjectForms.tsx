@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ChevronDown,
+  ChevronRight,
   Compass,
   Edit3,
   ExternalLink,
   Image as ImageIcon,
+  Layers,
   Loader2,
   MapPin,
+  RotateCcw,
   Save,
   Trash2,
   Upload,
@@ -20,6 +24,10 @@ import {
   buildGoogleMapsEmbedUrl,
   guessKktcCoordinates
 } from "./layout/developerMapHelpers";
+import {
+  cloneDefaultTechnicalSections,
+  TechnicalSpecSection
+} from "./developerTechnicalSpecs";
 
 export interface ProjectFormState {
   name: string;
@@ -42,6 +50,7 @@ export interface ProjectFormState {
   latitude?: string | number;
   longitude?: string | number;
   map_embed_url?: string;
+  technical_specs_sections?: TechnicalSpecSection[];
 }
 
 interface DeveloperProjectEditFormProps {
@@ -69,6 +78,7 @@ export const DeveloperProjectEditForm: React.FC<DeveloperProjectEditFormProps> =
 }) => {
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const sketchInputRef = useRef<HTMLInputElement | null>(null);
+  const [showTechSpecsEditor, setShowTechSpecsEditor] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -493,6 +503,96 @@ export const DeveloperProjectEditForm: React.FC<DeveloperProjectEditFormProps> =
               </div>
             );
           })()}
+
+          {/* Projenin Eksiksiz Teknik Özellikleri (6 Kategori: 01 -> 06) */}
+          {(() => {
+            const techSections =
+              Array.isArray(projectForm.technical_specs_sections) &&
+              projectForm.technical_specs_sections.length > 0
+                ? projectForm.technical_specs_sections
+                : cloneDefaultTechnicalSections();
+            return (
+              <div className="pt-3 border-t border-stone-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTechSpecsEditor((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 cursor-pointer hover:text-[#8A6829]"
+                  >
+                    {showTechSpecsEditor ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-[#B8924A]" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-[#B8924A]" />
+                    )}
+                    <Layers className="w-3.5 h-3.5 text-[#B8924A]" />
+                    <span>
+                      Projenin Eksiksiz Teknik Özellikleri (6 Kategori ·{" "}
+                      {techSections.reduce((acc, s) => acc + s.items_tr.length, 0)} Madde)
+                    </span>
+                  </button>
+                  {showTechSpecsEditor && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProjectForm({
+                          ...projectForm,
+                          technical_specs_sections: cloneDefaultTechnicalSections(),
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-300 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Standart 6 Kategoriye Sıfırla</span>
+                    </button>
+                  )}
+                </div>
+
+                {showTechSpecsEditor && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {techSections.map((sec, sIdx) => (
+                      <div
+                        key={sec.code || sIdx}
+                        className="p-2.5 rounded-xl bg-[#FAF8F4] border border-stone-200 space-y-1.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-900 text-white">
+                            {sec.code}
+                          </span>
+                          <input
+                            type="text"
+                            value={sec.title_tr}
+                            onChange={(e) => {
+                              const next = techSections.map((row, idx) =>
+                                idx === sIdx ? { ...row, title_tr: e.target.value } : row
+                              );
+                              setProjectForm({ ...projectForm, technical_specs_sections: next });
+                            }}
+                            className="flex-1 px-2 py-1 bg-white border border-stone-300 rounded text-xs font-semibold text-slate-900"
+                          />
+                        </div>
+                        <textarea
+                          rows={Math.max(3, Math.min(6, sec.items_tr.length))}
+                          value={sec.items_tr.join("\n")}
+                          onChange={(e) => {
+                            const lines = e.target.value
+                              .split("\n")
+                              .map((line) => line.trim())
+                              .filter(Boolean);
+                            const next = techSections.map((row, idx) =>
+                              idx === sIdx ? { ...row, items_tr: lines } : row
+                            );
+                            setProjectForm({ ...projectForm, technical_specs_sections: next });
+                          }}
+                          placeholder="Her satıra bir teknik özellik yazın..."
+                          className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-[11px] leading-relaxed text-slate-800 focus:outline-none focus:border-slate-900"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         <div className="px-5 py-3 bg-[#FAF8F4] border-t border-stone-200 flex items-center justify-end gap-2 shrink-0">
@@ -549,7 +649,7 @@ export const DeveloperUnitRevisionForm: React.FC<DeveloperUnitRevisionFormProps>
   onSubmit,
   onDeleteUnit
 }) => {
-  const [showUnitVisuals, setShowUnitVisuals] = useState(false);
+  const [showUnitVisuals, setShowUnitVisuals] = useState(true);
 
   useEffect(() => {
     if (!revisingUnit) return;
@@ -784,7 +884,9 @@ export const DeveloperUnitRevisionForm: React.FC<DeveloperUnitRevisionFormProps>
                   }`}
                 >
                   <ImageIcon className="w-3.5 h-3.5" />
-                  <span>Kapı No Özel Vitrin Görselleri</span>
+                  <span>
+                    Kapı No Özel Fotoğrafları (Site Konumu · İç Mekan · Pencere Manzarası)
+                  </span>
                 </button>
               </div>
             )}
@@ -800,7 +902,7 @@ export const DeveloperUnitRevisionForm: React.FC<DeveloperUnitRevisionFormProps>
                 project={project}
                 targetUnitType={revisingUnit.unit_type || activePropertyTypeKey}
                 targetUnitNumber={revisingUnit.unit_number}
-                compactTitle={`Kapı No ${revisingUnit.unit_number} İçin Özel Vitrin Görselleri (Boş Bırakılırsa "${revisingUnit.unit_type}" Tip Görsellerini Kullanır)`}
+                compactTitle={`Kapı No ${revisingUnit.unit_number} Özel Fotoğrafları`}
                 uploading={uploadingMedia}
                 onBatchUploadFiles={onBatchUploadSectionMedia}
                 onBatchAddUrls={onBatchAddUrlsSectionMedia}

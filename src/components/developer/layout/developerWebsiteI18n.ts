@@ -89,6 +89,13 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       openInGoogleMaps: string;
       hideMapBtn: string;
       showMapBtn: string;
+      techSpecsTitle: string;
+      specsColumnLabel: string;
+      expandAllLabel: string;
+      collapseAllLabel: string;
+      allDocUnits: string;
+      generalProjectDoc: string;
+      downloadPdfDossierBtn: string;
     };
     inventory: {
       eyebrow: string;
@@ -200,6 +207,7 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       waShare: string;
       watchYoutube: string;
       openOriginal: string;
+      downloadPdfBtn: string;
     };
     statuses: Record<string, string>;
   }
@@ -291,6 +299,13 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       openInGoogleMaps: "Google Maps'te Aç",
       hideMapBtn: "Haritayı Gizle",
       showMapBtn: "Haritayı Göster",
+      techSpecsTitle: "Projenin eksiksiz teknik özellikleri",
+      specsColumnLabel: "Özellikler",
+      expandAllLabel: "Tümünü Aç",
+      collapseAllLabel: "Tümünü Daralt",
+      allDocUnits: "Tümü",
+      generalProjectDoc: "Genel Proje",
+      downloadPdfDossierBtn: "PDF Föy İndir",
     },
     inventory: {
       eyebrow: "02. Canlı Envanter, Seçili Mülk Vitrini & Finansal Mühendislik",
@@ -405,6 +420,7 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       waShare: "WhatsApp Paylaş",
       watchYoutube: "YouTube'da İzle",
       openOriginal: "Orijinal Dosyayı Aç",
+      downloadPdfBtn: "PDF Föy İndir / Yazdır",
     },
     statuses: {
       available: "Müsait",
@@ -500,6 +516,13 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       openInGoogleMaps: "Open in Google Maps",
       hideMapBtn: "Hide Map",
       showMapBtn: "Show Map",
+      techSpecsTitle: "Complete technical specifications",
+      specsColumnLabel: "Specifications",
+      expandAllLabel: "Expand all",
+      collapseAllLabel: "Collapse all",
+      allDocUnits: "All",
+      generalProjectDoc: "General Project",
+      downloadPdfDossierBtn: "Download PDF",
     },
     inventory: {
       eyebrow: "02. Live Unit Matrix, Selected Residence Showcase & Financial Engine",
@@ -614,6 +637,7 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       waShare: "Share on WhatsApp",
       watchYoutube: "Watch on YouTube",
       openOriginal: "Open Original File",
+      downloadPdfBtn: "Download / Print PDF Dossier",
     },
     statuses: {
       available: "Available",
@@ -709,6 +733,13 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       openInGoogleMaps: "Открыть в Google Maps",
       hideMapBtn: "Скрыть карту",
       showMapBtn: "Показать карту",
+      techSpecsTitle: "Полные технические характеристики проекта",
+      specsColumnLabel: "Характеристики",
+      expandAllLabel: "Развернуть все",
+      collapseAllLabel: "Свернуть все",
+      allDocUnits: "Все",
+      generalProjectDoc: "Общий проект",
+      downloadPdfDossierBtn: "Скачать PDF",
     },
     inventory: {
       eyebrow: "02. Матрица наличия, карточка объекта и финансовый калькулятор",
@@ -823,6 +854,7 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       waShare: "Поделиться в WhatsApp",
       watchYoutube: "Смотреть на YouTube",
       openOriginal: "Открыть оригинал",
+      downloadPdfBtn: "Скачать / Печать PDF",
     },
     statuses: {
       available: "Свободно",
@@ -1333,11 +1365,31 @@ export function translateOfficeAddress(raw?: string, webLang: WebLang = "tr"): s
 export function translateMediaLabel(raw?: string, webLang: WebLang = "tr"): string {
   const s = String(raw || "").trim();
   if (!s || webLang === "tr") return s;
+  let out = s;
+  const knownUnitTypes = [
+    "2+1 Penthouse + Çatı Terası",
+    "1+1 Bahçe Katı",
+    "2+1 Deniz Manzaralı",
+    "2+1 Bahçe Dubleks",
+    "3+1 Köşe Rezidans",
+    "1+1 Loft Teraslı",
+    "3+1 Müstakil Villa",
+    "4+1 Müstakil Villa",
+    "Stüdyo",
+  ];
+  knownUnitTypes.forEach((ut) => {
+    if (out.includes(ut)) {
+      out = out.split(ut).join(translateUnitType(ut, webLang));
+    }
+  });
   if (webLang === "en") {
-    return s
+    return out
       .replace("4K Görsel & Render Paketi", "4K Renders & Visual Pack")
       .replace("Teknik & Mimari Planlar", "Technical & Architectural Plans")
       .replace("Masterplan & Kat Planları", "Masterplan & Floor Plans")
+      .replace("Kat Planları & Daire Föyleri", "Floor Plans & Unit Dossiers")
+      .replace("Kat Planı & Teknik Föy", "Floor Plan & Technical Sheet")
+      .replace("Genel Proje Fiyat Listesi (GBP) & Ödeme Planı.pdf", "Project Price List (GBP) & Payment Plan.pdf")
       .replace("Fiyat Listesi & Ödeme Planı", "Price List & Payment Plan")
       .replace("4K Dış Cephe & Masterplan.jpg", "4K Exterior & Masterplan.jpg")
       .replace("Mimari Konsept Eskiz Çizimi.jpg", "Architectural Concept Sketch.jpg")
@@ -1346,12 +1398,16 @@ export function translateMediaLabel(raw?: string, webLang: WebLang = "tr"): stri
       .replace("Güncel Canlı Fiyat & Ödeme Listesi (GBP).pdf", "Live Price List & Payment Plan (GBP).pdf")
       .replace("Ana Masterplan Görünümü", "Main Masterplan View")
       .replace("Proje Medyası", "Project Media")
-      .replace("Mimari Doküman", "Architectural Document");
+      .replace("Mimari Doküman", "Architectural Document")
+      .replace(" m² Brüt", " m² Gross");
   }
-  return s
+  return out
     .replace("4K Görsel & Render Paketi", "4K рендеры и визуализации")
     .replace("Teknik & Mimari Planlar", "Архитектурные и тех. планы")
     .replace("Masterplan & Kat Planları", "Генплан и планировки")
+    .replace("Kat Planları & Daire Föyleri", "Планировки и тех. досье")
+    .replace("Kat Planı & Teknik Föy", "Планировка и технический лист")
+    .replace("Genel Proje Fiyat Listesi (GBP) & Ödeme Planı.pdf", "Общий прайс-лист (GBP) и рассрочка.pdf")
     .replace("Fiyat Listesi & Ödeme Planı", "Прайс-лист и рассрочка")
     .replace("4K Dış Cephe & Masterplan.jpg", "4K Экстерьер и генплан.jpg")
     .replace("Mimari Konsept Eskiz Çizimi.jpg", "Архитектурный эскиз.jpg")
@@ -1360,7 +1416,8 @@ export function translateMediaLabel(raw?: string, webLang: WebLang = "tr"): stri
     .replace("Güncel Canlı Fiyat & Ödeme Listesi (GBP).pdf", "Актуальный прайс и план оплаты (GBP).pdf")
     .replace("Ana Masterplan Görünümü", "Главный вид мастер-плана")
     .replace("Proje Medyası", "Медиа проекта")
-    .replace("Mimari Doküman", "Архитектурный документ");
+    .replace("Mimari Doküman", "Архитектурный документ")
+    .replace(" m² Brüt", " м² Брутто");
 }
 
 export function translateLoraCard(

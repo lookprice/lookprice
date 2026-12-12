@@ -6,6 +6,7 @@ import {
   isYouTubeUrl,
 } from "../developerProjectUtils";
 import { ProjectFormState } from "../DeveloperProjectForms";
+import { cloneDefaultTechnicalSections } from "../developerTechnicalSpecs";
 import { EventFormState } from "../DeveloperEventsTab";
 import { StaffFormState } from "../DeveloperStaffTab";
 
@@ -47,6 +48,7 @@ export const createDefaultProjectForm = (
   map_embed_url: "",
   payment_notes:
     "%35 Peşinat, kalan %65 için teslim tarihine kadar 36 ay %0 faiz şirket içi taksit.",
+  technical_specs_sections: cloneDefaultTechnicalSections(),
   ...overrides,
 });
 
@@ -225,21 +227,25 @@ export function computeProjectPropertyTypes(
   const vault: any[] = Array.isArray(activeProjectDetail?.media_vault)
     ? activeProjectDetail.media_vault
     : [];
-  const isSharedOrDefaultMedia = (m: any) =>
-    !m.unit_type_match ||
-    m.unit_type_match === "ALL" ||
-    m.unit_type_match === "__COMMON_AREA__" ||
-    m.unit_type_match === "COMMON_AREAS";
+  const isExplicitAllMedia = (m: any) =>
+    String(m.unit_type_match || "").trim().toLowerCase() === "all";
+  const isSharedOrDefaultMedia = (m: any) => {
+    const t = String(m.unit_type_match || "").trim().toLowerCase();
+    return !t || t === "all" || t === "__common_area__" || t === "common_areas";
+  };
   const isPhotoLikeRole = (role?: string) =>
     role === "photo" ||
     role === "exterior" ||
     role === "interior" ||
+    role === "window_view" ||
     role === "lifestyle" ||
     role === "masterplan";
 
+  // Site-wide common area photos (pools, gardens, beaches, masterplans) live in "3. Ortak Alanlar"
+  // and are NOT duplicated into each apartment type's photo grid.
   const generalPhotos = vault.filter(
     (m) =>
-      isSharedOrDefaultMedia(m) &&
+      isExplicitAllMedia(m) &&
       !isYouTubeUrl(m.url) &&
       (m.type === "photos" ||
         isPhotoLikeRole(m.media_role) ||
@@ -255,7 +261,7 @@ export function computeProjectPropertyTypes(
   );
   const generalFloorplans = vault.filter(
     (m) =>
-      isSharedOrDefaultMedia(m) &&
+      isExplicitAllMedia(m) &&
       (m.type === "masterplan" ||
         m.media_role === "floorplan" ||
         String(m.category || "").toLowerCase().includes("plan") ||
@@ -288,23 +294,23 @@ export function computeProjectPropertyTypes(
     if (!map.has(ut)) {
       const exactPhotos = vault.filter(
         (m) =>
-          String(m.unit_type_match || "").toLowerCase() === ut.toLowerCase() &&
+          String(m.unit_type_match || "").trim().toLowerCase() === ut.toLowerCase() &&
           !isYouTubeUrl(m.url) &&
           (isPhotoLikeRole(m.media_role) || m.type === "photos")
       );
       const exactVideos = vault.filter(
         (m) =>
-          String(m.unit_type_match || "").toLowerCase() === ut.toLowerCase() &&
+          String(m.unit_type_match || "").trim().toLowerCase() === ut.toLowerCase() &&
           (m.media_role === "video" || m.type === "video" || isYouTubeUrl(m.url))
       );
       const exactFloorplans = vault.filter(
         (m) =>
-          String(m.unit_type_match || "").toLowerCase() === ut.toLowerCase() &&
+          String(m.unit_type_match || "").trim().toLowerCase() === ut.toLowerCase() &&
           (m.media_role === "floorplan" || m.type === "masterplan")
       );
       const exactPricelists = vault.filter(
         (m) =>
-          String(m.unit_type_match || "").toLowerCase() === ut.toLowerCase() &&
+          String(m.unit_type_match || "").trim().toLowerCase() === ut.toLowerCase() &&
           (m.media_role === "pricelist" ||
             m.type === "pricelist" ||
             String(m.category || "").toLowerCase().includes("fiyat") ||

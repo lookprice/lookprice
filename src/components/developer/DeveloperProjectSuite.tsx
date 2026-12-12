@@ -316,12 +316,12 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
     const vault: any[] = Array.isArray(activeProjectDetail?.media_vault)
       ? activeProjectDetail.media_vault
       : [];
-    return vault.filter(
-      (m) =>
-        !m.unit_type_match ||
-        m.unit_type_match === "__COMMON_AREA__" ||
-        m.unit_type_match === "COMMON_AREAS"
-    );
+    return vault.filter((m) => {
+      const mUnitNo = String(m?.unit_number_match || "").trim();
+      if (mUnitNo) return false;
+      const t = String(m?.unit_type_match || "").trim().toLowerCase();
+      return !t || t === "__common_area__" || t === "common_areas" || t === "all";
+    });
   }, [activeProjectDetail]);
 
   const blockStackingMatrix = useMemo(
@@ -521,6 +521,7 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           newCommonSpecForm={adminActions.newCommonSpecForm}
           setNewCommonSpecForm={adminActions.setNewCommonSpecForm}
           onAddCommonAreaSpec={adminActions.handleAddCommonAreaSpec}
+          onDeleteCommonAreaSpec={adminActions.handleDeleteCommonAreaSpec}
           mediaCategoryFilter={mediaCategoryFilter}
           setMediaCategoryFilter={setMediaCategoryFilter}
           projectFolderTabs={projectFolderTabs}

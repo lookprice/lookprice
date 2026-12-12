@@ -2,15 +2,23 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   Building2,
-  CheckCircle2,
   Download,
+  ExternalLink,
+  Eye,
   FileSpreadsheet,
+  FileText,
+  FolderArchive,
+  Home,
   Image as ImageIcon,
   KeyRound,
+  Layers,
   Lock,
   LogOut,
+  Play,
   Send,
   ShieldCheck,
+  Sparkles,
+  Waves,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -19,6 +27,14 @@ import {
   DisplayCurrency,
   formatInSelectedCurrency,
 } from "../layout/developerThemesAndHelpers";
+import {
+  getGoogleDrivePreviewUrl,
+  getYouTubeEmbedUrl,
+  isDirectVideoFileUrl,
+  isDownloadableAssetUrl,
+  isYouTubeUrl,
+  resolveDisplayImageUrl,
+} from "../developerProjectUtils";
 
 interface DeveloperB2BDataRoomPageProps {
   embeddedMode?: boolean;
@@ -28,6 +44,29 @@ interface DeveloperB2BDataRoomPageProps {
   embeddedUnits?: any[];
   embeddedAgency?: any;
 }
+
+const getRoleDisplayLabel = (role?: string): string => {
+  switch (String(role || "").toLowerCase()) {
+    case "exterior":
+      return "Dış Konum Açısı";
+    case "interior":
+      return "İç Mekan";
+    case "window_view":
+      return "Pencere Manzarası";
+    case "floorplan":
+      return "3B Kat Planı";
+    case "lifestyle":
+      return "Sahil & Havuz";
+    case "masterplan":
+      return "Masterplan";
+    case "video":
+      return "Tanıtım Videosu";
+    case "pricelist":
+      return "Fiyat Listesi";
+    default:
+      return "Proje Dosyası";
+  }
+};
 
 export default function DeveloperB2BDataRoomPage({
   embeddedMode = false,
@@ -66,8 +105,14 @@ export default function DeveloperB2BDataRoomPage({
   );
 
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
+  const [selectedMediaKeys, setSelectedMediaKeys] = useState<string[]>([]);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+  const [previewItem, setPreviewItem] = useState<any | null>(null);
   const [currency, setCurrency] = useState<DisplayCurrency>("GBP");
-  const [unitStatusFilter, setUnitStatusFilter] = useState<"all" | "available" | "optioned" | "sold">("available");
+  const [unitStatusFilter, setUnitStatusFilter] = useState<
+    "all" | "available" | "optioned" | "sold"
+  >("available");
   const [optionUnitModal, setOptionUnitModal] = useState<any | null>(null);
   const [optionForm, setOptionForm] = useState({
     request_type: "unit_option",
@@ -107,6 +152,15 @@ export default function DeveloperB2BDataRoomPage({
       performLogin(c, p);
     }
   }, [embeddedMode]);
+
+  useEffect(() => {
+    if (!previewItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewItem(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewItem]);
 
   const performLogin = async (code: string, pin: string) => {
     setLoggingIn(true);
@@ -155,10 +209,99 @@ export default function DeveloperB2BDataRoomPage({
 
   const projectUnits = useMemo(() => {
     if (!activeProject) return [];
-    const list = (session?.units || []).filter((u: any) => Number(u.project_id) === Number(activeProject.id));
+    const list = (session?.units || []).filter(
+      (u: any) => Number(u.project_id) === Number(activeProject.id)
+    );
     if (unitStatusFilter === "all") return list;
     return list.filter((u: any) => u.status === unitStatusFilter);
   }, [session?.units, activeProject, unitStatusFilter]);
+
+  const selectedUnit = useMemo(() => {
+    if (!projectUnits.length) return null;
+    return (
+      projectUnits.find((u: any) => Number(u.id) === Number(selectedUnitId)) || projectUnits[0]
+    );
+  }, [projectUnits, selectedUnitId]);
+
+  // Reset media selection cleanly when switching projects or units
+  useEffect(() => {
+    setSelectedMediaKeys([]);
+  }, [activeProject?.id, selectedUnit?.id]);
+
+  // Build categorized & deduplicated 3-tier media sections for the selected Door Number
+  const categorizedMedia = useMemo(() => {
+    const vault: any[] = Array.isArray(activeProject?.media_vault)
+      ? activeProject.media_vault
+      : [];
+    const normUnitNo = String(selectedUnit?.unit_number || "").trim().toLowerCase();
+    const normUnitType = String(selectedUnit?.unit_type || "").trim().toLowerCase();
+
+    const seenKeys = new Set<string>();
+    const makeKey = (m: any, idx: number) =>
+      String(m?.id || m?.url || m?.name || idx);
+
+    const doorSpecific: any[] = [];
+    const unitTypeMedia: any[] = [];
+    const commonAreaMedia: any[] = [];
+
+    // Tier 1: Strictly this Door Number's photos/media
+    if (normUnitNo) {
+      vault.forEach((m, idx) => {
+        const mUnitNo = String(m?.unit_number_match || "").trim().toLowerCase();
+        if (mUnitNo && mUnitNo === normUnitNo) {
+          const k = makeKey(m, idx);
+          if (!seenKeys.has(k)) {
+            seenKeys.add(k);
+            doorSpecific.push({ ...m, _b2bKey: k });
+          }
+        }
+      });
+    }
+
+    // Tier 2: Matching Unit Type floorplans, renders & type pricelists (excluding unit_number overrides)
+    if (normUnitType) {
+      vault.forEach((m, idx) => {
+        const mUnitNo = String(m?.unit_number_match || "").trim().toLowerCase();
+        const mTypeMatch = String(m?.unit_type_match || "").trim().toLowerCase();
+        if (!mUnitNo && mTypeMatch === normUnitType) {
+          const k = makeKey(m, idx);
+          if (!seenKeys.has(k)) {
+            seenKeys.add(k);
+            unitTypeMedia.push({ ...m, _b2bKey: k });
+          }
+        }
+      });
+    }
+
+    // Tier 3: Site-wide Common Areas, Pools, Beaches, Masterplan & Shared Docs
+    vault.forEach((m, idx) => {
+      const mUnitNo = String(m?.unit_number_match || "").trim().toLowerCase();
+      const mTypeMatch = String(m?.unit_type_match || "").trim().toLowerCase();
+      const isCommon =
+        !mTypeMatch ||
+        mTypeMatch === "__common_area__" ||
+        mTypeMatch === "common_areas" ||
+        mTypeMatch === "all";
+      if (!mUnitNo && isCommon) {
+        const k = makeKey(m, idx);
+        if (!seenKeys.has(k)) {
+          seenKeys.add(k);
+          commonAreaMedia.push({ ...m, _b2bKey: k });
+        }
+      }
+    });
+
+    const allKitItems = [...doorSpecific, ...unitTypeMedia, ...commonAreaMedia];
+    const allDownloadable = allKitItems.filter((m) => isDownloadableAssetUrl(m.url));
+
+    return {
+      doorSpecific,
+      unitTypeMedia,
+      commonAreaMedia,
+      allKitItems,
+      allDownloadable,
+    };
+  }, [activeProject, selectedUnit]);
 
   const logAgencyAction = async (
     actionType: string,
@@ -186,21 +329,87 @@ export default function DeveloperB2BDataRoomPage({
     }
   };
 
-  const handleDownloadMedia = async (item: any) => {
+  const triggerSingleDownload = async (item: any) => {
+    const cleanUrl = String(item?.url || "").trim();
+    if (!cleanUrl) return;
+
     await logAgencyAction(
       item.type === "pricelist" ? "pricelist_download" : "media_download",
       activeProject?.name || "",
-      item.name,
+      selectedUnit?.unit_number ? `${selectedUnit.unit_number} · ${item.name}` : item.name,
       `Canlı Veri Odasından "${item.name}" dosyasını indirdi.`
     );
+
+    if (isYouTubeUrl(cleanUrl)) {
+      window.open(cleanUrl, "_blank", "noopener,noreferrer");
+      toast.success(`"${item.name}" YouTube videosu yeni sekmede açıldı.`);
+      return;
+    }
+
+    const proxyUrl = `/api/developer-projects/download-asset?url=${encodeURIComponent(
+      cleanUrl
+    )}&filename=${encodeURIComponent(item.name || "proje-dosyasi")}`;
     const link = document.createElement("a");
-    link.href = item.url;
-    link.download = item.name || "proje-dosyasi.jpg";
-    link.target = "_blank";
+    link.href = proxyUrl;
+    link.download = item.name || "proje-dosyasi";
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     toast.success(`"${item.name}" indirildi ve geliştirici denetim kaydına işlendi.`);
+  };
+
+  const triggerZipPackageDownload = async (items: any[], archiveLabel: string) => {
+    const downloadable = (items || []).filter((m) => isDownloadableAssetUrl(m?.url));
+    if (downloadable.length === 0) {
+      toast.info("İndirilebilir dosya bulunamadı.");
+      return;
+    }
+    if (downloadable.length === 1) {
+      await triggerSingleDownload(downloadable[0]);
+      return;
+    }
+
+    setDownloadingZip(true);
+    try {
+      const res = await fetch("/api/developer-projects/download-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          archiveName: archiveLabel,
+          items: downloadable.map((m) => ({
+            url: m.url,
+            filename: m.name || "medya-dosyasi",
+          })),
+        }),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "ZIP arşivi oluşturulamadı.");
+      }
+
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = `${archiveLabel.replace(/[^a-zA-Z0-9ğüşöçıİĞÜŞÖÇ_.-]+/g, "_")}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(objectUrl);
+
+      await logAgencyAction(
+        "media_download",
+        activeProject?.name || "",
+        selectedUnit?.unit_number || archiveLabel,
+        `${downloadable.length} dosyayı tek ZIP satış paketi olarak indirdi (${archiveLabel}).`
+      );
+      toast.success(`${downloadable.length} dosya tek ZIP paketi olarak indirildi.`);
+    } catch (err: any) {
+      toast.error(err.message || "ZIP paketi indirilemedi.");
+    } finally {
+      setDownloadingZip(false);
+    }
   };
 
   const handleDownloadLivePricelist = async () => {
@@ -224,7 +433,11 @@ export default function DeveloperB2BDataRoomPage({
         u.status === "available" ? "Müsait" : u.status === "optioned" ? "Opsiyonlu" : "Satıldı",
       ]),
     ];
-    const csv = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c || "").replace(/"/g, '""')}"`).join(";")).join("\n");
+    const csv =
+      "\uFEFF" +
+      rows
+        .map((r) => r.map((c) => `"${String(c || "").replace(/"/g, '""')}"`).join(";"))
+        .join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -263,7 +476,11 @@ export default function DeveloperB2BDataRoomPage({
         "option_requested",
         activeProject?.name || "",
         optionUnitModal.unit_number,
-        `${optionForm.investor_name} adına ${optionForm.request_type === "unit_option" ? "72 saatlik opsiyon" : "60 günlük müşteri zimmetleme"} talebi gönderdi.`
+        `${optionForm.investor_name} adına ${
+          optionForm.request_type === "unit_option"
+            ? "72 saatlik opsiyon"
+            : "60 günlük müşteri zimmetleme"
+        } talebi gönderdi.`
       );
       toast.success("Talebiniz geliştirici satış direktörlüğüne anında iletildi!");
       setOptionUnitModal(null);
@@ -292,7 +509,7 @@ export default function DeveloperB2BDataRoomPage({
             </div>
             <h1 className="text-xl font-bold tracking-tight">Yetkili Emlak Ofisi Girişi</h1>
             <p className="text-xs text-slate-300">
-              Yetkili emlak ofisleri için anlık kapı numarası müsaitliği, yüksek çözünürlüklü medya arşivi ve güncel fiyat listesi erişimi.
+              Yetkili emlak ofisleri için anlık kapı numarası müsaitliği, daireye özel görsel arşivi ve güncel fiyat listesi erişimi.
             </p>
           </div>
 
@@ -356,7 +573,130 @@ export default function DeveloperB2BDataRoomPage({
   }
 
   const companyName = session?.company?.company_name || session?.store?.name || "Atoll Development";
-  const mediaVault: any[] = Array.isArray(activeProject?.media_vault) ? activeProject.media_vault : [];
+  const allDownloadableKeys = categorizedMedia.allKitItems.map((m) => m._b2bKey);
+  const selectedKitItems = categorizedMedia.allKitItems.filter((m) =>
+    selectedMediaKeys.includes(m._b2bKey)
+  );
+  const selectedDownloadableCount = selectedKitItems.filter((m) =>
+    isDownloadableAssetUrl(m.url)
+  ).length;
+  const allSelected =
+    allDownloadableKeys.length > 0 &&
+    allDownloadableKeys.every((k) => selectedMediaKeys.includes(k));
+
+  const toggleMediaSelection = (key: string) => {
+    setSelectedMediaKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const toggleSelectAllMedia = () => {
+    if (allSelected) {
+      setSelectedMediaKeys([]);
+    } else {
+      setSelectedMediaKeys(allDownloadableKeys);
+    }
+  };
+
+  const renderMediaCard = (m: any) => {
+    const isYt = isYouTubeUrl(m.url);
+    const isVideo = m.type === "video" || m.media_role === "video" || isYt;
+    const isPdf = String(m.url || "").toLowerCase().includes(".pdf") || m.type === "pricelist";
+    const canDownload = isDownloadableAssetUrl(m.url);
+    const isChecked = selectedMediaKeys.includes(m._b2bKey);
+    const thumb = resolveDisplayImageUrl(m.url, activeProject?.cover_image);
+
+    return (
+      <div
+        key={m._b2bKey}
+        className={`flex items-center gap-2.5 p-2 rounded-lg border transition-all ${
+          isChecked
+            ? "bg-indigo-50/70 border-indigo-500 ring-1 ring-indigo-500/20"
+            : "bg-stone-50/50 border-stone-200 hover:border-stone-300"
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={isChecked}
+          onChange={() => toggleMediaSelection(m._b2bKey)}
+          className="w-3.5 h-3.5 accent-indigo-600 cursor-pointer shrink-0"
+          title="Toplu ZIP indirme için seç"
+        />
+        <button
+          type="button"
+          onClick={() => setPreviewItem({ ...m, thumb })}
+          className="relative w-14 h-11 rounded-md overflow-hidden border border-stone-200 shrink-0 bg-stone-100 cursor-pointer group"
+          title="Büyüt / Önizle"
+        >
+          {isPdf && !thumb ? (
+            <div className="w-full h-full flex items-center justify-center bg-slate-800 text-white">
+              <FileText className="w-4 h-4" />
+            </div>
+          ) : (
+            <img
+              src={thumb}
+              alt={m.name}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+            />
+          )}
+          {isVideo && (
+            <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35">
+              <Play className="w-3.5 h-3.5 text-white fill-current" />
+            </span>
+          )}
+        </button>
+
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => setPreviewItem({ ...m, thumb })}
+            className="text-xs font-semibold text-slate-950 hover:text-indigo-700 truncate block w-full text-left cursor-pointer"
+            title={m.name}
+          >
+            {m.name}
+          </button>
+          <div className="text-[10px] text-slate-600 flex items-center gap-1.5 flex-wrap">
+            <span className="px-1.5 py-0.5 rounded bg-white border border-stone-200 font-medium text-slate-700">
+              {getRoleDisplayLabel(m.media_role)}
+            </span>
+            <span>{m.category || "Proje Dosyası"}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPreviewItem({ ...m, thumb })}
+            className="p-1.5 rounded-md bg-white hover:bg-indigo-600 text-slate-700 hover:text-white border border-stone-200 cursor-pointer transition-colors"
+            title="Önizle"
+          >
+            <Eye className="w-3.5 h-3.5" />
+          </button>
+          {canDownload ? (
+            <button
+              type="button"
+              onClick={() => triggerSingleDownload(m)}
+              className="px-2 py-1.5 rounded-md bg-[#101926] hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+              title="İndir"
+            >
+              <Download className="w-3 h-3" />
+              <span className="hidden sm:inline">İndir</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => triggerSingleDownload(m)}
+              className="px-2 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+              title="İzle"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span className="hidden sm:inline">Aç</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className={embeddedMode ? "space-y-3" : "min-h-screen bg-[#F7F5F0] text-slate-900 pb-10"}>
@@ -366,20 +706,26 @@ export default function DeveloperB2BDataRoomPage({
           embeddedMode ? "rounded-xl" : ""
         } bg-[#101926] text-white px-4 py-3.5 border-b border-slate-800`}
       >
-        <div className={`${embeddedMode ? "" : "max-w-7xl mx-auto"} flex flex-wrap items-center justify-between gap-3`}>
+        <div
+          className={`${
+            embeddedMode ? "" : "max-w-7xl mx-auto"
+          } flex flex-wrap items-center justify-between gap-3`}
+        >
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-[#D8B46A] flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Kurumsal B2B Emlakçı Portalı</span>
             </div>
             <h2 className="text-base font-bold tracking-tight mt-0.5">
-              {companyName} <span className="text-slate-400 font-normal">/ {session?.agency?.company_name}</span>
+              {companyName}{" "}
+              <span className="text-slate-400 font-normal">/ {session?.agency?.company_name}</span>
             </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 font-semibold font-mono">
-              Komisyon: %{session?.agency?.commission_rate || 8} + %{session?.agency?.bonus_commission_rate || 2}
+              Komisyon: %{session?.agency?.commission_rate || 8} + %
+              {session?.agency?.bonus_commission_rate || 2}
             </span>
             <select
               value={currency}
@@ -415,7 +761,10 @@ export default function DeveloperB2BDataRoomPage({
               <button
                 key={p.id}
                 type="button"
-                onClick={() => setSelectedProjectId(Number(p.id))}
+                onClick={() => {
+                  setSelectedProjectId(Number(p.id));
+                  setSelectedUnitId(null);
+                }}
                 className={`px-3 py-2 rounded-xl border text-left shrink-0 cursor-pointer transition-colors ${
                   active
                     ? "bg-[#101926] text-white border-[#101926]"
@@ -426,7 +775,11 @@ export default function DeveloperB2BDataRoomPage({
                   <Building2 className="w-3.5 h-3.5 text-[#C49B5F]" />
                   <span>{p.name}</span>
                 </div>
-                <div className={`text-[10px] font-mono tabular-nums mt-0.5 ${active ? "text-slate-300" : "text-slate-500"}`}>
+                <div
+                  className={`text-[10px] font-mono tabular-nums mt-0.5 ${
+                    active ? "text-slate-300" : "text-slate-500"
+                  }`}
+                >
                   {p.sub_region || p.region} · {p.available_units} Müsait
                 </div>
               </button>
@@ -435,8 +788,8 @@ export default function DeveloperB2BDataRoomPage({
         </div>
 
         {activeProject && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* LEFT 7 COLS: LIVE UNIT MATRIX */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* LEFT 7 COLS: CLICKABLE LIVE UNIT MATRIX */}
             <div className="lg:col-span-7 bg-white rounded-xl border border-stone-200 overflow-hidden">
               <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -444,7 +797,7 @@ export default function DeveloperB2BDataRoomPage({
                     {activeProject.name} — Anlık Kapı No & Fiyat Matrisi
                   </h3>
                   <div className="text-[11px] text-slate-600">
-                    Anlık stok durumu, metrekare ölçüleri ve çoklu döviz kuru senkronizasyonu.
+                    Sağdaki pazarlama paketini ve özel fotoğrafları görmek için bir kapı numarasına tıklayın.
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -454,12 +807,12 @@ export default function DeveloperB2BDataRoomPage({
                     className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Canlı Fiyat Listesi İndir</span>
+                    <span>Canlı Fiyat Listesi (.csv)</span>
                   </button>
                 </div>
               </div>
 
-              <div className="px-4 py-2 border-b border-stone-100 flex items-center gap-1.5 text-xs">
+              <div className="px-4 py-2 border-b border-stone-100 flex items-center gap-1.5 text-xs flex-wrap">
                 {(
                   [
                     { id: "available", label: "Sadece Müsaitler" },
@@ -495,51 +848,79 @@ export default function DeveloperB2BDataRoomPage({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {projectUnits.map((u: any) => (
-                      <tr key={u.id} className="hover:bg-stone-50/70">
-                        <td className="px-3 py-2">
-                          <div className="font-mono font-bold text-slate-950">{u.unit_number}</div>
-                          <div className="text-[10px] text-slate-500">
-                            {u.block_name} · {u.floor_level}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="font-medium text-slate-900">{u.unit_type}</div>
-                          <div className="text-[10px] text-slate-500 font-mono tabular-nums">
-                            {u.gross_sqm} m² Brüt · {u.view_direction}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono font-bold text-slate-950 tabular-nums">
-                          {formatInSelectedCurrency(u.price, currency)}
-                        </td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              u.status === "available"
-                                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                : u.status === "optioned"
-                                ? "bg-amber-50 text-amber-800 border-amber-200"
-                                : "bg-rose-50 text-rose-800 border-rose-200"
-                            }`}
-                          >
-                            {u.status === "available" ? "MÜSAİT" : u.status === "optioned" ? "OPSİYON" : "SATILDI"}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {u.status === "available" ? (
-                            <button
-                              type="button"
-                              onClick={() => setOptionUnitModal(u)}
-                              className="px-2.5 py-1 rounded bg-[#101926] hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+                    {projectUnits.map((u: any) => {
+                      const isRowSelected =
+                        selectedUnit && Number(u.id) === Number(selectedUnit.id);
+                      return (
+                        <tr
+                          key={u.id}
+                          onClick={() => setSelectedUnitId(Number(u.id))}
+                          className={`cursor-pointer transition-colors ${
+                            isRowSelected
+                              ? "bg-[#FAF6EE] ring-1 ring-inset ring-[#B8924A]"
+                              : "hover:bg-stone-50/70"
+                          }`}
+                        >
+                          <td className="px-3 py-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono font-bold text-slate-950">
+                                {u.unit_number}
+                              </span>
+                              {isRowSelected && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#B8924A] text-white text-[9px] font-bold">
+                                  Seçili
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {u.block_name} · {u.floor_level}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="font-medium text-slate-900">{u.unit_type}</div>
+                            <div className="text-[10px] text-slate-500 font-mono tabular-nums">
+                              {u.gross_sqm} m² Brüt · {u.view_direction}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono font-bold text-slate-950 tabular-nums">
+                            {formatInSelectedCurrency(u.price, currency)}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                u.status === "available"
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                  : u.status === "optioned"
+                                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                                  : "bg-rose-50 text-rose-800 border-rose-200"
+                              }`}
                             >
-                              Opsiyon / Zimmetle
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                              {u.status === "available"
+                                ? "MÜSAİT"
+                                : u.status === "optioned"
+                                ? "OPSİYON"
+                                : "SATILDI"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {u.status === "available" ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOptionUnitModal(u);
+                                }}
+                                className="px-2.5 py-1 rounded bg-[#101926] hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Opsiyon / Zimmetle
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {projectUnits.length === 0 && (
                       <tr>
                         <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
@@ -552,46 +933,175 @@ export default function DeveloperB2BDataRoomPage({
               </div>
             </div>
 
-            {/* RIGHT 5 COLS: 4K MEDIA & TECHNICAL FILES VAULT (GOOGLE DRIVE KILLER) */}
+            {/* RIGHT 5 COLS: DOOR-NUMBER CATEGORIZED MEDIA VAULT & ZIP SALES KIT */}
             <div className="lg:col-span-5 bg-white rounded-xl border border-stone-200 overflow-hidden flex flex-col">
-              <div className="px-4 py-3 bg-stone-50 border-b border-stone-200">
-                <h3 className="text-sm font-bold text-slate-950 flex items-center gap-1.5">
-                  <ImageIcon className="w-4 h-4 text-[#B8924A]" />
-                  <span>4K Medya, Kat Planı & Sunum Dosyaları</span>
-                </h3>
-                <div className="text-[11px] text-slate-600 mt-0.5">
-                  Tek tıkla indirin veya müşterinize paylaşın. Tüm indirmeler yetkili acente hesabınızla kaydedilir.
+              {/* Selected Door Number Context Header */}
+              <div className="px-4 py-3 bg-[#101926] text-white space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#D8B46A] font-semibold flex items-center gap-1">
+                      <FolderArchive className="w-3.5 h-3.5" />
+                      <span>Kapı No & Proje Medya Kasası</span>
+                    </div>
+                    <h3 className="text-sm font-bold mt-0.5">
+                      {selectedUnit
+                        ? `${selectedUnit.unit_number} · ${selectedUnit.unit_type}`
+                        : `${activeProject.name} — Genel Medya`}
+                    </h3>
+                    {selectedUnit && (
+                      <div className="text-[11px] text-slate-300 mt-0.5">
+                        {selectedUnit.block_name} · {selectedUnit.floor_level} ·{" "}
+                        {selectedUnit.gross_sqm} m² Brüt · {selectedUnit.view_direction}
+                      </div>
+                    )}
+                  </div>
+                  {selectedUnit && (
+                    <div className="text-right shrink-0">
+                      <div className="font-mono font-bold text-sm text-[#D8B46A]">
+                        {formatInSelectedCurrency(selectedUnit.price, currency)}
+                      </div>
+                      <div className="text-[10px] text-slate-300">
+                        {selectedUnit.net_sqm || selectedUnit.gross_sqm} m² Net
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Multi-Select & One-Click ZIP Sales Kit Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-white/15">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {categorizedMedia.allKitItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllMedia}
+                        className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] font-medium cursor-pointer border border-white/15"
+                      >
+                        {allSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                      </button>
+                    )}
+                    {selectedDownloadableCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={downloadingZip}
+                        onClick={() =>
+                          triggerZipPackageDownload(
+                            selectedKitItems,
+                            `${activeProject.name}-${selectedUnit?.unit_number || "Secili-Medya"}`
+                          )
+                        }
+                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>
+                          {downloadingZip
+                            ? "ZIP Hazırlanıyor..."
+                            : `Seçilenleri ZIP İndir (${selectedDownloadableCount})`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {categorizedMedia.allDownloadable.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={downloadingZip}
+                      onClick={() =>
+                        triggerZipPackageDownload(
+                          categorizedMedia.allDownloadable,
+                          `${activeProject.name}-${selectedUnit?.unit_number || "Satis"}-Satis-Kiti`
+                        )
+                      }
+                      className="px-2.5 py-1 rounded bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>
+                        {downloadingZip
+                          ? "Hazırlanıyor..."
+                          : `Tüm Satış Kitini İndir (.zip) (${categorizedMedia.allDownloadable.length})`}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div className="p-3 space-y-2.5 flex-1">
-                {mediaVault.map((m: any) => (
-                  <div
-                    key={m.id || m.name}
-                    className="flex items-center gap-3 p-2.5 rounded-lg border border-stone-200 hover:border-stone-300 bg-stone-50/40"
-                  >
-                    <img
-                      src={m.url}
-                      alt={m.name}
-                      className="w-16 h-12 rounded-md object-cover border border-stone-200 shrink-0 bg-stone-100"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-slate-950 truncate">{m.name}</div>
-                      <div className="text-[10px] text-slate-500">
-                        {m.category || "Proje Dosyası"} {m.size ? `· ${m.size}` : ""}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadMedia(m)}
-                      className="px-2.5 py-1.5 rounded-lg bg-[#101926] hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>İndir</span>
-                    </button>
+              {/* Categorized 3-Tier Media List */}
+              <div className="p-3 space-y-4 max-h-[680px] overflow-y-auto">
+                {/* SECTION 1: DOOR NUMBER SPECIFIC */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between border-b border-stone-200 pb-1">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-900 flex items-center gap-1.5">
+                      <Home className="w-3.5 h-3.5 text-amber-600" />
+                      <span>
+                        1. Bu Daireye Özel Görseller (
+                        {selectedUnit?.unit_number || "Kapı No"})
+                      </span>
+                    </h4>
+                    <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                      {categorizedMedia.doorSpecific.length}
+                    </span>
                   </div>
-                ))}
-                {mediaVault.length === 0 && (
+
+                  {categorizedMedia.doorSpecific.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {categorizedMedia.doorSpecific.map(renderMediaCard)}
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-stone-50 border border-dashed border-stone-300 text-[11px] text-slate-600">
+                      Bu kapı numarasına özel iç mekan, site konumu veya pencere manzarası fotoğrafı henüz yüklenmedi. Müşteri sunumunuzda aşağıdaki Tip ve Ortak Alan görsellerini kullanabilirsiniz.
+                    </div>
+                  )}
+                </div>
+
+                {/* SECTION 2: UNIT TYPE SPECIFIC */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between border-b border-stone-200 pb-1">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-900 flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>
+                        2. Mülk Tipi Kat Planı & Teknik Föy (
+                        {selectedUnit?.unit_type || "Tip"})
+                      </span>
+                    </h4>
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold">
+                      {categorizedMedia.unitTypeMedia.length}
+                    </span>
+                  </div>
+
+                  {categorizedMedia.unitTypeMedia.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {categorizedMedia.unitTypeMedia.map(renderMediaCard)}
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-stone-50 border border-dashed border-stone-300 text-[11px] text-slate-600">
+                      Bu mülk tipi için ayrıca görsel/kat planı yüklenmemiş.
+                    </div>
+                  )}
+                </div>
+
+                {/* SECTION 3: SITE-WIDE COMMON AREAS & MASTERPLAN */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between border-b border-stone-200 pb-1">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-900 flex items-center gap-1.5">
+                      <Waves className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>3. Ortak Alanlar, Havuz & Proje Masterplanı</span>
+                    </h4>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold">
+                      {categorizedMedia.commonAreaMedia.length}
+                    </span>
+                  </div>
+
+                  {categorizedMedia.commonAreaMedia.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {categorizedMedia.commonAreaMedia.map(renderMediaCard)}
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-stone-50 border border-dashed border-stone-300 text-[11px] text-slate-600">
+                      Ortak alan veya masterplan dosyası henüz eklenmemiş.
+                    </div>
+                  )}
+                </div>
+
+                {categorizedMedia.allKitItems.length === 0 && (
                   <div className="py-8 text-center text-xs text-slate-500">
                     Bu proje için medya yüklenmemiş.
                   </div>
@@ -601,6 +1111,121 @@ export default function DeveloperB2BDataRoomPage({
           </div>
         )}
       </div>
+
+      {/* LIGHTBOX PREVIEW MODAL */}
+      {previewItem && (
+        <div
+          onClick={() => setPreviewItem(null)}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 max-w-3xl w-full overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+          >
+            <div className="px-4 py-3 bg-[#101926] text-white flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-wider text-[#D8B46A] font-semibold">
+                  {activeProject?.name} · {getRoleDisplayLabel(previewItem.media_role)}
+                </div>
+                <div className="text-sm font-bold truncate">{previewItem.name}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                aria-label="Kapat"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 bg-slate-950 flex-1 overflow-auto flex items-center justify-center min-h-[280px]">
+              {(() => {
+                const rawUrl = String(previewItem.url || "").trim();
+                const ytEmbed = getYouTubeEmbedUrl(rawUrl, true);
+                if (ytEmbed) {
+                  return (
+                    <iframe
+                      src={ytEmbed}
+                      title={previewItem.name}
+                      className="w-full aspect-video rounded-lg"
+                      allowFullScreen
+                    />
+                  );
+                }
+                if (
+                  isDirectVideoFileUrl(rawUrl) ||
+                  ((rawUrl.startsWith("/api/storage/") || rawUrl.startsWith("/uploads/")) &&
+                    previewItem.type === "video")
+                ) {
+                  return (
+                    <video
+                      src={rawUrl}
+                      controls
+                      autoPlay
+                      className="max-h-[60vh] w-auto rounded-lg"
+                    />
+                  );
+                }
+                const drivePrev =
+                  previewItem.type === "video" ? getGoogleDrivePreviewUrl(rawUrl) : null;
+                if (drivePrev) {
+                  return (
+                    <iframe
+                      src={drivePrev}
+                      title={previewItem.name}
+                      className="w-full aspect-video rounded-lg"
+                      allowFullScreen
+                    />
+                  );
+                }
+                if (rawUrl.toLowerCase().includes(".pdf")) {
+                  return (
+                    <iframe
+                      src={rawUrl}
+                      title={previewItem.name}
+                      className="w-full h-[60vh] rounded-lg bg-white"
+                    />
+                  );
+                }
+                return (
+                  <img
+                    src={previewItem.thumb || rawUrl}
+                    alt={previewItem.name}
+                    className="max-h-[65vh] w-auto object-contain rounded-lg"
+                  />
+                );
+              })()}
+            </div>
+
+            <div className="px-4 py-3 bg-stone-50 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-slate-600 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#B8924A]" />
+                <span>{previewItem.category || "Proje Medyası"}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {isDownloadableAssetUrl(previewItem.url) && (
+                  <button
+                    type="button"
+                    onClick={() => triggerSingleDownload(previewItem)}
+                    className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Dosyayı İndir</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewItem(null)}
+                  className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-slate-800 border border-stone-300 text-xs font-medium cursor-pointer"
+                >
+                  Kapat
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* OPTION / LEAD PROTECTION MODAL */}
       {optionUnitModal && (
@@ -613,7 +1238,11 @@ export default function DeveloperB2BDataRoomPage({
               <span className="text-sm font-bold">
                 {optionUnitModal.unit_number} — Opsiyon & Müşteri Zimmetleme
               </span>
-              <button type="button" onClick={() => setOptionUnitModal(null)} className="text-slate-300 hover:text-white cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setOptionUnitModal(null)}
+                className="text-slate-300 hover:text-white cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -623,7 +1252,9 @@ export default function DeveloperB2BDataRoomPage({
                   <div className="font-bold text-slate-950">
                     {activeProject?.name} · {optionUnitModal.unit_type}
                   </div>
-                  <div className="text-slate-600">{optionUnitModal.block_name} · {optionUnitModal.floor_level}</div>
+                  <div className="text-slate-600">
+                    {optionUnitModal.block_name} · {optionUnitModal.floor_level}
+                  </div>
                 </div>
                 <div className="font-mono font-bold text-slate-950">
                   {formatInSelectedCurrency(optionUnitModal.price, currency)}
@@ -631,47 +1262,67 @@ export default function DeveloperB2BDataRoomPage({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">Talep Türü</label>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Talep Türü
+                </label>
                 <select
                   value={optionForm.request_type}
-                  onChange={(e) => setOptionForm((p) => ({ ...p, request_type: e.target.value }))}
+                  onChange={(e) =>
+                    setOptionForm((p) => ({ ...p, request_type: e.target.value }))
+                  }
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900 bg-white"
                 >
                   <option value="unit_option">72 Saatlik Ünite Opsiyon Talebi</option>
-                  <option value="lead_protection">60 Günlük Müşteri Zimmetleme (Lead Protection)</option>
+                  <option value="lead_protection">
+                    60 Günlük Müşteri Zimmetleme (Lead Protection)
+                  </option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">Yatırımcı Ad Soyad *</label>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Yatırımcı Ad Soyad *
+                </label>
                 <input
                   required
                   value={optionForm.investor_name}
-                  onChange={(e) => setOptionForm((p) => ({ ...p, investor_name: e.target.value }))}
+                  onChange={(e) =>
+                    setOptionForm((p) => ({ ...p, investor_name: e.target.value }))
+                  }
                   placeholder="Örn: David Miller"
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Uyruk / Ülke</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Uyruk / Ülke
+                  </label>
                   <input
                     value={optionForm.investor_nationality}
-                    onChange={(e) => setOptionForm((p) => ({ ...p, investor_nationality: e.target.value }))}
+                    onChange={(e) =>
+                      setOptionForm((p) => ({ ...p, investor_nationality: e.target.value }))
+                    }
                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Maskeli Telefon</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Maskeli Telefon
+                  </label>
                   <input
                     value={optionForm.investor_phone_masked}
-                    onChange={(e) => setOptionForm((p) => ({ ...p, investor_phone_masked: e.target.value }))}
+                    onChange={(e) =>
+                      setOptionForm((p) => ({ ...p, investor_phone_masked: e.target.value }))
+                    }
                     placeholder="+44 7700 *** 123"
                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">Not / Ziyaret Tarihi</label>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Not / Ziyaret Tarihi
+                </label>
                 <textarea
                   rows={2}
                   value={optionForm.notes}

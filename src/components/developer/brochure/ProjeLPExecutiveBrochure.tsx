@@ -26,7 +26,6 @@ import {
   Users,
   XCircle
 } from "lucide-react";
-import { SketchToRealityImage } from "../layout/SketchToRealityImage";
 
 interface BrandThemePreset {
   id: string;
@@ -185,7 +184,7 @@ const SLIDES: SlideMeta[] = [
   { id: "data_room", shortTitle: "Kurumsal B2B Portal", section: "03" },
   { id: "contracts", shortTitle: "Çift Dilli & Manuel Sözleşme", section: "04" },
   { id: "agency_control", shortTitle: "Global Acente & Denetim", section: "05" },
-  { id: "web_control", shortTitle: "%100 Panel Web & Eskiz", section: "06" },
+  { id: "web_control", shortTitle: "Gelecek & Web Senaryoları", section: "06" },
   { id: "portfolio", shortTitle: "Atoll 8 Proje Vitrini", section: "07" },
   { id: "executive_panel", shortTitle: "Çok Dilli Yönetim & Güvenlik", section: "08" },
   { id: "live_demo", shortTitle: "Canlı Demo Komuta Merkezi", section: "09" }
@@ -480,27 +479,39 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
 
   <section class="page light">
     <div class="topbar">
-      <span class="accent" style="font-weight:700;">%100 PANEL HAKİMİYETLİ WEB SİTESİ</span>
-      <span>ESKİZDEN GERÇEĞE (SKETCH-TO-REALITY) MİMARİ DENEYİM</span>
+      <span class="accent" style="font-weight:700;">GELECEK PROJEKSİYONU & DİNAMİK WEB SENARYOLARI</span>
+      <span>YAZILIMCI BEKLEMEDEN HER AN YAYINLANABİLİR VİTRİN MODLARI</span>
     </div>
     <div class="grid2" style="align-items:center; flex:1; margin: 3mm 0;">
       <div>
-        <h2>Kod Yazmadan <span class="accent">Her Renge, Metne ve Görsele</span> Hükmedin</h2>
+        <h2>Projenin Yaşam Döngüsüne Göre <span class="accent">Anlık Değişen Web Senaryoları</span></h2>
         <ul class="list">
-          <li><strong>Eskizden Gerçeğe Geçiş:</strong> Proje görselleri mimari çizimden 4K gerçek görünüme akıcı şekilde dönüşür; hız ve mod doğrudan panelden ayarlanır.</li>
-          <li><strong>Granüler Renk Paleti:</strong> Atoll marka renkleri hazır gelir; ayrıca başlık, alt metin, vurgu, buton, kart ve arka plan renkleri tek tek seçilebilir.</li>
-          <li><strong>Tam Metin & KPI Yönetimi:</strong> Hero başlığı, kurumsal istatistikler, bölüm görünürlüğü, logo ve favicon anında canlı siteye yansır.</li>
-          <li><strong>Çok Dilli Vitrin & Yönetim Paneli:</strong> Web sitesi TR/EN/RU destekler; yönetim paneli içinden de TR/EN/RU/DE dili anlık seçilebilir.</li>
+          <li><strong>Lansman & Ön Satış Modu:</strong> Topraktan satışa özel başlangıç fiyatları, ödeme takvimi, 3B kat planları ve VIP talep formu öne çıkar.</li>
+          <li><strong>Global Çok Dilli & Çoklu Döviz Vitrini:</strong> Yatırımcının diline göre TR/EN/RU içerikler, teknik şartname ve GBP/EUR/USD/TRY kurları anlık senkronize olur.</li>
+          <li><strong>Anahtar Teslim & Kira Havuzu ROI Modu:</strong> Teslim sonrası yıllık kira getirisi, doluluk simülatörü ve hazır daire kapı no galerisi otomatik ön plana alınır.</li>
+          <li><strong>Kurumsal Tema & Bölüm Kontrolü:</strong> Her firma ve proje için renk paleti, manşetler, KPI sayaçları, logo ve B2B veri odası bağlantıları kodsuz yönetilir.</li>
         </ul>
       </div>
       <div class="grid2" style="gap:3.5mm;">
-        <div class="card card-light" style="padding:3mm;">
-          <img src="${origin}/assets/images/atoll_hero_sketch.jpg" style="width:100%; height:72mm; object-fit:cover; border-radius:2mm;" />
-          <p style="font-size:8.5pt; font-weight:700; margin-top:2mm; text-align:center;">01 · MİMARİ ESKİZ AŞAMASI</p>
+        <div class="card card-light" style="padding:3.5mm;">
+          <div class="mono accent" style="font-size:8.5pt; font-weight:700;">SENARYO 01</div>
+          <h3 style="margin-top:1mm;">Lansman & Off-Plan</h3>
+          <p style="font-size:8.5pt;">Ön satış ödeme planları, proje fazları ve yüksek çözünürlüklü 3B kat planı sunumu.</p>
         </div>
-        <div class="card card-light" style="padding:3mm;">
-          <img src="${origin}/assets/images/atoll_hero_render.jpg" style="width:100%; height:72mm; object-fit:cover; border-radius:2mm;" />
-          <p style="font-size:8.5pt; font-weight:700; margin-top:2mm; text-align:center; color:${activeTheme.accent};">02 · 4K GERÇEK GÖRÜNÜM</p>
+        <div class="card card-light" style="padding:3.5mm;">
+          <div class="mono accent" style="font-size:8.5pt; font-weight:700;">SENARYO 02</div>
+          <h3 style="margin-top:1mm;">Çok Dilli & Döviz</h3>
+          <p style="font-size:8.5pt;">İngiltere, Avrupa ve BDT pazarına özel anlık kur dönüşümü ve yerel dil deneyimi.</p>
+        </div>
+        <div class="card card-light" style="padding:3.5mm;">
+          <div class="mono accent" style="font-size:8.5pt; font-weight:700;">SENARYO 03</div>
+          <h3 style="margin-top:1mm;">Kira Havuzu & ROI</h3>
+          <p style="font-size:8.5pt;">Teslim aşamasında yatırımcıya net amortisman süresi ve kira geliri projeksiyonu.</p>
+        </div>
+        <div class="card card-light" style="padding:3.5mm; border-color:${activeTheme.accent};">
+          <div class="mono accent" style="font-size:8.5pt; font-weight:700;">SENARYO 04</div>
+          <h3 style="margin-top:1mm;">B2B Veri Odası</h3>
+          <p style="font-size:8.5pt;">Kapı numarası bazlı daire fotoğrafları, ortak alan arşivi ve tek tıkla ZIP medya kiti.</p>
         </div>
       </div>
     </div>
@@ -746,22 +757,46 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
             </div>
 
             <div className="lg:col-span-6">
-              <div className="rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black/30">
-                <div className="h-[340px] sm:h-[460px] w-full">
-                  <SketchToRealityImage
-                    renderSrc="/assets/images/atoll_hero_render.jpg"
-                    sketchSrc="/assets/images/atoll_hero_sketch.jpg"
-                    alt="Atoll Development — Eskizden Gerçeğe Mimari Dönüşüm"
-                    enabled={true}
-                    mode="dual_image"
-                    durationSec={4.5}
-                    showInteractiveToggle={true}
-                    className="w-full h-full"
+              <div className="rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black/40">
+                <div className="relative h-[280px] sm:h-[340px] w-full">
+                  <img
+                    src="/assets/images/atoll_hero_render.jpg"
+                    alt="Atoll Development — Canlı Komuta Merkezi"
+                    className="w-full h-full object-cover"
                   />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0D1520] via-transparent to-black/30" />
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                    <span className="px-2.5 py-1 rounded-md bg-black/70 backdrop-blur-md border border-white/15 text-[11px] font-mono text-white">
+                      ATOLL RAIN · ALSANÇAK, GİRNE
+                    </span>
+                    <span
+                      className="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold text-slate-950"
+                      style={{ backgroundColor: activeTheme.accent }}
+                    >
+                      B2B VERİ ODASI AKTİF
+                    </span>
+                  </div>
+                  <div className="absolute bottom-3 left-3 right-3 grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-lg bg-black/75 backdrop-blur-md border border-white/15">
+                      <div className="text-[10px] font-mono text-emerald-300">ATL-01-A01</div>
+                      <div className="text-xs font-bold text-white mt-0.5">1+1 Bahçe Katı</div>
+                      <div className="text-[11px] font-mono text-white/75">72 m² · £139.000</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-black/75 backdrop-blur-md border border-white/15">
+                      <div className="text-[10px] font-mono text-amber-300">ATL-01-B12</div>
+                      <div className="text-xs font-bold text-white mt-0.5">2+1 Teras Loft</div>
+                      <div className="text-[11px] font-mono text-white/75">114 m² · £218.000</div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-black/75 backdrop-blur-md border border-white/15">
+                      <div className="text-[10px] font-mono" style={{ color: activeTheme.accent }}>ZIP PAKETİ</div>
+                      <div className="text-xs font-bold text-white mt-0.5">Daire + Ortak Alan</div>
+                      <div className="text-[11px] font-mono text-white/75">Tek Tık İndirme</div>
+                    </div>
+                  </div>
                 </div>
-                <div className="px-4 py-3 bg-black/60 border-t border-white/10 flex items-center justify-between text-xs text-white/75">
-                  <span>Canlı Önizleme: Atoll Mimari Eskiz → 4K Gerçek Render Geçişi</span>
-                  <span className="font-mono" style={{ color: activeTheme.accent }}>GPU 60 FPS</span>
+                <div className="px-4 py-3 bg-black/60 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-white/75">
+                  <span>Canlı Kapı No Matrisi · Özel Daire Görselleri · Çok Dilli Çift Sütun Sözleşme</span>
+                  <span className="font-mono" style={{ color: activeTheme.accent }}>8 PROJE SENKRON</span>
                 </div>
               </div>
             </div>
@@ -879,7 +914,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                 </div>
                 <h3 className="text-lg font-bold text-white">4K Medya & Kat Planı Kasası</h3>
                 <p className="text-sm text-white/75 leading-relaxed">
-                  Proje bazlı yüksek çözünürlüklü render, mimari eskiz, 3B kat planı, drone çekimi ve güncel CSV/PDF fiyat listesi tek bir ekranda. Klasör arama ve bozuk link derdi sıfır.
+                  Kapı numarasına özel iç/dış mekan ve pencere manzarası fotoğrafları, 3B kat planları, ortak alan görselleri ve güncel CSV/PDF fiyat listesi tek bir ekranda. Seçilen medya tek tıkla ZIP arşivi olarak indirilir.
                 </p>
               </div>
 
@@ -1132,72 +1167,79 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
           </div>
         )}
 
-        {/* SLIDE 6: 100% PANEL-CONTROLLED WEBSITE & SKETCH-TO-REALITY */}
+        {/* SLIDE 6: FUTURE PROJECTION & DYNAMIC WEB SCENARIOS */}
         {activeSlide === 5 && (
           <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
             <div className="max-w-3xl">
               <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
-                06 · %100 PANEL HAKİMİYETLİ WEB SİTESİ
+                06 · GELECEK PROJEKSİYONU & DİNAMİK WEB SENARYOLARI
               </p>
               <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
-                Yazılımcı Beklemeden Her Renge, Metne ve Mimari Eskiz Geçişine Hükmedin
+                Yazılımcı Beklemeden Projenin Her Fazına Göre Anında Değişen Canlı Web Senaryoları
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-              <div className="lg:col-span-6 space-y-3">
-                {[
-                  {
-                    title: "Atoll Marka Renkleri + 12 Granüler Renk Seçici",
-                    desc: "Arka plan, başlık, alt metin, vurgu, buton, kart yüzeyi ve header rengi panelden tek tek seçilir; kaydedildiği an canlı site güncellenir."
-                  },
-                  {
-                    title: "Tüm Metinler, KPI'lar, Logo ve Favicon Panelden Yönetilir",
-                    desc: "Hero manşetleri, proje sayısı, teslim edilen konut istatistikleri, iletişim numaraları ve bölüm görünürlüğü anlık olarak düzenlenir."
-                  },
-                  {
-                    title: "Eskizden Gerçeğe (Sketch-to-Reality) 4K Motoru",
-                    desc: "Atoll'un imza niteliğindeki mimari çizimden gerçek görünüme geçiş efekti GIF yükü olmadan 4K kalitede çalışır; hızı ve modu panelden seçilir."
-                  },
-                  {
-                    title: "Web VIP Yatırımcı Formları Doğrudan Panele Düşer",
-                    desc: "Web sitesinden talep bırakan yatırımcı kaybolmaz; anında ProjeLP panelindeki Yönetici Talep Kuyruğuna işlenir."
-                  }
-                ].map((item, i) => (
-                  <div key={i} className="p-4 rounded-xl bg-white/5 border border-white/10">
-                    <div className="text-sm font-bold text-white flex items-center gap-2">
-                      <span className="font-mono text-xs" style={{ color: activeTheme.accent }}>0{i + 1}</span>
-                      <span>{item.title}</span>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[
+                {
+                  code: "SENARYO 01 · LANSMAN",
+                  title: "Off-Plan Ön Satış & Lansman Vitrini",
+                  desc: "Topraktan satış fazında lansman başlangıç fiyatları, faizsiz taksit oranları, 3B kat planı indirmeleri ve ön talep kuyruğu anında vitrine taşınır.",
+                  tag: "Ön Satış Odaklı"
+                },
+                {
+                  code: "SENARYO 02 · KÜRESEL",
+                  title: "Çok Dilli & Çoklu Döviz Yatırımcı Portalı",
+                  desc: "İngiltere, Avrupa ve BDT yatırımcıları için TR/EN/RU içerikler, teknik şartname ve GBP/EUR/USD/TRY kurları tek tıkla anlık senkronize çalışır.",
+                  tag: "TR / EN / RU · 4 Döviz"
+                },
+                {
+                  code: "SENARYO 03 · TESLİM SONRASI",
+                  title: "Anahtar Teslim & Kira Havuzu ROI Modu",
+                  desc: "İnşaat teslimine yaklaşıldığında yıllık kira getirisi projeksiyonu, amortisman süresi hesaplayıcısı ve hazır daire kapı numarası galerisi öne çıkar.",
+                  tag: "ROI & Kira Yönetimi"
+                },
+                {
+                  code: "SENARYO 04 · KURUMSAL MARKA",
+                  title: "Firma & Proje Bazlı Özel Renk & Metin Kontrolü",
+                  desc: "Atoll marka kimliği başta olmak üzere 12 granüler renk ayarı, tüm manşetler, istatistikler, logo ve bölüm görünürlüğü panelden saniyede güncellenir.",
+                  tag: "%100 Panel Hakimiyeti"
+                },
+                {
+                  code: "SENARYO 05 · B2B DAĞITIM",
+                  title: "Kapı No Bazlı Emlakçı Satış Kiti & ZIP",
+                  desc: "Yetkili emlakçılar kapı numarasını seçtiğinde daireye özel pencere manzarası, kat planı ve site ortak havuz görsellerini tek ZIP kiti halinde indirir.",
+                  tag: "Tek Tık ZIP Arşivi"
+                },
+                {
+                  code: "GELECEK VİZYONU",
+                  title: "Yeni Proje & Faz Eklendikçe Otomatik Ölçeklenme",
+                  desc: "Yeni bir arsa veya faz açıldığında mevcut emlakçı sözleşmeleri, onaylı ajans havuzu, harita pinleri ve B2B veri odası ek yazılım gerektirmeden devralınır.",
+                  tag: "Sınırsız Proje & Faz"
+                }
+              ].map((sc) => (
+                <div
+                  key={sc.code}
+                  className="rounded-2xl p-5 bg-white/5 border border-white/12 hover:border-white/25 transition flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono font-bold tracking-wider" style={{ color: activeTheme.accent }}>
+                        {sc.code}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-medium text-white/85">
+                        {sc.tag}
+                      </span>
                     </div>
-                    <p className="text-xs sm:text-sm text-white/75 mt-1 leading-relaxed">{item.desc}</p>
+                    <h3 className="text-base font-bold text-white leading-snug">{sc.title}</h3>
+                    <p className="text-xs sm:text-sm text-white/75 leading-relaxed">{sc.desc}</p>
                   </div>
-                ))}
-              </div>
-
-              <div className="lg:col-span-6 grid grid-cols-2 gap-4">
-                <div className="rounded-2xl overflow-hidden border border-white/15 bg-black/30">
-                  <img
-                    src="/assets/images/atoll_hero_sketch.jpg"
-                    alt="Mimari Eskiz"
-                    className="w-full h-64 object-cover"
-                  />
-                  <div className="p-3 text-center">
-                    <div className="text-xs font-mono font-bold text-white/70">AŞAMA 01</div>
-                    <div className="text-sm font-semibold text-white">Mimari Eskiz Görünümü</div>
+                  <div className="pt-2 border-t border-white/10 text-[11px] font-mono text-white/60 flex items-center justify-between">
+                    <span>Panelden Aktifleştirilebilir</span>
+                    <span style={{ color: activeTheme.accent }}>● HAZIR</span>
                   </div>
                 </div>
-                <div className="rounded-2xl overflow-hidden border-2 bg-black/30" style={{ borderColor: activeTheme.accent }}>
-                  <img
-                    src="/assets/images/atoll_hero_render.jpg"
-                    alt="4K Gerçek Render"
-                    className="w-full h-64 object-cover"
-                  />
-                  <div className="p-3 text-center">
-                    <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>AŞAMA 02</div>
-                    <div className="text-sm font-semibold text-white">4K Gerçek Mimari Render</div>
-                  </div>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
         )}
@@ -1414,7 +1456,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                   <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>04 · %100 ARKA PANEL HAKİMİYETİ</div>
                   <h3 className="text-xl font-bold text-white mt-1">ProjeLP Yönetim & Web Kontrol Paneli</h3>
                   <p className="text-sm text-white/75 mt-2">
-                    Web renklerini, metinlerini, eskiz geçişini, global emlakçı havuzunu, sözleşmeleri ve acente loglarını yönetin.
+                    Web renklerini, metinlerini, dinamik vitrin senaryolarını, global emlakçı havuzunu, sözleşmeleri ve acente loglarını yönetin.
                   </p>
                   <div className="mt-2 inline-flex flex-wrap items-center gap-3 px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 text-xs font-mono text-white/85">
                     <span>E-posta: <strong className="text-white">{demoInfo.panelEmail}</strong></span>

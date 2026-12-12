@@ -15,6 +15,7 @@ import {
   Waves
 } from "lucide-react";
 import {
+  DOOR_UNIT_SHOWCASE_SECTIONS,
   MediaRoleType,
   UNIT_SHOWCASE_SECTIONS,
   isRenderableImageUrl,
@@ -358,7 +359,25 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
   const normType = String(targetUnitType || "").trim().toLowerCase();
   const normUnitNo = String(targetUnitNumber || "").trim().toLowerCase();
 
-  const getSectionItems = (role: "exterior" | "interior" | "floorplan" | "lifestyle") => {
+  const activeSections = normUnitNo
+    ? DOOR_UNIT_SHOWCASE_SECTIONS
+    : UNIT_SHOWCASE_SECTIONS;
+
+  const inheritedCommonItems = vault.filter((m) => {
+    if (!isRenderableImageUrl(m?.url)) return false;
+    const mRole = String(m?.media_role || "").toLowerCase();
+    const mTypeMatch = String(m?.unit_type_match || "").trim().toLowerCase();
+    const mUnitMatch = String(m?.unit_number_match || "").trim().toLowerCase();
+    if (mUnitMatch) return false;
+    const isCommonScope =
+      !mTypeMatch ||
+      mTypeMatch === "__common_area__" ||
+      mTypeMatch === "common_areas" ||
+      mTypeMatch === "all";
+    return isCommonScope && (mRole === "lifestyle" || mRole === "masterplan");
+  });
+
+  const getSectionItems = (role: "exterior" | "interior" | "floorplan" | "window_view") => {
     return vault.filter((m) => {
       if (!isRenderableImageUrl(m?.url)) return false;
       const mRole = String(m?.media_role || "").toLowerCase();
@@ -371,32 +390,20 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
         return mUnitMatch === normUnitNo;
       }
 
-      if (role === "lifestyle") {
-        // Sahil & Havuz can belong to this unit type OR shared project common areas
-        return (
-          !mUnitMatch &&
-          (mTypeMatch === normType ||
-            !mTypeMatch ||
-            mTypeMatch === "__common_area__" ||
-            mTypeMatch === "common_areas" ||
-            mTypeMatch === "all")
-        );
-      }
-
       return !mUnitMatch && mTypeMatch === normType;
     });
   };
 
-  const getSectionIcon = (role: "exterior" | "interior" | "floorplan" | "lifestyle") => {
+  const getSectionIcon = (role: "exterior" | "interior" | "floorplan" | "window_view") => {
     switch (role) {
       case "exterior":
         return <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />;
       case "interior":
         return <Home className="w-3.5 h-3.5 text-amber-600" />;
+      case "window_view":
+        return <Eye className="w-3.5 h-3.5 text-emerald-600" />;
       case "floorplan":
         return <Compass className="w-3.5 h-3.5 text-sky-600" />;
-      case "lifestyle":
-        return <Waves className="w-3.5 h-3.5 text-emerald-600" />;
     }
   };
 
@@ -407,23 +414,24 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
           <h5 className="text-xs font-semibold text-slate-950 flex items-center gap-1.5">
             <span>
               {compactTitle ||
-                `Web Vitrini 4 Bölüm Görselleri (${targetUnitType} — Seçili Bağımsız Bölüm Vitrini ile Senkron)`}
+                (normUnitNo
+                  ? `Kapı No ${targetUnitNumber} Özel Fotoğrafları (Site Konumu · İç Mekan · Pencere Manzarası)`
+                  : `Mülk Tipi Görselleri (${targetUnitType} — Dış Cephe · İç Mekan · 3B Kat Planı)`)}
             </span>
           </h5>
           <p className="text-[10px] text-slate-600">
-            Web sitesindeki Dış Cephe, İç Mekan, 3B Kat Planı ve Sahil & Havuz sekmeleri için her bölüme birden fazla resim yükleyebilirsiniz.
+            {normUnitNo
+              ? `Bu kapı numarasına ait dış konum açısı, daire içi ve pencere/teras manzarasını yükleyin. 3B Kat Planı (${targetUnitType}) ve site ortak alanları otomatik bağlanır.`
+              : `Bu mülk tipine ait dış cephe, örnek iç mekan ve 3B kat planını yönetin. Havuz, plaj ve peyzaj görselleri tüm tiplere "3. Ortak Alanlar"dan otomatik miras alınır.`}
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-        {UNIT_SHOWCASE_SECTIONS.map((sec) => {
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        {activeSections.map((sec) => {
           const items = getSectionItems(sec.role);
           const isUrlOpen = activeUrlRole === sec.role;
-          const uploadUnitMatch =
-            sec.role === "lifestyle" && !normUnitNo && !normType
-              ? "__COMMON_AREA__"
-              : targetUnitType || "__COMMON_AREA__";
+          const uploadUnitMatch = targetUnitType || "__COMMON_AREA__";
 
           return (
             <div
@@ -436,8 +444,8 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                     {getSectionIcon(sec.role)}
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-slate-950 flex items-center gap-1.5">
-                        <span>{sec.label}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-medium">
+                        <span className="truncate">{sec.label}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-medium shrink-0">
                           {items.length}
                         </span>
                       </div>
@@ -473,7 +481,7 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                       className="px-2 py-1 rounded-lg bg-[#FAF6EE] hover:bg-[#101926] text-[#7A5B22] hover:text-white border border-[#E5D5B5] text-[10px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                     >
                       <Upload className="w-3 h-3" />
-                      <span>+ Çoklu Resim</span>
+                      <span>+ Ekle</span>
                     </button>
 
                     <button
@@ -521,14 +529,9 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                 )}
 
                 {items.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {items.map((img, idx) => {
                       const thumb = resolveDisplayImageUrl(img.url, project.cover_image);
-                      const isInheritedCommon =
-                        sec.role === "lifestyle" &&
-                        (!img.unit_type_match ||
-                          img.unit_type_match === "__COMMON_AREA__" ||
-                          img.unit_type_match === "COMMON_AREAS");
                       return (
                         <div
                           key={img.id || idx}
@@ -539,8 +542,8 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                               onPreviewAsset({
                                 id: img.id,
                                 rawName: img.name,
-                                name: `${targetUnitType} — ${sec.label}: ${img.name}`,
-                                category: `${sec.label} Vitrin Görseli`,
+                                name: `${targetUnitNumber || targetUnitType} — ${sec.label}: ${img.name}`,
+                                category: `${sec.label} Görseli`,
                                 type: "photos",
                                 url: img.url,
                                 cover: thumb,
@@ -554,11 +557,6 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                               alt={img.name}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
-                            {isInheritedCommon && (
-                              <span className="absolute bottom-1 left-1 px-1 py-0.5 rounded bg-emerald-900/80 text-white text-[8px] font-medium">
-                                Ortak Alan
-                              </span>
-                            )}
                           </div>
                           <div className="px-1.5 py-1 flex items-center justify-between gap-1 border-t border-slate-100">
                             <span className="text-[10px] text-slate-700 truncate flex-1" title={img.name}>
@@ -591,7 +589,7 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                   </div>
                 ) : (
                   <div className="py-2.5 px-2 rounded-lg border border-dashed border-slate-200 bg-slate-50/70 text-center text-[10px] text-slate-500">
-                    {sec.label} için henüz özel görsel eklenmemiş.
+                    {sec.label} için henüz görsel eklenmemiş.
                   </div>
                 )}
               </div>
@@ -599,6 +597,50 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
           );
         })}
       </div>
+
+      {!normUnitNo && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Waves className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <div className="text-[11px] text-emerald-950 truncate">
+              <span className="font-semibold">Sahil, Havuz & Site Ortak Alanları ({inheritedCommonItems.length}):</span>{" "}
+              <span className="text-emerald-800">
+                Ortak alan görselleri her daire tipinde kopyalanmaz; &quot;3. Ortak Alanlar&quot; sekmesinden tüm dairelere otomatik bağlanır.
+              </span>
+            </div>
+          </div>
+          {inheritedCommonItems.length > 0 && (
+            <div className="flex items-center gap-1 shrink-0">
+              {inheritedCommonItems.slice(0, 4).map((cImg: any, cIdx: number) => (
+                <button
+                  key={cImg.id || cIdx}
+                  type="button"
+                  onClick={() =>
+                    onPreviewAsset({
+                      id: cImg.id,
+                      rawName: cImg.name,
+                      name: cImg.name,
+                      category: "Ortak Alanlar & Sosyal Tesisler",
+                      type: "photos",
+                      url: cImg.url,
+                      cover: resolveDisplayImageUrl(cImg.url, project.cover_image),
+                      projectName: project.name
+                    })
+                  }
+                  className="w-8 h-6 rounded border border-emerald-300 overflow-hidden bg-white cursor-pointer hover:opacity-90"
+                  title={cImg.name}
+                >
+                  <img
+                    src={resolveDisplayImageUrl(cImg.url, project.cover_image)}
+                    alt={cImg.name}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

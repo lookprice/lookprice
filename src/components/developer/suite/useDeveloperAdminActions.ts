@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { api } from "../../../services/api";
 import { compressImageFile, extractFacilityItems } from "../developerProjectUtils";
 import { ProjectFormState } from "../DeveloperProjectForms";
+import { resolveTechnicalSectionsForProject } from "../developerTechnicalSpecs";
 import { EventFormState } from "../DeveloperEventsTab";
 import { StaffFormState } from "../DeveloperStaffTab";
 import {
@@ -136,6 +137,7 @@ export function useDeveloperAdminActions({
       longitude: proj.longitude !== null && proj.longitude !== undefined ? String(proj.longitude) : "",
       map_embed_url: proj.map_embed_url || "",
       payment_notes: proj.payment_plan?.notes || "",
+      technical_specs_sections: resolveTechnicalSectionsForProject(proj),
     });
     setIsProjectFormOpen(true);
   };
@@ -177,6 +179,70 @@ export function useDeveloperAdminActions({
       }
     } catch {
       toast.error("Ortak alan verisi kaydedilemedi.");
+    }
+  };
+
+  const handleDeleteCommonAreaSpec = async (specText: string) => {
+    if (!activeProjectDetail || !specText) return;
+    const targetNorm = String(specText).trim();
+    try {
+      const sid = storeId || user?.store_id || 1;
+      let removed = false;
+
+      const curArch = extractFacilityItems(activeProjectDetail.architectural_specs);
+      const nextArch = curArch.filter((item) => {
+        if (!removed && String(item).trim() === targetNorm) {
+          removed = true;
+          return false;
+        }
+        return true;
+      });
+
+      const rawFac = activeProjectDetail.lifestyle_facilities;
+      let nextFac: any = rawFac;
+      if (Array.isArray(rawFac)) {
+        nextFac = extractFacilityItems(rawFac).filter((item) => {
+          if (!removed && String(item).trim() === targetNorm) {
+            removed = true;
+            return false;
+          }
+          return true;
+        });
+      } else if (rawFac && typeof rawFac === "object") {
+        const objCopy: Record<string, any> = { ...rawFac };
+        for (const key of Object.keys(objCopy)) {
+          const items = extractFacilityItems(objCopy[key]);
+          const nextItems = items.filter((item) => {
+            if (!removed && String(item).trim() === targetNorm) {
+              removed = true;
+              return false;
+            }
+            return true;
+          });
+          objCopy[key] = nextItems;
+        }
+        nextFac = objCopy;
+      }
+
+      const res = await fetch(`/api/developer-projects/projects/${activeProjectDetail.id}`, {
+        method: "PUT",
+        headers: getDeveloperAuthHeaders(),
+        body: JSON.stringify({
+          store_id: sid,
+          architectural_specs: nextArch,
+          lifestyle_facilities: nextFac,
+        }),
+      });
+      if (res.ok) {
+        const saved = await res.json();
+        setProjects((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+        setActiveProjectDetail(saved);
+        toast.success("Ortak alan özelliği kaldırıldı.");
+      } else {
+        toast.error("Ortak alan özelliği silinemedi.");
+      }
+    } catch {
+      toast.error("Ortak alan özelliği silinemedi.");
     }
   };
 
@@ -409,6 +475,7 @@ export function useDeveloperAdminActions({
     openCreateProject,
     openEditProject,
     handleAddCommonAreaSpec,
+    handleDeleteCommonAreaSpec,
     handleCreateInternalStaff,
     handleToggleStaffPermission,
     handleDeleteInternalStaff,

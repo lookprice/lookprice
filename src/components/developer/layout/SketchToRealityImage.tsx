@@ -35,7 +35,6 @@ interface ExtractedContours {
   height: number;
   strokes: StrokePath[];
   totalSegments: number;
-  shadeDataUrl: string;
 }
 
 const contourCache = new Map<string, ExtractedContours>();
@@ -48,8 +47,8 @@ export function isVideoAssetUrl(url?: string): boolean {
 }
 
 /**
- * Extracts real architectural contour curves from an image via Sobel edge gradients
- * + 8-neighbor edge chain tracing so strokes draw progressively along the actual lines.
+ * Extracts crisp minimalist architectural contour curves via Sobel edge gradients
+ * + 8-neighbor edge chain tracing so strokes draw cleanly before dissolving into reality.
  */
 async function extractArchitecturalContours(src: string): Promise<ExtractedContours | null> {
   if (!src || isVideoAssetUrl(src)) return null;
@@ -69,10 +68,10 @@ async function extractArchitecturalContours(src: string): Promise<ExtractedConto
 
     img.onload = () => {
       try {
-        const targetW = 620;
+        const targetW = 480;
         const aspect = img.naturalHeight && img.naturalWidth ? img.naturalHeight / img.naturalWidth : 9 / 16;
         const w = targetW;
-        const h = Math.max(220, Math.min(520, Math.round(targetW * aspect)));
+        const h = Math.max(180, Math.min(380, Math.round(targetW * aspect)));
 
         const off = document.createElement("canvas");
         off.width = w;
@@ -90,30 +89,6 @@ async function extractArchitecturalContours(src: string): Promise<ExtractedConto
         for (let i = 0; i < w * h; i++) {
           const idx = i * 4;
           lum[i] = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
-        }
-
-        // Subtle warm paper & pencil shade underlay
-        const shadeCanvas = document.createElement("canvas");
-        shadeCanvas.width = w;
-        shadeCanvas.height = h;
-        const shadeCtx = shadeCanvas.getContext("2d");
-        let shadeDataUrl = "";
-        if (shadeCtx) {
-          const shadeImg = shadeCtx.createImageData(w, h);
-          const sd = shadeImg.data;
-          for (let i = 0; i < w * h; i++) {
-            const p = i * 4;
-            const l = lum[i];
-            // Soft graphite halftone for deep shadows only, leaving sky & bright surfaces airy paper
-            const shadowFactor = l < 130 ? (130 - l) / 130 : 0;
-            const shade = shadowFactor * 0.28;
-            sd[p] = Math.round(244 - shade * 155);
-            sd[p + 1] = Math.round(239 - shade * 152);
-            sd[p + 2] = Math.round(229 - shade * 145);
-            sd[p + 3] = Math.round(shadowFactor > 0.08 ? 140 + shadowFactor * 70 : 0);
-          }
-          shadeCtx.putImageData(shadeImg, 0, 0);
-          shadeDataUrl = shadeCanvas.toDataURL("image/png");
         }
 
         // Sobel edge gradient map
@@ -138,8 +113,8 @@ async function extractArchitecturalContours(src: string): Promise<ExtractedConto
           }
         }
 
-        // Non-maximum-like thinning + edge threshold
-        const edgeThresh = Math.max(38, maxGrad * 0.085);
+        // Higher edge threshold for minimalist primary architectural outlines without foliage noise
+        const edgeThresh = Math.max(58, maxGrad * 0.145);
         const visited = new Uint8Array(w * h);
         const strokes: StrokePath[] = [];
 
@@ -158,11 +133,10 @@ async function extractArchitecturalContours(src: string): Promise<ExtractedConto
             let gSum = grad[startIdx];
             let count = 1;
 
-            // Follow continuous contour curve up to 90 pixels
-            for (let step = 0; step < 90; step++) {
+            for (let step = 0; step < 110; step++) {
               let bestNx = -1;
               let bestNy = -1;
-              let bestGrad = edgeThresh * 0.72;
+              let bestGrad = edgeThresh * 0.78;
 
               for (let k = 0; k < 8; k++) {
                 const nx = cx + dx[k];
@@ -180,8 +154,7 @@ async function extractArchitecturalContours(src: string): Promise<ExtractedConto
               if (bestNx === -1) break;
               const chosenIdx = bestNy * w + bestNx;
               visited[chosenIdx] = 1;
-              // Subsample slightly for clean crisp vector feel
-              if (step % 2 === 1 || bestGrad > edgeThresh * 2.2) {
+              if (step % 2 === 1 || bestGrad > edgeThresh * 2.4) {
                 pts.push(bestNx, bestNy);
               }
               gSum += bestGrad;
@@ -190,38 +163,37 @@ async function extractArchitecturalContours(src: string): Promise<ExtractedConto
               cy = bestNy;
             }
 
-            if (pts.length >= 4) {
+            if (pts.length >= 8) {
               strokes.push({
                 points: pts,
-                weight: Math.min(1, gSum / count / (maxGrad * 0.48)),
+                weight: Math.min(1, gSum / count / (maxGrad * 0.5)),
               });
             }
           }
         }
 
-        // Order: longest major architectural outlines draw first, fine texture details follow
+        // Keep only the strongest, cleanest primary architectural strokes
         strokes.sort((a, b) => {
-          const scoreA = a.points.length * (0.6 + a.weight);
-          const scoreB = b.points.length * (0.6 + b.weight);
+          const scoreA = a.points.length * (0.65 + a.weight);
+          const scoreB = b.points.length * (0.65 + b.weight);
           return scoreB - scoreA;
         });
+        const primaryStrokes = strokes.slice(0, 220);
 
         let totalSegments = 0;
-        for (const s of strokes) {
+        for (const s of primaryStrokes) {
           totalSegments += Math.max(1, s.points.length / 2 - 1);
         }
 
         const result: ExtractedContours = {
           width: w,
           height: h,
-          strokes,
+          strokes: primaryStrokes,
           totalSegments,
-          shadeDataUrl,
         };
         contourCache.set(src, result);
         resolve(result);
       } catch {
-        // Canvas tainted (CORS) -> graceful SVG filter fallback
         resolve(null);
       }
     };
@@ -231,10 +203,16 @@ async function extractArchitecturalContours(src: string): Promise<ExtractedConto
   });
 }
 
+/** Preloads contour strokes into memory before the next slide transitions */
+export function preloadArchitecturalContours(src?: string): void {
+  if (!src || isVideoAssetUrl(src) || contourCache.has(src)) return;
+  void extractArchitecturalContours(src);
+}
+
 /**
  * Architectural Sketch-to-Reality reveal engine:
- * 1) `contour_pencil_auto`: Extracts actual Sobel edge paths from `renderSrc` and draws
- *    them stroke-by-stroke on warm drafting paper before dissolving into the photo.
+ * 1) `contour_pencil_auto`: Extracts minimalist primary Sobel outlines from `renderSrc` and draws
+ *    them cleanly on warm drafting paper before dissolving into the photo.
  * 2) `dual_image`: Uses user's uploaded external sketch (Image, GIF, SVG, or Video MP4/WebM)
  *    paired with smooth reveal into `renderSrc`.
  * 3) `auto_sketch_filter`: Monochrome architectural filter transition.
@@ -258,19 +236,18 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
   const [manualLock, setManualLock] = useState<"sketch" | "reality" | null>(null);
   const [isHovered, setIsHovered] = useState(false);
   const [drawProgress, setDrawProgress] = useState<number>(0);
-  const [contours, setContours] = useState<ExtractedContours | null>(null);
+  const [contours, setContours] = useState<ExtractedContours | null>(
+    () => (renderSrc ? contourCache.get(renderSrc) || null : null)
+  );
   const [contoursFailed, setContoursFailed] = useState<boolean>(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const shadeImgRef = useRef<HTMLImageElement | null>(null);
 
-  // Widened deterministic timing: user duration controls the transition & draw pacing cleanly
   const effectiveSec = Math.min(20, Math.max(1.5, Number(durationSec) || 4.5));
   const useDualSketch = mode === "dual_image" && Boolean(sketchSrc);
   const useContourEngine = enabled && !useDualSketch && mode !== "auto_sketch_filter";
   const isSketchVideo = useDualSketch && isVideoAssetUrl(sketchSrc);
 
-  // Compute effective phase
   const effectivePhase: "sketch" | "reality" = !enabled
     ? "reality"
     : phaseOverride !== null
@@ -285,24 +262,27 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
 
   const isReality = effectivePhase === "reality";
 
-  // Extract contours whenever renderSrc changes in contour mode
+  // Extract contours synchronously from cache when possible, otherwise async without flashing color photo
   useEffect(() => {
     let active = true;
     if (!useContourEngine || !renderSrc) {
       setContours(null);
+      setContoursFailed(false);
       return;
     }
+    const cached = contourCache.get(renderSrc);
+    if (cached && cached.strokes.length > 0) {
+      setContours(cached);
+      setContoursFailed(false);
+      return;
+    }
+    setContours(null);
     setContoursFailed(false);
     extractArchitecturalContours(renderSrc).then((res) => {
       if (!active) return;
       if (res && res.strokes.length > 0) {
         setContours(res);
         setContoursFailed(false);
-        if (res.shadeDataUrl) {
-          const im = new Image();
-          im.src = res.shadeDataUrl;
-          shadeImgRef.current = im;
-        }
       } else {
         setContours(null);
         setContoursFailed(true);
@@ -329,7 +309,6 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
       return;
     }
 
-    // Start in sketch on new project/cycle, draw contours, then dissolve to reality
     setAutoPhase("sketch");
     const drawPlusHoldMs = Math.round(effectiveSec * 1000);
     const interval = window.setInterval(() => {
@@ -341,7 +320,7 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
     };
   }, [enabled, triggerOnHoverOnly, manualLock, phaseOverride, effectiveSec, cycleKey, renderSrc]);
 
-  // Animate progressive stroke drawing on `<canvas>` whenever in sketch phase
+  // Animate progressive minimalist stroke drawing on `<canvas>` whenever in sketch phase
   useEffect(() => {
     if (!useContourEngine || !contours) return;
 
@@ -352,20 +331,10 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Draw helper for exact segment progress p in [0..1]
     const paintFrame = (p: number) => {
       const { width: w, height: h, strokes, totalSegments } = contours;
-      // Warm architectural drafting paper (#F5F1E8)
       ctx.fillStyle = "#F5F1E8";
       ctx.fillRect(0, 0, w, h);
-
-      // Subtle architectural shading appears gracefully after main outlines
-      if (p > 0.35 && shadeImgRef.current?.complete) {
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, (p - 0.35) / 0.55) * 0.85;
-        ctx.drawImage(shadeImgRef.current, 0, 0, w, h);
-        ctx.restore();
-      }
 
       const targetSegs = Math.max(1, Math.floor(totalSegments * p));
       let drawnSegs = 0;
@@ -390,9 +359,9 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
           ctx.lineTo(pts[k * 2], pts[k * 2 + 1]);
         }
 
-        const alpha = 0.22 + st.weight * 0.62;
-        ctx.strokeStyle = `rgba(34, 41, 47, ${alpha.toFixed(2)})`;
-        ctx.lineWidth = st.weight > 0.6 ? 1.35 : 0.9;
+        const alpha = 0.28 + st.weight * 0.56;
+        ctx.strokeStyle = `rgba(28, 38, 48, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = st.weight > 0.55 ? 1.45 : 0.95;
         ctx.stroke();
 
         drawnSegs += segsInStroke;
@@ -405,16 +374,14 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
       return;
     }
 
-    // Draw stroke-by-stroke across ~65% of sketch duration so it completes before reveal
-    const drawMs = Math.max(900, Math.min(4800, effectiveSec * 650));
+    const drawMs = Math.max(750, Math.min(3600, effectiveSec * 600));
     let rafId = 0;
     const startTs = performance.now();
 
     const tick = (now: number) => {
       const elapsed = now - startTs;
       const linear = Math.min(1, elapsed / drawMs);
-      // Smooth ease-out curve for natural hand-sketch pacing
-      const eased = 1 - Math.pow(1 - linear, 2.1);
+      const eased = 1 - Math.pow(1 - linear, 2.0);
       paintFrame(eased);
       setDrawProgress(eased);
       if (linear < 1) {
@@ -426,7 +393,6 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [useContourEngine, contours, isReality, effectiveSec, cycleKey]);
 
-  // Notify parent of phase & active drawing state
   useEffect(() => {
     onPhaseChange?.(effectivePhase, !isReality && drawProgress < 0.96 && useContourEngine);
   }, [effectivePhase, isReality, drawProgress, useContourEngine, onPhaseChange]);
@@ -439,9 +405,10 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
       onMouseEnter={() => triggerOnHoverOnly && setIsHovered(true)}
       onMouseLeave={() => triggerOnHoverOnly && setIsHovered(false)}
     >
-      {/* Layer 1A: Contour-Drawn Architectural Pencil Canvas */}
+      {/* Layer 1A: Minimalist Contour-Drawn Architectural Pencil Canvas */}
       {useContourEngine && contours && !contoursFailed && (
         <canvas
+          key={cycleKey ? `canvas-${cycleKey}` : renderSrc}
           ref={canvasRef}
           aria-label={`${alt} — Mimari Eskiz Çizimi`}
           className={`w-full h-full object-cover transition-transform ease-out ${imgClassName}`}
@@ -455,6 +422,7 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
       {/* Layer 1B: External Uploaded Sketch Video (MP4 / WebM) */}
       {isSketchVideo && sketchSrc && (
         <video
+          key={`video-${cycleKey || sketchSrc}`}
           src={sketchSrc}
           autoPlay
           loop
@@ -464,9 +432,10 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
         />
       )}
 
-      {/* Layer 1C: External Uploaded Sketch Image / GIF / SVG OR CORS/Filter Fallback */}
-      {!isSketchVideo && (!useContourEngine || !contours || contoursFailed) && (
+      {/* Layer 1C: Only show uploaded dual sketch OR CORS-failed fallback (never flash photo while contours load) */}
+      {!isSketchVideo && (useDualSketch || !useContourEngine || contoursFailed) && (
         <img
+          key={`sketch-${cycleKey || renderSrc}`}
           src={useDualSketch && sketchSrc ? sketchSrc : renderSrc}
           alt={`${alt} — Mimari Eskiz`}
           className={`w-full h-full object-cover transition-transform ease-out ${imgClassName}`}
@@ -494,8 +463,9 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
         />
       )}
 
-      {/* Layer 2: Sunlit Photorealistic Render Layer dissolving smoothly over completed sketch */}
+      {/* Layer 2: Keyed photorealistic render layer so new slide NEVER cross-fades out from opacity 1 */}
       <img
+        key={cycleKey ? `photo-${cycleKey}` : `photo-${renderSrc}`}
         src={renderSrc}
         alt={alt}
         className={`absolute inset-0 w-full h-full object-cover transition-all ease-in-out ${imgClassName}`}

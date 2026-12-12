@@ -25,6 +25,11 @@ interface FoldersArchiveSubTabProps {
   setMediaCategoryFilter: (f: string) => void;
   projectFolderTabs: string[];
   filteredProjectMedia: any[];
+  selectedPhotoIds: string[];
+  setSelectedPhotoIds: React.Dispatch<React.SetStateAction<string[]>>;
+  downloadingMedia: boolean;
+  onBulkDownloadMedia: (items: any[], archiveName?: string) => void;
+  onBulkDeleteMediaFromProject: (items: any[]) => void;
   onShareMediaAsset: (item: any, mode: "copy" | "whatsapp") => void;
   onDirectLocalDownload: (url?: string, rawFileName?: string, fallbackCover?: string) => void;
   onDeleteMediaFromProject: (mediaId: string, mediaName?: string) => void;
@@ -37,47 +42,165 @@ export const FoldersArchiveSubTab: React.FC<FoldersArchiveSubTabProps> = ({
   setMediaCategoryFilter,
   projectFolderTabs,
   filteredProjectMedia,
+  selectedPhotoIds,
+  setSelectedPhotoIds,
+  downloadingMedia,
+  onBulkDownloadMedia,
+  onBulkDeleteMediaFromProject,
   onShareMediaAsset,
   onDirectLocalDownload,
   onDeleteMediaFromProject,
   setPreviewAsset,
 }) => {
+  const allFilteredKeys = filteredProjectMedia.map((doc: any, fIdx: number) =>
+    String(doc.id || doc.name || fIdx)
+  );
+  const selectedFiltered = filteredProjectMedia.filter((doc: any, fIdx: number) =>
+    selectedPhotoIds.includes(String(doc.id || doc.name || fIdx))
+  );
+  const selectedDownloadable = selectedFiltered.filter((m: any) =>
+    isDownloadableAssetUrl(m.url)
+  );
+  const allFilteredDownloadable = filteredProjectMedia.filter((m: any) =>
+    isDownloadableAssetUrl(m.url)
+  );
+  const allFilteredSelected =
+    allFilteredKeys.length > 0 &&
+    allFilteredKeys.every((k: string) => selectedPhotoIds.includes(k));
+
+  const toggleSelectAllFolders = () => {
+    if (allFilteredSelected) {
+      setSelectedPhotoIds((prev) => prev.filter((k) => !allFilteredKeys.includes(k)));
+    } else {
+      setSelectedPhotoIds((prev) => Array.from(new Set([...prev, ...allFilteredKeys])));
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
       <div className="lg:col-span-8 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <h4 className="text-xs font-semibold uppercase text-slate-900 flex items-center gap-1.5 shrink-0">
-            <FolderOpen className="w-4 h-4 text-indigo-600" />
-            <span>{activeProjectDetail.name} — Klasörler & Dosyalar</span>
-          </h4>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <label className="text-[10px] font-medium uppercase text-slate-500 whitespace-nowrap">
-              Klasör Seçin:
-            </label>
-            <select
-              value={mediaCategoryFilter}
-              onChange={(e) => setMediaCategoryFilter(e.target.value)}
-              className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 cursor-pointer outline-none"
-            >
-              <option value="all">
-                Tüm Klasörler ({(activeProjectDetail.media_vault || []).length})
-              </option>
-              {projectFolderTabs.map((folderName) => (
-                <option key={folderName} value={folderName}>
-                  {folderName}
+        <div className="flex flex-col gap-2 border-b border-slate-200 pb-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-semibold uppercase text-slate-900 flex items-center gap-1.5">
+                <FolderOpen className="w-4 h-4 text-indigo-600" />
+                <span>{activeProjectDetail.name} — Klasör Arşivi & Tüm Proje Dosyaları</span>
+              </h4>
+              <p className="text-[11px] text-slate-600">
+                Mülk Tipleri, Kapı No Özel Fotoğrafları, Ortak Alanlar ve Masterplan altına yüklediğiniz tüm dosyaların klasör bazlı merkezi dizini.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <label className="text-[10px] font-medium uppercase text-slate-500 whitespace-nowrap">
+                Klasör:
+              </label>
+              <select
+                value={mediaCategoryFilter}
+                onChange={(e) => setMediaCategoryFilter(e.target.value)}
+                className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 cursor-pointer outline-none"
+              >
+                <option value="all">
+                  Tüm Klasörler ({(activeProjectDetail.media_vault || []).length})
                 </option>
-              ))}
-            </select>
+                {projectFolderTabs.map((folderName) => (
+                  <option key={folderName} value={folderName}>
+                    {folderName}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
+
+          {filteredProjectMedia.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={toggleSelectAllFolders}
+                  className="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-[10px] font-medium cursor-pointer"
+                >
+                  {allFilteredSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                </button>
+                {selectedFiltered.length > 0 && (
+                  <>
+                    {selectedDownloadable.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={downloadingMedia}
+                        onClick={() =>
+                          onBulkDownloadMedia(
+                            selectedDownloadable,
+                            `${activeProjectDetail.name}-${mediaCategoryFilter === "all" ? "Tum-Klasorler" : mediaCategoryFilter}`
+                          )
+                        }
+                        style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                        className="px-2.5 py-0.5 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer hover:opacity-90"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>
+                          {downloadingMedia
+                            ? "ZIP Hazırlanıyor..."
+                            : `Seçilenleri İndir (.zip) (${selectedDownloadable.length})`}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onBulkDeleteMediaFromProject(selectedFiltered)}
+                      className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Sil ({selectedFiltered.length})</span>
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {selectedFiltered.length === 0 && allFilteredDownloadable.length > 1 && (
+                <button
+                  type="button"
+                  disabled={downloadingMedia}
+                  onClick={() =>
+                    onBulkDownloadMedia(
+                      allFilteredDownloadable,
+                      `${activeProjectDetail.name}-${mediaCategoryFilter === "all" ? "Tum-Arsiv" : mediaCategoryFilter}`
+                    )
+                  }
+                  className="px-2.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>
+                    {downloadingMedia
+                      ? "ZIP Hazırlanıyor..."
+                      : `Klasörü ZIP İndir (${allFilteredDownloadable.length})`}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {filteredProjectMedia.map((doc: any, fIdx: number) => {
+            const docKey = String(doc.id || doc.name || fIdx);
+            const isChecked = selectedPhotoIds.includes(docKey);
             const band = getSectionBandTheme(fIdx);
             const isYt = isYouTubeUrl(doc.url);
             const canDownload = isDownloadableAssetUrl(doc.url);
             const isVideo = doc.type === "video" || doc.media_role === "video" || isYt;
             const thumbUrl = resolveDisplayImageUrl(doc.url, activeProjectDetail.cover_image);
+            const tMatch = String(doc.unit_type_match || "").trim();
+            const isCommonScope =
+              !tMatch ||
+              tMatch.toLowerCase() === "common_areas" ||
+              tMatch.toLowerCase() === "__common_area__" ||
+              tMatch.toLowerCase() === "all";
+            const scopeLabel = doc.unit_number_match
+              ? `Kapı No: ${doc.unit_number_match}`
+              : !isCommonScope
+              ? `Tip: ${tMatch}`
+              : "Ortak Alan & Sosyal Tesis";
+
             const openFolderDocPreview = () =>
               setPreviewAsset({
                 id: doc.id,
@@ -91,10 +214,25 @@ export const FoldersArchiveSubTab: React.FC<FoldersArchiveSubTabProps> = ({
               });
             return (
               <div
-                key={doc.id || fIdx}
-                className={`rounded-xl p-2 flex items-center justify-between gap-2 border transition-all ${band.rowBg}`}
+                key={docKey}
+                className={`rounded-xl p-2 flex items-center justify-between gap-2 border transition-all ${
+                  isChecked ? "ring-2 ring-indigo-500/30 border-indigo-500 bg-white" : band.rowBg
+                }`}
               >
                 <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() =>
+                      setSelectedPhotoIds((prev) =>
+                        prev.includes(docKey)
+                          ? prev.filter((id) => id !== docKey)
+                          : [...prev, docKey]
+                      )
+                    }
+                    className="w-3.5 h-3.5 accent-indigo-600 cursor-pointer shrink-0"
+                    title="Toplu ZIP indirme veya silme için seç"
+                  />
                   <div className={`p-1.5 rounded-lg shrink-0 ${band.badgeBg}`}>
                     {isVideo ? (
                       <Play className="w-3.5 h-3.5" />
@@ -118,13 +256,20 @@ export const FoldersArchiveSubTab: React.FC<FoldersArchiveSubTabProps> = ({
                       )}
                       <span className="truncate">{doc.name}</span>
                     </button>
-                    <div className="text-[10px] text-slate-700 font-normal truncate">
-                      {doc.category}
-                      {doc.unit_type_match &&
-                      doc.unit_type_match !== "COMMON_AREAS" &&
-                      doc.unit_type_match !== "__COMMON_AREA__"
-                        ? ` · ${doc.unit_type_match}`
-                        : " · Ortak Alan & Sosyal Tesis"}
+                    <div className="text-[10px] text-slate-700 font-normal truncate flex items-center gap-1">
+                      <span className="truncate">{doc.category}</span>
+                      <span>·</span>
+                      <span
+                        className={`font-medium ${
+                          doc.unit_number_match
+                            ? "text-amber-700"
+                            : !isCommonScope
+                            ? "text-indigo-700"
+                            : "text-emerald-700"
+                        }`}
+                      >
+                        {scopeLabel}
+                      </span>
                     </div>
                   </div>
                 </div>

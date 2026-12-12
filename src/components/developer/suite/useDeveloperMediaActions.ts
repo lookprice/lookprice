@@ -561,7 +561,7 @@ export function useDeveloperMediaActions({
     }
   };
 
-  const handleBulkDownloadMedia = async (items: any[]) => {
+  const handleBulkDownloadMedia = async (items: any[], archiveName?: string) => {
     if (!Array.isArray(items) || items.length === 0) {
       toast.error("Lütfen indirilecek en az bir dosya seçin.");
       return;
@@ -571,25 +571,55 @@ export function useDeveloperMediaActions({
     );
     if (downloadable.length === 0) {
       toast.info(
-        "Seçili medyalar YouTube veya harici link olduğu için indirilemez; paydaş paylaşım butonlarını kullanabilirsiniz."
+        "Seçili medyalar YouTube veya klasör bağlantısı olduğu için arşivlenemez; paydaş paylaşım butonlarını kullanabilirsiniz."
       );
       return;
     }
-    if (downloadable.length < items.length) {
-      toast.info(
-        `${items.length - downloadable.length} adet YouTube/link atlandı, ${downloadable.length} indirilebilir dosya indiriliyor...`
-      );
-    } else {
-      toast.info(`${downloadable.length} adet dosya sırayla yerel dosyalara indiriliyor...`);
-    }
-    for (let i = 0; i < downloadable.length; i++) {
-      const item = downloadable[i];
+    if (downloadable.length === 1) {
+      const single = downloadable[0];
       await handleDirectLocalDownload(
-        item.url || activeProjectDetail?.cover_image,
-        item.name || `gorsel-${i + 1}.jpg`,
+        single.url || activeProjectDetail?.cover_image,
+        single.name || "proje-dosyasi.jpg",
         activeProjectDetail?.cover_image
       );
-      if (i < downloadable.length - 1) await new Promise((r) => setTimeout(r, 250));
+      return;
+    }
+
+    const zipTitle =
+      archiveName ||
+      `${String(activeProjectDetail?.name || "proje").trim()}-medya-paketi.zip`;
+    try {
+      setDownloadingMedia(true);
+      toast.info(`${downloadable.length} adet dosya ZIP paketi olarak hazırlanıyor...`);
+      const res = await fetch("/api/developer-projects/download-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: zipTitle,
+          items: downloadable.map((item, idx) => ({
+            name: item?.name || `dosya-${idx + 1}.jpg`,
+            url: item?.url || activeProjectDetail?.cover_image,
+          })),
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || "ZIP paketi oluşturulamadı.");
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = zipTitle.toLowerCase().endsWith(".zip") ? zipTitle : `${zipTitle}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 2500);
+      toast.success(`${downloadable.length} dosya tek ZIP arşivi olarak indirildi.`);
+    } catch (err: any) {
+      toast.error(err?.message || "Toplu ZIP indirme sırasında hata oluştu.");
+    } finally {
+      setDownloadingMedia(false);
     }
   };
 

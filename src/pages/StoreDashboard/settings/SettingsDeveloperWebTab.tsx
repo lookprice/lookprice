@@ -154,7 +154,7 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
   const heroSketchUrl: string =
     devConfig.hero_sketch_url || "/assets/images/atoll_hero_sketch.jpg";
   const sketchMorphEnabled: boolean = devConfig.sketch_morph_enabled !== false;
-  const sketchCardMorphEnabled: boolean = devConfig.sketch_card_morph_enabled !== false;
+  const sketchCardMorphEnabled: boolean = devConfig.sketch_card_morph_enabled === true;
   const heroAutoPlayEnabled: boolean = devConfig.hero_autoplay_enabled !== false;
   const sketchMorphMode: SketchMorphMode =
     devConfig.sketch_morph_mode === "dual_image"
@@ -664,8 +664,8 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
                   className="w-4 h-4 accent-slate-900 shrink-0"
                 />
               </label>
-              <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
-                <span className="font-semibold text-slate-900">Proje Kartları Eskiz</span>
+              <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer" title="Hız için varsayılan kapalıdır; yalnızca Banner eskiz animasyonu önerilir.">
+                <span className="font-semibold text-slate-900">Portföy Kartı Eskizi (Opsiyonel)</span>
                 <input
                   type="checkbox"
                   checked={sketchCardMorphEnabled}

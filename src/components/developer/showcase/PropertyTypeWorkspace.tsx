@@ -5,6 +5,7 @@ import {
   Download,
   Edit3,
   Eye,
+  FileText,
   FolderOpen,
   Image as ImageIcon,
   Share2,
@@ -18,6 +19,7 @@ import {
   isDownloadableAssetUrl,
   isYouTubeUrl,
   MediaRoleType,
+  printUnitTypeDossierPdf,
   resolveDisplayImageUrl,
 } from "../developerProjectUtils";
 import {
@@ -45,7 +47,7 @@ interface PropertyTypeWorkspaceProps {
   selectedPhotoIds: string[];
   setSelectedPhotoIds: React.Dispatch<React.SetStateAction<string[]>>;
   downloadingMedia: boolean;
-  onBulkDownloadMedia: (items: any[]) => void;
+  onBulkDownloadMedia: (items: any[], archiveName?: string) => void;
   onBulkDeleteMediaFromProject: (items: any[]) => void;
   onDirectLocalDownload: (url?: string, rawFileName?: string, fallbackCover?: string) => void;
   onDeleteMediaFromProject: (mediaId: string, mediaName?: string) => void;
@@ -359,12 +361,21 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                                   <button
                                     type="button"
                                     disabled={downloadingMedia}
-                                    onClick={() => onBulkDownloadMedia(selectedInPt)}
+                                    onClick={() =>
+                                      onBulkDownloadMedia(
+                                        selectedInPt,
+                                        `${activeProjectDetail.name}-${pt.unit_type}`
+                                      )
+                                    }
                                     style={{ backgroundColor: "var(--panel-primary, #101926)" }}
                                     className="px-2 py-0.5 rounded hover:opacity-90 text-white text-[10px] font-medium flex items-center gap-1 cursor-pointer"
                                   >
                                     <Download className="w-3 h-3" />
-                                    <span>Seçilenleri İndir ({selectedInPt.length})</span>
+                                    <span>
+                                      {downloadingMedia
+                                        ? "ZIP Hazırlanıyor..."
+                                        : `Seçilenleri İndir (.zip) (${selectedInPt.length})`}
+                                    </span>
                                   </button>
                                   <button
                                     type="button"
@@ -431,6 +442,11 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                                       alt={ph.name}
                                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                     />
+                                    {ph.unit_number_match && (
+                                      <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-900/85 text-white text-[9px] font-mono font-semibold">
+                                        Kapı: {ph.unit_number_match}
+                                      </span>
+                                    )}
                                     <label
                                       onClick={(e) => e.stopPropagation()}
                                       className="absolute top-2 left-2 z-10 w-5 h-5 rounded-md bg-white/95 border border-slate-300 shadow-xs flex items-center justify-center cursor-pointer"
@@ -686,6 +702,25 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                                 className="p-1 rounded-md bg-slate-100 hover:bg-indigo-600 text-slate-700 hover:text-white cursor-pointer transition-colors"
                               >
                                 <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  printUnitTypeDossierPdf({
+                                    project: activeProjectDetail,
+                                    docName: fp.name,
+                                    unitType: pt.unit_type,
+                                    grossSqm: pt.grossSqm,
+                                    netSqm: pt.netSqm,
+                                    terraceSqm: pt.terraceSqm,
+                                    floorplanUrl: fp.url,
+                                    matchingUnits: pt.units,
+                                  })
+                                }
+                                title="Daire Tipi PDF Föy / Yazdır"
+                                className="p-1 rounded-md bg-amber-50 hover:bg-[#B8924A] text-amber-800 hover:text-white cursor-pointer transition-colors"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"

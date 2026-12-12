@@ -596,13 +596,21 @@ export const resolveSelectedUnitVisuals = (
       results.push({ title: itemTitle, url: clean, isSynced });
     };
 
-    // Priority 1: Unit-number specific items matching role
+    // Priority 1: Unit-number specific items matching role (interior also surfaces window_view)
     if (normUnitNo) {
       vault.forEach((m) => {
         const mUnitNo = String(m?.unit_number_match || "").trim().toLowerCase();
         const mRole = String(m?.media_role || "").toLowerCase();
-        if (mUnitNo === normUnitNo && mRole === role) {
-          pushUnique(m?.name || defaultTitle, m?.url, true);
+        const matchesRole =
+          mRole === role || (role === "interior" && mRole === "window_view");
+        if (mUnitNo === normUnitNo && matchesRole) {
+          const prefix =
+            mRole === "window_view" ? "Pencere / Teras Manzarası: " : "";
+          pushUnique(
+            m?.name ? `${prefix}${m.name}` : prefix || defaultTitle,
+            m?.url,
+            true
+          );
         }
       });
     }

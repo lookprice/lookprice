@@ -18,6 +18,7 @@ import {
   MediaRoleType,
   resolveDisplayImageUrl,
 } from "../developerProjectUtils";
+import { resolveTechnicalSectionsForProject } from "../developerTechnicalSpecs";
 
 interface CommonAreasSubTabProps {
   activeProjectDetail: any;
@@ -29,8 +30,12 @@ interface CommonAreasSubTabProps {
     React.SetStateAction<{ facility_group: string; spec_text: string }>
   >;
   onAddCommonAreaSpec: (e: React.FormEvent) => void;
+  onDeleteCommonAreaSpec?: (specText: string) => void;
+  selectedPhotoIds: string[];
+  setSelectedPhotoIds: React.Dispatch<React.SetStateAction<string[]>>;
   downloadingMedia: boolean;
-  onBulkDownloadMedia: (items: any[]) => void;
+  onBulkDownloadMedia: (items: any[], archiveName?: string) => void;
+  onBulkDeleteMediaFromProject: (items: any[]) => void;
   onDirectLocalDownload: (url?: string, rawFileName?: string, fallbackCover?: string) => void;
   onDeleteMediaFromProject: (mediaId: string, mediaName?: string) => void;
   setPreviewAsset: (asset: any) => void;
@@ -49,8 +54,12 @@ export const CommonAreasSubTab: React.FC<CommonAreasSubTabProps> = ({
   newCommonSpecForm,
   setNewCommonSpecForm,
   onAddCommonAreaSpec,
+  onDeleteCommonAreaSpec,
+  selectedPhotoIds,
+  setSelectedPhotoIds,
   downloadingMedia,
   onBulkDownloadMedia,
+  onBulkDeleteMediaFromProject,
   onDirectLocalDownload,
   onDeleteMediaFromProject,
   setPreviewAsset,
@@ -59,6 +68,25 @@ export const CommonAreasSubTab: React.FC<CommonAreasSubTabProps> = ({
   const downloadableCommon = selectedProjectCommonAreaMedia.filter((m) =>
     isDownloadableAssetUrl(m.url)
   );
+  const allCommonKeys = selectedProjectCommonAreaMedia.map((doc: any, dIdx: number) =>
+    String(doc.id || doc.name || dIdx)
+  );
+  const selectedCommonItems = selectedProjectCommonAreaMedia.filter((doc: any, dIdx: number) =>
+    selectedPhotoIds.includes(String(doc.id || doc.name || dIdx))
+  );
+  const selectedCommonDownloadable = selectedCommonItems.filter((m: any) =>
+    isDownloadableAssetUrl(m.url)
+  );
+  const allCommonSelected =
+    allCommonKeys.length > 0 && allCommonKeys.every((k: string) => selectedPhotoIds.includes(k));
+
+  const toggleSelectAllCommon = () => {
+    if (allCommonSelected) {
+      setSelectedPhotoIds((prev) => prev.filter((k) => !allCommonKeys.includes(k)));
+    } else {
+      setSelectedPhotoIds((prev) => Array.from(new Set([...prev, ...allCommonKeys])));
+    }
+  };
 
   return (
     <div className="space-y-3">
@@ -71,8 +99,7 @@ export const CommonAreasSubTab: React.FC<CommonAreasSubTabProps> = ({
             </span>
           </h4>
           <p className="text-[11px] text-emerald-900">
-            Havuzlar, plaj, spa, fitness, peyzaj, vaziyet planı ve ortak alanlara ait tüm görsel,
-            video ve teknik veriler.
+            Havuzlar, plaj, spa, fitness, peyzaj ve vaziyet planı verileri tüm bağımsız bölümlere otomatik bağlanır.
           </p>
         </div>
 
@@ -119,25 +146,66 @@ export const CommonAreasSubTab: React.FC<CommonAreasSubTabProps> = ({
           </form>
 
           <div className="space-y-1.5">
-            {[
-              ...extractFacilityItems(activeProjectDetail.lifestyle_facilities),
-              ...extractFacilityItems(activeProjectDetail.architectural_specs),
-            ].map((item: string, idx: number) => {
+            {Array.from(
+              new Set([
+                ...extractFacilityItems(activeProjectDetail.lifestyle_facilities),
+                ...extractFacilityItems(activeProjectDetail.architectural_specs),
+              ])
+            ).map((item: string, idx: number) => {
               const band = getSectionBandTheme(idx);
               return (
                 <div
-                  key={idx}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-medium flex items-center gap-2 border transition-colors ${band.rowBg}`}
+                  key={`${item}-${idx}`}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-medium flex items-center justify-between gap-2 border transition-colors ${band.rowBg}`}
                 >
-                  <span
-                    className={`w-4 h-4 rounded-full text-[9px] font-semibold flex items-center justify-center shrink-0 ${band.badgeBg}`}
-                  >
-                    {idx + 1}
-                  </span>
-                  <span>{item}</span>
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span
+                      className={`w-4 h-4 rounded-full text-[9px] font-semibold flex items-center justify-center shrink-0 ${band.badgeBg}`}
+                    >
+                      {idx + 1}
+                    </span>
+                    <span className="truncate" title={item}>{item}</span>
+                  </div>
+                  {onDeleteCommonAreaSpec && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCommonAreaSpec(item)}
+                      title={`"${item}" özelliğini kaldır`}
+                      className="p-1 rounded-md text-slate-400 hover:bg-rose-600 hover:text-white cursor-pointer transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
               );
             })}
+          </div>
+
+          {/* Projenin Eksiksiz Teknik Özellikleri (6 Kategori) */}
+          <div className="pt-2 border-t border-slate-200 space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase text-slate-900">
+              Projenin Eksiksiz Teknik Özellikleri (01 – 06)
+            </div>
+            <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+              {resolveTechnicalSectionsForProject(activeProjectDetail).map((sec) => (
+                <div
+                  key={sec.code}
+                  className="rounded-lg bg-white border border-slate-200 p-2 space-y-1"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-900 text-white">
+                      {sec.code}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-950">{sec.title_tr}</span>
+                  </div>
+                  <ul className="pl-4 list-disc text-[11px] text-slate-600 space-y-0.5">
+                    {sec.items_tr.map((line, lIdx) => (
+                      <li key={lIdx}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -151,15 +219,66 @@ export const CommonAreasSubTab: React.FC<CommonAreasSubTabProps> = ({
               </span>
             </h5>
             <div className="flex items-center gap-1.5 flex-wrap">
-              {downloadableCommon.length > 0 && (
+              {selectedProjectCommonAreaMedia.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSelectAllCommon}
+                  className="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-[10px] font-medium cursor-pointer"
+                >
+                  {allCommonSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                </button>
+              )}
+              {selectedCommonItems.length > 0 && (
+                <>
+                  {selectedCommonDownloadable.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={downloadingMedia}
+                      onClick={() =>
+                        onBulkDownloadMedia(
+                          selectedCommonDownloadable,
+                          `${activeProjectDetail.name}-Ortak-Alanlar`
+                        )
+                      }
+                      style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                      className="px-2 py-0.5 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer hover:opacity-90"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>
+                        {downloadingMedia
+                          ? "Hazırlanıyor..."
+                          : `Seçilenleri İndir (.zip) (${selectedCommonDownloadable.length})`}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onBulkDeleteMediaFromProject(selectedCommonItems)}
+                    className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Sil ({selectedCommonItems.length})</span>
+                  </button>
+                </>
+              )}
+              {downloadableCommon.length > 0 && selectedCommonItems.length === 0 && (
                 <button
                   type="button"
                   disabled={downloadingMedia}
-                  onClick={() => onBulkDownloadMedia(downloadableCommon)}
+                  onClick={() =>
+                    onBulkDownloadMedia(
+                      downloadableCommon,
+                      `${activeProjectDetail.name}-Ortak-Alanlar`
+                    )
+                  }
                   className="px-2 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
-                  <span>İndirilebilirleri İndir ({downloadableCommon.length})</span>
+                  <span>
+                    {downloadingMedia
+                      ? "ZIP Hazırlanıyor..."
+                      : `Tümünü ZIP İndir (${downloadableCommon.length})`}
+                  </span>
                 </button>
               )}
               <button
@@ -203,6 +322,8 @@ export const CommonAreasSubTab: React.FC<CommonAreasSubTabProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {selectedProjectCommonAreaMedia.map((doc: any, dIdx: number) => {
+              const docKey = String(doc.id || doc.name || dIdx);
+              const isChecked = selectedPhotoIds.includes(docKey);
               const isYt = isYouTubeUrl(doc.url);
               const canDownload = isDownloadableAssetUrl(doc.url);
               const isVideo = doc.type === "video" || doc.media_role === "video" || isYt;
@@ -220,8 +341,12 @@ export const CommonAreasSubTab: React.FC<CommonAreasSubTabProps> = ({
                 });
               return (
                 <div
-                  key={doc.id || dIdx}
-                  className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-2xs flex flex-col justify-between"
+                  key={docKey}
+                  className={`rounded-xl bg-white border overflow-hidden shadow-2xs flex flex-col justify-between transition-all ${
+                    isChecked
+                      ? "border-indigo-600 ring-2 ring-indigo-500/20"
+                      : "border-slate-200"
+                  }`}
                 >
                   <div
                     onClick={openDocPreview}
@@ -232,6 +357,24 @@ export const CommonAreasSubTab: React.FC<CommonAreasSubTabProps> = ({
                       alt={doc.name}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
+                    <label
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute top-2 left-2 z-10 w-5 h-5 rounded-md bg-white/95 border border-slate-300 shadow-xs flex items-center justify-center cursor-pointer"
+                      title="Çoklu ZIP indirme veya silme için seç"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() =>
+                          setSelectedPhotoIds((prev) =>
+                            prev.includes(docKey)
+                              ? prev.filter((id) => id !== docKey)
+                              : [...prev, docKey]
+                          )
+                        }
+                        className="w-3.5 h-3.5 accent-indigo-600 cursor-pointer"
+                      />
+                    </label>
                     {isVideo && (
                       <div className="absolute inset-0 flex items-center justify-center bg-slate-950/20">
                         <span className="p-2 rounded-full bg-white/95 text-rose-600 shadow-md">

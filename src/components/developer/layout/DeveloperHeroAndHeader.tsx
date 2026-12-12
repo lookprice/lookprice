@@ -24,7 +24,11 @@ import {
   resortHeroSunlitAsset,
 } from "./developerThemesAndHelpers";
 import { resolveArchitecturalAssetUrl } from "../UiverseAndLoraWebStudio";
-import { SketchMorphMode, SketchToRealityImage } from "./SketchToRealityImage";
+import {
+  preloadArchitecturalContours,
+  SketchMorphMode,
+  SketchToRealityImage,
+} from "./SketchToRealityImage";
 import { DEVELOPER_WEBSITE_COPY_I18N } from "./developerWebsiteI18n";
 
 interface DeveloperHeroAndHeaderProps {
@@ -189,6 +193,20 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
     if (slides.length === 0 && resolvedHeroImage) return resolvedHeroImage;
     return getFallbackVisualForProject(heroIndex) || resolvedHeroImage || resortHeroSunlitAsset || atollHeroRenderAsset;
   }, [slideProject, slides.length, heroIndex, resolvedHeroImage]);
+
+  // Preload contours for the next slide so Eskiz -> Gerçek transitions without delay or flash
+  useEffect(() => {
+    if (!sketchMorphEnabled || slides.length === 0) return;
+    preloadArchitecturalContours(slideRenderSrc);
+    if (slides.length > 1) {
+      const nextIdx = (heroIndex + 1) % slides.length;
+      const nextProj = slides[nextIdx];
+      const nextSrc = nextProj?.cover_image
+        ? resolveArchitecturalAssetUrl(nextProj.cover_image)
+        : getFallbackVisualForProject(nextIdx);
+      if (nextSrc) preloadArchitecturalContours(nextSrc);
+    }
+  }, [sketchMorphEnabled, slides, heroIndex, slideRenderSrc]);
 
   const slideCustomSketchInfo = useMemo(() => {
     const projectSketchRaw = String(slideProject?.sketch_image_url || "").trim();
@@ -417,7 +435,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                   className={`w-1.5 h-1.5 rounded-full ${
                     isSketchActive
                       ? isDrawingContours
-                        ? "bg-amber-500 animate-pulse"
+                        ? "bg-amber-500"
                         : "bg-[#B8924A]"
                       : "bg-emerald-600"
                   }`}

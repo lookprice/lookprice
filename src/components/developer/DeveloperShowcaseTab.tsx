@@ -91,7 +91,7 @@ interface DeveloperShowcaseTabProps {
   selectedPhotoIds: string[];
   setSelectedPhotoIds: React.Dispatch<React.SetStateAction<string[]>>;
   downloadingMedia: boolean;
-  onBulkDownloadMedia: (items: any[]) => void;
+  onBulkDownloadMedia: (items: any[], archiveName?: string) => void;
   onBulkDeleteMediaFromProject: (items: any[]) => void;
   onDirectLocalDownload: (url?: string, rawFileName?: string, fallbackCover?: string) => void;
   onDeleteMediaFromProject: (mediaId: string, mediaName?: string) => void;
@@ -101,6 +101,7 @@ interface DeveloperShowcaseTabProps {
     React.SetStateAction<{ facility_group: string; spec_text: string }>
   >;
   onAddCommonAreaSpec: (e: React.FormEvent) => void;
+  onDeleteCommonAreaSpec?: (specText: string) => void;
   mediaCategoryFilter: string;
   setMediaCategoryFilter: (f: string) => void;
   projectFolderTabs: string[];
@@ -176,6 +177,7 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
   newCommonSpecForm,
   setNewCommonSpecForm,
   onAddCommonAreaSpec,
+  onDeleteCommonAreaSpec,
   mediaCategoryFilter,
   setMediaCategoryFilter,
   projectFolderTabs,
@@ -444,8 +446,12 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
               newCommonSpecForm={newCommonSpecForm}
               setNewCommonSpecForm={setNewCommonSpecForm}
               onAddCommonAreaSpec={onAddCommonAreaSpec}
+              onDeleteCommonAreaSpec={onDeleteCommonAreaSpec}
+              selectedPhotoIds={selectedPhotoIds}
+              setSelectedPhotoIds={setSelectedPhotoIds}
               downloadingMedia={downloadingMedia}
               onBulkDownloadMedia={onBulkDownloadMedia}
+              onBulkDeleteMediaFromProject={onBulkDeleteMediaFromProject}
               onDirectLocalDownload={onDirectLocalDownload}
               onDeleteMediaFromProject={onDeleteMediaFromProject}
               setPreviewAsset={setPreviewAsset}
@@ -461,6 +467,11 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
               setMediaCategoryFilter={setMediaCategoryFilter}
               projectFolderTabs={projectFolderTabs}
               filteredProjectMedia={filteredProjectMedia}
+              selectedPhotoIds={selectedPhotoIds}
+              setSelectedPhotoIds={setSelectedPhotoIds}
+              downloadingMedia={downloadingMedia}
+              onBulkDownloadMedia={onBulkDownloadMedia}
+              onBulkDeleteMediaFromProject={onBulkDeleteMediaFromProject}
               onShareMediaAsset={onShareMediaAsset}
               onDirectLocalDownload={onDirectLocalDownload}
               onDeleteMediaFromProject={onDeleteMediaFromProject}

@@ -237,12 +237,30 @@ export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-[10px] text-slate-700 font-medium uppercase tracking-wider mb-1">
-                5. Dosya Başlığı{" "}
-                {pendingBatchFiles.length === 0 && !isYouTubeUrl(newMediaForm.url)
-                  ? "*"
-                  : "(Opsiyonel)"}
-              </label>
+              <div className="flex items-center justify-between mb-1 gap-2">
+                <label className="text-[10px] text-slate-700 font-medium uppercase tracking-wider">
+                  5. Dosya Başlığı{" "}
+                  {pendingBatchFiles.length === 0 && !isYouTubeUrl(newMediaForm.url)
+                    ? "*"
+                    : "(Opsiyonel)"}
+                </label>
+                {newMediaForm.unit_type_match &&
+                  newMediaForm.unit_type_match !== "__COMMON_AREA__" &&
+                  newMediaForm.unit_type_match !== "COMMON_AREAS" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewMediaForm((prev: any) => ({
+                          ...prev,
+                          name: `${activeProjectName} — ${prev.unit_type_match} Kat Planı & Teknik Föy.pdf`,
+                        }))
+                      }
+                      className="text-[10px] text-emerald-700 hover:underline font-medium cursor-pointer whitespace-nowrap"
+                    >
+                      Daire Tipiyle Adlandır
+                    </button>
+                  )}
+              </div>
               <input
                 type="text"
                 required={pendingBatchFiles.length === 0 && !isYouTubeUrl(newMediaForm.url)}
@@ -250,8 +268,12 @@ export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
                   pendingBatchFiles.length > 0
                     ? `${pendingBatchFiles.length} dosya kendi adıyla eklenecek`
                     : isYouTubeUrl(newMediaForm.url)
-                      ? "Örn: Maldives Tanıtım Filmi (YouTube)"
-                      : "Örn: 2+1 Penthouse Kat Planı.pdf"
+                      ? `Örn: ${activeProjectName} Tanıtım Filmi (YouTube)`
+                      : newMediaForm.unit_type_match &&
+                        newMediaForm.unit_type_match !== "__COMMON_AREA__" &&
+                        newMediaForm.unit_type_match !== "COMMON_AREAS"
+                        ? `Örn: ${activeProjectName} — ${newMediaForm.unit_type_match} Kat Planı.pdf`
+                        : "Örn: 2+1 Penthouse + Çatı Terası Kat Planı.pdf"
                 }
                 value={newMediaForm.name}
                 onChange={(e) => setNewMediaForm({ ...newMediaForm, name: e.target.value })}

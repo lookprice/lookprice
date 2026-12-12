@@ -133,7 +133,7 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   };
 
   const sketchMorphEnabled = savedDevConfig?.sketch_morph_enabled !== false;
-  const sketchCardMorphEnabled = savedDevConfig?.sketch_card_morph_enabled !== false;
+  const sketchCardMorphEnabled = savedDevConfig?.sketch_card_morph_enabled === true;
   const sketchMorphMode: SketchMorphMode =
     savedDevConfig?.sketch_morph_mode === "dual_image"
       ? "dual_image"
@@ -589,6 +589,8 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         selectedRegion={selectedRegion}
         onSelectRegion={setSelectedRegion}
         activeProject={activeProject}
+        projectUnits={projectUnits}
+        activeCompany={activeCompany}
         activeProjectMasterplanGallery={activeProjectMasterplanGallery}
         masterplanSlideIndex={masterplanSlideIndex}
         onChangeMasterplanSlideIndex={setMasterplanSlideIndex}

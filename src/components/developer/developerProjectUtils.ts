@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { resolveTechnicalSectionsForProject, WebLangCode } from "./developerTechnicalSpecs";
 
 export type SuiteTab =
   | "showcase"
@@ -104,6 +105,7 @@ export function formatGbp(val: number | string): string {
 export type ShowcaseSectionRole =
   | "exterior"
   | "interior"
+  | "window_view"
   | "floorplan"
   | "lifestyle"
   | "masterplan";
@@ -115,15 +117,15 @@ export type MediaRoleType =
   | "document";
 
 export const UNIT_SHOWCASE_SECTIONS: Array<{
-  role: "exterior" | "interior" | "floorplan" | "lifestyle";
+  role: "exterior" | "interior" | "floorplan";
   label: string;
   shortDesc: string;
   defaultCategory: string;
 }> = [
   {
     role: "exterior",
-    label: "Dış Cephe",
-    shortDesc: "Dış cephe, blok silüeti & çevre mimarisi",
+    label: "Dış Cephe & Blok Mimarisi",
+    shortDesc: "Tip dış cephe, blok silüeti & çevre mimarisi",
     defaultCategory: "4K Görsel & Render Paketi"
   },
   {
@@ -137,12 +139,32 @@ export const UNIT_SHOWCASE_SECTIONS: Array<{
     label: "3B Kat Planı",
     shortDesc: "3B izometrik kat kesiti & yerleşim planı",
     defaultCategory: "Masterplan & Kat Planları"
+  }
+];
+
+export const DOOR_UNIT_SHOWCASE_SECTIONS: Array<{
+  role: "exterior" | "interior" | "window_view";
+  label: string;
+  shortDesc: string;
+  defaultCategory: string;
+}> = [
+  {
+    role: "exterior",
+    label: "Dış Görünüm & Site İçi Konumu",
+    shortDesc: "Dairenin blok/site içindeki konumu ve dış açısı",
+    defaultCategory: "4K Görsel & Render Paketi"
   },
   {
-    role: "lifestyle",
-    label: "Sahil & Havuz",
-    shortDesc: "Lagün havuz, özel plaj & sosyal yaşam alanı",
-    defaultCategory: "Ortak Alanlar & Sosyal Tesisler"
+    role: "interior",
+    label: "Daire İçi Mekan Fotoğrafları",
+    shortDesc: "Bu kapı numarasına ait gerçek/örnek iç mekanlar",
+    defaultCategory: "4K Görsel & Render Paketi"
+  },
+  {
+    role: "window_view",
+    label: "Pencereden Görünen Manzara",
+    shortDesc: "Bu dairenin pencere/terasından görünen gerçek manzara",
+    defaultCategory: "4K Görsel & Render Paketi"
   }
 ];
 
@@ -243,6 +265,7 @@ export function inferMediaType(
     mediaRole === "photo" ||
     mediaRole === "exterior" ||
     mediaRole === "interior" ||
+    mediaRole === "window_view" ||
     mediaRole === "lifestyle" ||
     mediaRole === "masterplan"
   ) {
@@ -508,6 +531,270 @@ export function printProjectSheet(
   <script>window.onload = () => { setTimeout(() => window.print(), 300); };</script>
 </body>
 </html>`;
+  printWin.document.open();
+  printWin.document.write(html);
+  printWin.document.close();
+}
+
+export function printUnitTypeDossierPdf(params: {
+  project: any;
+  docName?: string;
+  unitType?: string;
+  grossSqm?: number;
+  netSqm?: number;
+  terraceSqm?: number;
+  floorplanUrl?: string;
+  matchingUnits?: any[];
+  companyDisplayName?: string;
+  activeCompany?: any;
+  webLang?: WebLangCode;
+}) {
+  const {
+    project,
+    docName,
+    unitType,
+    grossSqm,
+    netSqm,
+    terraceSqm,
+    floorplanUrl,
+    matchingUnits = [],
+    companyDisplayName = "Atoll Development",
+    activeCompany,
+    webLang = "tr",
+  } = params;
+
+  if (!project) return;
+  const printWin = window.open("", "_blank", "width=950,height=1100");
+  if (!printWin) {
+    toast.error(
+      webLang === "en"
+        ? "Please allow pop-ups in your browser to generate PDF."
+        : webLang === "ru"
+        ? "Разрешите всплывающие окна в браузере для формирования PDF."
+        : "PDF dosyasını oluşturmak için lütfen tarayıcı açılır pencere iznini verin."
+    );
+    return;
+  }
+
+  const esc = (s: any) =>
+    String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  const isSpecificUnit = Boolean(unitType && unitType !== "__common_area__");
+  const titleLabel = isSpecificUnit
+    ? `${project.name} — ${unitType}`
+    : docName || `${project.name} — Genel Proje Dökümanı`;
+  const firstUnit = matchingUnits[0];
+  const grossVal = grossSqm || Number(firstUnit?.gross_sqm) || 0;
+  const netVal = netSqm || Number(firstUnit?.net_sqm) || 0;
+  const terraceVal = terraceSqm || Number(firstUnit?.terrace_sqm) || 0;
+  const minPrice =
+    matchingUnits.length > 0
+      ? Math.min(...matchingUnits.map((u: any) => Number(u.price) || 0).filter((p) => p > 0))
+      : Number(project.starting_price) || 0;
+  const visualSrc =
+    floorplanUrl && /\.(jpg|jpeg|png|webp|svg)$/i.test(floorplanUrl)
+      ? floorplanUrl
+      : project.cover_image || "/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg";
+  const absVisualSrc =
+    visualSrc.startsWith("/") && typeof window !== "undefined"
+      ? `${window.location.origin}${visualSrc}`
+      : visualSrc;
+
+  const techSections = resolveTechnicalSectionsForProject(project);
+  const plan = project.payment_plan || {};
+
+  const labels =
+    webLang === "en"
+      ? {
+          docType: isSpecificUnit ? "Unit Type Floorplan & Technical Dossier" : "Project Pricelist & Dossier",
+          area: "Area",
+          gross: "Gross",
+          net: "Net",
+          terrace: "Terrace",
+          starting: "Starting Price",
+          plan: "Payment Plan",
+          doorList: "Units & Live Availability",
+          doorNo: "Door No",
+          floor: "Floor",
+          view: "View",
+          price: "Price (GBP)",
+          status: "Status",
+          techTitle: "Complete Project Technical Specifications",
+          footerNote: "Generated dynamically via ProjeLP Live Inventory",
+        }
+      : webLang === "ru"
+      ? {
+          docType: isSpecificUnit ? "Планировка и техническое досье типа квартиры" : "Прайс-лист и досье проекта",
+          area: "Площадь",
+          gross: "Брутто",
+          net: "Нетто",
+          terrace: "Терраса",
+          starting: "Цена от",
+          plan: "План рассрочки",
+          doorList: "Доступные апартаменты и цены",
+          doorNo: "Квартира",
+          floor: "Этаж",
+          view: "Вид",
+          price: "Цена (GBP)",
+          status: "Статус",
+          techTitle: "Полная техническая спецификация проекта",
+          footerNote: "Сформировано в реальном времени через ProjeLP",
+        }
+      : {
+          docType: isSpecificUnit ? "Daire Tipi Kat Planı & Teknik Föy" : "Genel Proje Fiyat Listesi & Bilgi Föyü",
+          area: "Alan Ölçüsü",
+          gross: "Brüt",
+          net: "Net",
+          terrace: "Teras",
+          starting: "Başlangıç Fiyatı",
+          plan: "Ödeme Planı",
+          doorList: "Bu Tipteki Bağımsız Bölümler & Canlı Fiyatlar",
+          doorNo: "Kapı No",
+          floor: "Kat",
+          view: "Cephe / Manzara",
+          price: "Fiyat (GBP)",
+          status: "Durum",
+          techTitle: "Projenin Eksiksiz Teknik Özellikleri",
+          footerNote: "ProjeLP Canlı Stok Altyapısı ile Oluşturuldu",
+        };
+
+  const rowsHtml = matchingUnits
+    .slice(0, 10)
+    .map((u: any) => {
+      const st =
+        u.status === "available"
+          ? webLang === "en"
+            ? "Available"
+            : webLang === "ru"
+            ? "Доступно"
+            : "Müsait"
+          : u.status === "optioned"
+          ? webLang === "en"
+            ? "Optioned"
+            : webLang === "ru"
+            ? "Бронь"
+            : "Opsiyonlu"
+          : webLang === "en"
+          ? "Sold"
+          : webLang === "ru"
+          ? "Продано"
+          : "Satıldı";
+      return `<tr>
+        <td><strong>${esc(u.unit_number)}</strong></td>
+        <td>${esc(u.block_name)} · ${esc(u.floor_level)}</td>
+        <td>${esc(u.view_direction)}</td>
+        <td style="font-family:monospace;font-weight:700;">${esc(formatGbp(u.price))}</td>
+        <td>${esc(st)}</td>
+      </tr>`;
+    })
+    .join("");
+
+  const techHtml = techSections
+    .map((sec) => {
+      const title =
+        webLang === "en" ? sec.title_en : webLang === "ru" ? sec.title_ru : sec.title_tr;
+      const items =
+        webLang === "en" ? sec.items_en : webLang === "ru" ? sec.items_ru : sec.items_tr;
+      return `<div class="spec-row">
+        <div class="spec-num">${esc(sec.code)}</div>
+        <div class="spec-title">${esc(title)}</div>
+        <div class="spec-items">${items.map((it) => `<div>• ${esc(it)}</div>`).join("")}</div>
+      </div>`;
+    })
+    .join("");
+
+  const html = `<!DOCTYPE html>
+<html lang="${webLang}">
+<head>
+  <meta charset="UTF-8" />
+  <title>${esc(titleLabel)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; color: #101926; background: #fff; font-size: 9pt; }
+    .page { border: 1.5px solid #101926; padding: 7mm; }
+    .hdr { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.5px solid #101926; padding-bottom: 3mm; margin-bottom: 3.5mm; }
+    .brand { font-size: 14pt; font-weight: 800; color: #101926; }
+    .doc-sub { font-size: 8.5pt; color: #8A6829; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }
+    .title { font-size: 15pt; font-weight: 800; margin: 0 0 1.5mm 0; color: #101926; }
+    .meta-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5mm; margin: 3mm 0; }
+    .meta-box { background: #FAF8F4; border: 1px solid #E5E0D5; padding: 2.5mm 3mm; border-radius: 4px; }
+    .meta-lbl { font-size: 7pt; color: #64748b; text-transform: uppercase; font-weight: 700; }
+    .meta-val { font-size: 10pt; font-weight: 700; color: #101926; margin-top: 1px; }
+    .visual { border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; height: 64mm; margin-bottom: 3.5mm; background: #f8fafc; }
+    .visual img { width: 100%; height: 100%; object-fit: cover; }
+    h3 { font-size: 9.5pt; text-transform: uppercase; letter-spacing: 0.4px; margin: 3mm 0 1.5mm 0; border-bottom: 1px solid #e2e8f0; padding-bottom: 1mm; color: #101926; }
+    table { width: 100%; border-collapse: collapse; font-size: 8pt; margin-bottom: 3mm; }
+    th, td { text-align: left; padding: 1.4mm 2mm; border-bottom: 1px solid #e2e8f0; }
+    th { background: #FAF8F4; font-weight: 700; color: #475569; text-transform: uppercase; font-size: 7pt; }
+    .spec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5mm 4mm; }
+    .spec-row { border-top: 1px solid #e2e8f0; padding-top: 1.5mm; break-inside: avoid; }
+    .spec-num { font-family: monospace; font-size: 7.5pt; color: #8A6829; font-weight: 700; }
+    .spec-title { font-size: 8.5pt; font-weight: 700; color: #101926; margin-bottom: 1mm; }
+    .spec-items { font-size: 7.5pt; color: #334155; line-height: 1.38; }
+    .ftr { margin-top: 4mm; padding-top: 2mm; border-top: 1.5px solid #101926; display: flex; justify-content: space-between; font-size: 7.5pt; color: #475569; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="hdr">
+      <div>
+        <div class="brand">${esc(companyDisplayName)}</div>
+        <div class="doc-sub">${esc(labels.docType)}</div>
+      </div>
+      <div style="text-align:right;font-size:8pt;color:#475569;">
+        <div><strong>${esc(project.region)} · ${esc(project.sub_region || "")}</strong></div>
+        <div>${new Date().toLocaleDateString(webLang === "en" ? "en-GB" : webLang === "ru" ? "ru-RU" : "tr-TR")}</div>
+      </div>
+    </div>
+
+    <h1 class="title">${esc(titleLabel)}</h1>
+    <div style="font-size:8.5pt;color:#475569;margin-bottom:2mm;">${esc(docName || "")}</div>
+
+    <div class="meta-grid">
+      <div class="meta-box">
+        <div class="meta-lbl">${esc(labels.area)}</div>
+        <div class="meta-val">${grossVal ? `${grossVal} m² ${labels.gross} / ${netVal} m² ${labels.net}${terraceVal ? ` (+${terraceVal} m² ${labels.terrace})` : ""}` : `${project.available_units || 0} / ${project.total_units || 0}`}</div>
+      </div>
+      <div class="meta-box">
+        <div class="meta-lbl">${esc(labels.starting)}</div>
+        <div class="meta-val">${esc(formatGbp(minPrice))}</div>
+      </div>
+      <div class="meta-box">
+        <div class="meta-lbl">${esc(labels.plan)}</div>
+        <div class="meta-val">%${esc(plan.down_payment_percent || 35)} + ${esc(plan.installment_months || 36)} Ay (%0)</div>
+      </div>
+    </div>
+
+    <div class="visual">
+      <img src="${esc(absVisualSrc)}" alt="${esc(titleLabel)}" />
+    </div>
+
+    ${
+      rowsHtml
+        ? `<h3>${esc(labels.doorList)}</h3>
+           <table>
+             <thead><tr><th>${esc(labels.doorNo)}</th><th>${esc(labels.floor)}</th><th>${esc(labels.view)}</th><th>${esc(labels.price)}</th><th>${esc(labels.status)}</th></tr></thead>
+             <tbody>${rowsHtml}</tbody>
+           </table>`
+        : ""
+    }
+
+    <h3>${esc(labels.techTitle)}</h3>
+    <div class="spec-grid">${techHtml}</div>
+
+    <div class="ftr">
+      <div><strong>${esc(companyDisplayName)}</strong> · ${esc(activeCompany?.phone || "+90 548 870 10 00")}</div>
+      <div>${esc(labels.footerNote)}</div>
+    </div>
+  </div>
+  <script>window.onload = () => { setTimeout(() => window.print(), 350); };</script>
+</body>
+</html>`;
+
   printWin.document.open();
   printWin.document.write(html);
   printWin.document.close();

@@ -1,4 +1,7 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import AdmZip from 'adm-zip';
 import { GoogleGenAI } from '@google/genai';
 import { pool } from '../models/db';
 import { authenticate, getAuthorizedStoreId } from '../middleware/auth';
@@ -278,7 +281,8 @@ export async function initDeveloperProjectsSchema() {
         ADD COLUMN IF NOT EXISTS sketch_image_url TEXT,
         ADD COLUMN IF NOT EXISTS latitude NUMERIC,
         ADD COLUMN IF NOT EXISTS longitude NUMERIC,
-        ADD COLUMN IF NOT EXISTS map_embed_url TEXT;
+        ADD COLUMN IF NOT EXISTS map_embed_url TEXT,
+        ADD COLUMN IF NOT EXISTS technical_specs_sections JSONB DEFAULT '[]'::jsonb;
 
       ALTER TABLE developer_b2b_agencies
         ADD COLUMN IF NOT EXISTS global_pool_id INTEGER,
@@ -1859,14 +1863,16 @@ router.post('/projects', authenticate, async (req: any, res) => {
     const parsedLat = b.latitude !== undefined && b.latitude !== '' && !isNaN(Number(b.latitude)) ? Number(b.latitude) : null;
     const parsedLng = b.longitude !== undefined && b.longitude !== '' && !isNaN(Number(b.longitude)) ? Number(b.longitude) : null;
 
+    const techSections = Array.isArray(b.technical_specs_sections) ? b.technical_specs_sections : [];
+
     const result = await pool.query(
       `INSERT INTO developer_projects (
         store_id, project_code, folder_prefix, name, region, sub_region, concept_tagline,
         status, completion_date, construction_progress, total_units, available_units,
         optioned_units, sold_units, starting_price, currency, default_commission_rate,
         cover_image, sketch_image_url, latitude, longitude, map_embed_url,
-        architectural_specs, lifestyle_facilities, payment_plan, investment_metrics, media_vault
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,0,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING *`,
+        architectural_specs, technical_specs_sections, lifestyle_facilities, payment_plan, investment_metrics, media_vault
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,0,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING *`,
       [
         storeId,
         b.project_code || `PRJ-${Math.floor(10 + Math.random() * 89)}`,
@@ -1889,6 +1895,7 @@ router.post('/projects', authenticate, async (req: any, res) => {
         parsedLng,
         b.map_embed_url ? String(b.map_embed_url).trim() : null,
         JSON.stringify(specs),
+        JSON.stringify(techSections),
         JSON.stringify(b.lifestyle_facilities || {
           beach_marina: ['Özel Plaj & Beach Club', 'Güneşlenme İskelesi'],
           wellness_spa: ['Isıtmalı Kapalı Havuz', 'Spa, Sauna, Hamam & Fitness'],
@@ -1960,8 +1967,18 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
       ? b.architectural_specs
       : cur.architectural_specs || [];
 
-    const updatedFacilities = b.lifestyle_facilities && typeof b.lifestyle_facilities === 'object'
-      ? { ...(cur.lifestyle_facilities || {}), ...b.lifestyle_facilities }
+    const updatedTechnicalSections = Array.isArray(b.technical_specs_sections)
+      ? b.technical_specs_sections
+      : cur.technical_specs_sections || [];
+
+    const updatedFacilities = b.lifestyle_facilities
+      ? Array.isArray(b.lifestyle_facilities)
+        ? b.lifestyle_facilities
+        : typeof b.lifestyle_facilities === 'object'
+        ? Array.isArray(cur.lifestyle_facilities)
+          ? b.lifestyle_facilities
+          : { ...(cur.lifestyle_facilities || {}), ...b.lifestyle_facilities }
+        : cur.lifestyle_facilities || {}
       : cur.lifestyle_facilities || {};
 
     const cleanedCover = b.cover_image ? await cleanDeepBase64(normalizeStorageUrl(b.cover_image)) : null;
@@ -1998,12 +2015,13 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
            payment_plan = $14,
            investment_metrics = $15,
            architectural_specs = $16,
-           lifestyle_facilities = $17,
-           latitude = $18,
-           longitude = $19,
-           map_embed_url = $20,
+           technical_specs_sections = $17,
+           lifestyle_facilities = $18,
+           latitude = $19,
+           longitude = $20,
+           map_embed_url = $21,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $21 AND store_id = $22 RETURNING *`,
+       WHERE id = $22 AND store_id = $23 RETURNING *`,
       [
         b.name || null,
         b.folder_prefix || null,
@@ -2021,6 +2039,7 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
         JSON.stringify(updatedPaymentPlan),
         JSON.stringify(updatedMetrics),
         JSON.stringify(updatedSpecs),
+        JSON.stringify(updatedTechnicalSections),
         JSON.stringify(updatedFacilities),
         nextLatitude,
         nextLongitude,
@@ -3799,6 +3818,62 @@ async function safeExternalFetch(rawUrl: string, headers: Record<string, string>
   throw new Error('TOO_MANY_REDIRECTS');
 }
 
+const ALLOWED_LOCAL_ASSET_ROOTS = [
+  path.resolve(process.cwd(), 'public', 'assets'),
+  path.resolve(process.cwd(), 'src', 'assets'),
+  path.resolve(process.cwd(), 'uploads'),
+];
+
+function resolveSafeLocalAssetPath(rawUrl: string): string | null {
+  const clean = String(rawUrl || '').split('?')[0].trim();
+  if (!clean.startsWith('/')) return null;
+
+  const candidates: Array<{ root: string; rel: string }> = [];
+  if (clean.startsWith('/assets/')) {
+    const rel = clean.slice('/assets/'.length);
+    candidates.push(
+      { root: ALLOWED_LOCAL_ASSET_ROOTS[0], rel },
+      { root: ALLOWED_LOCAL_ASSET_ROOTS[1], rel }
+    );
+  } else if (clean.startsWith('/src/assets/')) {
+    const rel = clean.slice('/src/assets/'.length);
+    candidates.push(
+      { root: ALLOWED_LOCAL_ASSET_ROOTS[1], rel },
+      { root: ALLOWED_LOCAL_ASSET_ROOTS[0], rel }
+    );
+  } else if (clean.startsWith('/uploads/')) {
+    candidates.push({ root: ALLOWED_LOCAL_ASSET_ROOTS[2], rel: clean.slice('/uploads/'.length) });
+  } else if (clean.startsWith('/api/storage/')) {
+    candidates.push({ root: ALLOWED_LOCAL_ASSET_ROOTS[2], rel: clean.slice('/api/storage/'.length) });
+  }
+
+  for (const cand of candidates) {
+    const normalizedRel = cand.rel.replace(/^\/+/, '');
+    if (!normalizedRel) continue;
+    const resolved = path.resolve(cand.root, normalizedRel);
+    if (!resolved.startsWith(cand.root + path.sep)) continue;
+    try {
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+        return resolved;
+      }
+    } catch {
+      // ignore fs error
+    }
+  }
+  return null;
+}
+
+function getLocalMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  if (ext === '.svg') return 'image/svg+xml';
+  if (ext === '.pdf') return 'application/pdf';
+  if (ext === '.mp4') return 'video/mp4';
+  if (ext === '.mov') return 'video/quicktime';
+  return 'image/jpeg';
+}
+
 // GET /api/developer-projects/download-asset (Direct Local File Download Proxy for Images & Media)
 router.get('/download-asset', async (req: any, res) => {
   try {
@@ -3810,6 +3885,18 @@ router.get('/download-asset', async (req: any, res) => {
 
     if (!fileName.match(/\.(jpg|jpeg|png|webp|mp4|pdf|zip)$/i)) {
       fileName = `${fileName}.jpg`;
+    }
+
+    // Check safe local asset path first
+    const localPrimary = resolveSafeLocalAssetPath(rawUrl);
+    if (localPrimary) {
+      const buf = fs.readFileSync(localPrimary);
+      res.setHeader('Content-Type', getLocalMimeType(localPrimary));
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`
+      );
+      return res.send(buf);
     }
 
     // Resolve Google Drive file ID if present
@@ -3856,6 +3943,17 @@ router.get('/download-asset', async (req: any, res) => {
 
     // If fallbackUrl is available and primary failed
     if (fallbackUrl) {
+      const localFallback = resolveSafeLocalAssetPath(fallbackUrl);
+      if (localFallback) {
+        const buf = fs.readFileSync(localFallback);
+        res.setHeader('Content-Type', getLocalMimeType(localFallback));
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`
+        );
+        return res.send(buf);
+      }
+
       const safeFallback = parseSafeExternalHttpUrl(fallbackUrl);
       if (!safeFallback && (fallbackUrl.startsWith('http://') || fallbackUrl.startsWith('https://'))) {
         return res.status(403).json({ error: 'Güvenlik nedeniyle dahili/yerel URL adreslerine erişim engellendi.' });
@@ -3882,6 +3980,104 @@ router.get('/download-asset', async (req: any, res) => {
       return res.status(403).json({ error: 'Güvenlik nedeniyle dahili/yerel URL adreslerine erişim engellendi.' });
     }
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/developer-projects/download-zip (Bundle multiple project/unit media assets into a single .zip archive)
+router.post('/download-zip', async (req: any, res) => {
+  try {
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (rawItems.length === 0) {
+      return res.status(400).json({ error: 'Arşivlenecek dosya listesi boş.' });
+    }
+    const items = rawItems.slice(0, 60);
+    let zipName = String(req.body?.filename || 'proje-medya-paketi.zip')
+      .replace(/[/\\?%*:|"<>]/g, '-')
+      .trim();
+    if (!zipName.toLowerCase().endsWith('.zip')) {
+      zipName = `${zipName}.zip`;
+    }
+
+    const zip = new AdmZip();
+    const usedNames = new Set<string>();
+    let addedCount = 0;
+
+    const getUniqueEntryName = (desiredName: string, fallbackExt = '.jpg') => {
+      let clean = String(desiredName || `dosya${fallbackExt}`)
+        .replace(/[/\\?%*:|"<>]/g, '-')
+        .trim();
+      if (!clean.match(/\.[a-z0-9]{2,5}$/i)) {
+        clean = `${clean}${fallbackExt}`;
+      }
+      if (!usedNames.has(clean.toLowerCase())) {
+        usedNames.add(clean.toLowerCase());
+        return clean;
+      }
+      const dotIdx = clean.lastIndexOf('.');
+      const base = dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
+      const ext = dotIdx > 0 ? clean.slice(dotIdx) : '';
+      let counter = 2;
+      while (usedNames.has(`${base} (${counter})${ext}`.toLowerCase())) {
+        counter++;
+      }
+      const unique = `${base} (${counter})${ext}`;
+      usedNames.add(unique.toLowerCase());
+      return unique;
+    };
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i] || {};
+      const rawUrl = String(it.url || '').trim();
+      if (!rawUrl) continue;
+
+      const localPath = resolveSafeLocalAssetPath(rawUrl);
+      if (localPath) {
+        const ext = path.extname(localPath) || '.jpg';
+        const entryName = getUniqueEntryName(it.name || path.basename(localPath), ext);
+        zip.addFile(entryName, fs.readFileSync(localPath));
+        addedCount++;
+        continue;
+      }
+
+      let targetUrl = rawUrl;
+      const driveMatch =
+        rawUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+        rawUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (driveMatch && driveMatch[1]) {
+        targetUrl = `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w2000`;
+      }
+
+      const safeUrl = parseSafeExternalHttpUrl(targetUrl);
+      if (!safeUrl) continue;
+
+      try {
+        const upstream = await safeExternalFetch(safeUrl.toString(), {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        });
+        if (!upstream.ok) continue;
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        if (buf.length === 0) continue;
+        const entryName = getUniqueEntryName(it.name || `medya-${i + 1}.jpg`, '.jpg');
+        zip.addFile(entryName, buf);
+        addedCount++;
+      } catch {
+        // skip unreachable remote asset cleanly
+      }
+    }
+
+    if (addedCount === 0) {
+      return res.status(404).json({ error: 'Seçilen dosyalar arşive eklenemedi.' });
+    }
+
+    const zipBuf = zip.toBuffer();
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(zipName)}"; filename*=UTF-8''${encodeURIComponent(zipName)}`
+    );
+    return res.send(zipBuf);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'ZIP arşivi oluşturulamadı.' });
   }
 });
 
