@@ -21,6 +21,7 @@ export interface ProjectFormState {
   annual_rental_yield_percent: number;
   capital_appreciation_percent: number;
   cover_image: string;
+  sketch_image_url?: string;
   payment_notes: string;
 }
 
@@ -228,6 +229,18 @@ export const DeveloperProjectEditForm: React.FC<DeveloperProjectEditFormProps> =
             <span>Kaydet</span>
           </button>
         </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <label className="text-[10px] font-semibold text-indigo-900 whitespace-nowrap">
+          Mimari Eskiz Görseli (Opsiyonel — Eskiz→Gerçek):
+        </label>
+        <input
+          type="text"
+          value={projectForm.sketch_image_url || ""}
+          onChange={(e) => setProjectForm({ ...projectForm, sketch_image_url: e.target.value })}
+          placeholder="Boş bırakılırsa kapak görselinden otomatik mimari eskiz üretilir"
+          className="flex-1 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900"
+        />
       </div>
     </form>
   );
@@ -493,7 +506,7 @@ export const DeveloperUnitRevisionForm: React.FC<DeveloperUnitRevisionFormProps>
             <span>
               {savingUnitRevision
                 ? "Kaydediliyor..."
-                : "Revizyonu Kaydet & Drive'a İşle"}
+                : "Revizyonu Kaydet & Canlı Veri Odasına İşle"}
             </span>
           </button>
         </div>

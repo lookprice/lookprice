@@ -4,6 +4,7 @@ import { pool } from '../models/db';
 import { authenticate, getAuthorizedStoreId } from '../middleware/auth';
 import { cleanDeepBase64, normalizeStorageUrl } from './utils/imageStorage';
 import { publicApiCache } from './public';
+import { ensureAtollStoreData, ensureAtollStoreRecord } from './developerAtollSeed';
 
 const router = express.Router();
 
@@ -271,8 +272,11 @@ export async function initDeveloperProjectsSchema() {
       );
     `);
 
-    // Add Multilingual & B2B Recruitment CRM columns to developer_b2b_agencies if missing
+    // Add Multilingual & B2B Recruitment CRM, Bilingual Contract, Kill-Switch & Sketch columns if missing
     await pool.query(`
+      ALTER TABLE developer_projects
+        ADD COLUMN IF NOT EXISTS sketch_image_url TEXT;
+
       ALTER TABLE developer_b2b_agencies
         ADD COLUMN IF NOT EXISTS global_pool_id INTEGER,
         ADD COLUMN IF NOT EXISTS spoken_languages TEXT[] DEFAULT ARRAY['TR','EN'],
@@ -282,7 +286,19 @@ export async function initDeveloperProjectsSchema() {
         ADD COLUMN IF NOT EXISTS last_meeting_note TEXT,
         ADD COLUMN IF NOT EXISTS next_visit_date TEXT,
         ADD COLUMN IF NOT EXISTS preferred_contract_lang TEXT DEFAULT 'TR-EN',
-        ADD COLUMN IF NOT EXISTS source_origin TEXT DEFAULT 'master_pool';
+        ADD COLUMN IF NOT EXISTS source_origin TEXT DEFAULT 'master_pool',
+        ADD COLUMN IF NOT EXISTS contract_token TEXT,
+        ADD COLUMN IF NOT EXISTS contract_mode TEXT DEFAULT 'online_bilingual',
+        ADD COLUMN IF NOT EXISTS contract_language_pair TEXT DEFAULT 'TR-EN',
+        ADD COLUMN IF NOT EXISTS contract_document_url TEXT,
+        ADD COLUMN IF NOT EXISTS contract_number TEXT,
+        ADD COLUMN IF NOT EXISTS contract_valid_until TEXT,
+        ADD COLUMN IF NOT EXISTS contract_signed_ip TEXT,
+        ADD COLUMN IF NOT EXISTS contract_signer_name TEXT,
+        ADD COLUMN IF NOT EXISTS contract_signer_title TEXT,
+        ADD COLUMN IF NOT EXISTS contract_signature_data TEXT,
+        ADD COLUMN IF NOT EXISTS access_enabled BOOLEAN DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMP;
 
       ALTER TABLE developer_project_units
         ADD COLUMN IF NOT EXISTS facade_orientation TEXT DEFAULT 'Kuzey Deniz Cephesi',
@@ -293,6 +309,19 @@ export async function initDeveloperProjectsSchema() {
         ADD COLUMN IF NOT EXISTS cover_image TEXT,
         ADD COLUMN IF NOT EXISTS video_url TEXT,
         ADD COLUMN IF NOT EXISTS media_gallery JSONB DEFAULT '[]'::jsonb;
+
+      CREATE TABLE IF NOT EXISTS developer_agency_activity_logs (
+        id SERIAL PRIMARY KEY,
+        store_id INTEGER NOT NULL,
+        agency_id INTEGER,
+        agency_name TEXT NOT NULL,
+        action_type TEXT NOT NULL,
+        project_name TEXT,
+        unit_label TEXT,
+        detail TEXT,
+        ip_address TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
     `);
 
     // Seed Central Global Agency Pool (12 International & Regional Agencies across 9 Countries)
@@ -437,6 +466,7 @@ export async function initDeveloperProjectsSchema() {
           }
         }
       }
+      await ensureAtollStoreRecord();
     } catch (seedStoreErr) {
       console.warn('Notice while seeding standalone projectLP stores:', seedStoreErr);
     }
@@ -553,6 +583,10 @@ async function ensureSeedDataForStore(storeId: number) {
 
   const storeInfoRes = await pool.query('SELECT name, slug, address, contact_person, phone, email FROM stores WHERE id = $1', [storeId]);
   const storeInfo = storeInfoRes.rows[0];
+  if (String(storeInfo?.slug || '').toLowerCase() === 'atoll-construction') {
+    await ensureAtollStoreData(storeId, syncGlobalPoolToStore);
+    return;
+  }
   const resolvedCompanyName = storeInfo?.name && !/restatelp|emlak/i.test(storeInfo.name)
     ? storeInfo.name.replace(/\s*\(projectLP\)\s*/gi, '').trim()
     : 'Cyprus Constructions';
@@ -1597,7 +1631,7 @@ router.get('/overview', async (req: any, res) => {
       devWebConfig.hero_image_url = sanitizeArchitecturalImageUrl(devWebConfig.hero_image_url);
     }
 
-    const [companiesRes, projectsRes, unitsRes, agenciesRes, staffRes, requestsRes, eventsRes, globalPoolRes] = await Promise.all([
+    const [companiesRes, projectsRes, unitsRes, agenciesRes, staffRes, requestsRes, eventsRes, globalPoolRes, activityLogsRes] = await Promise.all([
       pool.query('SELECT * FROM developer_companies WHERE store_id = $1 ORDER BY id ASC', [activeDeveloperStoreId]),
       pool.query(`
         SELECT * FROM developer_projects
@@ -1615,7 +1649,8 @@ router.get('/overview', async (req: any, res) => {
       pool.query('SELECT * FROM developer_internal_staff WHERE store_id = $1 ORDER BY id ASC', [activeDeveloperStoreId]),
       pool.query('SELECT * FROM developer_b2b_requests WHERE store_id = $1 ORDER BY created_at DESC', [activeDeveloperStoreId]),
       pool.query('SELECT * FROM developer_launch_events WHERE store_id = $1 ORDER BY id ASC', [activeDeveloperStoreId]),
-      pool.query('SELECT * FROM global_agency_pool ORDER BY id DESC')
+      pool.query('SELECT * FROM global_agency_pool ORDER BY id DESC'),
+      pool.query('SELECT * FROM developer_agency_activity_logs WHERE store_id = $1 ORDER BY created_at DESC LIMIT 120', [activeDeveloperStoreId])
     ]);
 
     const primaryCompany = companiesRes.rows[0];
@@ -1623,6 +1658,16 @@ router.get('/overview', async (req: any, res) => {
     res.json({
       activeDeveloperStoreId,
       activeCompany: primaryCompany || null,
+      storeMeta: activeStoreRow ? {
+        id: activeStoreRow.id,
+        name: activeStoreRow.name,
+        slug: activeStoreRow.slug,
+        address: activeStoreRow.address,
+        phone: activeStoreRow.phone,
+        email: activeStoreRow.email,
+        logo_url: activeStoreBranding?.logo_url || '',
+        whatsapp_number: activeStoreBranding?.whatsapp_number || ''
+      } : null,
       developerWebConfig: devWebConfig,
       networkDeveloperStores: networkStoresRes.rows.map(({ branding, page_layout_settings, ...rest }: any) => rest),
       companies: companiesRes.rows,
@@ -1633,6 +1678,7 @@ router.get('/overview', async (req: any, res) => {
       internalStaff: staffRes.rows,
       requests: requestsRes.rows,
       events: eventsRes.rows,
+      activityLogs: activityLogsRes.rows,
       driveSyncMeta: {
         folderId: primaryCompany?.drive_folder_id || '1oZDbLanKWW2ZkfF6WQkfRU2rlDyn0fDM',
         folderUrl: primaryCompany?.drive_folder_url || 'https://drive.google.com/drive/folders/1oZDbLanKWW2ZkfF6WQkfRU2rlDyn0fDM',
@@ -1802,15 +1848,15 @@ router.post('/projects', authenticate, async (req: any, res) => {
         store_id, project_code, folder_prefix, name, region, sub_region, concept_tagline,
         status, completion_date, construction_progress, total_units, available_units,
         optioned_units, sold_units, starting_price, currency, default_commission_rate,
-        cover_image, architectural_specs, lifestyle_facilities, payment_plan, investment_metrics, media_vault
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,0,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING *`,
+        cover_image, sketch_image_url, architectural_specs, lifestyle_facilities, payment_plan, investment_metrics, media_vault
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,0,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING *`,
       [
         storeId,
-        b.project_code || `CC-PRJ-${Math.floor(10 + Math.random() * 89)}`,
+        b.project_code || `PRJ-${Math.floor(10 + Math.random() * 89)}`,
         b.folder_prefix || `${b.name}`,
         b.name,
         b.region || 'Girne',
-        b.sub_region || 'Esentepe Sahil',
+        b.sub_region || 'Alsancak / Lapta',
         b.concept_tagline || 'Yeni Nesil Akdeniz Sahil & Yatırım Projesi',
         b.status || 'off_plan',
         b.completion_date || 'Q4 2027',
@@ -1820,7 +1866,8 @@ router.post('/projects', authenticate, async (req: any, res) => {
         Number(b.starting_price) || 149000,
         b.currency || 'GBP',
         Number(b.default_commission_rate) || 8,
-        b.cover_image || 'https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1200&q=85',
+        b.cover_image || '/assets/images/atoll_hero_render.jpg',
+        b.sketch_image_url || '/assets/images/atoll_hero_sketch.jpg',
         JSON.stringify(specs),
         JSON.stringify(b.lifestyle_facilities || {
           beach_marina: ['Özel Plaj & Beach Club', 'Güneşlenme İskelesi'],
@@ -1849,12 +1896,11 @@ router.post('/projects', authenticate, async (req: any, res) => {
         JSON.stringify(b.media_vault || [
           {
             id: `m_${Date.now()}`,
-            name: `${b.name} - Masterplan & Kat Planları.pdf`,
-            url: 'https://drive.google.com/drive/folders/1oZDbLanKWW2ZkfF6WQkfRU2rlDyn0fDM',
+            name: `${b.name} - Masterplan & Kat Planları.jpg`,
+            url: '/assets/images/lora_isometric_3d_floorplan_1794568366571.jpg',
             type: 'masterplan',
-            size: '15.4 MB',
-            category: 'Masterplan & Kat Planları',
-            drive_synced: true
+            size: '3.2 MB',
+            category: 'Masterplan & Kat Planları'
           }
         ])
       ]
@@ -1899,6 +1945,9 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
       : cur.lifestyle_facilities || {};
 
     const cleanedCover = b.cover_image ? await cleanDeepBase64(normalizeStorageUrl(b.cover_image)) : null;
+    const cleanedSketch = b.sketch_image_url !== undefined
+      ? (b.sketch_image_url ? await cleanDeepBase64(normalizeStorageUrl(b.sketch_image_url)) : '')
+      : null;
 
     const result = await pool.query(
       `UPDATE developer_projects
@@ -1912,14 +1961,15 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
            starting_price = COALESCE($8, starting_price),
            default_commission_rate = COALESCE($9, default_commission_rate),
            cover_image = COALESCE($10, cover_image),
-           total_units = COALESCE($11, total_units),
-           available_units = COALESCE($12, available_units),
-           payment_plan = $13,
-           investment_metrics = $14,
-           architectural_specs = $15,
-           lifestyle_facilities = $16,
+           sketch_image_url = COALESCE($11, sketch_image_url),
+           total_units = COALESCE($12, total_units),
+           available_units = COALESCE($13, available_units),
+           payment_plan = $14,
+           investment_metrics = $15,
+           architectural_specs = $16,
+           lifestyle_facilities = $17,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $17 AND store_id = $18 RETURNING *`,
+       WHERE id = $18 AND store_id = $19 RETURNING *`,
       [
         b.name || null,
         b.folder_prefix || null,
@@ -1931,6 +1981,7 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
         b.starting_price !== undefined ? Number(b.starting_price) : null,
         b.default_commission_rate !== undefined ? Number(b.default_commission_rate) : null,
         cleanedCover || null,
+        cleanedSketch,
         b.total_units !== undefined ? Number(b.total_units) : null,
         b.available_units !== undefined ? Number(b.available_units) : null,
         JSON.stringify(updatedPaymentPlan),
@@ -3204,13 +3255,29 @@ router.patch('/requests/:id', authenticate, async (req: any, res) => {
 
 // POST /api/developer-projects/b2b-portal/login
 router.post('/b2b-portal/login', async (req, res) => {
-  const { agencyCode, accessPin, storeId = 1 } = req.body;
+  const { agencyCode, accessPin, storeId, storeSlug } = req.body;
   try {
-    await ensureSeedDataForStore(Number(storeId));
+    if (!schemaReadyPromise) {
+      schemaReadyPromise = initDeveloperProjectsSchema();
+    }
+    await schemaReadyPromise;
+
+    let resolvedStoreId = Number(storeId || 0);
+    if (!resolvedStoreId && storeSlug) {
+      const sRes = await pool.query(`SELECT id FROM stores WHERE LOWER(slug) = LOWER($1) LIMIT 1`, [String(storeSlug).trim()]);
+      resolvedStoreId = Number(sRes.rows[0]?.id || 0);
+    }
+    if (!resolvedStoreId) {
+      const atollRes = await pool.query(`SELECT id FROM stores WHERE LOWER(slug) = 'atoll-construction' LIMIT 1`);
+      resolvedStoreId = Number(atollRes.rows[0]?.id || 1);
+    }
+
+    await ensureSeedDataForStore(resolvedStoreId);
+
     const agencyRes = await pool.query(
       `SELECT * FROM developer_b2b_agencies
        WHERE store_id = $1 AND UPPER(TRIM(agency_code)) = UPPER(TRIM($2)) AND TRIM(access_pin) = TRIM($3)`,
-      [Number(storeId), String(agencyCode || ''), String(accessPin || '')]
+      [resolvedStoreId, String(agencyCode || ''), String(accessPin || '')]
     );
 
     if (agencyRes.rowCount === 0) {
@@ -3218,18 +3285,36 @@ router.post('/b2b-portal/login', async (req, res) => {
     }
 
     const agency = agencyRes.rows[0];
+    if (agency.access_enabled === false || agency.status === 'suspended' || agency.contract_status === 'suspended') {
+      return res.status(403).json({
+        error: 'Bu emlak ofisinin Veri Odası erişimi geliştirici firma yönetimi tarafından geçici olarak kapatılmıştır.'
+      });
+    }
+
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+
     await pool.query(
-      `UPDATE developer_b2b_agencies SET last_portal_visit = CURRENT_TIMESTAMP WHERE id = $1`,
+      `UPDATE developer_b2b_agencies SET last_portal_visit = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP WHERE id = $1`,
       [agency.id]
     );
+    await pool.query(
+      `INSERT INTO developer_agency_activity_logs (store_id, agency_id, agency_name, action_type, project_name, unit_label, detail, ip_address)
+       VALUES ($1,$2,$3,'login','B2B Veri Odası','Portal Girişi','Acente kodu ve PIN doğrulaması ile canlı veri odasına giriş yaptı.',$4)`,
+      [resolvedStoreId, agency.id, agency.company_name, clientIp]
+    );
 
-    const [projectsRes, unitsRes, eventsRes] = await Promise.all([
-      pool.query('SELECT * FROM developer_projects WHERE store_id = $1 ORDER BY project_code ASC', [Number(storeId)]),
-      pool.query('SELECT * FROM developer_project_units WHERE store_id = $1 ORDER BY project_id ASC, unit_number ASC', [Number(storeId)]),
-      pool.query('SELECT * FROM developer_launch_events WHERE store_id = $1 ORDER BY id ASC', [Number(storeId)])
+    const [companyRes, projectsRes, unitsRes, eventsRes, storeRes] = await Promise.all([
+      pool.query('SELECT * FROM developer_companies WHERE store_id = $1 ORDER BY id ASC LIMIT 1', [resolvedStoreId]),
+      pool.query('SELECT * FROM developer_projects WHERE store_id = $1 ORDER BY project_code ASC, id ASC', [resolvedStoreId]),
+      pool.query('SELECT * FROM developer_project_units WHERE store_id = $1 ORDER BY project_id ASC, unit_number ASC', [resolvedStoreId]),
+      pool.query('SELECT * FROM developer_launch_events WHERE store_id = $1 ORDER BY id ASC', [resolvedStoreId]),
+      pool.query('SELECT id, name, slug, phone, email, address, branding FROM stores WHERE id = $1', [resolvedStoreId])
     ]);
 
     res.json({
+      storeId: resolvedStoreId,
+      store: storeRes.rows[0] || null,
+      company: companyRes.rows[0] || null,
       agency,
       projects: projectsRes.rows,
       units: unitsRes.rows,
@@ -3726,6 +3811,377 @@ router.get('/download-asset', async (req: any, res) => {
       return res.status(403).json({ error: 'Güvenlik nedeniyle dahili/yerel URL adreslerine erişim engellendi.' });
     }
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// 4. BILINGUAL ONLINE CONTRACTS, MANUAL CONTRACT ARCHIVE, AUDIT LOGS, LEADS & ATOLL DEMO
+// ============================================================================
+
+// POST /api/developer-projects/seed-atoll-demo (Ensures Atoll Development store + 8 projects + agencies + demo links)
+router.post('/seed-atoll-demo', async (_req: any, res) => {
+  try {
+    if (!schemaReadyPromise) {
+      schemaReadyPromise = initDeveloperProjectsSchema();
+    }
+    await schemaReadyPromise;
+    const storeId = await ensureAtollStoreRecord();
+    if (!storeId) return res.status(500).json({ error: 'Atoll demo mağazası oluşturulamadı.' });
+    await ensureAtollStoreData(storeId, syncGlobalPoolToStore);
+
+    const [pendingAgencyRes, signedAgencyRes] = await Promise.all([
+      pool.query(
+        `SELECT id, agency_code, access_pin, company_name, contract_token, contract_language_pair
+         FROM developer_b2b_agencies WHERE store_id = $1 AND contract_status = 'pending' ORDER BY id ASC LIMIT 1`,
+        [storeId]
+      ),
+      pool.query(
+        `SELECT id, agency_code, access_pin, company_name, contract_token, contract_language_pair
+         FROM developer_b2b_agencies WHERE store_id = $1 AND contract_status = 'signed' ORDER BY id ASC LIMIT 1`,
+        [storeId]
+      )
+    ]);
+
+    const pendingAgency = pendingAgencyRes.rows[0] || signedAgencyRes.rows[0] || null;
+    const signedAgency = signedAgencyRes.rows[0] || pendingAgency || null;
+
+    res.json({
+      success: true,
+      storeId,
+      slug: 'atoll-construction',
+      webUrl: '/s/atoll-construction',
+      portalUrl: '/b2b-portal/atoll-construction',
+      contractSignUrl: pendingAgency?.contract_token ? `/b2b-contract/${pendingAgency.contract_token}` : null,
+      demoAgency: signedAgency
+        ? {
+            agency_code: signedAgency.agency_code,
+            access_pin: signedAgency.access_pin,
+            company_name: signedAgency.company_name
+          }
+        : null
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/developer-projects/agencies/sync-global-pool (Sync SuperAdmin Global Agency Pool into current ProjeLP store)
+router.post('/agencies/sync-global-pool', authenticate, async (req: any, res) => {
+  const storeId = Number(getAuthorizedStoreId(req, req.body.store_id || req.query.store_id) || req.user?.store_id || 1);
+  try {
+    const insertedCount = await syncGlobalPoolToStore(storeId);
+    const agenciesRes = await pool.query(
+      'SELECT * FROM developer_b2b_agencies WHERE store_id = $1 ORDER BY total_sales_volume_gbp DESC, id ASC',
+      [storeId]
+    );
+    res.json({ success: true, insertedCount, agencies: agenciesRes.rows });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/developer-projects/agencies/:id/contract-invite (Generate/refresh bilingual remote signing link)
+router.post('/agencies/:id/contract-invite', authenticate, async (req: any, res) => {
+  const storeId = Number(getAuthorizedStoreId(req, req.body.store_id || req.query.store_id) || req.user?.store_id || 1);
+  const { id } = req.params;
+  const { language_pair = 'TR-EN', commission_rate, valid_until = '2027-12-31' } = req.body || {};
+  try {
+    const agRes = await pool.query('SELECT * FROM developer_b2b_agencies WHERE id = $1 AND store_id = $2', [id, storeId]);
+    if (agRes.rowCount === 0) return res.status(404).json({ error: 'Emlak ofisi bulunamadı.' });
+    const ag = agRes.rows[0];
+    const token = ag.contract_token || `b2b-${storeId}-${ag.id}-${Math.random().toString(36).slice(2, 10)}`;
+    const contractNo = ag.contract_number || `PRJ-${new Date().getFullYear()}-${storeId}${String(ag.id).padStart(3, '0')}`;
+
+    const upd = await pool.query(
+      `UPDATE developer_b2b_agencies
+       SET contract_token = $1,
+           contract_mode = 'online_bilingual',
+           contract_language_pair = $2,
+           commission_rate = COALESCE($3, commission_rate),
+           contract_valid_until = $4,
+           contract_number = $5,
+           contract_status = CASE WHEN contract_status = 'signed' THEN 'signed' ELSE 'pending' END
+       WHERE id = $6 AND store_id = $7 RETURNING *`,
+      [token, language_pair, commission_rate !== undefined ? Number(commission_rate) : null, valid_until, contractNo, id, storeId]
+    );
+
+    await pool.query(
+      `INSERT INTO developer_agency_activity_logs (store_id, agency_id, agency_name, action_type, project_name, unit_label, detail)
+       VALUES ($1,$2,$3,'contract_invited','B2B Sözleşme',$4,$5)`,
+      [storeId, ag.id, ag.company_name, contractNo, `Çift dilli (${language_pair}) uzaktan online sözleşme davet bağlantısı oluşturuldu.`]
+    );
+
+    res.json({
+      success: true,
+      agency: upd.rows[0],
+      signingPath: `/b2b-contract/${token}`
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/developer-projects/agencies/:id/manual-contract (Register wet-ink/offline signed contract + PDF/scan archive)
+router.post('/agencies/:id/manual-contract', authenticate, async (req: any, res) => {
+  const storeId = Number(getAuthorizedStoreId(req, req.body.store_id || req.query.store_id) || req.user?.store_id || 1);
+  const { id } = req.params;
+  const {
+    contract_number,
+    contract_valid_until,
+    contract_language_pair = 'TR-EN',
+    contract_signer_name,
+    commission_rate,
+    bonus_commission_rate,
+    contract_document_url,
+    notes
+  } = req.body || {};
+
+  try {
+    const agRes = await pool.query('SELECT * FROM developer_b2b_agencies WHERE id = $1 AND store_id = $2', [id, storeId]);
+    if (agRes.rowCount === 0) return res.status(404).json({ error: 'Emlak ofisi bulunamadı.' });
+    const ag = agRes.rows[0];
+
+    const cleanedDocUrl = contract_document_url
+      ? await cleanDeepBase64(normalizeStorageUrl(contract_document_url), `manual_contract_${storeId}_${id}`)
+      : ag.contract_document_url || '';
+
+    const finalContractNo = contract_number || ag.contract_number || `MAN-${new Date().getFullYear()}-${String(ag.id).padStart(3, '0')}`;
+
+    const upd = await pool.query(
+      `UPDATE developer_b2b_agencies
+       SET contract_status = 'signed',
+           contract_mode = 'manual_uploaded',
+           contract_number = $1,
+           contract_valid_until = COALESCE($2, contract_valid_until),
+           contract_language_pair = COALESCE($3, contract_language_pair),
+           contract_signer_name = COALESCE($4, broker_name),
+           commission_rate = COALESCE($5, commission_rate),
+           bonus_commission_rate = COALESCE($6, bonus_commission_rate),
+           contract_document_url = $7,
+           contract_signed_at = CURRENT_TIMESTAMP,
+           access_enabled = TRUE,
+           last_meeting_note = COALESCE($8, last_meeting_note)
+       WHERE id = $9 AND store_id = $10 RETURNING *`,
+      [
+        finalContractNo,
+        contract_valid_until || '2027-12-31',
+        contract_language_pair,
+        contract_signer_name || ag.broker_name,
+        commission_rate !== undefined ? Number(commission_rate) : null,
+        bonus_commission_rate !== undefined ? Number(bonus_commission_rate) : null,
+        cleanedDocUrl,
+        notes || null,
+        id,
+        storeId
+      ]
+    );
+
+    await pool.query(
+      `INSERT INTO developer_agency_activity_logs (store_id, agency_id, agency_name, action_type, project_name, unit_label, detail)
+       VALUES ($1,$2,$3,'contract_signed','Manuel Sözleşme Arşivi',$4,$5)`,
+      [
+        storeId,
+        ag.id,
+        ag.company_name,
+        finalContractNo,
+        `Islak imzalı manuel sözleşme (${contract_language_pair}) sisteme işlendi ve B2B Veri Odası erişimi açıldı.`
+      ]
+    );
+
+    res.json({ success: true, agency: upd.rows[0] });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /api/developer-projects/agencies/:id/access (Instant Kill-Switch for B2B Data Room Access)
+router.patch('/agencies/:id/access', authenticate, async (req: any, res) => {
+  const storeId = Number(getAuthorizedStoreId(req, req.body.store_id || req.query.store_id) || req.user?.store_id || 1);
+  const { id } = req.params;
+  const { access_enabled, reason } = req.body || {};
+  try {
+    const enabledBool = Boolean(access_enabled);
+    const upd = await pool.query(
+      `UPDATE developer_b2b_agencies
+       SET access_enabled = $1,
+           status = CASE WHEN $1 THEN 'active' ELSE 'suspended' END
+       WHERE id = $2 AND store_id = $3 RETURNING *`,
+      [enabledBool, id, storeId]
+    );
+    if (upd.rowCount === 0) return res.status(404).json({ error: 'Emlak ofisi bulunamadı.' });
+    const ag = upd.rows[0];
+
+    await pool.query(
+      `INSERT INTO developer_agency_activity_logs (store_id, agency_id, agency_name, action_type, project_name, unit_label, detail)
+       VALUES ($1,$2,$3,'access_toggled','Erişim Kontrolü',$4,$5)`,
+      [
+        storeId,
+        ag.id,
+        ag.company_name,
+        enabledBool ? 'ERİŞİM AÇILDI' : 'ERİŞİM KAPATILDI',
+        reason || (enabledBool ? 'Yönetici tarafından B2B Veri Odası erişimi yeniden açıldı.' : 'Yönetici tarafından tek tıkla B2B Veri Odası erişimi durduruldu (Kill-Switch).')
+      ]
+    );
+
+    res.json({ success: true, agency: ag });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/developer-projects/public-contract/:token (Public Remote Bilingual Contract View)
+router.get('/public-contract/:token', async (req, res) => {
+  try {
+    if (!schemaReadyPromise) {
+      schemaReadyPromise = initDeveloperProjectsSchema();
+    }
+    await schemaReadyPromise;
+    const token = String(req.params.token || '').trim();
+    const agRes = await pool.query('SELECT * FROM developer_b2b_agencies WHERE contract_token = $1 LIMIT 1', [token]);
+    if (agRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Sözleşme bağlantısı geçersiz veya süresi dolmuş.' });
+    }
+    const agency = agRes.rows[0];
+    const [compRes, storeRes, projectsRes] = await Promise.all([
+      pool.query('SELECT * FROM developer_companies WHERE store_id = $1 ORDER BY id ASC LIMIT 1', [agency.store_id]),
+      pool.query('SELECT id, name, slug, address, phone, email, branding FROM stores WHERE id = $1', [agency.store_id]),
+      pool.query('SELECT id, name, region, sub_region, starting_price, currency FROM developer_projects WHERE store_id = $1 ORDER BY id ASC', [agency.store_id])
+    ]);
+
+    res.json({
+      agency,
+      company: compRes.rows[0] || null,
+      store: storeRes.rows[0] || null,
+      projects: projectsRes.rows
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/developer-projects/public-contract/:token/sign (Remote Agency Digital Signature & Instant B2B Unlock)
+router.post('/public-contract/:token/sign', async (req, res) => {
+  try {
+    const token = String(req.params.token || '').trim();
+    const { signer_name, signer_title, signature_data, language_pair } = req.body || {};
+    if (!signer_name || !String(signer_name).trim()) {
+      return res.status(400).json({ error: 'Lütfen imzalayan yetkili ad soyad bilgisini girin.' });
+    }
+    const agRes = await pool.query('SELECT * FROM developer_b2b_agencies WHERE contract_token = $1 LIMIT 1', [token]);
+    if (agRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Sözleşme bulunamadı.' });
+    }
+    const ag = agRes.rows[0];
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1').split(',')[0].trim();
+
+    const upd = await pool.query(
+      `UPDATE developer_b2b_agencies
+       SET contract_status = 'signed',
+           contract_mode = 'online_bilingual',
+           contract_language_pair = COALESCE($1, contract_language_pair),
+           contract_signer_name = $2,
+           contract_signer_title = $3,
+           contract_signature_data = $4,
+           contract_signed_ip = $5,
+           contract_signed_at = CURRENT_TIMESTAMP,
+           access_enabled = TRUE,
+           crm_stage = 'active_partner'
+       WHERE id = $6 RETURNING *`,
+      [
+        language_pair || ag.contract_language_pair || 'TR-EN',
+        String(signer_name).trim(),
+        String(signer_title || 'Yetkili Broker / Müdür').trim(),
+        signature_data || '',
+        clientIp,
+        ag.id
+      ]
+    );
+
+    const storeRes = await pool.query('SELECT slug FROM stores WHERE id = $1', [ag.store_id]);
+    const storeSlug = storeRes.rows[0]?.slug || 'atoll-construction';
+
+    await pool.query(
+      `INSERT INTO developer_agency_activity_logs (store_id, agency_id, agency_name, action_type, project_name, unit_label, detail, ip_address)
+       VALUES ($1,$2,$3,'contract_signed','Çift Dilli Online Sözleşme',$4,$5,$6)`,
+      [
+        ag.store_id,
+        ag.id,
+        ag.company_name,
+        ag.contract_number || ag.agency_code,
+        `${signer_name} tarafından çift dilli (${language_pair || ag.contract_language_pair || 'TR-EN'}) olarak uzaktan dijital imzalandı (IP: ${clientIp}).`,
+        clientIp
+      ]
+    );
+
+    res.json({
+      success: true,
+      agency: upd.rows[0],
+      portalPath: `/b2b-portal/${storeSlug}`
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/developer-projects/b2b-portal/log-action (Granular Agency Audit Logging from B2B Data Room)
+router.post('/b2b-portal/log-action', async (req, res) => {
+  const { store_id, agency_id, agency_name, action_type, project_name, unit_label, detail } = req.body || {};
+  try {
+    const sid = Number(store_id || 1);
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+    await pool.query(
+      `INSERT INTO developer_agency_activity_logs (store_id, agency_id, agency_name, action_type, project_name, unit_label, detail, ip_address)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [sid, agency_id || null, agency_name || 'Partner Acente', action_type || 'media_download', project_name || '', unit_label || '', detail || '', clientIp]
+    );
+    if (agency_id && (action_type === 'media_download' || action_type === 'pricelist_download')) {
+      await pool.query(
+        `UPDATE developer_b2b_agencies SET total_downloads = COALESCE(total_downloads, 0) + 1, last_active_at = CURRENT_TIMESTAMP WHERE id = $1`,
+        [agency_id]
+      );
+    } else if (agency_id) {
+      await pool.query(`UPDATE developer_b2b_agencies SET last_active_at = CURRENT_TIMESTAMP WHERE id = $1`, [agency_id]);
+    }
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/developer-projects/public-lead (Live Public Website VIP Investor Lead -> Panel Requests)
+router.post('/public-lead', async (req, res) => {
+  const { store_id, store_slug, full_name, phone, email, preferred_project, preferred_unit, presentation_type, notes } = req.body || {};
+  try {
+    if (!full_name || !phone) {
+      return res.status(400).json({ error: 'Ad Soyad ve Telefon alanları zorunludur.' });
+    }
+    let resolvedStoreId = Number(store_id || 0);
+    if (!resolvedStoreId && store_slug) {
+      const sRes = await pool.query(`SELECT id FROM stores WHERE LOWER(slug) = LOWER($1) LIMIT 1`, [String(store_slug).trim()]);
+      resolvedStoreId = Number(sRes.rows[0]?.id || 0);
+    }
+    if (!resolvedStoreId) resolvedStoreId = 1;
+
+    const ins = await pool.query(
+      `INSERT INTO developer_b2b_requests (
+        store_id, agency_id, agency_name, agency_country, request_type,
+        project_name, unit_code, investor_name, investor_nationality,
+        investor_phone_masked, budget_gbp, notes, status, protection_expires_at
+      ) VALUES ($1, NULL, 'Doğrudan Web Sitesi (VIP Form)', 'Web Ziyaretçisi', 'website_vip_lead', $2, $3, $4, $5, $6, 0, $7, 'pending', CURRENT_TIMESTAMP + INTERVAL '30 days')
+      RETURNING *`,
+      [
+        resolvedStoreId,
+        preferred_project || 'Genel Portföy',
+        preferred_unit || 'Proje İlgisi',
+        String(full_name).trim(),
+        String(presentation_type || 'Online Sunum'),
+        `${String(phone).trim()}${email ? ` · ${String(email).trim()}` : ''}`,
+        String(notes || 'Web sitesi VIP yatırım formundan gönderildi.').trim()
+      ]
+    );
+    res.json({ success: true, lead: ins.rows[0] });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
   }
 });
 

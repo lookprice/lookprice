@@ -59,41 +59,41 @@ function sanitizeFilename(originalName: string): string {
 
 async function uploadToSupabase(file: any) {
   try {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const filename = uniqueSuffix + '-' + sanitizeFilename(file.originalname);
+    const { optimizeMediaBuffer, saveBufferToDatabase, resolvePublicMediaUrl } = await import('./utils/imageStorage');
+    const cleanOrig = sanitizeFilename(file.originalname || 'file');
+    const origExt = path.extname(cleanOrig).replace('.', '').toLowerCase();
+    const isRasterImg = String(file.mimetype || '').startsWith('image/') && !String(file.mimetype || '').includes('svg') && !String(file.mimetype || '').includes('gif');
 
-    // 1. Always save a copy to local disk first
+    let finalBuffer: Buffer = file.buffer;
+    let finalMime: string = file.mimetype || 'application/octet-stream';
+    let finalName: string;
+
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    if (isRasterImg) {
+      const opt = await optimizeMediaBuffer(file.buffer, origExt || 'png');
+      finalBuffer = opt.buffer;
+      finalMime = opt.mimeType;
+      const baseWithoutExt = cleanOrig.replace(/\.[^.]+$/, '') || 'fleet';
+      finalName = `${uniqueSuffix}-${baseWithoutExt}.${opt.ext}`;
+    } else {
+      finalName = `${uniqueSuffix}-${cleanOrig}`;
+    }
+
+    // 1. Always save a copy to local disk first to eliminate egress
     const lookdocuDir = path.join(process.cwd(), 'uploads', 'lookdocu');
     if (!fs.existsSync(lookdocuDir)) {
       fs.mkdirSync(lookdocuDir, { recursive: true });
     }
     try {
-      await fs.promises.writeFile(path.join(lookdocuDir, filename), file.buffer);
+      await fs.promises.writeFile(path.join(lookdocuDir, finalName), finalBuffer);
     } catch (localErr) {
       console.warn('[Fleet Upload] Local disk write warning:', localErr);
     }
 
-    // 2. Upload to Supabase if configured
-    try {
-      const supabaseUrl = process.env.SUPABASE_URL || process.env.project_url;
-      const supabaseKey = process.env.SUPABASE_KEY || process.env.service_role;
-      if (supabaseUrl && supabaseKey) {
-        const { supabase } = await import('../src/services/supabaseService.ts');
-        const { error } = await supabase.storage
-          .from('lookdocu')
-          .upload(filename, file.buffer, {
-            contentType: file.mimetype,
-            upsert: false,
-          });
-        if (error) {
-          console.warn('[Fleet Upload] Supabase upload failed:', error.message || error);
-        }
-      }
-    } catch (sbErr) {
-      console.warn('[Fleet Upload] Supabase error during upload:', sbErr);
-    }
+    // 2. Persist via unified zero-egress R2 -> PostgreSQL fallback -> 5TB Drive Vault pipeline
+    await saveBufferToDatabase(finalName, finalMime, finalBuffer);
 
-    return `/api/storage/${filename}`;
+    return resolvePublicMediaUrl(finalName);
   } catch (error) {
     console.error('Fleet upload error:', error);
     throw error;

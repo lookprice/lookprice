@@ -40,6 +40,9 @@ const REstateLanding = React.lazy(() => import("./pages/REstateLanding"));
 const ShopLanding = React.lazy(() => import("./pages/ShopLanding"));
 const PropertyTrackingPage = React.lazy(() => import("./pages/PropertyTrackingPage"));
 const EmployeePortalPage = React.lazy(() => import("./pages/EmployeePortalPage"));
+const B2BAgencyContractSignPage = React.lazy(() => import("./components/developer/b2b/B2BAgencyContractSignPage"));
+const DeveloperB2BDataRoomPage = React.lazy(() => import("./components/developer/b2b/DeveloperB2BDataRoomPage"));
+const ProjeLPExecutiveBrochure = React.lazy(() => import("./components/developer/brochure/ProjeLPExecutiveBrochure"));
 
 const SuspenseLoader = () => (
   <div className="flex items-center justify-center min-h-screen bg-slate-50">
@@ -145,7 +148,10 @@ export default function App() {
                              location.pathname.endsWith("-landing") ||
                              location.pathname.startsWith("/portal") ||
                              location.pathname.startsWith("/digital-menu") ||
-                             location.pathname.startsWith("/personel");
+                             location.pathname.startsWith("/personel") ||
+                             location.pathname.startsWith("/b2b-contract") ||
+                             location.pathname.startsWith("/b2b-portal") ||
+                             location.pathname.startsWith("/sunum");
     const isCustomDomain = detectedSlug && detectedSlug !== "__portal__";
 
     if (!isPortal && !isStoreOrListing && !isCustomDomain) {
@@ -299,6 +305,10 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
             <Route path="/contract/sign/:id" element={<ContractSignPage />} />
+            <Route path="/b2b-contract/:token" element={<B2BAgencyContractSignPage />} />
+            <Route path="/b2b-portal/:slug" element={<DeveloperB2BDataRoomPage />} />
+            <Route path="/sunum/atoll" element={<ProjeLPExecutiveBrochure />} />
+            <Route path="/sunum/projelp" element={<ProjeLPExecutiveBrochure />} />
             <Route path="/digital-menu/:storeId" element={<DigitalMenuPage />} />
             <Route path="/digital-menu/:storeId/:tableId" element={<DigitalMenuPage />} />
             <Route path="/personel/:slug" element={<EmployeePortalPage />} />
@@ -355,6 +365,10 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
             <Route path="/contract/sign/:id" element={<ContractSignPage />} />
+            <Route path="/b2b-contract/:token" element={<B2BAgencyContractSignPage />} />
+            <Route path="/b2b-portal/:slug" element={<DeveloperB2BDataRoomPage />} />
+            <Route path="/sunum/atoll" element={<ProjeLPExecutiveBrochure />} />
+            <Route path="/sunum/projelp" element={<ProjeLPExecutiveBrochure />} />
             <Route path="/digital-menu/:storeId" element={<DigitalMenuPage />} />
             <Route path="/digital-menu/:storeId/:tableId" element={<DigitalMenuPage />} />
             <Route path="/personel/:slug" element={<EmployeePortalPage />} />

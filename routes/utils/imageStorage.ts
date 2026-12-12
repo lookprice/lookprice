@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { supabase } from '../../src/services/supabaseService';
+import crypto from 'crypto';
+import sharp from 'sharp';
 import { pool } from '../../models/db';
 import { mirrorMediaTo5TBDrive, fetchMediaFrom5TBDriveDetailed } from '../googleDrive';
 import {
@@ -19,6 +20,73 @@ if (!fs.existsSync(uploadsStoresDir)) {
 // Negative cache to prevent repeated BYTEA/R2 queries for genuinely missing files (never cached on transient errors)
 const missingDbFilesCache = new Map<string, number>();
 const MISSING_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const dedupedMediaCache = new Set<string>();
+
+const RASTER_OPTIMIZABLE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tiff', 'avif']);
+
+export async function optimizeMediaBuffer(
+  buffer: Buffer,
+  ext: string
+): Promise<{ buffer: Buffer; ext: string; mimeType: string }> {
+  const lowerExt = String(ext || 'png').toLowerCase().replace('jpeg', 'jpg');
+  const fallbackMime = lowerExt === 'svg' ? 'image/svg+xml' : lowerExt === 'jpg' ? 'image/jpeg' : `image/${lowerExt}`;
+
+  if (!RASTER_OPTIMIZABLE_EXTS.has(lowerExt) || buffer.length < 16 * 1024) {
+    return { buffer, ext: lowerExt, mimeType: fallbackMime };
+  }
+
+  try {
+    const webpBuf = await sharp(buffer)
+      .rotate()
+      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer();
+
+    if (webpBuf.length > 0 && (webpBuf.length < buffer.length || buffer.length > 150 * 1024)) {
+      return { buffer: webpBuf, ext: 'webp', mimeType: 'image/webp' };
+    }
+  } catch {
+    // Keep original buffer if sharp cannot decode this variant
+  }
+
+  return { buffer, ext: lowerExt, mimeType: fallbackMime };
+}
+
+async function persistMediaDeduplicated(rawBuffer: Buffer, rawExt: string, prefix: string): Promise<string> {
+  const { buffer, ext, mimeType } = await optimizeMediaBuffer(rawBuffer, rawExt);
+  const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 20);
+  const storeMatch = String(prefix || '').match(/^(store_?\d+)/i);
+  const scopedPrefix = storeMatch ? storeMatch[1].toLowerCase() : (String(prefix || 'media').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24) || 'media');
+  const filename = `${scopedPrefix}_${hash}.${ext}`;
+
+  const localLookdocuDir = path.join(process.cwd(), 'uploads', 'lookdocu');
+  if (!fs.existsSync(localLookdocuDir)) {
+    fs.mkdirSync(localLookdocuDir, { recursive: true });
+  }
+  const localLookdocuPath = path.join(localLookdocuDir, filename);
+
+  if (dedupedMediaCache.has(filename) || fs.existsSync(localLookdocuPath)) {
+    dedupedMediaCache.add(filename);
+    return resolvePublicMediaUrl(filename);
+  }
+
+  try {
+    fs.writeFileSync(localLookdocuPath, buffer);
+    if (scopedPrefix.startsWith('store')) {
+      fs.writeFileSync(path.join(uploadsStoresDir, filename), buffer);
+    }
+  } catch (localErr) {
+    console.warn("Failed to write optimized media locally:", localErr);
+  }
+
+  const saved = await saveBufferToDatabase(filename, mimeType, buffer);
+  if (saved) {
+    if (dedupedMediaCache.size > 10000) dedupedMediaCache.clear();
+    dedupedMediaCache.add(filename);
+  }
+
+  return resolvePublicMediaUrl(filename);
+}
 
 export async function saveBufferToDatabase(filename: string, mimetype: string, buffer: Buffer): Promise<boolean> {
   // Asynchronously mirror uploaded media into the 5 TB Google Drive Vault ('LookPrice_5TB_Media')
@@ -202,26 +270,8 @@ export async function saveBase64Image(base64Data: string, prefix: string): Promi
   const cleanBase64 = matches[2].replace(/\s+/g, '');
   const buffer = Buffer.from(cleanBase64, 'base64');
   if (buffer.length < 50) return base64Data; // Keep tiny SVGs or icons inline if negligible
-  const filename = `${prefix}_${Date.now()}_${Math.floor(Math.random() * 10000)}.${ext}`;
-  const localLookdocuDir = path.join(process.cwd(), 'uploads', 'lookdocu');
-  if (!fs.existsSync(localLookdocuDir)) {
-    fs.mkdirSync(localLookdocuDir, { recursive: true });
-  }
 
-  const mimeType = ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-
-  // 1. Always write locally first to eliminate egress
-  try {
-    fs.writeFileSync(path.join(localLookdocuDir, filename), buffer);
-    fs.writeFileSync(path.join(uploadsStoresDir, filename), buffer);
-  } catch (localErr) {
-    console.warn("Failed to write base64 image locally:", localErr);
-  }
-
-  // 2. Persist to Cloudflare R2 (primary, $0 egress) or PostgreSQL fallback
-  await saveBufferToDatabase(filename, mimeType, buffer);
-
-  return resolvePublicMediaUrl(filename);
+  return await persistMediaDeduplicated(buffer, ext, prefix);
 }
 
 export async function replaceAllBase64InString(str: string, prefix: string): Promise<string> {
@@ -250,27 +300,7 @@ export async function replaceAllBase64InString(str: string, prefix: string): Pro
       const buffer = Buffer.from(cleanBase64, 'base64');
       if (buffer.length < 50) continue;
 
-      const filename = `${prefix}_${Date.now()}_${Math.floor(Math.random() * 100000)}.${ext}`;
-      const localLookdocuDir = path.join(process.cwd(), 'uploads', 'lookdocu');
-      if (!fs.existsSync(localLookdocuDir)) {
-        fs.mkdirSync(localLookdocuDir, { recursive: true });
-      }
-
-      const mimeType = ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-
-      // 1. Always write locally first to eliminate egress
-      try {
-        fs.writeFileSync(path.join(localLookdocuDir, filename), buffer);
-        fs.writeFileSync(path.join(uploadsStoresDir, filename), buffer);
-      } catch (localErr) {
-        console.warn("Failed to write base64 substring locally:", localErr);
-      }
-
-      // 2. Persist to Cloudflare R2 (primary, $0 egress) or PostgreSQL fallback
-      await saveBufferToDatabase(filename, mimeType, buffer);
-
-      const url = resolvePublicMediaUrl(filename);
-
+      const url = await persistMediaDeduplicated(buffer, ext, prefix);
       resultStr = resultStr.replace(item.fullMatch, url);
     } catch (e) {
       console.error("Error processing base64 replace:", e);

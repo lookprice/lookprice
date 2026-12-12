@@ -21,14 +21,15 @@ class ResilientPool {
     } else {
       try {
         const isSsl = dbUrl.includes("supabase.com") || dbUrl.includes("sslmode=require") || process.env.NODE_ENV === "production";
-        const poolMax = Math.max(10, Number(process.env.DB_POOL_MAX || 25));
+        const poolMax = Math.max(4, Math.min(20, Number(process.env.DB_POOL_MAX || 12)));
         this.pgPool = new Pool({
           connectionString: dbUrl,
           ssl: isSsl ? { rejectUnauthorized: false } : false,
           max: poolMax,
-          idleTimeoutMillis: 30000,
+          idleTimeoutMillis: 20000,
           connectionTimeoutMillis: 10000,
           statement_timeout: 30000,
+          allowExitOnIdle: true,
         });
         this.pgPool.on('error', (err: any) => {
           console.warn('[ResilientPool] PG Pool idle socket notice (pool auto-manages):', err?.message || err);

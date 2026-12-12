@@ -1,0 +1,358 @@
+import React from "react";
+import { AlertTriangle, CheckCircle2, Loader2, Upload, X } from "lucide-react";
+import { isYouTubeUrl, MediaRoleType } from "../developerProjectUtils";
+
+interface ProjectAddMediaModalProps {
+  activeProjectName: string;
+  setIsAddMediaOpen: (v: boolean) => void;
+  newMediaForm: any;
+  setNewMediaForm: React.Dispatch<React.SetStateAction<any>>;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  onDeviceFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  uploadingLocalFile: boolean;
+  isCustomFolderMode: boolean;
+  setIsCustomFolderMode: React.Dispatch<React.SetStateAction<boolean>>;
+  customFolderName: string;
+  setCustomFolderName: (v: string) => void;
+  availableProjectFolders: string[];
+  existingDuplicateFile: any;
+  duplicateConflictMode: "overwrite" | "new_version";
+  setDuplicateConflictMode: (m: "overwrite" | "new_version") => void;
+  onAddMediaToProject: (e: React.FormEvent) => void;
+  pendingBatchFiles: Array<{ name: string; url: string; type: string }>;
+  setPendingBatchFiles: React.Dispatch<
+    React.SetStateAction<Array<{ name: string; url: string; type: string }>>
+  >;
+  projectPropertyTypes: any[];
+}
+
+export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
+  activeProjectName,
+  setIsAddMediaOpen,
+  newMediaForm,
+  setNewMediaForm,
+  fileInputRef,
+  onDeviceFileSelect,
+  uploadingLocalFile,
+  isCustomFolderMode,
+  setIsCustomFolderMode,
+  customFolderName,
+  setCustomFolderName,
+  availableProjectFolders,
+  existingDuplicateFile,
+  duplicateConflictMode,
+  setDuplicateConflictMode,
+  onAddMediaToProject,
+  pendingBatchFiles,
+  setPendingBatchFiles,
+  projectPropertyTypes,
+}) => {
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3"
+      onClick={() => setIsAddMediaOpen(false)}
+    >
+      <form
+        onSubmit={onAddMediaToProject}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl p-4 bg-white text-slate-900 rounded-2xl border-2 border-emerald-500 shadow-2xl space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+          <div>
+            <span className="text-[10px] font-mono font-medium uppercase tracking-wider text-indigo-600">
+              PROJE MEDYA & DOKÜMAN EŞLEŞTİRME STÜDYOSU
+            </span>
+            <h4 className="text-sm font-semibold text-slate-950 flex items-center gap-1.5 mt-0.5">
+              <Upload className="w-4 h-4 text-indigo-600" />
+              <span>
+                {activeProjectName} — Medya, Kat Çizimi veya Ortak Alan Dosyası Ekle
+              </span>
+            </h4>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsAddMediaOpen(false)}
+            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Kapat</span>
+          </button>
+        </div>
+
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] text-slate-700 font-medium uppercase tracking-wider mb-1">
+                1. Eşleştirilecek Mülk Tipi veya Ortak Alan *
+              </label>
+              <select
+                value={
+                  newMediaForm.unit_type_match === "COMMON_AREAS"
+                    ? "__COMMON_AREA__"
+                    : newMediaForm.unit_type_match
+                }
+                onChange={(e) =>
+                  setNewMediaForm({
+                    ...newMediaForm,
+                    unit_type_match: e.target.value,
+                  })
+                }
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 text-xs font-medium cursor-pointer"
+              >
+                <option value="__COMMON_AREA__">Ortak Alanlar & Sosyal Tesisler</option>
+                {projectPropertyTypes.map((pt) => (
+                  <option key={pt.unit_type} value={pt.unit_type}>
+                    Mülk Tipi: {pt.unit_type}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-700 font-medium uppercase tracking-wider mb-1">
+                2. Medya Türü Seçin *
+              </label>
+              <select
+                value={newMediaForm.media_role}
+                onChange={(e) =>
+                  setNewMediaForm({
+                    ...newMediaForm,
+                    media_role: e.target.value as MediaRoleType,
+                  })
+                }
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 text-xs font-medium cursor-pointer"
+              >
+                <option value="exterior">Vitrin: Dış Cephe (Web Senkron)</option>
+                <option value="interior">Vitrin: İç Mekan (Web Senkron)</option>
+                <option value="floorplan">Vitrin: 3B Kat Planı (Web Senkron)</option>
+                <option value="lifestyle">Vitrin: Sahil & Havuz (Web Senkron)</option>
+                <option value="masterplan">Ana Masterplan Görseli (Kapak & Galeri)</option>
+                <option value="photo">Genel Görsel / Render</option>
+                <option value="video">Tanıtım Videosu</option>
+                <option value="document">Katalog / PDF Dosya</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] text-slate-700 font-medium uppercase tracking-wider mb-1">
+                3. Bilgisayar veya Mobilden Dosya Seç (Çoklu Destekli)
+              </label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                onChange={onDeviceFileSelect}
+                accept=".pdf,.jpg,.jpeg,.png,.webp,.mp4,.mov,.dwg,.xlsx,.xls,.doc,.docx,.zip"
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingLocalFile}
+                className="w-full px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
+              >
+                {uploadingLocalFile ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Yükleniyor...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {pendingBatchFiles.length > 0
+                        ? `${pendingBatchFiles.length} Dosya Seçildi (+ Ekle)`
+                        : "Cihazdan Dosya Seç (Çoklu)"}
+                    </span>
+                  </>
+                )}
+              </button>
+              {pendingBatchFiles.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {pendingBatchFiles.map((bf, bIdx) => (
+                    <span
+                      key={bIdx}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-900 border border-indigo-200 text-[10px]"
+                    >
+                      <span className="max-w-[140px] truncate">{bf.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingBatchFiles((prev) => prev.filter((_, i) => i !== bIdx))
+                        }
+                        className="text-rose-600 hover:text-rose-800 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[10px] text-slate-700 font-medium uppercase tracking-wider">
+                  4. Klasör Seçimi
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomFolderMode((prev) => !prev)}
+                  className="text-[10px] text-indigo-700 hover:underline font-medium cursor-pointer whitespace-nowrap"
+                >
+                  {isCustomFolderMode ? "Listeden Seç" : "+ Yeni Klasör Tanımla"}
+                </button>
+              </div>
+              {isCustomFolderMode ? (
+                <input
+                  type="text"
+                  required
+                  placeholder="Yeni klasör adı yazın..."
+                  value={customFolderName}
+                  onChange={(e) => setCustomFolderName(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-indigo-400 rounded-xl text-slate-900 text-xs font-medium"
+                />
+              ) : (
+                <select
+                  value={newMediaForm.category}
+                  onChange={(e) => {
+                    if (e.target.value === "__NEW_FOLDER__") {
+                      setIsCustomFolderMode(true);
+                      return;
+                    }
+                    setNewMediaForm({ ...newMediaForm, category: e.target.value });
+                  }}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 text-xs font-medium"
+                >
+                  {availableProjectFolders.map((folder) => (
+                    <option key={folder} value={folder}>
+                      {folder}
+                    </option>
+                  ))}
+                  <option value="__NEW_FOLDER__">+ Yeni Klasör Oluştur...</option>
+                </select>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-700 font-medium uppercase tracking-wider mb-1">
+                5. Dosya Başlığı{" "}
+                {pendingBatchFiles.length === 0 && !isYouTubeUrl(newMediaForm.url)
+                  ? "*"
+                  : "(Opsiyonel)"}
+              </label>
+              <input
+                type="text"
+                required={pendingBatchFiles.length === 0 && !isYouTubeUrl(newMediaForm.url)}
+                placeholder={
+                  pendingBatchFiles.length > 0
+                    ? `${pendingBatchFiles.length} dosya kendi adıyla eklenecek`
+                    : isYouTubeUrl(newMediaForm.url)
+                      ? "Örn: Maldives Tanıtım Filmi (YouTube)"
+                      : "Örn: 2+1 Penthouse Kat Planı.pdf"
+                }
+                value={newMediaForm.name}
+                onChange={(e) => setNewMediaForm({ ...newMediaForm, name: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 text-xs font-normal"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-700 font-medium uppercase tracking-wider mb-1">
+                6. Harici Link / YouTube URL (Opsiyonel)
+              </label>
+              <input
+                type="text"
+                placeholder="YouTube video linki veya dosya URL yapıştırın"
+                value={newMediaForm.url}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (isYouTubeUrl(val)) {
+                    setNewMediaForm((prev: any) => ({
+                      ...prev,
+                      url: val,
+                      media_role: "video",
+                      type: "video",
+                      category:
+                        !prev.category ||
+                        prev.category === "Teknik & Mimari Planlar" ||
+                        prev.category === "4K Görsel & Render Paketi"
+                          ? "Sosyal Medya & Tanıtım Videoları"
+                          : prev.category,
+                    }));
+                  } else {
+                    setNewMediaForm((prev: any) => ({ ...prev, url: val }));
+                  }
+                }}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs"
+              />
+              {isYouTubeUrl(newMediaForm.url) && (
+                <p className="mt-1 text-[10px] font-medium text-emerald-700">
+                  YouTube videosu algılandı · Web vitrininde oynatılır, panelde indirme butonu
+                  gizlenir ve paydaşlarla link olarak paylaşılır.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {existingDuplicateFile && (
+          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-amber-950">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>"{existingDuplicateFile.name}"</strong> isimli dosya bu projede mevcut (
+                {existingDuplicateFile.category}). Nasıl kaydedilsin?
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDuplicateConflictMode("overwrite")}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                  duplicateConflictMode === "overwrite"
+                    ? "bg-amber-500 text-slate-950"
+                    : "bg-white text-slate-700 border border-slate-300 hover:bg-slate-100"
+                }`}
+              >
+                Üzerine Yaz (Güncelle)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDuplicateConflictMode("new_version")}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                  duplicateConflictMode === "new_version"
+                    ? "bg-indigo-600 text-white"
+                    : "bg-white text-slate-700 border border-slate-300 hover:bg-slate-100"
+                }`}
+              >
+                Yeni Versiyon Kaydet
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+          <button
+            type="button"
+            onClick={() => setIsAddMediaOpen(false)}
+            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Vazgeç</span>
+          </button>
+          <button
+            type="submit"
+            disabled={uploadingLocalFile}
+            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-all"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Kaydet & Eşleştir</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};

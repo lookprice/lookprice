@@ -1,0 +1,1494 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  Compass,
+  Download,
+  ExternalLink,
+  Eye,
+  FileSignature,
+  FolderLock,
+  Globe,
+  KeyRound,
+  Layers,
+  LayoutDashboard,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Palette,
+  Printer,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  XCircle
+} from "lucide-react";
+import { SketchToRealityImage } from "../layout/SketchToRealityImage";
+
+interface BrandThemePreset {
+  id: string;
+  label: string;
+  darkBg: string;
+  lightBg: string;
+  accent: string;
+  accentSoft: string;
+  inkDark: string;
+  inkLight: string;
+}
+
+const BROCHURE_THEMES: BrandThemePreset[] = [
+  {
+    id: "atoll_signature",
+    label: "Atoll Signature",
+    darkBg: "#0D1520",
+    lightBg: "#F7F5F0",
+    accent: "#C49B5F",
+    accentSoft: "#E6D5B8",
+    inkDark: "#141D28",
+    inkLight: "#F7F5F0"
+  },
+  {
+    id: "mediterranean_emerald",
+    label: "Kyrenia Emerald",
+    darkBg: "#0A1D1B",
+    lightBg: "#F4F7F5",
+    accent: "#C8A464",
+    accentSoft: "#DCECE8",
+    inkDark: "#102321",
+    inkLight: "#F4F7F5"
+  },
+  {
+    id: "obsidian_bronze",
+    label: "Obsidian Bronze",
+    darkBg: "#121110",
+    lightBg: "#FAF8F4",
+    accent: "#B88454",
+    accentSoft: "#EFE1D1",
+    inkDark: "#1B1917",
+    inkLight: "#FAF8F4"
+  },
+  {
+    id: "royal_slate",
+    label: "Executive Slate",
+    darkBg: "#0F172A",
+    lightBg: "#F8FAFC",
+    accent: "#D97706",
+    accentSoft: "#FDE68A",
+    inkDark: "#0F172A",
+    inkLight: "#F8FAFC"
+  }
+];
+
+const ATOLL_PROJECTS_SHOWCASE = [
+  {
+    name: "Atoll Rain",
+    region: "Alsancak · Girne",
+    price: "£185,000+",
+    delivery: "Q4 2026",
+    type: "Lüks Rezidans & Teras",
+    image: "/assets/images/atoll_hero_render.jpg"
+  },
+  {
+    name: "Atoll Park",
+    region: "Alsancak · Girne",
+    price: "£149,000+",
+    delivery: "Q2 2027",
+    type: "Botanik Peyzaj & Havuz",
+    image: "/assets/images/atoll_project_park.jpg"
+  },
+  {
+    name: "Mountain Hill 2",
+    region: "Lapta · Girne",
+    price: "£295,000+",
+    delivery: "Q3 2026",
+    type: "Panoramik Dağ & Deniz",
+    image: "/assets/images/atoll_project_villas.jpg"
+  },
+  {
+    name: "Olivia Court",
+    region: "Karaoğlanoğlu · Girne",
+    price: "£138,000+",
+    delivery: "Q1 2027",
+    type: "Şehir & Üniversite Aksı",
+    image: "/assets/images/atoll_project_park.jpg"
+  },
+  {
+    name: "Plan B Residences",
+    region: "Girne Merkez",
+    price: "£162,000+",
+    delivery: "Q4 2026",
+    type: "Yüksek Kira Getirili",
+    image: "/assets/images/atoll_hero_render.jpg"
+  },
+  {
+    name: "Jalisu Olive Garden",
+    region: "Alsancak · Zeytinlik",
+    price: "£210,000+",
+    delivery: "Q2 2026",
+    type: "Zeytin Bahçeli Butik",
+    image: "/assets/images/atoll_project_villas.jpg"
+  },
+  {
+    name: "Monde Life Villas",
+    region: "Lapta Sahil",
+    price: "£420,000+",
+    delivery: "Teslime Hazır",
+    type: "Müstakil Özel Havuzlu",
+    image: "/assets/images/atoll_project_villas.jpg"
+  },
+  {
+    name: "Alpino Island",
+    region: "Alsancak · Girne",
+    price: "£174,000+",
+    delivery: "Q3 2027",
+    type: "Ada Konseptli Yaşam",
+    image: "/assets/images/atoll_project_park.jpg"
+  }
+];
+
+interface DemoSeedInfo {
+  slug: string;
+  webUrl: string;
+  b2bPortalUrl: string;
+  dashboardUrl: string;
+  contractSignUrl: string;
+  panelEmail: string;
+  panelPassword: string;
+  demoAgencyCode: string;
+  demoAgencyPin: string;
+}
+
+const DEFAULT_DEMO_INFO: DemoSeedInfo = {
+  slug: "atoll-construction",
+  webUrl: "/s/atoll-construction",
+  b2bPortalUrl: "/b2b-portal/atoll-construction",
+  dashboardUrl: "/dashboard/atoll-construction",
+  contractSignUrl: "/b2b-contract/atoll-demo-bilingual-2026",
+  panelEmail: "b2b@atolldevelopment.com",
+  panelPassword: "atoll2026",
+  demoAgencyCode: "ATL-UK-01",
+  demoAgencyPin: "2026"
+};
+
+interface SlideMeta {
+  id: string;
+  shortTitle: string;
+  section: string;
+}
+
+const SLIDES: SlideMeta[] = [
+  { id: "cover", shortTitle: "Kapak", section: "01" },
+  { id: "drive_chaos", shortTitle: "Google Drive Kaosuna Son", section: "02" },
+  { id: "data_room", shortTitle: "Canlı B2B Veri Odası", section: "03" },
+  { id: "contracts", shortTitle: "Çift Dilli & Manuel Sözleşme", section: "04" },
+  { id: "agency_control", shortTitle: "Global Acente & Denetim", section: "05" },
+  { id: "web_control", shortTitle: "%100 Panel Web & Eskiz", section: "06" },
+  { id: "portfolio", shortTitle: "Atoll 8 Proje Vitrini", section: "07" },
+  { id: "executive_panel", shortTitle: "Çok Dilli Yönetim & Güvenlik", section: "08" },
+  { id: "live_demo", shortTitle: "Canlı Demo Komuta Merkezi", section: "09" }
+];
+
+export const ProjeLPExecutiveBrochure: React.FC = () => {
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [themeId, setThemeId] = useState<string>("atoll_signature");
+  const [customAccent, setCustomAccent] = useState<string>("#C49B5F");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [demoInfo, setDemoInfo] = useState<DemoSeedInfo>(DEFAULT_DEMO_INFO);
+  const [seedingDemo, setSeedingDemo] = useState(false);
+  const [seedReady, setSeedReady] = useState(false);
+  const deckRef = useRef<HTMLDivElement | null>(null);
+
+  const activeTheme = useMemo(() => {
+    const base = BROCHURE_THEMES.find((t) => t.id === themeId) || BROCHURE_THEMES[0];
+    return { ...base, accent: customAccent || base.accent };
+  }, [themeId, customAccent]);
+
+  const handleThemeSelect = (preset: BrandThemePreset) => {
+    setThemeId(preset.id);
+    setCustomAccent(preset.accent);
+  };
+
+  const seedAtollDemo = useCallback(async () => {
+    setSeedingDemo(true);
+    try {
+      const res = await fetch("/api/developer-projects/seed-atoll-demo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const slug = data.slug || "atoll-construction";
+        setDemoInfo({
+          slug,
+          webUrl: data.webUrl || `/s/${slug}`,
+          b2bPortalUrl: data.portalUrl || data.b2bPortalUrl || `/b2b-portal/${slug}`,
+          dashboardUrl: data.dashboardUrl || `/dashboard/${slug}`,
+          contractSignUrl:
+            data.contractSignUrl ||
+            data.pendingContractUrl ||
+            (data.pendingContractToken ? `/b2b-contract/${data.pendingContractToken}` : DEFAULT_DEMO_INFO.contractSignUrl),
+          panelEmail: data.credentials?.email || DEFAULT_DEMO_INFO.panelEmail,
+          panelPassword: data.credentials?.password || DEFAULT_DEMO_INFO.panelPassword,
+          demoAgencyCode: data.demoAgency?.agency_code || data.demoAgency?.portalCode || "AG-KKTC-101",
+          demoAgencyPin: data.demoAgency?.access_pin || data.demoAgency?.portalPin || "2026"
+        });
+        setSeedReady(true);
+      }
+    } catch (e) {
+      console.error("Atoll demo seed failed", e);
+    } finally {
+      setSeedingDemo(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.title = "Atoll Development × ProjeLP — Yönetici Sunumu & Dijital Broşür";
+    seedAtollDemo();
+  }, [seedAtollDemo]);
+
+  const goNext = useCallback(() => {
+    setActiveSlide((prev) => Math.min(SLIDES.length - 1, prev + 1));
+  }, []);
+
+  const goPrev = useCallback(() => {
+    setActiveSlide((prev) => Math.max(0, prev - 1));
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") {
+        e.preventDefault();
+        goNext();
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        e.preventDefault();
+        goPrev();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [goNext, goPrev]);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    return () => document.removeEventListener("fullscreenchange", handleFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && deckRef.current) {
+        await deckRef.current.requestFullscreen();
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen browser restrictions inside sandboxed iframes
+    }
+  };
+
+  // Pure embedded-CSS A4 Landscape Executive PDF Brochure Export (ZERO external Tailwind CDN per AGENTS.md §9)
+  const handlePrintA4Pdf = () => {
+    const origin = window.location.origin;
+    const html = `<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Atoll Development x ProjeLP - Yönetici Broşürü</title>
+  <style>
+    @page { size: A4 landscape; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #0D1520;
+      color: #141D28;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .page {
+      width: 297mm;
+      height: 210mm;
+      page-break-after: always;
+      position: relative;
+      overflow: hidden;
+      padding: 14mm 16mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .page:last-child { page-break-after: auto; }
+    .dark { background: ${activeTheme.darkBg}; color: ${activeTheme.inkLight}; }
+    .light { background: ${activeTheme.lightBg}; color: ${activeTheme.inkDark}; }
+    .accent { color: ${activeTheme.accent}; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(196,155,95,0.35);
+      padding-bottom: 4mm;
+      font-size: 9pt;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid rgba(148,163,184,0.28);
+      padding-top: 3mm;
+      font-size: 8.5pt;
+      opacity: 0.8;
+    }
+    h1 { font-size: 30pt; line-height: 1.12; font-weight: 700; margin: 4mm 0; }
+    h2 { font-size: 22pt; line-height: 1.18; font-weight: 700; margin-bottom: 4mm; }
+    h3 { font-size: 12.5pt; font-weight: 700; margin-bottom: 2.5mm; }
+    p { font-size: 10.5pt; line-height: 1.5; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7mm; align-items: stretch; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5mm; }
+    .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4.5mm; }
+    .card {
+      border-radius: 3mm;
+      padding: 5.5mm;
+      border: 1px solid rgba(196,155,95,0.35);
+    }
+    .card-dark { background: rgba(255,255,255,0.04); color: #F7F5F0; }
+    .card-light { background: #FFFFFF; color: #141D28; border-color: #E2DFD7; }
+    .card-danger { background: #FEF2F2; color: #7F1D1D; border-color: #FECACA; }
+    .card-success { background: #ECFDF5; color: #064E3B; border-color: #A7F3D0; }
+    .hero-img {
+      width: 100%;
+      height: 112mm;
+      object-fit: cover;
+      border-radius: 3mm;
+      border: 1px solid rgba(196,155,95,0.45);
+    }
+    .list { list-style: none; display: flex; flex-direction: column; gap: 3mm; margin-top: 3mm; }
+    .list li { font-size: 10pt; line-height: 1.42; padding-left: 4mm; border-left: 2px solid ${activeTheme.accent}; }
+    .kpi { font-size: 20pt; font-weight: 800; color: ${activeTheme.accent}; font-family: monospace; }
+    .proj-img { width: 100%; height: 28mm; object-fit: cover; border-radius: 2mm; margin-bottom: 2.5mm; }
+    .badge {
+      display: inline-block;
+      padding: 1.2mm 3mm;
+      border-radius: 1.5mm;
+      font-size: 8pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: ${activeTheme.accent};
+      color: #0D1520;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <section class="page dark">
+    <div class="topbar">
+      <span class="accent" style="font-weight:700;">ATOLL DEVELOPMENT × PROJELP</span>
+      <span>YÖNETİCİ STRATEJİ BROŞÜRÜ · 2026</span>
+    </div>
+    <div class="grid2" style="align-items:center; flex:1; margin: 4mm 0;">
+      <div>
+        <span class="badge">KUZEY KIBRIS · MİMARİ SATIŞ KOMUTA MERKEZİ</span>
+        <h1>Google Drive Kaosuna Son.<br/><span class="accent">Eskizden Küresel Satışa</span> Tek Dijital Sistem.</h1>
+        <p style="opacity:0.88; margin-top:3mm;">
+          Atoll Development projeleri, uluslararası emlak ofisi ağı, çift dilli uzaktan dijital sözleşmeler, canlı kapı numarası stok yönetimi ve %100 panelden yönetilen web sitesi tek bir kurumsal platformda.
+        </p>
+        <div class="grid3" style="margin-top:6mm;">
+          <div class="card card-dark"><div class="kpi">8</div><p style="font-size:8.5pt;">Atoll Projesi Hazır</p></div>
+          <div class="card card-dark"><div class="kpi">5 Dil</div><p style="font-size:8.5pt;">Çift Dilli Sözleşme</p></div>
+          <div class="card card-dark"><div class="kpi">0</div><p style="font-size:8.5pt;">Google Drive Karmaşası</p></div>
+        </div>
+      </div>
+      <div>
+        <img class="hero-img" src="${origin}/assets/images/atoll_hero_render.jpg" alt="Atoll Render" />
+      </div>
+    </div>
+    <div class="footer">
+      <span>Girne · Alsancak · Lapta · Karaoğlanoğlu</span>
+      <span>01 / 06</span>
+    </div>
+  </section>
+
+  <section class="page light">
+    <div class="topbar">
+      <span class="accent" style="font-weight:700;">SEKTÖR ANALİZİ</span>
+      <span>NEDEN GOOGLE DRIVE & WHATSAPP DÖNEMİ BİTTİ?</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+      <h2>Dağınık Dosya Paylaşımından <span class="accent">Canlı Satış Altyapısına</span></h2>
+      <div class="grid2" style="margin-top:3mm;">
+        <div class="card card-danger">
+          <h3>✕ Eski Düzen (Google Drive + Excel + WhatsApp)</h3>
+          <ul class="list">
+            <li style="border-color:#DC2626;">Emlakçılar geçen haftanın eski fiyat listesiyle yatırımcıya teklif verir.</li>
+            <li style="border-color:#DC2626;">Satılmış veya opsiyonlanmış kapı numarası aynı gün 3 farklı acenteye sunulur.</li>
+            <li style="border-color:#DC2626;">Hangi emlak ofisinin hangi 4K render, katalog veya fiyat listesini indirdiği bilinmez.</li>
+            <li style="border-color:#DC2626;">Uluslararası acente sözleşmeleri için ofise geliş, kargo, tarama ve günlerce bekleme gerekir.</li>
+            <li style="border-color:#DC2626;">Ayrılan veya kuralları ihlal eden emlakçının Drive linklerini kime dağıttığı durdurulamaz.</li>
+          </ul>
+        </div>
+        <div class="card card-success">
+          <h3>✓ ProjeLP Merkezi Komuta Sistemi</h3>
+          <ul class="list">
+            <li style="border-color:#059669;">Tek merkezde canlı Kapı No Müsaitlik Matrisi ve anlık GBP / EUR / USD / TRY fiyat çevirimi.</li>
+            <li style="border-color:#059669;">4K render, drone, kat planı ve broşürler doğrudan proje kasasından tek tıkla indirilir.</li>
+            <li style="border-color:#059669;">Her emlakçı girişi, indirmesi ve opsiyon talebi IP + zaman damgasıyla anlık loglanır.</li>
+            <li style="border-color:#059669;">Ofise gelmeden çift dilli online dijital sözleşme + ıslak imzalı manuel sözleşme arşivi.</li>
+            <li style="border-color:#059669;">Tek tıkla Anlık Erişim Kilidi (Kill-Switch) ile istenmeyen acentenin bağlantısı saniyesinde kesilir.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="footer">
+      <span>Atoll Development × ProjeLP</span>
+      <span>02 / 06</span>
+    </div>
+  </section>
+
+  <section class="page dark">
+    <div class="topbar">
+      <span class="accent" style="font-weight:700;">ULUSLARARASI SÖZLEŞME & GLOBAL ACENTE AĞI</span>
+      <span>BAĞLAYICI ÇİFT DİLLİ HUKUKİ ALTYAPI</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+      <h2>Ofise Gelmeden <span class="accent">Çift Dilli Dijital Sözleşme</span> & Tam Denetim</h2>
+      <div class="grid3" style="margin-top:4mm;">
+        <div class="card card-dark">
+          <h3 class="accent">1. Çift Sütunlu Uluslararası Sözleşme</h3>
+          <p>TR–EN, TR–RU, TR–DE, TR–AR ve TR–FA çift sütunlu bağlayıcı acente sözleşmeleri. Emlakçı ofise gelmeden bağlantıyı açar, HTML5 imza pediyle imzalar; IP ve zaman damgalı PDF arşive işlenir.</p>
+        </div>
+        <div class="card card-dark">
+          <h3 class="accent">2. Manuel Sözleşme Arşivi</h3>
+          <p>Yüz yüze veya önceden ıslak imzalı yapılan tüm kurumsal anlaşmalar komisyon oranı, sözleşme numarası ve PDF taramasıyla sisteme işlenir. Dijital ve fiziksel arşiv tek çatı altında birleşir.</p>
+        </div>
+        <div class="card card-dark">
+          <h3 class="accent">3. Emlakçı Denetim & Kill-Switch</h3>
+          <p>SüperAdmin Global Emlak Ofisleri havuzundan acenteleri tek tıkla aktarın. Hangi acente hangi dosyayı indirdi, hangi müşteriyi 60 gün koruma altına aldı anlık izleyin; gerekirse erişimi anında dondurun.</p>
+        </div>
+      </div>
+    </div>
+    <div class="footer">
+      <span>60 Gün Lead Koruma · 72 Saat Ünite Opsiyonu · Tam IP Denetimi</span>
+      <span>03 / 06</span>
+    </div>
+  </section>
+
+  <section class="page light">
+    <div class="topbar">
+      <span class="accent" style="font-weight:700;">%100 PANEL HAKİMİYETLİ WEB SİTESİ</span>
+      <span>ESKİZDEN GERÇEĞE (SKETCH-TO-REALITY) MİMARİ DENEYİM</span>
+    </div>
+    <div class="grid2" style="align-items:center; flex:1; margin: 3mm 0;">
+      <div>
+        <h2>Kod Yazmadan <span class="accent">Her Renge, Metne ve Görsele</span> Hükmedin</h2>
+        <ul class="list">
+          <li><strong>Eskizden Gerçeğe Geçiş:</strong> Proje görselleri mimari çizimden 4K gerçek görünüme akıcı şekilde dönüşür; hız ve mod doğrudan panelden ayarlanır.</li>
+          <li><strong>Granüler Renk Paleti:</strong> Atoll marka renkleri hazır gelir; ayrıca başlık, alt metin, vurgu, buton, kart ve arka plan renkleri tek tek seçilebilir.</li>
+          <li><strong>Tam Metin & KPI Yönetimi:</strong> Hero başlığı, kurumsal istatistikler, bölüm görünürlüğü, logo ve favicon anında canlı siteye yansır.</li>
+          <li><strong>Çok Dilli Vitrin & Yönetim Paneli:</strong> Web sitesi TR/EN/RU destekler; yönetim paneli içinden de TR/EN/RU/DE dili anlık seçilebilir.</li>
+        </ul>
+      </div>
+      <div class="grid2" style="gap:3.5mm;">
+        <div class="card card-light" style="padding:3mm;">
+          <img src="${origin}/assets/images/atoll_hero_sketch.jpg" style="width:100%; height:72mm; object-fit:cover; border-radius:2mm;" />
+          <p style="font-size:8.5pt; font-weight:700; margin-top:2mm; text-align:center;">01 · MİMARİ ESKİZ AŞAMASI</p>
+        </div>
+        <div class="card card-light" style="padding:3mm;">
+          <img src="${origin}/assets/images/atoll_hero_render.jpg" style="width:100%; height:72mm; object-fit:cover; border-radius:2mm;" />
+          <p style="font-size:8.5pt; font-weight:700; margin-top:2mm; text-align:center; color:${activeTheme.accent};">02 · 4K GERÇEK GÖRÜNÜM</p>
+        </div>
+      </div>
+    </div>
+    <div class="footer">
+      <span>Web VIP Yatırımcı Talepleri Doğrudan ProjeLP Paneline Düşer</span>
+      <span>04 / 06</span>
+    </div>
+  </section>
+
+  <section class="page light">
+    <div class="topbar">
+      <span class="accent" style="font-weight:700;">ATOLL DEVELOPMENT CANLI PORTFÖY</span>
+      <span>8 PROJE SİSTEME ÖN YÜKLÜ & CANLI TESTE HAZIR</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+      <div class="grid4">
+        ${ATOLL_PROJECTS_SHOWCASE.map(
+          (p) => `
+          <div class="card card-light" style="padding:3.5mm;">
+            <img class="proj-img" src="${origin}${p.image}" alt="${p.name}" />
+            <div style="font-size:10.5pt; font-weight:700;">${p.name}</div>
+            <div style="font-size:8.2pt; opacity:0.75; margin:0.8mm 0;">${p.region}</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2mm; border-top:1px solid #ECE9E2; padding-top:1.5mm;">
+              <span class="mono" style="font-weight:700; color:${activeTheme.accent}; font-size:9.5pt;">${p.price}</span>
+              <span style="font-size:8pt; font-weight:600;">${p.delivery}</span>
+            </div>
+          </div>`
+        ).join("")}
+      </div>
+    </div>
+    <div class="footer">
+      <span>Girne · Alsancak · Lapta · Karaoğlanoğlu</span>
+      <span>05 / 06</span>
+    </div>
+  </section>
+
+  <section class="page dark">
+    <div class="topbar">
+      <span class="accent" style="font-weight:700;">CANLI DEMO ERİŞİM BİLGİLERİ</span>
+      <span>TOPLANTI SONRASI HEMEN TEST EDİN</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+      <h2>Atoll Development <span class="accent">Canlı Demo Ortamı</span></h2>
+      <div class="grid2" style="margin-top:4mm;">
+        <div class="card card-dark">
+          <h3 class="accent">1. Canlı Web Sitesi</h3>
+          <p class="mono" style="font-size:10pt; margin-top:2mm;">${origin}${demoInfo.webUrl}</p>
+          <p style="font-size:9pt; opacity:0.75; margin-top:2mm;">Eskizden Gerçeğe geçişli, panelden anlık özelleştirilebilir Atoll web vitrini.</p>
+        </div>
+        <div class="card card-dark">
+          <h3 class="accent">2. Çift Dilli Sözleşme İmza Demosu</h3>
+          <p class="mono" style="font-size:9.5pt; margin-top:2mm; word-break:break-all;">${origin}${demoInfo.contractSignUrl}</p>
+          <p style="font-size:9pt; opacity:0.75; margin-top:2mm;">Emlakçının ofise gelmeden çift dilli sözleşme imzalayıp portal açma akışı.</p>
+        </div>
+        <div class="card card-dark">
+          <h3 class="accent">3. Google Drive'sız B2B Veri Odası</h3>
+          <p class="mono" style="font-size:10pt; margin-top:2mm;">${origin}${demoInfo.b2bPortalUrl}</p>
+          <p style="font-size:9pt; opacity:0.85; margin-top:2mm;">Acente Kodu: <strong class="mono">${demoInfo.demoAgencyCode}</strong> · PIN: <strong class="mono">${demoInfo.demoAgencyPin}</strong></p>
+        </div>
+        <div class="card card-dark">
+          <h3 class="accent">4. ProjeLP Yönetici Kontrol Paneli</h3>
+          <p class="mono" style="font-size:10pt; margin-top:2mm;">${origin}${demoInfo.dashboardUrl}</p>
+          <p style="font-size:9pt; opacity:0.85; margin-top:2mm;">E-posta: <strong class="mono">${demoInfo.panelEmail}</strong> · Şifre: <strong class="mono">${demoInfo.panelPassword}</strong></p>
+        </div>
+      </div>
+    </div>
+    <div class="footer">
+      <span>Atoll Development Yönetim Kurulu İçin Özel Hazırlanmıştır</span>
+      <span>06 / 06</span>
+    </div>
+  </section>
+</body>
+</html>`;
+
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      setTimeout(() => {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+        setTimeout(() => {
+          document.body.removeChild(iframe);
+        }, 1200);
+      }, 450);
+    }
+  };
+
+  const currentSlideMeta = SLIDES[activeSlide];
+
+  return (
+    <div
+      ref={deckRef}
+      className="min-h-screen flex flex-col select-none"
+      style={{ backgroundColor: activeTheme.darkBg, color: activeTheme.inkLight }}
+    >
+      {/* Top Executive Presenter Toolbar */}
+      <header className="sticky top-0 z-40 px-4 sm:px-6 py-2.5 border-b border-white/10 bg-black/40 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div
+            className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs tracking-wider"
+            style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
+          >
+            AD
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs sm:text-sm font-bold tracking-wide text-white">
+                ATOLL DEVELOPMENT × PROJELP
+              </span>
+              <span className="hidden md:inline text-[11px] font-mono text-white/60">
+                · {currentSlideMeta.section} / 0{SLIDES.length}
+              </span>
+            </div>
+            <p className="text-[11px] text-white/60 hidden sm:block">
+              Yönetici Sunum Broşürü & Canlı Sistem Komuta Merkezi
+            </p>
+          </div>
+        </div>
+
+        {/* Brand Palette Live Customizer + Actions */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">
+            <Palette className="w-3.5 h-3.5 text-white/70" />
+            {BROCHURE_THEMES.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleThemeSelect(preset)}
+                title={preset.label}
+                className={`w-4 h-4 rounded-full border transition-transform cursor-pointer ${
+                  themeId === preset.id ? "scale-125 border-white" : "border-white/30 opacity-75 hover:opacity-100"
+                }`}
+                style={{ backgroundColor: preset.accent }}
+              />
+            ))}
+            <input
+              type="color"
+              value={customAccent}
+              onChange={(e) => setCustomAccent(e.target.value)}
+              title="Özel Vurgu Rengi Seç"
+              className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={handlePrintA4Pdf}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-white text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>A4 PDF Broşür</span>
+          </button>
+
+          <a
+            href={demoInfo.webUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+            style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Canlı Atoll Web</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+            title={isFullscreen ? "Tam Ekrandan Çık" : "Tam Ekran Sunum"}
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Slide Canvas */}
+      <main className="flex-1 flex flex-col justify-center px-4 sm:px-8 lg:px-12 py-6 max-w-[1440px] w-full mx-auto">
+        {/* SLIDE 1: COVER */}
+        {activeSlide === 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center min-h-[70vh]">
+            <div className="lg:col-span-6 space-y-6">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                <Compass className="w-4 h-4" />
+                <span>KUZEY KIBRIS · MİMARİ SATIŞ KOMUTA MERKEZİ</span>
+              </div>
+
+              <h1 className="text-3xl sm:text-5xl font-serif font-bold leading-[1.12] text-white">
+                Google Drive Kaosuna Son.{" "}
+                <span style={{ color: activeTheme.accent }}>Eskizden Küresel Satışa</span>{" "}
+                Tek Dijital Sistem.
+              </h1>
+
+              <p className="text-sm sm:text-base text-white/80 leading-relaxed max-w-xl">
+                <strong className="text-white">Atoll Development</strong> projelerinin uluslararası emlak ofisi ağı,
+                çift dilli uzaktan dijital sözleşmeleri, canlı kapı numarası stok yönetimi ve %100 panelden
+                hükmedilen web sitesi — tek bir kurumsal platformda.
+              </p>
+
+              <div className="grid grid-cols-3 gap-3 pt-2">
+                <div className="p-4 rounded-xl bg-white/5 border border-white/10">
+                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>8</div>
+                  <div className="text-xs text-white/70 mt-1">Atoll Projesi Canlı Yüklü</div>
+                </div>
+                <div className="p-4 rounded-xl bg-white/5 border border-white/10">
+                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>5 Dil</div>
+                  <div className="text-xs text-white/70 mt-1">Çift Sütunlu Sözleşme</div>
+                </div>
+                <div className="p-4 rounded-xl bg-white/5 border border-white/10">
+                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>%100</div>
+                  <div className="text-xs text-white/70 mt-1">Panel & Acente Hakimiyeti</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={goNext}
+                  className="px-5 py-3 rounded-xl font-semibold text-sm flex items-center gap-2 transition cursor-pointer shadow-lg"
+                  style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
+                >
+                  <span>Sunuma Başla</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSlide(SLIDES.length - 1)}
+                  className="px-5 py-3 rounded-xl font-semibold text-sm flex items-center gap-2 bg-white/10 hover:bg-white/15 text-white border border-white/15 transition cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" style={{ color: activeTheme.accent }} />
+                  <span>Canlı Demolara Atla</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6">
+              <div className="rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black/30">
+                <div className="h-[340px] sm:h-[460px] w-full">
+                  <SketchToRealityImage
+                    renderSrc="/assets/images/atoll_hero_render.jpg"
+                    sketchSrc="/assets/images/atoll_hero_sketch.jpg"
+                    alt="Atoll Development — Eskizden Gerçeğe Mimari Dönüşüm"
+                    enabled={true}
+                    mode="dual_image"
+                    durationSec={4.5}
+                    showInteractiveToggle={true}
+                    className="w-full h-full"
+                  />
+                </div>
+                <div className="px-4 py-3 bg-black/60 border-t border-white/10 flex items-center justify-between text-xs text-white/75">
+                  <span>Canlı Önizleme: Atoll Mimari Eskiz → 4K Gerçek Render Geçişi</span>
+                  <span className="font-mono" style={{ color: activeTheme.accent }}>GPU 60 FPS</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 2: GOOGLE DRIVE CHAOS VS PROJELP */}
+        {activeSlide === 1 && (
+          <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                02 · SEKTÖREL GERÇEK VE KIRILMA NOKTASI
+              </p>
+              <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
+                Neden Google Drive, WhatsApp ve Excel Dönemi Artık Sürdürülemez?
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Old Chaos */}
+              <div className="rounded-2xl p-6 bg-rose-950/35 border border-rose-500/30 space-y-4">
+                <div className="flex items-center justify-between border-b border-rose-400/20 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <XCircle className="w-5 h-5 text-rose-400" />
+                    <h3 className="text-lg font-bold text-white">Eski Düzen: Google Drive & Dağınık Dosyalar</h3>
+                  </div>
+                  <span className="text-xs font-mono text-rose-300">KONTROLSÜZ</span>
+                </div>
+                <ul className="space-y-3 text-sm text-rose-100/90">
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-rose-400 font-bold mt-0.5">✕</span>
+                    <span>Emlakçılar geçen haftanın eski Excel fiyat listesiyle yatırımcıya yanlış teklif sunar.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-rose-400 font-bold mt-0.5">✕</span>
+                    <span>Satılmış ya da opsiyonlanmış kapı numarası aynı gün 3 farklı acente tarafından pazarlanır.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-rose-400 font-bold mt-0.5">✕</span>
+                    <span>Hangi emlak ofisinin hangi 4K render, katalog veya fiyat dosyasını ne zaman indirdiği bilinmez.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-rose-400 font-bold mt-0.5">✕</span>
+                    <span>Uluslararası acente sözleşmeleri için ofise geliş, kargo, tarama ve günlerce bekleme yaşanır.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-rose-400 font-bold mt-0.5">✕</span>
+                    <span>İş birliği biten acentenin paylaştığı herkese açık Drive klasör linkleri geri alınamaz.</span>
+                  </li>
+                </ul>
+              </div>
+
+              {/* ProjeLP Solution */}
+              <div className="rounded-2xl p-6 bg-emerald-950/35 border border-emerald-400/35 space-y-4">
+                <div className="flex items-center justify-between border-b border-emerald-400/20 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                    <h3 className="text-lg font-bold text-white">ProjeLP: Tek Merkezli Canlı Komuta Sistemi</h3>
+                  </div>
+                  <span className="text-xs font-mono text-emerald-300">TAM KONTROL</span>
+                </div>
+                <ul className="space-y-3 text-sm text-emerald-50/95">
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-emerald-400 font-bold mt-0.5">✓</span>
+                    <span>Tüm acenteler her saniye güncel <strong>Canlı Kapı No Müsaitlik Matrisi</strong> ve kur dönüşümü görür.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-emerald-400 font-bold mt-0.5">✓</span>
+                    <span>4K render, kat planı, drone ve broşürler tek <strong>B2B Veri Odası</strong> içinden tek tıkla indirilir.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-emerald-400 font-bold mt-0.5">✓</span>
+                    <span>Her giriş, dosya indirmesi ve opsiyon talebi <strong>IP + zaman damgası</strong> ile yöneticiye raporlanır.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-emerald-400 font-bold mt-0.5">✓</span>
+                    <span>Emlakçı ofise gelmeden <strong>çift dilli online sözleşme</strong> imzalar, portalı saniyesinde açılır.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="text-emerald-400 font-bold mt-0.5">✓</span>
+                    <span><strong>Anlık Erişim Kilidi (Kill-Switch)</strong> ile kural ihlali yapan acentenin bağlantısı tek tıkla kesilir.</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 3: LIVE B2B DATA ROOM */}
+        {activeSlide === 2 && (
+          <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                03 · GOOGLE DRIVE YERİNE CANLI B2B VERİ ODASI
+              </p>
+              <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
+                Emlakçılarınız İçin Kişiselleştirilmiş, Canlı ve Denetlenen Dijital Medya & Stok Kasası
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${activeTheme.accent}25`, color: activeTheme.accent }}>
+                  <Layers className="w-5 h-5" />
+                </div>
+                <h3 className="text-lg font-bold text-white">Anlık Kapı No Matrisi</h3>
+                <p className="text-sm text-white/75 leading-relaxed">
+                  Blok, kat, cephe, net/brüt/teras m² ve statü (Müsait, Opsiyonlu, Sözleşmede, Satıldı) panelde güncellendiği salisede tüm dünyadaki emlakçılara yansır.
+                </p>
+              </div>
+
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${activeTheme.accent}25`, color: activeTheme.accent }}>
+                  <FolderLock className="w-5 h-5" />
+                </div>
+                <h3 className="text-lg font-bold text-white">4K Medya & Kat Planı Kasası</h3>
+                <p className="text-sm text-white/75 leading-relaxed">
+                  Proje bazlı yüksek çözünürlüklü render, mimari eskiz, 3B kat planı, drone çekimi ve güncel CSV/PDF fiyat listesi tek bir ekranda. Klasör arama ve bozuk link derdi sıfır.
+                </p>
+              </div>
+
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${activeTheme.accent}25`, color: activeTheme.accent }}>
+                  <Download className="w-5 h-5" />
+                </div>
+                <h3 className="text-lg font-bold text-white">Canlı Kur & Opsiyon Talebi</h3>
+                <p className="text-sm text-white/75 leading-relaxed">
+                  Yatırımcı GBP, EUR, USD veya TRY görmek istediğinde fiyat tek tıkla çevrilir. Emlakçı beğendiği kapı numarasına doğrudan 72 saatlik opsiyon ve 60 günlük müşteri koruması açar.
+                </p>
+              </div>
+            </div>
+
+            {/* Live Simulated Matrix Preview Strip */}
+            <div className="rounded-2xl p-5 bg-[#F7F5F0] text-slate-900 border border-white/20">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-200">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Örnek Canlı Veri Odası Görünümü · Atoll Rain (Alsancak, Girne)
+                </span>
+                <span className="text-xs font-mono text-emerald-700 font-semibold">
+                  ● CANLI SENKRON · GOOGLE DRIVE GEREKTİRMEZ
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                {[
+                  { unit: "A-101", type: "2+1 Garden Loft", sqm: "118 m²", price: "£189,000", status: "MÜSAİT", cls: "bg-emerald-50 border-emerald-300 text-emerald-900" },
+                  { unit: "A-204", type: "2+1 Penthouse", sqm: "142 m²", price: "£245,000", status: "OPSİYON (72s)", cls: "bg-amber-50 border-amber-300 text-amber-900" },
+                  { unit: "B-102", type: "1+1 Deniz Cephe", sqm: "76 m²", price: "£149,000", status: "MÜSAİT", cls: "bg-emerald-50 border-emerald-300 text-emerald-900" },
+                  { unit: "V-01", type: "4+1 Özel Havuzlu", sqm: "295 m²", price: "£465,000", status: "SATILDI", cls: "bg-slate-100 border-slate-300 text-slate-500" }
+                ].map((u) => (
+                  <div key={u.unit} className={`p-3 rounded-xl border ${u.cls}`}>
+                    <div className="flex items-center justify-between font-mono font-bold">
+                      <span>{u.unit}</span>
+                      <span className="text-[10px]">{u.status}</span>
+                    </div>
+                    <div className="font-semibold mt-1">{u.type}</div>
+                    <div className="flex items-center justify-between mt-2 text-[11px] opacity-80">
+                      <span>{u.sqm}</span>
+                      <span className="font-mono font-bold">{u.price}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 4: BILINGUAL CONTRACTS + MANUAL ARCHIVE */}
+        {activeSlide === 3 && (
+          <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                04 · ULUSLARARASI HUKUKİ BAĞLAYICILIK & SIFIR FİZİKSEL ZİYARET
+              </p>
+              <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
+                Ofise Gelmeden Çift Dilli Dijital Sözleşme & Islak İmzalı Manuel Arşiv
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              <div className="lg:col-span-7 rounded-2xl p-6 bg-white text-slate-900 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <div className="flex items-center gap-2">
+                    <FileSignature className="w-5 h-5 text-amber-700" />
+                    <h3 className="font-bold text-base">Çift Sütunlu Bağlayıcı Acente Sözleşmesi</h3>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-slate-600">TR + EN / RU / DE / AR / FA</span>
+                </div>
+                <div className="grid grid-cols-2 gap-4 text-xs leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-200">
+                  <div className="space-y-1.5 border-r border-slate-200 pr-3">
+                    <div className="font-bold text-slate-900 uppercase">TÜRKÇE (BAĞLAYICI METİN)</div>
+                    <p className="text-slate-700">
+                      Madde 3 — Komisyon (%5) ve 60 Günlük Müşteri Koruması: Yetkili Acente tarafından ProjeLP
+                      sistemine kayıt edilen her yatırımcı 60 gün süreyle koruma altındadır.
+                    </p>
+                    <p className="text-slate-700">
+                      Madde 6 — Gizlilik & Dijital Erişim: Veri Odası erişimi münhasıran imzalayan acenteye aittir.
+                    </p>
+                  </div>
+                  <div className="space-y-1.5 pl-1">
+                    <div className="font-bold text-slate-900 uppercase">ENGLISH (COUNTERPART TEXT)</div>
+                    <p className="text-slate-700">
+                      Clause 3 — Commission (5%) & 60-Day Lead Protection: Every investor registered by the
+                      Authorized Agency in ProjeLP is protected for 60 calendar days.
+                    </p>
+                    <p className="text-slate-700">
+                      Clause 6 — Confidentiality & Data Room Access: Portal credentials are strictly personal to the signing agency.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
+                    1. Tek Tıkla WhatsApp / Link Gönder
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 font-semibold">
+                    2. HTML5 İmza + IP & Zaman Mührü
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                    3. Anında A4 PDF & B2B Portal Açılışı
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 flex flex-col gap-4">
+                <div className="flex-1 rounded-2xl p-6 bg-white/5 border border-white/15 space-y-3">
+                  <div className="flex items-center gap-2 text-sm font-bold" style={{ color: activeTheme.accent }}>
+                    <ShieldCheck className="w-5 h-5" />
+                    <span>Neden Çift Dilli (Dual-Column) Sözleşme?</span>
+                  </div>
+                  <p className="text-sm text-white/80 leading-relaxed">
+                    Londra, Moskova, Berlin veya Dubai'deki bir acente metni kendi dilinde güvenle okur; KKTC hukuk
+                    yargı yetkisi için Türkçe sütun aynı sayfada yan yana yer alır. İki taraf açısından da tam hukuki
+                    bağlayıcılık sağlar.
+                  </p>
+                </div>
+
+                <div className="flex-1 rounded-2xl p-6 bg-white/5 border border-white/15 space-y-3">
+                  <div className="flex items-center gap-2 text-sm font-bold" style={{ color: activeTheme.accent }}>
+                    <KeyRound className="w-5 h-5" />
+                    <span>Manuel (Islak İmzalı) Sözleşme Girişi Unutulmadı</span>
+                  </div>
+                  <p className="text-sm text-white/80 leading-relaxed">
+                    Ofiste yüz yüze veya geçmişte imzalanmış tüm kağıt sözleşmelerin numarası, tarihi, komisyon oranı ve
+                    taranmış PDF / görsel kopyası panele tek ekrandan yüklenip arşivlenir.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 5: GLOBAL AGENCY POOL & FULL AUDIT + KILL-SWITCH */}
+        {activeSlide === 4 && (
+          <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                05 · GLOBAL ACENTE HAVUZU & TAM EMLAKÇI DENETİMİ
+              </p>
+              <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
+                SüperAdmin Acente Havuzu Entegrasyonu, Saniye Saniye İzleme & Anlık Erişim Kilidi
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-5 space-y-4">
+                <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+                  <div className="flex items-center gap-2 text-white font-bold">
+                    <Users className="w-5 h-5" style={{ color: activeTheme.accent }} />
+                    <span>Global Emlak Ofisleri Tek Tıkla Bağlanır</span>
+                  </div>
+                  <p className="text-sm text-white/75 leading-relaxed">
+                    SüperAdmin panelinde kayıtlı KKTC, Türkiye, İngiltere, Almanya, Rusya ve BAE emlak ofisleri tek
+                    butonla Atoll ProjeLP acente ağına senkronize edilir.
+                  </p>
+                </div>
+
+                <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+                  <div className="flex items-center gap-2 text-white font-bold">
+                    <Eye className="w-5 h-5" style={{ color: activeTheme.accent }} />
+                    <span>En İnce Ayrıntısına Kadar Emlakçı Denetimi</span>
+                  </div>
+                  <p className="text-sm text-white/75 leading-relaxed">
+                    Hangi acente saat kaçta giriş yaptı, hangi projenin fiyat listesini veya 4K görselini indirdi,
+                    hangi müşteri için opsiyon talep etti — tüm hareketler IP adresiyle kayıt altında.
+                  </p>
+                </div>
+
+                <div className="p-5 rounded-2xl bg-rose-950/40 border border-rose-500/35 space-y-2">
+                  <div className="flex items-center gap-2 text-rose-200 font-bold">
+                    <ShieldAlert className="w-5 h-5 text-rose-400" />
+                    <span>Anlık Erişim Kilidi (Kill-Switch)</span>
+                  </div>
+                  <p className="text-sm text-rose-100/85 leading-relaxed">
+                    Etik dışı fiyat kırımı veya sözleşme ihlali mi tespit edildi? Tek tıkla ilgili emlakçının B2B Veri
+                    Odası girişi anında kesilir.
+                  </p>
+                </div>
+              </div>
+
+              {/* Live Audit Feed Preview */}
+              <div className="lg:col-span-7 rounded-2xl p-6 bg-black/45 border border-white/15 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+                    <span className="text-xs font-bold uppercase tracking-wider text-white">
+                      Canlı Emlakçı İşlem Denetim Kaydı (Audit Trail)
+                    </span>
+                    <span className="text-[11px] font-mono text-emerald-400">● GERÇEK ZAMANLI KAYIT</span>
+                  </div>
+                  <div className="space-y-2.5 text-xs">
+                    {[
+                      {
+                        time: "14:22:08",
+                        agency: "Kyrenia Crown Estates (İngiltere / KKTC)",
+                        action: "4K Medya İndirdi",
+                        detail: "Atoll Rain — 4K Dış Cephe Render & Kat Planı PDF",
+                        ip: "82.132.194.18",
+                        color: "text-sky-300"
+                      },
+                      {
+                        time: "14:18:41",
+                        agency: "Nordic Sun Cyprus (İsveç / DACH)",
+                        action: "Çift Dilli Sözleşme İmzalandı",
+                        detail: "TR–EN Yetkili Satış Sözleşmesi · Dijital İmza + IP Mührü",
+                        ip: "91.198.44.102",
+                        color: "text-emerald-300"
+                      },
+                      {
+                        time: "13:55:19",
+                        agency: "Bosporus Global Realty (İstanbul)",
+                        action: "72 Saat Opsiyon & Lead Koruma",
+                        detail: "Atoll Park A-204 · Yatırımcı: M. Yılmaz (60 Gün Koruma)",
+                        ip: "176.88.210.44",
+                        color: "text-amber-300"
+                      },
+                      {
+                        time: "13:12:04",
+                        agency: "Caspian Luxury Homes (Dubai / CIS)",
+                        action: "Canlı Fiyat Listesi (CSV)",
+                        detail: "Mountain Hill 2 — Güncel GBP / EUR Liste İndirildi",
+                        ip: "185.14.92.71",
+                        color: "text-purple-300"
+                      }
+                    ].map((row, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xl bg-white/5 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-white/50">{row.time}</span>
+                            <span className="font-semibold text-white">{row.agency}</span>
+                          </div>
+                          <div className="text-white/70 mt-0.5">{row.detail}</div>
+                        </div>
+                        <div className="sm:text-right shrink-0">
+                          <div className={`font-semibold ${row.color}`}>{row.action}</div>
+                          <div className="font-mono text-[10px] text-white/45">IP: {row.ip}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-white/65">
+                  <span>Yönetici tüm hareketleri filtreler, indirir ve tek tıkla acente erişimini yönetir.</span>
+                  <span className="font-mono" style={{ color: activeTheme.accent }}>ZERO LEAK</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 6: 100% PANEL-CONTROLLED WEBSITE & SKETCH-TO-REALITY */}
+        {activeSlide === 5 && (
+          <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                06 · %100 PANEL HAKİMİYETLİ WEB SİTESİ
+              </p>
+              <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
+                Yazılımcı Beklemeden Her Renge, Metne ve Mimari Eskiz Geçişine Hükmedin
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+              <div className="lg:col-span-6 space-y-3">
+                {[
+                  {
+                    title: "Atoll Marka Renkleri + 12 Granüler Renk Seçici",
+                    desc: "Arka plan, başlık, alt metin, vurgu, buton, kart yüzeyi ve header rengi panelden tek tek seçilir; kaydedildiği an canlı site güncellenir."
+                  },
+                  {
+                    title: "Tüm Metinler, KPI'lar, Logo ve Favicon Panelden Yönetilir",
+                    desc: "Hero manşetleri, proje sayısı, teslim edilen konut istatistikleri, iletişim numaraları ve bölüm görünürlüğü anlık olarak düzenlenir."
+                  },
+                  {
+                    title: "Eskizden Gerçeğe (Sketch-to-Reality) 4K Motoru",
+                    desc: "Atoll'un imza niteliğindeki mimari çizimden gerçek görünüme geçiş efekti GIF yükü olmadan 4K kalitede çalışır; hızı ve modu panelden seçilir."
+                  },
+                  {
+                    title: "Web VIP Yatırımcı Formları Doğrudan Panele Düşer",
+                    desc: "Web sitesinden talep bırakan yatırımcı kaybolmaz; anında ProjeLP panelindeki Yönetici Talep Kuyruğuna işlenir."
+                  }
+                ].map((item, i) => (
+                  <div key={i} className="p-4 rounded-xl bg-white/5 border border-white/10">
+                    <div className="text-sm font-bold text-white flex items-center gap-2">
+                      <span className="font-mono text-xs" style={{ color: activeTheme.accent }}>0{i + 1}</span>
+                      <span>{item.title}</span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-white/75 mt-1 leading-relaxed">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="lg:col-span-6 grid grid-cols-2 gap-4">
+                <div className="rounded-2xl overflow-hidden border border-white/15 bg-black/30">
+                  <img
+                    src="/assets/images/atoll_hero_sketch.jpg"
+                    alt="Mimari Eskiz"
+                    className="w-full h-64 object-cover"
+                  />
+                  <div className="p-3 text-center">
+                    <div className="text-xs font-mono font-bold text-white/70">AŞAMA 01</div>
+                    <div className="text-sm font-semibold text-white">Mimari Eskiz Görünümü</div>
+                  </div>
+                </div>
+                <div className="rounded-2xl overflow-hidden border-2 bg-black/30" style={{ borderColor: activeTheme.accent }}>
+                  <img
+                    src="/assets/images/atoll_hero_render.jpg"
+                    alt="4K Gerçek Render"
+                    className="w-full h-64 object-cover"
+                  />
+                  <div className="p-3 text-center">
+                    <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>AŞAMA 02</div>
+                    <div className="text-sm font-semibold text-white">4K Gerçek Mimari Render</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 7: ATOLL 8-PROJECT LIVE PORTFOLIO */}
+        {activeSlide === 6 && (
+          <div className="space-y-5 min-h-[70vh] flex flex-col justify-center">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                  07 · ATOLL DEVELOPMENT PORTFÖY MİMARİSİ
+                </p>
+                <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-1">
+                  8 Atoll Projesi Canlı Demo Sisteminde Hazır
+                </h2>
+              </div>
+              <a
+                href={demoInfo.webUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"
+                style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Canlı Vitrinde İncele</span>
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {ATOLL_PROJECTS_SHOWCASE.map((proj) => (
+                <div
+                  key={proj.name}
+                  className="rounded-2xl overflow-hidden bg-white/5 border border-white/10 hover:border-white/30 transition flex flex-col"
+                >
+                  <div className="h-32 overflow-hidden relative">
+                    <img src={proj.image} alt={proj.name} className="w-full h-full object-cover" />
+                    <div className="absolute top-2 right-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-white">
+                      {proj.delivery}
+                    </div>
+                  </div>
+                  <div className="p-3.5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="text-sm font-bold text-white">{proj.name}</div>
+                      <div className="text-[11px] text-white/65 mt-0.5">{proj.region}</div>
+                      <div className="text-[11px] text-white/55 mt-1">{proj.type}</div>
+                    </div>
+                    <div className="mt-3 pt-2 border-t border-white/10 flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-wider text-white/50">Başlangıç</span>
+                      <span className="font-mono font-bold text-sm" style={{ color: activeTheme.accent }}>
+                        {proj.price}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 8: MULTILINGUAL EXECUTIVE PANEL & GOVERNANCE */}
+        {activeSlide === 7 && (
+          <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                08 · KURUMSAL YÖNETİŞİM & ÇOK DİLLİ OPERASYON
+              </p>
+              <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
+                Uluslararası Satış Ekipleri İçin Çok Dilli Panel & Kurumsal Güvenlik
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+              {[
+                {
+                  icon: Globe,
+                  title: "Panel İçi Çoklu Dil (TR / EN / RU / DE)",
+                  desc: "Farklı dillerdeki satış direktörleri ve ofis çalışanları yönetim panelinin dilini üst menüden anında değiştirebilir."
+                },
+                {
+                  icon: Lock,
+                  title: "Rol Bazlı Yetkilendirme",
+                  desc: "Yönetim Kurulu, Satış Müdürü, B2B Koordinatörü ve Saha Temsilcisi için ayrı görünüm ve işlem yetkileri."
+                },
+                {
+                  icon: Building2,
+                  title: "Sıfır Komisyon İhtilafı",
+                  desc: "Her müşteri kaydı zaman damgasıyla ilk kaydeden acenteye 60 gün atanır; kimin müşterisi tartışması tamamen biter."
+                },
+                {
+                  icon: LayoutDashboard,
+                  title: "Tek Tıkla Yönetim Raporu",
+                  desc: "Proje doluluk oranı, opsiyon bekleyen üniteler, en aktif emlak ofisleri ve web VIP dönüşümleri tek ekranda."
+                }
+              ].map((card, i) => {
+                const Icon = card.icon;
+                return (
+                  <div key={i} className="p-6 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                    <div
+                      className="w-11 h-11 rounded-xl flex items-center justify-center"
+                      style={{ backgroundColor: `${activeTheme.accent}25`, color: activeTheme.accent }}
+                    >
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-base font-bold text-white">{card.title}</h3>
+                    <p className="text-sm text-white/75 leading-relaxed">{card.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 9: LIVE DEMO LAUNCHPAD */}
+        {activeSlide === 8 && (
+          <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                  09 · CANLI DEMO KOMUTA MERKEZİ
+                </p>
+                <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-1">
+                  Atoll Development Canlı Sistemini Şimdi Deneyimleyin
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={seedAtollDemo}
+                disabled={seedingDemo}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 flex items-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${seedingDemo ? "animate-spin" : ""}`} />
+                <span>{seedingDemo ? "Demo Hazırlanıyor..." : seedReady ? "Atoll Demosu Hazır (Yenile)" : "Atoll Demosunu Başlat"}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* 1. Live Web */}
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/15 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>01 · MÜŞTERİ VİTRİNİ</div>
+                  <h3 className="text-xl font-bold text-white mt-1">Canlı Atoll Development Web Sitesi</h3>
+                  <p className="text-sm text-white/75 mt-2">
+                    Eskizden Gerçeğe 4K geçişli, 8 Atoll projesi, TR/EN/RU dil seçici ve panele düşen VIP yatırım formuyla canlı web sitesi.
+                  </p>
+                </div>
+                <div className="flex items-center justify-between pt-3 border-t border-white/10">
+                  <span className="font-mono text-xs text-white/60">{demoInfo.webUrl}</span>
+                  <a
+                    href={demoInfo.webUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"
+                    style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
+                  >
+                    <span>Web Sitesini Aç</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              {/* 2. Bilingual Contract */}
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/15 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>02 · UZAKTAN İMZA DEMOSU</div>
+                  <h3 className="text-xl font-bold text-white mt-1">Çift Dilli Online Acente Sözleşmesi</h3>
+                  <p className="text-sm text-white/75 mt-2">
+                    Yurt dışındaki emlak ofisinin ofise gelmeden TR–EN sözleşmeyi imzalayıp dijital mühürle B2B portalını açma akışı.
+                  </p>
+                </div>
+                <div className="flex items-center justify-between pt-3 border-t border-white/10">
+                  <span className="font-mono text-xs text-white/60 truncate max-w-[200px]">{demoInfo.contractSignUrl}</span>
+                  <a
+                    href={demoInfo.contractSignUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+                  >
+                    <span>Sözleşme Ekranını Aç</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              {/* 3. B2B Data Room */}
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/15 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>03 · GOOGLE DRIVE YERİNE</div>
+                  <h3 className="text-xl font-bold text-white mt-1">Canlı B2B Emlakçı Veri Odası</h3>
+                  <p className="text-sm text-white/75 mt-2">
+                    Canlı kapı no matrisi, 4K medya kasası, anlık CSV fiyat listesi ve her indirmenin IP loglanması.
+                  </p>
+                  <div className="mt-2 inline-flex items-center gap-3 px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 text-xs font-mono text-white/85">
+                    <span>Kod: <strong className="text-white">{demoInfo.demoAgencyCode}</strong></span>
+                    <span>PIN: <strong className="text-white">{demoInfo.demoAgencyPin}</strong></span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-3 border-t border-white/10">
+                  <span className="font-mono text-xs text-white/60">{demoInfo.b2bPortalUrl}</span>
+                  <a
+                    href={demoInfo.b2bPortalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-sky-400 hover:bg-sky-300 text-slate-950"
+                  >
+                    <span>Veri Odasını Aç</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              {/* 4. Executive Panel */}
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/15 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>04 · %100 ARKA PANEL HAKİMİYETİ</div>
+                  <h3 className="text-xl font-bold text-white mt-1">ProjeLP Yönetim & Web Kontrol Paneli</h3>
+                  <p className="text-sm text-white/75 mt-2">
+                    Web renklerini, metinlerini, eskiz geçişini, global emlakçı havuzunu, sözleşmeleri ve acente loglarını yönetin.
+                  </p>
+                  <div className="mt-2 inline-flex flex-wrap items-center gap-3 px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 text-xs font-mono text-white/85">
+                    <span>E-posta: <strong className="text-white">{demoInfo.panelEmail}</strong></span>
+                    <span>Şifre: <strong className="text-white">{demoInfo.panelPassword}</strong></span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-3 border-t border-white/10">
+                  <span className="font-mono text-xs text-white/60">{demoInfo.dashboardUrl}</span>
+                  <a
+                    href={`/login?redirect=${encodeURIComponent(demoInfo.dashboardUrl)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-950"
+                  >
+                    <span>Yönetim Panelini Aç</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Bottom Slide Navigation Bar */}
+      <footer className="sticky bottom-0 z-40 px-4 sm:px-6 py-3 border-t border-white/10 bg-black/50 backdrop-blur-md">
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={goPrev}
+            disabled={activeSlide === 0}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/20 disabled:opacity-35 text-white flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span className="hidden sm:inline">Önceki</span>
+          </button>
+
+          {/* Slide Index Dots / Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 max-w-[65vw]">
+            {SLIDES.map((s, idx) => {
+              const isActive = idx === activeSlide;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setActiveSlide(idx)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition cursor-pointer ${
+                    isActive
+                      ? "text-slate-950 shadow"
+                      : "bg-white/5 hover:bg-white/15 text-white/70"
+                  }`}
+                  style={isActive ? { backgroundColor: activeTheme.accent } : undefined}
+                >
+                  <span className="font-mono mr-1">{s.section}</span>
+                  <span className="hidden md:inline">{s.shortTitle}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={goNext}
+            disabled={activeSlide === SLIDES.length - 1}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+            style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
+          >
+            <span className="hidden sm:inline">Sonraki</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+};
+
+export default ProjeLPExecutiveBrochure;
