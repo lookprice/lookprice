@@ -181,8 +181,8 @@ interface SlideMeta {
 
 const SLIDES: SlideMeta[] = [
   { id: "cover", shortTitle: "Kapak", section: "01" },
-  { id: "drive_chaos", shortTitle: "Google Drive Kaosuna Son", section: "02" },
-  { id: "data_room", shortTitle: "Canlı B2B Veri Odası", section: "03" },
+  { id: "workflow_shift", shortTitle: "Dijital Dönüşüm", section: "02" },
+  { id: "data_room", shortTitle: "Kurumsal B2B Portal", section: "03" },
   { id: "contracts", shortTitle: "Çift Dilli & Manuel Sözleşme", section: "04" },
   { id: "agency_control", shortTitle: "Global Acente & Denetim", section: "05" },
   { id: "web_control", shortTitle: "%100 Panel Web & Eskiz", section: "06" },
@@ -394,14 +394,14 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
     <div class="grid2" style="align-items:center; flex:1; margin: 4mm 0;">
       <div>
         <span class="badge">KUZEY KIBRIS · MİMARİ SATIŞ KOMUTA MERKEZİ</span>
-        <h1>Google Drive Kaosuna Son.<br/><span class="accent">Eskizden Küresel Satışa</span> Tek Dijital Sistem.</h1>
+        <h1>Mimari Eskizden <span class="accent">Küresel Satışa</span> Tek Dijital Komuta Merkezi.</h1>
         <p style="opacity:0.88; margin-top:3mm;">
           Atoll Development projeleri, uluslararası emlak ofisi ağı, çift dilli uzaktan dijital sözleşmeler, canlı kapı numarası stok yönetimi ve %100 panelden yönetilen web sitesi tek bir kurumsal platformda.
         </p>
         <div class="grid3" style="margin-top:6mm;">
           <div class="card card-dark"><div class="kpi">8</div><p style="font-size:8.5pt;">Atoll Projesi Hazır</p></div>
           <div class="card card-dark"><div class="kpi">5 Dil</div><p style="font-size:8.5pt;">Çift Dilli Sözleşme</p></div>
-          <div class="card card-dark"><div class="kpi">0</div><p style="font-size:8.5pt;">Google Drive Karmaşası</p></div>
+          <div class="card card-dark"><div class="kpi">%100</div><p style="font-size:8.5pt;">Canlı Stok & Panel Kontrolü</p></div>
         </div>
       </div>
       <div>
@@ -417,19 +417,19 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
   <section class="page light">
     <div class="topbar">
       <span class="accent" style="font-weight:700;">SEKTÖR ANALİZİ</span>
-      <span>NEDEN GOOGLE DRIVE & WHATSAPP DÖNEMİ BİTTİ?</span>
+      <span>DAĞINIK DOSYA PAYLAŞIMINDAN KURUMSAL SATIŞ ALTYAPISINA</span>
     </div>
     <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
-      <h2>Dağınık Dosya Paylaşımından <span class="accent">Canlı Satış Altyapısına</span></h2>
+      <h2>Geleneksel Paylaşım Yöntemlerinden <span class="accent">Canlı Satış Altyapısına</span></h2>
       <div class="grid2" style="margin-top:3mm;">
         <div class="card card-danger">
-          <h3>✕ Eski Düzen (Google Drive + Excel + WhatsApp)</h3>
+          <h3>✕ Geleneksel Dağınık Paylaşım Modeli</h3>
           <ul class="list">
-            <li style="border-color:#DC2626;">Emlakçılar geçen haftanın eski fiyat listesiyle yatırımcıya teklif verir.</li>
-            <li style="border-color:#DC2626;">Satılmış veya opsiyonlanmış kapı numarası aynı gün 3 farklı acenteye sunulur.</li>
-            <li style="border-color:#DC2626;">Hangi emlak ofisinin hangi 4K render, katalog veya fiyat listesini indirdiği bilinmez.</li>
-            <li style="border-color:#DC2626;">Uluslararası acente sözleşmeleri için ofise geliş, kargo, tarama ve günlerce bekleme gerekir.</li>
-            <li style="border-color:#DC2626;">Ayrılan veya kuralları ihlal eden emlakçının Drive linklerini kime dağıttığı durdurulamaz.</li>
+            <li style="border-color:#DC2626;">Emlakçılar eski tarihli statik listelerle yatırımcıya yanlış fiyat teklifi sunabilir.</li>
+            <li style="border-color:#DC2626;">Satılmış veya opsiyonlanmış kapı numarası aynı gün birden fazla acenteye önerilebilir.</li>
+            <li style="border-color:#DC2626;">Hangi emlak ofisinin hangi yüksek çözünürlüklü medya veya fiyat dosyasını indirdiği izlenemez.</li>
+            <li style="border-color:#DC2626;">Uluslararası acente sözleşmeleri için fiziksel ziyaret, kargo, tarama ve uzun onay süreçleri gerekir.</li>
+            <li style="border-color:#DC2626;">İş birliği sonlanan acentenin elindeki açık klasör bağlantılarının yayılımı kontrol edilemez.</li>
           </ul>
         </div>
         <div class="card card-success">
@@ -556,7 +556,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
           <p style="font-size:9pt; opacity:0.75; margin-top:2mm;">Emlakçının ofise gelmeden çift dilli sözleşme imzalayıp portal açma akışı.</p>
         </div>
         <div class="card card-dark">
-          <h3 class="accent">3. Google Drive'sız B2B Veri Odası</h3>
+          <h3 class="accent">3. Kurumsal B2B Veri Odası</h3>
           <p class="mono" style="font-size:10pt; margin-top:2mm;">${origin}${demoInfo.b2bPortalUrl}</p>
           <p style="font-size:9pt; opacity:0.85; margin-top:2mm;">Acente Kodu: <strong class="mono">${demoInfo.demoAgencyCode}</strong> · PIN: <strong class="mono">${demoInfo.demoAgencyPin}</strong></p>
         </div>
@@ -698,15 +698,15 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
               </div>
 
               <h1 className="text-3xl sm:text-5xl font-serif font-bold leading-[1.12] text-white">
-                Google Drive Kaosuna Son.{" "}
-                <span style={{ color: activeTheme.accent }}>Eskizden Küresel Satışa</span>{" "}
-                Tek Dijital Sistem.
+                Mimari Eskizden{" "}
+                <span style={{ color: activeTheme.accent }}>Küresel Satışa</span>{" "}
+                Tek Dijital Komuta Merkezi.
               </h1>
 
               <p className="text-sm sm:text-base text-white/80 leading-relaxed max-w-xl">
                 <strong className="text-white">Atoll Development</strong> projelerinin uluslararası emlak ofisi ağı,
                 çift dilli uzaktan dijital sözleşmeleri, canlı kapı numarası stok yönetimi ve %100 panelden
-                hükmedilen web sitesi — tek bir kurumsal platformda.
+                yönetilen web sitesi — tek bir kurumsal platformda.
               </p>
 
               <div className="grid grid-cols-3 gap-3 pt-2">
@@ -768,48 +768,48 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
           </div>
         )}
 
-        {/* SLIDE 2: GOOGLE DRIVE CHAOS VS PROJELP */}
+        {/* SLIDE 2: OPERATIONAL SHIFT */}
         {activeSlide === 1 && (
           <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
             <div className="max-w-3xl">
               <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
-                02 · SEKTÖREL GERÇEK VE KIRILMA NOKTASI
+                02 · KURUMSAL DİJİTAL DÖNÜŞÜM
               </p>
               <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
-                Neden Google Drive, WhatsApp ve Excel Dönemi Artık Sürdürülemez?
+                Dağınık Dosya Paylaşımından Canlı Kurumsal Satış Altyapısına Geçiş
               </h2>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Old Chaos */}
+              {/* Old Model */}
               <div className="rounded-2xl p-6 bg-rose-950/35 border border-rose-500/30 space-y-4">
                 <div className="flex items-center justify-between border-b border-rose-400/20 pb-3">
                   <div className="flex items-center gap-2.5">
                     <XCircle className="w-5 h-5 text-rose-400" />
-                    <h3 className="text-lg font-bold text-white">Eski Düzen: Google Drive & Dağınık Dosyalar</h3>
+                    <h3 className="text-lg font-bold text-white">Geleneksel Dağınık Paylaşım Modeli</h3>
                   </div>
                   <span className="text-xs font-mono text-rose-300">KONTROLSÜZ</span>
                 </div>
                 <ul className="space-y-3 text-sm text-rose-100/90">
                   <li className="flex items-start gap-2.5">
                     <span className="text-rose-400 font-bold mt-0.5">✕</span>
-                    <span>Emlakçılar geçen haftanın eski Excel fiyat listesiyle yatırımcıya yanlış teklif sunar.</span>
+                    <span>Emlakçılar eski tarihli statik listelerle yatırımcıya hatalı fiyat teklifi sunabilir.</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="text-rose-400 font-bold mt-0.5">✕</span>
-                    <span>Satılmış ya da opsiyonlanmış kapı numarası aynı gün 3 farklı acente tarafından pazarlanır.</span>
+                    <span>Satılmış ya da opsiyonlanmış kapı numarası aynı gün farklı acentelere pazarlanabilir.</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="text-rose-400 font-bold mt-0.5">✕</span>
-                    <span>Hangi emlak ofisinin hangi 4K render, katalog veya fiyat dosyasını ne zaman indirdiği bilinmez.</span>
+                    <span>Hangi emlak ofisinin hangi 4K render, katalog veya fiyat dosyasını ne zaman indirdiği izlenemez.</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="text-rose-400 font-bold mt-0.5">✕</span>
-                    <span>Uluslararası acente sözleşmeleri için ofise geliş, kargo, tarama ve günlerce bekleme yaşanır.</span>
+                    <span>Uluslararası acente sözleşmeleri için fiziksel ziyaret, kargo, tarama ve günlerce bekleme yaşanır.</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <span className="text-rose-400 font-bold mt-0.5">✕</span>
-                    <span>İş birliği biten acentenin paylaştığı herkese açık Drive klasör linkleri geri alınamaz.</span>
+                    <span>İş birliği biten acentenin paylaştığı herkese açık klasör bağlantıları geri alınamaz.</span>
                   </li>
                 </ul>
               </div>
@@ -855,10 +855,10 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
           <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
             <div className="max-w-3xl">
               <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
-                03 · GOOGLE DRIVE YERİNE CANLI B2B VERİ ODASI
+                03 · KURUMSAL B2B VERİ ODASI
               </p>
               <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
-                Emlakçılarınız İçin Kişiselleştirilmiş, Canlı ve Denetlenen Dijital Medya & Stok Kasası
+                Emlak Ofisleri İçin Kişiselleştirilmiş, Canlı ve Denetlenen Dijital Medya & Stok Kasası
               </h2>
             </div>
 
@@ -901,7 +901,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                   Örnek Canlı Veri Odası Görünümü · Atoll Rain (Alsancak, Girne)
                 </span>
                 <span className="text-xs font-mono text-emerald-700 font-semibold">
-                  ● CANLI SENKRON · GOOGLE DRIVE GEREKTİRMEZ
+                  ● CANLI STOK SENKRONİZASYONU
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -1384,7 +1384,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
               {/* 3. B2B Data Room */}
               <div className="p-6 rounded-2xl bg-white/5 border border-white/15 flex flex-col justify-between gap-4">
                 <div>
-                  <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>03 · GOOGLE DRIVE YERİNE</div>
+                  <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>03 · KURUMSAL B2B PORTALI</div>
                   <h3 className="text-xl font-bold text-white mt-1">Canlı B2B Emlakçı Veri Odası</h3>
                   <p className="text-sm text-white/75 mt-2">
                     Canlı kapı no matrisi, 4K medya kasası, anlık CSV fiyat listesi ve her indirmenin IP loglanması.

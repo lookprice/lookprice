@@ -2,6 +2,8 @@ export type ContractLanguagePair = "TR-EN" | "TR-RU" | "TR-DE" | "TR-AR" | "TR-F
 
 export interface BilingualClause {
   articleNo: string;
+  trArticleNo: string;
+  secondArticleNo: string;
   trTitle: string;
   trBody: string;
   secondTitle: string;
@@ -14,6 +16,7 @@ export interface BilingualContractData {
   isRtlSecond?: boolean;
   documentTitleTr: string;
   documentTitleSecond: string;
+  counterpartSectionBadge: string;
   clauses: BilingualClause[];
 }
 
@@ -91,6 +94,8 @@ export function buildBilingualContractContent(params: {
     ContractLanguagePair,
     {
       langName: string;
+      articleWord: string;
+      counterpartBadge: string;
       isRtl?: boolean;
       docTitle: string;
       items: Array<{ title: string; body: string }>;
@@ -98,6 +103,8 @@ export function buildBilingualContractContent(params: {
   > = {
     "TR-EN": {
       langName: "English",
+      articleWord: "ARTICLE",
+      counterpartBadge: "ENGLISH — BINDING COUNTERPART TEXT",
       docTitle: "INTERNATIONAL REAL ESTATE AGENCY & PROJECT BROKERAGE AGREEMENT",
       items: [
         {
@@ -124,6 +131,8 @@ export function buildBilingualContractContent(params: {
     },
     "TR-RU": {
       langName: "Русский",
+      articleWord: "СТАТЬЯ",
+      counterpartBadge: "РУССКИЙ — ЮРИДИЧЕСКИ ОБЯЗАТЕЛЬНЫЙ ТЕКСТ",
       docTitle: "МЕЖДУНАРОДНЫЙ АГЕНТСКИЙ ДОГОВОР ПО ПРОДАЖЕ НЕДВИЖИМОСТИ",
       items: [
         {
@@ -150,6 +159,8 @@ export function buildBilingualContractContent(params: {
     },
     "TR-DE": {
       langName: "Deutsch",
+      articleWord: "ARTIKEL",
+      counterpartBadge: "DEUTSCH — VERBINDLICHER VERTRAGSTEXT",
       docTitle: "INTERNATIONALER PROJEKTVERTRIEBS- UND MAKLERVERTRAG",
       items: [
         {
@@ -176,6 +187,8 @@ export function buildBilingualContractContent(params: {
     },
     "TR-AR": {
       langName: "العربية",
+      articleWord: "المادة",
+      counterpartBadge: "العربية — النص المقابل الملزم قانونياً",
       isRtl: true,
       docTitle: "اتفاقية الوكالة الدولية والوساطة لتسويق المشاريع العقارية",
       items: [
@@ -203,6 +216,8 @@ export function buildBilingualContractContent(params: {
     },
     "TR-FA": {
       langName: "فارسی",
+      articleWord: "ماده",
+      counterpartBadge: "فارسی — متن هم‌تراز الزام‌آور",
       isRtl: true,
       docTitle: "قرارداد بین‌المللی نمایندگی و فروش پروژه‌های ساختمانی",
       items: [
@@ -237,8 +252,11 @@ export function buildBilingualContractContent(params: {
     isRtlSecond: sec.isRtl,
     documentTitleTr: "ULUSLARARASI PROJE SATIŞ VE ACENTE YETKİLENDİRME SÖZLEŞMESİ",
     documentTitleSecond: sec.docTitle,
+    counterpartSectionBadge: sec.counterpartBadge,
     clauses: trClauses.map((c, idx) => ({
       articleNo: c.no,
+      trArticleNo: c.no,
+      secondArticleNo: `${sec.articleWord} ${idx + 1}`,
       trTitle: c.title,
       trBody: c.body,
       secondTitle: sec.items[idx]?.title || c.title,
@@ -323,11 +341,11 @@ export function printBilingualContractPdf(params: {
       (c) => `
     <div class="clause-row">
       <div>
-        <div class="clause-title">${c.articleNo} · ${c.trTitle}</div>
+        <div class="clause-title">${c.trArticleNo} · ${c.trTitle}</div>
         <p class="clause-body">${c.trBody}</p>
       </div>
       <div ${rtlAttr}>
-        <div class="clause-title">${c.articleNo} · ${c.secondTitle}</div>
+        <div class="clause-title">${c.secondArticleNo} · ${c.secondTitle}</div>
         <p class="clause-body">${c.secondBody}</p>
       </div>
     </div>

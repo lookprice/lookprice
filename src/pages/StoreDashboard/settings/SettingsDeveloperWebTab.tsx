@@ -2,18 +2,26 @@ import React, { useMemo, useState } from "react";
 import {
   Check,
   ExternalLink,
+  Facebook,
   Globe,
   Image as ImageIcon,
+  Instagram,
   Layers,
   LayoutGrid,
+  Linkedin,
+  Loader2,
   Palette,
   RotateCcw,
   Save,
+  Share2,
   Sliders,
+  Twitter,
   Type,
   Upload,
+  Youtube,
 } from "lucide-react";
 import { toast } from "sonner";
+import { api } from "../../../services/api";
 import {
   DEFAULT_DEVELOPER_COPY,
   DEFAULT_SECTION_VISIBILITY,
@@ -25,6 +33,7 @@ import {
   resolveDeveloperColors,
 } from "../../../components/developer/layout/developerThemesAndHelpers";
 import { SketchMorphMode, SketchToRealityImage } from "../../../components/developer/layout/SketchToRealityImage";
+import { PANEL_THEME_PRESETS } from "../dashboard/panelTheme";
 
 interface SettingsDeveloperWebTabProps {
   branding: any;
@@ -65,18 +74,33 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
   >("colors");
   const [isSavingConfig, setIsSavingConfig] = useState(false);
 
+  const parseJsonObj = (raw: any): Record<string, any> => {
+    if (!raw) return {};
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+    return typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  };
+
   const devConfig = useMemo(() => {
-    return (
-      branding?.developer_web_config ||
-      branding?.page_layout_settings?.developer_web_config ||
-      {}
-    );
-  }, [branding]);
+    const fromTop = parseJsonObj(branding?.developer_web_config);
+    if (Object.keys(fromTop).length > 0) return fromTop;
+    const fromPls = parseJsonObj(branding?.page_layout_settings);
+    return parseJsonObj(fromPls?.developer_web_config);
+  }, [branding?.developer_web_config, branding?.page_layout_settings]);
 
   const activeThemeId: DeveloperThemeId =
     devConfig.theme && DEVELOPER_ARCHITECTURAL_THEMES[devConfig.theme as DeveloperThemeId]
       ? (devConfig.theme as DeveloperThemeId)
       : "atoll_signature";
+
+  const activePanelThemeId: string =
+    branding?.panel_theme || devConfig.panel_theme || activeThemeId || "atoll_signature";
 
   const customColors: DeveloperCustomColors = useMemo(
     () => resolveDeveloperColors(activeThemeId, devConfig.custom_colors),
@@ -86,18 +110,44 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
   const customCopy: DeveloperCustomCopy = useMemo(
     () => ({
       ...DEFAULT_DEVELOPER_COPY,
-      ...(devConfig.custom_copy || {}),
+      ...parseJsonObj(devConfig.custom_copy),
     }),
     [devConfig.custom_copy]
   );
 
+  const socialLinks = useMemo(() => {
+    const devSoc = parseJsonObj(devConfig.social_links);
+    const brSoc = parseJsonObj(branding?.social_media);
+    return {
+      instagram: branding?.instagram_url ?? brSoc.instagram ?? devSoc.instagram ?? "",
+      facebook: branding?.facebook_url ?? brSoc.facebook ?? devSoc.facebook ?? "",
+      youtube: branding?.youtube_url ?? brSoc.youtube ?? devSoc.youtube ?? "",
+      linkedin: branding?.linkedin_url ?? brSoc.linkedin ?? devSoc.linkedin ?? "",
+      twitter: branding?.twitter_url ?? brSoc.twitter ?? devSoc.twitter ?? "",
+      tiktok: branding?.tiktok_url ?? brSoc.tiktok ?? devSoc.tiktok ?? "",
+    };
+  }, [
+    branding?.instagram_url,
+    branding?.facebook_url,
+    branding?.youtube_url,
+    branding?.linkedin_url,
+    branding?.twitter_url,
+    branding?.tiktok_url,
+    branding?.social_media,
+    devConfig.social_links,
+  ]);
+
   const sectionVisibility: DeveloperSectionVisibility = useMemo(
     () => ({
       ...DEFAULT_SECTION_VISIBILITY,
-      ...(devConfig.section_visibility || {}),
+      ...parseJsonObj(devConfig.section_visibility),
     }),
     [devConfig.section_visibility]
   );
+
+  const [uploadingAssetField, setUploadingAssetField] = useState<
+    "hero_image_url" | "hero_sketch_url" | null
+  >(null);
 
   const heroImageUrl: string =
     devConfig.hero_image_url || branding?.hero_image_url || "/assets/images/atoll_hero_render.jpg";
@@ -105,25 +155,37 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
     devConfig.hero_sketch_url || "/assets/images/atoll_hero_sketch.jpg";
   const sketchMorphEnabled: boolean = devConfig.sketch_morph_enabled !== false;
   const sketchCardMorphEnabled: boolean = devConfig.sketch_card_morph_enabled !== false;
+  const heroAutoPlayEnabled: boolean = devConfig.hero_autoplay_enabled !== false;
   const sketchMorphMode: SketchMorphMode =
-    devConfig.sketch_morph_mode === "auto_sketch_filter" ? "auto_sketch_filter" : "dual_image";
-  const sketchMorphDuration: number = Number(devConfig.sketch_morph_duration) || 4.5;
+    devConfig.sketch_morph_mode === "dual_image"
+      ? "dual_image"
+      : devConfig.sketch_morph_mode === "auto_sketch_filter"
+      ? "auto_sketch_filter"
+      : "contour_pencil_auto";
+  const sketchMorphDuration: number = Number(devConfig.sketch_morph_duration) || 4.0;
+  const heroSlideDuration: number = Number(devConfig.hero_slide_duration) || 4.5;
   const defaultWebLang: string = devConfig.default_language || "tr";
 
   const storeSlug = branding?.slug || "atoll-construction";
   const liveSiteUrl = `/s/${storeSlug}`;
 
-  const patchDevConfig = (patch: Record<string, any>) => {
+  const patchDevConfig = (patchOrUpdater: Record<string, any> | ((prevDev: Record<string, any>) => Record<string, any>)) => {
     setBranding((prev: any) => {
+      const prevPls = parseJsonObj(prev?.page_layout_settings);
+      const prevTopDev = parseJsonObj(prev?.developer_web_config);
       const prevDev =
-        prev?.developer_web_config || prev?.page_layout_settings?.developer_web_config || {};
+        Object.keys(prevTopDev).length > 0
+          ? prevTopDev
+          : parseJsonObj(prevPls?.developer_web_config);
+      const patch =
+        typeof patchOrUpdater === "function" ? patchOrUpdater(prevDev) : patchOrUpdater;
       const nextDev = { ...prevDev, ...patch };
       return {
         ...prev,
         ...(patch.hero_image_url ? { hero_image_url: patch.hero_image_url } : {}),
         developer_web_config: nextDev,
         page_layout_settings: {
-          ...(prev?.page_layout_settings || {}),
+          ...prevPls,
           developer_web_config: nextDev,
         },
       };
@@ -139,70 +201,168 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
   };
 
   const handleColorChange = (key: keyof DeveloperCustomColors, val: string) => {
-    patchDevConfig({
+    patchDevConfig((prevDev) => ({
       custom_colors: {
-        ...customColors,
+        ...resolveDeveloperColors(activeThemeId, prevDev.custom_colors),
         [key]: val,
       },
-    });
+    }));
   };
 
   const handleCopyChange = (key: keyof DeveloperCustomCopy, val: string) => {
-    patchDevConfig({
+    patchDevConfig((prevDev) => ({
       custom_copy: {
-        ...customCopy,
+        ...DEFAULT_DEVELOPER_COPY,
+        ...parseJsonObj(prevDev.custom_copy),
         [key]: val,
       },
+    }));
+  };
+
+  const handleSocialChange = (
+    key: "instagram" | "facebook" | "youtube" | "linkedin" | "twitter" | "tiktok",
+    val: string
+  ) => {
+    const topField = `${key}_url`;
+    setBranding((prev: any) => {
+      const prevPls = parseJsonObj(prev?.page_layout_settings);
+      const prevTopDev = parseJsonObj(prev?.developer_web_config);
+      const prevDev =
+        Object.keys(prevTopDev).length > 0
+          ? prevTopDev
+          : parseJsonObj(prevPls?.developer_web_config);
+      const nextSocial = {
+        ...parseJsonObj(prevDev.social_links),
+        ...parseJsonObj(prev?.social_media),
+        [key]: val,
+      };
+      const nextDev = {
+        ...prevDev,
+        social_links: nextSocial,
+      };
+      return {
+        ...prev,
+        [topField]: val,
+        social_media: {
+          ...parseJsonObj(prev?.social_media),
+          [key]: val,
+        },
+        developer_web_config: nextDev,
+        page_layout_settings: {
+          ...prevPls,
+          developer_web_config: nextDev,
+        },
+      };
     });
   };
 
   const handleToggleSection = (key: keyof DeveloperSectionVisibility) => {
-    patchDevConfig({
-      section_visibility: {
-        ...sectionVisibility,
-        [key]: !sectionVisibility[key],
-      },
+    patchDevConfig((prevDev) => {
+      const curSec = {
+        ...DEFAULT_SECTION_VISIBILITY,
+        ...parseJsonObj(prevDev.section_visibility),
+      };
+      return {
+        section_visibility: {
+          ...curSec,
+          [key]: !curSec[key],
+        },
+      };
     });
   };
 
-  const handleLocalImagePick = (
+  const handleLocalImagePick = async (
     e: React.ChangeEvent<HTMLInputElement>,
     field: "hero_image_url" | "hero_sketch_url"
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      patchDevConfig({ [field]: String(reader.result || "") });
-      toast.success("Görsel yüklendi. Yayınlamak için 'Canlı Web Sitesine Kaydet' butonuna basın.");
-    };
-    reader.readAsDataURL(file);
+    setUploadingAssetField(field);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const upRes = await api.uploadFile(fd);
+      if (upRes?.url) {
+        const extraPatch =
+          field === "hero_sketch_url" ? { sketch_morph_mode: "dual_image" as SketchMorphMode } : {};
+        patchDevConfig({ [field]: upRes.url, ...extraPatch });
+        toast.success(
+          field === "hero_sketch_url"
+            ? "Özel eskiz dosyası yüklendi (Çift Mod otomatik seçildi). Yayınlamak için 'Canlı Web Sitesine Kaydet' butonuna basın."
+            : "Görsel yüklendi. Yayınlamak için 'Canlı Web Sitesine Kaydet' butonuna basın."
+        );
+        return;
+      }
+    } catch {
+      // Fallback below for tiny images if upload route unavailable
+    } finally {
+      setUploadingAssetField(null);
+      e.target.value = "";
+    }
+
+    if (file.type.startsWith("image/") && file.size <= 2 * 1024 * 1024) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        patchDevConfig({
+          [field]: String(reader.result || ""),
+          ...(field === "hero_sketch_url" ? { sketch_morph_mode: "dual_image" } : {}),
+        });
+        toast.success("Görsel yüklendi. Yayınlamak için 'Canlı Web Sitesine Kaydet' butonuna basın.");
+      };
+      reader.readAsDataURL(file);
+    } else {
+      toast.error("Dosya yüklenemedi. Lütfen tekrar deneyin.");
+    }
   };
 
   const handleSaveAllToWeb = async () => {
     setIsSavingConfig(true);
     try {
+      const resolvedOfficeAddr =
+        customCopy.office_address ?? branding?.address ?? DEFAULT_DEVELOPER_COPY.office_address;
+      const syncedCustomCopy = {
+        ...customCopy,
+        office_title: customCopy.office_title ?? DEFAULT_DEVELOPER_COPY.office_title,
+        office_address: resolvedOfficeAddr,
+      };
+
       const fullNextDevConfig = {
         ...devConfig,
         theme: activeThemeId,
+        panel_theme: activePanelThemeId,
         hero_image_url: heroImageUrl,
         hero_sketch_url: heroSketchUrl,
         sketch_morph_enabled: sketchMorphEnabled,
         sketch_card_morph_enabled: sketchCardMorphEnabled,
+        hero_autoplay_enabled: heroAutoPlayEnabled,
         sketch_morph_mode: sketchMorphMode,
         sketch_morph_duration: sketchMorphDuration,
+        hero_slide_duration: heroSlideDuration,
         default_language: defaultWebLang,
         custom_colors: customColors,
-        custom_copy: customCopy,
+        custom_copy: syncedCustomCopy,
+        social_links: socialLinks,
         section_visibility: sectionVisibility,
       };
 
       const nextBranding = {
         ...branding,
+        address: resolvedOfficeAddr,
+        panel_theme: activePanelThemeId,
         hero_image_url: heroImageUrl,
+        instagram_url: socialLinks.instagram,
+        facebook_url: socialLinks.facebook,
+        youtube_url: socialLinks.youtube,
+        linkedin_url: socialLinks.linkedin,
+        twitter_url: socialLinks.twitter,
+        tiktok_url: socialLinks.tiktok,
+        social_media: {
+          ...parseJsonObj(branding?.social_media),
+          ...socialLinks,
+        },
         developer_web_config: fullNextDevConfig,
         page_layout_settings: {
-          ...(branding?.page_layout_settings || {}),
+          ...parseJsonObj(branding?.page_layout_settings),
           developer_web_config: fullNextDevConfig,
         },
       };
@@ -356,6 +516,59 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
             </div>
           </div>
 
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-950">
+                Yönetim Paneli Kurumsal Renk Uyumu (Firmaya Özel Panel)
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Her firma yönetim panelinin üst çubuk, sol menü ve vurgu renklerini kendi web sitesiyle birebir uyumlu hale getirebilir.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {Object.values(PANEL_THEME_PRESETS).map((preset) => {
+                const isSelected = activePanelThemeId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setBranding((prev: any) => ({
+                        ...prev,
+                        panel_theme: preset.id,
+                      }));
+                      patchDevConfig({ panel_theme: preset.id });
+                    }}
+                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                      isSelected
+                        ? "border-slate-900 ring-2 ring-slate-900/15 bg-slate-50"
+                        : "border-slate-200 hover:border-slate-300 bg-white"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1">
+                        <span
+                          className="w-4 h-4 rounded-full border border-black/15"
+                          style={{ backgroundColor: preset.canvasBg }}
+                        />
+                        <span
+                          className="w-4 h-4 rounded-full border border-black/15"
+                          style={{ backgroundColor: preset.primaryBg }}
+                        />
+                        <span
+                          className="w-4 h-4 rounded-full border border-black/15"
+                          style={{ backgroundColor: preset.accentColor }}
+                        />
+                      </div>
+                      {isSelected && <Check className="w-4 h-4 text-slate-950" />}
+                    </div>
+                    <div className="text-xs font-bold text-slate-950 leading-snug">{preset.label}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
             <div>
               <h3 className="text-sm font-bold text-slate-950">
@@ -434,66 +647,142 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
             <div>
               <h3 className="text-sm font-bold text-slate-950 flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-[#B8924A]" />
-                <span>Eskizden Gerçeğe (Sketch-to-Reality) Geçiş Motoru</span>
+                <span>Eskiz Çizimi & Sıralı Proje Banner Motoru</span>
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
-                GIF sıkıştırması olmadan 4K netliğinde mimari eskizden gerçek projeye geçiş animasyonunu buradan yönetin.
+                Her proje sırayla (01 → 08) kıvrımlardan kalem çizimiyle belirip gerçek görünümüne geçer. İsterseniz dışarıdan özel eskiz (GIF / Video MP4-WebM / SVG / PNG) yükleyebilirsiniz.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <label className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
-                <span className="font-semibold text-slate-900">Hero Banner Eskiz→Gerçek</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+                <span className="font-semibold text-slate-900">Hero Eskiz→Gerçek</span>
                 <input
                   type="checkbox"
                   checked={sketchMorphEnabled}
                   onChange={(e) => patchDevConfig({ sketch_morph_enabled: e.target.checked })}
-                  className="w-4 h-4 accent-slate-900"
+                  className="w-4 h-4 accent-slate-900 shrink-0"
                 />
               </label>
-              <label className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
-                <span className="font-semibold text-slate-900">Proje Kartlarında Eskiz Geçişi</span>
+              <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+                <span className="font-semibold text-slate-900">Proje Kartları Eskiz</span>
                 <input
                   type="checkbox"
                   checked={sketchCardMorphEnabled}
                   onChange={(e) => patchDevConfig({ sketch_card_morph_enabled: e.target.checked })}
-                  className="w-4 h-4 accent-slate-900"
+                  className="w-4 h-4 accent-slate-900 shrink-0"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+                <span className="font-semibold text-slate-900">Sıralı Proje Gezintisi</span>
+                <input
+                  type="checkbox"
+                  checked={heroAutoPlayEnabled}
+                  onChange={(e) => patchDevConfig({ hero_autoplay_enabled: e.target.checked })}
+                  className="w-4 h-4 accent-slate-900 shrink-0"
                 />
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Geçiş Modu</label>
+                <label className="block font-semibold text-slate-700 mb-1">Eskiz Çizim Modu</label>
                 <select
                   value={sketchMorphMode}
                   onChange={(e) => patchDevConfig({ sketch_morph_mode: e.target.value })}
-                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 font-medium"
                 >
-                  <option value="dual_image">Çift Görsel (Gerçek Eskiz Çizimi → Render)</option>
-                  <option value="auto_sketch_filter">Tek Fotoğraftan Otomatik Mimari Eskiz</option>
+                  <option value="contour_pencil_auto">
+                    Canlı Kıvrım & Kalem Çizimi (Her Projenin Kendi Fotoğrafından Otomatik)
+                  </option>
+                  <option value="dual_image">
+                    Dışarıdan Özel Eskiz Dosyası (GIF / MP4-WebM Video / SVG / PNG) → Render
+                  </option>
+                  <option value="auto_sketch_filter">
+                    Klasik Monokrom Mimari Eskiz Filtresi
+                  </option>
                 </select>
               </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Geçiş Döngü Süresi ({sketchMorphDuration} sn)
-                </label>
-                <input
-                  type="range"
-                  min={2.5}
-                  max={8}
-                  step={0.5}
-                  value={sketchMorphDuration}
-                  onChange={(e) => patchDevConfig({ sketch_morph_duration: Number(e.target.value) })}
-                  className="w-full accent-slate-900 mt-2"
-                />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-semibold text-slate-800">
+                      Eskiz Çizim Süresi
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={1.5}
+                        max={15}
+                        step={0.5}
+                        value={sketchMorphDuration}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!isNaN(v)) {
+                            patchDevConfig({ sketch_morph_duration: Math.min(15, Math.max(1.5, v)) });
+                          }
+                        }}
+                        className="w-14 px-1.5 py-0.5 border border-slate-300 rounded bg-white text-slate-900 font-mono text-right font-bold"
+                      />
+                      <span className="text-slate-500 font-mono">sn</span>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={1.5}
+                    max={15}
+                    step={0.5}
+                    value={sketchMorphDuration}
+                    onChange={(e) =>
+                      patchDevConfig({ sketch_morph_duration: Number(e.target.value) })
+                    }
+                    className="w-full accent-slate-900"
+                  />
+                </div>
+
+                <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-semibold text-slate-800">
+                      Fotoğraf & Proje Geçişi
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={1.5}
+                        max={20}
+                        step={0.5}
+                        value={heroSlideDuration}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!isNaN(v)) {
+                            patchDevConfig({ hero_slide_duration: Math.min(20, Math.max(1.5, v)) });
+                          }
+                        }}
+                        className="w-14 px-1.5 py-0.5 border border-slate-300 rounded bg-white text-slate-900 font-mono text-right font-bold"
+                      />
+                      <span className="text-slate-500 font-mono">sn</span>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={1.5}
+                    max={20}
+                    step={0.5}
+                    value={heroSlideDuration}
+                    onChange={(e) =>
+                      patchDevConfig({ hero_slide_duration: Number(e.target.value) })
+                    }
+                    className="w-full accent-slate-900"
+                  />
+                </div>
               </div>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-slate-200 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Hero Gerçek Proje Fotoğrafı (Render)
+                  Varsayılan Hero Fotoğrafı (Portföy Boşsa Kullanılır)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -503,7 +792,11 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
                     className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900 font-mono text-[11px]"
                   />
                   <label className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer flex items-center gap-1 shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingAssetField === "hero_image_url" ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
                     <span>Yükle</span>
                     <input
                       type="file"
@@ -517,26 +810,34 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Hero Mimari Eskiz Çizimi (Sketch)
+                  Dışarıdan Özel Eskiz Çalışması Yükle (GIF / MP4-WebM Video / SVG / PNG-JPG)
                 </label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={heroSketchUrl}
                     onChange={(e) => patchDevConfig({ hero_sketch_url: e.target.value })}
+                    placeholder="Örn: /api/storage/eskiz-animasyon.mp4 veya .gif / .png"
                     className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900 font-mono text-[11px]"
                   />
-                  <label className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer flex items-center gap-1 shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Yükle</span>
+                  <label className="px-3 py-1.5 rounded-lg bg-[#B8924A] text-slate-950 font-semibold cursor-pointer flex items-center gap-1 shrink-0">
+                    {uploadingAssetField === "hero_sketch_url" ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>Eskiz Yükle</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/*,video/mp4,video/webm,.gif,.svg"
                       onChange={(e) => handleLocalImagePick(e, "hero_sketch_url")}
                       className="hidden"
                     />
                   </label>
                 </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  İpucu: Her projeye özel ayrı eskiz çizimi/videosu yüklemek için Portföy & Projeler → Projeyi Düzenle ekranındaki <strong>Eskiz Yükle</strong> butonunu da kullanabilirsiniz.
+                </p>
               </div>
             </div>
           </div>
@@ -544,9 +845,11 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
           {/* Right: Live Sketch-to-Reality Motion Sample */}
           <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200 p-4 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-950">Eskiz → Gerçek Geçiş Kontrolü</span>
+              <span className="text-xs font-bold text-slate-950">Eskiz → Gerçek Çizim Akışı</span>
               <span className="text-[11px] font-mono text-slate-500">
-                {sketchMorphEnabled ? `${sketchMorphDuration}sn Döngü Aktif` : "Animasyon Kapalı"}
+                {sketchMorphEnabled
+                  ? `Eskiz ${sketchMorphDuration}sn · Fotoğraf ${heroSlideDuration}sn`
+                  : "Animasyon Kapalı"}
               </span>
             </div>
             <div className="aspect-video rounded-xl overflow-hidden border border-slate-200">
@@ -662,25 +965,71 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
 
           <div className="pt-3 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
+              <label className="block font-semibold text-slate-700 mb-1">Portföy Üst Etiketi (Eyebrow)</label>
+              <input
+                value={customCopy.portfolio_eyebrow ?? ""}
+                onChange={(e) => handleCopyChange("portfolio_eyebrow", e.target.value)}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900"
+              />
+            </div>
+            <div>
               <label className="block font-semibold text-slate-700 mb-1">Portföy Bölümü Başlığı</label>
               <input
-                value={customCopy.portfolio_heading}
+                value={customCopy.portfolio_heading ?? ""}
                 onChange={(e) => handleCopyChange("portfolio_heading", e.target.value)}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Yaşam & Kıyı Standartları Başlığı</label>
+              <input
+                value={customCopy.lifestyle_heading ?? ""}
+                onChange={(e) => handleCopyChange("lifestyle_heading", e.target.value)}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900"
               />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">İletişim & VIP Form Başlığı</label>
               <input
-                value={customCopy.contact_title}
+                value={customCopy.contact_title ?? ""}
                 onChange={(e) => handleCopyChange("contact_title", e.target.value)}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block font-semibold text-slate-700 mb-1">İletişim & VIP Form Alt Açıklaması</label>
+              <input
+                value={customCopy.contact_subtitle ?? ""}
+                onChange={(e) => handleCopyChange("contact_subtitle", e.target.value)}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Satış Ofisi Başlığı (Web Sitesinde Görünür)</label>
+              <input
+                value={customCopy.office_title ?? ""}
+                onChange={(e) => handleCopyChange("office_title", e.target.value)}
+                placeholder="Merkez Satış Ofisi"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Merkez Satış Ofisi Adresi (Web Sitesinde Görünür)</label>
+              <input
+                value={customCopy.office_address ?? branding?.address ?? ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  handleCopyChange("office_address", val);
+                  setBranding((prev: any) => ({ ...prev, address: val }));
+                }}
+                placeholder="Karaoğlanoğlu Caddesi, Girne, Kuzey Kıbrıs"
                 className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900"
               />
             </div>
             <div className="md:col-span-2">
               <label className="block font-semibold text-slate-700 mb-1">Alt Bilgi (Footer) Sloganı</label>
               <input
-                value={customCopy.footer_tagline}
+                value={customCopy.footer_tagline ?? ""}
                 onChange={(e) => handleCopyChange("footer_tagline", e.target.value)}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-slate-900"
               />
@@ -777,6 +1126,55 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
                 <option value="en">English (EN)</option>
                 <option value="ru">Русский (RU)</option>
               </select>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-4">
+              <label className="block font-semibold text-slate-700 mb-1">Merkez Satış Ofisi Adresi (Canlı Web İletişim Alanı)</label>
+              <input
+                value={customCopy.office_address ?? branding?.address ?? ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  handleCopyChange("office_address", val);
+                  setBranding((prev: any) => ({ ...prev, address: val }));
+                }}
+                placeholder="Karaoğlanoğlu Caddesi, Girne, Kuzey Kıbrıs"
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                <Share2 className="w-4 h-4 text-[#B8924A]" />
+                <span>Kurumsal Sosyal Medya Linkleri</span>
+              </div>
+              <span className="text-[11px] text-slate-500">Web sitesi İletişim & Footer alanında tıklanabilir görünür</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {(
+                [
+                  { key: "instagram", label: "Instagram", placeholder: "https://instagram.com/atolldevelopment", Icon: Instagram, color: "text-pink-600" },
+                  { key: "facebook", label: "Facebook", placeholder: "https://facebook.com/atolldevelopment", Icon: Facebook, color: "text-blue-600" },
+                  { key: "youtube", label: "YouTube", placeholder: "https://youtube.com/@atolldevelopment", Icon: Youtube, color: "text-red-600" },
+                  { key: "linkedin", label: "LinkedIn", placeholder: "https://linkedin.com/company/atoll-development", Icon: Linkedin, color: "text-sky-700" },
+                  { key: "twitter", label: "X / Twitter", placeholder: "https://x.com/atolldevelopment", Icon: Twitter, color: "text-slate-800" },
+                  { key: "tiktok", label: "TikTok", placeholder: "https://tiktok.com/@atolldevelopment", Icon: Globe, color: "text-emerald-700" },
+                ] as const
+              ).map(({ key, label, placeholder, Icon, color }) => (
+                <div key={key} className="space-y-1">
+                  <label className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Icon className={`w-3.5 h-3.5 ${color}`} />
+                    <span>{label}</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={socialLinks[key]}
+                    onChange={(e) => handleSocialChange(key, e.target.value)}
+                    placeholder={placeholder}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-900 text-xs"
+                  />
+                </div>
+              ))}
             </div>
           </div>
         </div>

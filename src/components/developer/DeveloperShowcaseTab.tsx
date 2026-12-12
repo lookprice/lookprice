@@ -36,7 +36,6 @@ interface DeveloperShowcaseTabProps {
   setEditingProjectId: (v: number | null) => void;
   onSelectSingleProject: (proj: any, openSingleView?: boolean) => void;
   onOpenEditProject: (proj: any) => void;
-  renderProjectEditForm: (titleLabel: string) => React.ReactNode;
   onPrintProjectSheet: (proj: any) => void;
   isAddMediaOpen: boolean;
   setIsAddMediaOpen: (v: boolean) => void;
@@ -83,7 +82,7 @@ interface DeveloperShowcaseTabProps {
   setPropertyTypeLayer: (l: "overview" | "photos" | "videos" | "floorplans" | "units") => void;
   revisingUnit: any | null;
   setRevisingUnit: React.Dispatch<React.SetStateAction<any | null>>;
-  renderUnitRevisionForm: () => React.ReactNode;
+  setRevisingGroup: React.Dispatch<React.SetStateAction<any | null>>;
   onSharePropertyTypePackage: (pt: any, mode: "copy" | "whatsapp") => void;
   onShareCommonAreasPackage: (mode: "copy" | "whatsapp") => void;
   onShareMediaAsset: (item: any, mode: "copy" | "whatsapp") => void;
@@ -120,7 +119,6 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
   setEditingProjectId,
   onSelectSingleProject,
   onOpenEditProject,
-  renderProjectEditForm,
   onPrintProjectSheet,
   isAddMediaOpen,
   setIsAddMediaOpen,
@@ -161,7 +159,7 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
   setPropertyTypeLayer,
   revisingUnit,
   setRevisingUnit,
-  renderUnitRevisionForm,
+  setRevisingGroup,
   onSharePropertyTypePackage,
   onShareCommonAreasPackage,
   onShareMediaAsset,
@@ -196,27 +194,26 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
           setEditingProjectId={setEditingProjectId}
           onSelectSingleProject={onSelectSingleProject}
           onOpenEditProject={onOpenEditProject}
-          renderProjectEditForm={renderProjectEditForm}
         />
       )}
 
       {/* MODE B: STRICTLY ISOLATED SINGLE-PROJECT WORKSPACE */}
       {projectViewMode === "single" && activeProjectDetail && (
-        <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs space-y-3">
+        <div className="bg-white border border-[#E5E0D5] rounded-xl p-3 shadow-2xs space-y-3">
           {/* SINGLE-ROW PROJECT HEADER & COMPACT ACTION TOOLBAR */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pb-2.5 border-b border-[#E5E0D5]">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <img
                 src={resolveDisplayImageUrl(
                   activeProjectDetail.cover_image,
-                  "/assets/images/cyprus_sunlit_resort_hero_1794578840052.jpg"
+                  "/assets/images/atoll_hero_render.jpg"
                 )}
                 alt={activeProjectDetail.name}
-                className="w-14 h-11 rounded-lg object-cover border border-slate-200 shrink-0"
+                className="w-14 h-11 rounded-lg object-cover border border-[#E5E0D5] shrink-0"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="px-2 py-0.5 bg-indigo-50 text-indigo-900 border border-indigo-200 rounded text-[10px] font-mono font-semibold shrink-0">
+                  <span className="px-2 py-0.5 bg-[#FAF6EE] text-[#7A5B22] border border-[#E5D5B5] rounded text-[10px] font-mono font-semibold shrink-0">
                     {activeProjectDetail.folder_prefix || activeProjectDetail.project_code}
                   </span>
                   <h3 className="text-sm sm:text-base font-semibold text-slate-950 truncate">
@@ -257,30 +254,32 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
                     onOpenEditProject(activeProjectDetail);
                   }
                 }}
+                style={
+                  isProjectFormOpen && Number(editingProjectId) === Number(activeProjectDetail.id)
+                    ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF", borderColor: "var(--panel-primary, #101926)" }
+                    : undefined
+                }
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 border ${
                   isProjectFormOpen && Number(editingProjectId) === Number(activeProjectDetail.id)
-                    ? "bg-slate-900 text-white border-slate-900"
-                    : "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-300"
+                    ? "shadow-2xs"
+                    : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-900 border-[#E5E0D5]"
                 }`}
               >
-                <Edit3 className="w-3 h-3 text-slate-700" />
+                <Edit3 className="w-3 h-3" />
                 <span>Düzenle</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onPrintProjectSheet(activeProjectDetail)}
-                className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0"
+                style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+                className="px-2.5 py-1 hover:opacity-90 rounded-lg text-[11px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 transition-opacity"
               >
-                <Printer className="w-3 h-3" />
+                <Printer className="w-3 h-3" style={{ color: "var(--panel-accent, #D8B46A)" }} />
                 <span>Bilgi Formu</span>
               </button>
             </div>
           </div>
-
-          {isProjectFormOpen &&
-            Number(editingProjectId) === Number(activeProjectDetail.id) &&
-            renderProjectEditForm(`Projeyi Düzenle: ${activeProjectDetail.name}`)}
 
           <MasterplanGallerySyncPanel
             project={activeProjectDetail}
@@ -319,14 +318,19 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
           )}
 
           {/* ADIM 1: BÖLÜM SEÇİMİ */}
-          <div className="flex items-center justify-between gap-2 bg-slate-100 p-1 rounded-xl border border-slate-200 overflow-x-auto no-scrollbar">
+          <div className="flex items-center justify-between gap-2 bg-[#FAF8F4] p-1 rounded-xl border border-[#E5E0D5] overflow-x-auto no-scrollbar">
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setProjectSubTab("property_types")}
+                style={
+                  projectSubTab === "property_types"
+                    ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
+                    : undefined
+                }
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
                   projectSubTab === "property_types"
-                    ? "bg-slate-900 text-white shadow-2xs"
+                    ? "shadow-2xs"
                     : "text-slate-700 hover:text-slate-950 hover:bg-white"
                 }`}
               >
@@ -361,9 +365,14 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProjectSubTab("common_areas")}
+                style={
+                  projectSubTab === "common_areas"
+                    ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
+                    : undefined
+                }
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
                   projectSubTab === "common_areas"
-                    ? "bg-slate-900 text-white shadow-2xs"
+                    ? "shadow-2xs"
                     : "text-slate-700 hover:text-slate-950 hover:bg-white"
                 }`}
               >
@@ -374,9 +383,14 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
               <button
                 type="button"
                 onClick={() => setProjectSubTab("folders")}
+                style={
+                  projectSubTab === "folders"
+                    ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
+                    : undefined
+                }
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
                   projectSubTab === "folders"
-                    ? "bg-slate-900 text-white shadow-2xs"
+                    ? "shadow-2xs"
                     : "text-slate-700 hover:text-slate-950 hover:bg-white"
                 }`}
               >
@@ -400,7 +414,7 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
               setPropertyTypeLayer={setPropertyTypeLayer}
               revisingUnit={revisingUnit}
               setRevisingUnit={setRevisingUnit}
-              renderUnitRevisionForm={renderUnitRevisionForm}
+              setRevisingGroup={setRevisingGroup}
               onSharePropertyTypePackage={onSharePropertyTypePackage}
               onShareMediaAsset={onShareMediaAsset}
               onDeleteUnit={onDeleteUnit}

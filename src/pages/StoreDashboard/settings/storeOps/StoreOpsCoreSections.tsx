@@ -11,6 +11,12 @@ import {
   Mail,
   Building,
   Clock,
+  Instagram,
+  Facebook,
+  Twitter,
+  Youtube,
+  Linkedin,
+  Share2,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { IrpModal } from "../../../../components/IrpModal";
@@ -20,6 +26,7 @@ interface StoreOpsProfileSectionProps {
   onBrandingChange: (field: string, value: any) => void;
   lang: string;
   isBranchStore: boolean;
+  isDeveloperProject?: boolean;
 }
 
 export const StoreOpsProfileSection: React.FC<StoreOpsProfileSectionProps> = ({
@@ -27,6 +34,7 @@ export const StoreOpsProfileSection: React.FC<StoreOpsProfileSectionProps> = ({
   onBrandingChange,
   lang,
   isBranchStore,
+  isDeveloperProject,
 }) => (
   <motion.div
     key="profile"
@@ -41,6 +49,8 @@ export const StoreOpsProfileSection: React.FC<StoreOpsProfileSectionProps> = ({
         <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
           {isBranchStore
             ? (lang === 'tr' ? 'Şube Temel İletişim & Lokasyon Bilgileri' : 'Branch Basic Contact & Location Profile')
+            : isDeveloperProject
+            ? (lang === 'tr' ? 'İnşaat / Geliştirici Firma Temel Profil Bilgileri' : 'Developer Company Profile')
             : (lang === 'tr' ? 'İşletme & Mağaza Temel Profil Bilgileri' : 'Business & Store Profile')}
         </h3>
       </div>
@@ -53,7 +63,11 @@ export const StoreOpsProfileSection: React.FC<StoreOpsProfileSectionProps> = ({
       {/* Store Name */}
       <div className="space-y-1">
         <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">
-          {isBranchStore ? (lang === 'tr' ? 'Şube / Tabela Adı' : 'Branch Name') : (lang === 'tr' ? 'Mağaza / Tabela Adı' : 'Store / Brand Name')}
+          {isBranchStore
+            ? (lang === 'tr' ? 'Şube / Tabela Adı' : 'Branch Name')
+            : isDeveloperProject
+            ? (lang === 'tr' ? 'Kurumsal Firma Adı' : 'Company Name')
+            : (lang === 'tr' ? 'Mağaza / Tabela Adı' : 'Store / Brand Name')}
         </label>
         <div className="relative">
           <Store className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
@@ -121,10 +135,12 @@ export const StoreOpsProfileSection: React.FC<StoreOpsProfileSectionProps> = ({
         </div>
       </div>
 
-      {/* Store Type (Sector) - HQ Only */}
-      {!isBranchStore && (
+      {/* Store Type (Sector) - Hidden on Branches and ProjeLP Developer Stores */}
+      {!isBranchStore && !isDeveloperProject && (
         <div className="space-y-1">
-          <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">{lang === 'tr' ? 'Mağaza Şablon Türü (Sektör)' : 'Store Type'}</label>
+          <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">
+            {lang === 'tr' ? 'Mağaza Şablon Türü (Sektör)' : 'Store Type'}
+          </label>
           <div className="relative">
             <Building className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
             <select
@@ -132,6 +148,7 @@ export const StoreOpsProfileSection: React.FC<StoreOpsProfileSectionProps> = ({
               value={branding.store_type || "product"}
               onChange={(e) => onBrandingChange('store_type', e.target.value)}
             >
+              <option value="developer_project">ProjeLP - İnşaat & Geliştirici Firma</option>
               <option value="product">shopLP - Perakende / Genel Ürün Mağazası</option>
               <option value="cafe_restaurant">horecaLP - Kafeterya, Restoran & Otel</option>
               <option value="real_estate">Emlak Portföy Mağazası</option>
@@ -178,12 +195,14 @@ export const StoreOpsProfileSection: React.FC<StoreOpsProfileSectionProps> = ({
 
       {/* Street Address */}
       <div className="space-y-1 md:col-span-3">
-        <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">{lang === 'tr' ? 'İşletme Fiziki Adresi' : 'Street Address'}</label>
+        <label className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider">
+          {isDeveloperProject ? (lang === 'tr' ? 'Merkez Satış Ofisi Adresi (Web Sitesinde Görünür)' : 'Sales Office Address') : (lang === 'tr' ? 'İşletme Fiziki Adresi' : 'Street Address')}
+        </label>
         <div className="relative">
           <MapPin className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
           <textarea
             rows={1}
-            placeholder={lang === 'tr' ? 'Örn: Girne Caddesi No:12/A Alsancak' : 'e.g. Main Street No:12'}
+            placeholder={lang === 'tr' ? 'Örn: Karaoğlanoğlu Caddesi, Girne, Kuzey Kıbrıs' : 'e.g. Main Street No:12'}
             className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-xl font-semibold text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500 resize-none"
             value={branding.address || ""}
             onChange={(e) => onBrandingChange('address', e.target.value)}
@@ -219,6 +238,71 @@ export const StoreOpsProfileSection: React.FC<StoreOpsProfileSectionProps> = ({
           />
         </div>
       </div>
+
+      {/* Corporate Social Media Links (Visible directly in ProjeLP Firma & İletişim) */}
+      {isDeveloperProject && (
+        <div className="md:col-span-3 pt-3 mt-1 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Share2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span className="text-[11px] font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                {lang === 'tr' ? 'Kurumsal Sosyal Medya Hesapları (Web Sitesinde Görünür)' : 'Corporate Social Media Links'}
+              </span>
+            </div>
+            <span className="text-[10px] text-slate-400 font-semibold">
+              {lang === 'tr' ? 'İletişim ve Alt Bilgide Listelenir' : 'Visible in Footer & Contact'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {[
+              { field: 'instagram_url', key: 'instagram', label: 'Instagram', placeholder: 'https://instagram.com/atolldevelopment', Icon: Instagram, iconColor: 'text-pink-500' },
+              { field: 'facebook_url', key: 'facebook', label: 'Facebook', placeholder: 'https://facebook.com/atolldevelopment', Icon: Facebook, iconColor: 'text-blue-600' },
+              { field: 'youtube_url', key: 'youtube', label: 'YouTube', placeholder: 'https://youtube.com/@atolldevelopment', Icon: Youtube, iconColor: 'text-red-600' },
+              { field: 'linkedin_url', key: 'linkedin', label: 'LinkedIn', placeholder: 'https://linkedin.com/company/...', Icon: Linkedin, iconColor: 'text-sky-700' },
+              { field: 'twitter_url', key: 'twitter', label: 'X (Twitter)', placeholder: 'https://x.com/atolldevelopment', Icon: Twitter, iconColor: 'text-slate-700 dark:text-slate-300' },
+              { field: 'tiktok_url', key: 'tiktok', label: 'TikTok', placeholder: 'https://tiktok.com/@atolldevelopment', Icon: Globe, iconColor: 'text-emerald-600' },
+            ].map(({ field, key, label, placeholder, Icon, iconColor }) => {
+              const currentDevCfg = typeof branding?.developer_web_config === 'object' && branding.developer_web_config
+                ? branding.developer_web_config
+                : {};
+              const val =
+                branding?.[field] ??
+                branding?.social_media?.[key] ??
+                currentDevCfg?.social_links?.[key] ??
+                "";
+              return (
+                <div key={field} className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                    <Icon className={`w-3 h-3 ${iconColor}`} />
+                    <span>{label}</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={placeholder}
+                    className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-xl font-medium text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                    value={val}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      onBrandingChange(field, nextVal);
+                      onBrandingChange('social_media', {
+                        ...(branding?.social_media || {}),
+                        [key]: nextVal,
+                      });
+                      onBrandingChange('developer_web_config', {
+                        ...currentDevCfg,
+                        social_links: {
+                          ...(currentDevCfg?.social_links || {}),
+                          [key]: nextVal,
+                        },
+                      });
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   </motion.div>
 );

@@ -131,6 +131,10 @@ export function useDeveloperAdminActions({
       capital_appreciation_percent:
         Number(proj.investment_metrics?.capital_appreciation_percent) || 45,
       cover_image: proj.cover_image || "",
+      sketch_image_url: proj.sketch_image_url || "",
+      latitude: proj.latitude !== null && proj.latitude !== undefined ? String(proj.latitude) : "",
+      longitude: proj.longitude !== null && proj.longitude !== undefined ? String(proj.longitude) : "",
+      map_embed_url: proj.map_embed_url || "",
       payment_notes: proj.payment_plan?.notes || "",
     });
     setIsProjectFormOpen(true);

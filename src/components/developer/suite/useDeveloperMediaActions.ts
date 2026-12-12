@@ -38,6 +38,7 @@ export function useDeveloperMediaActions({
   const [uploadingLocalFile, setUploadingLocalFile] = useState(false);
   const [uploadingSectionMedia, setUploadingSectionMedia] = useState(false);
   const [uploadingCoverImage, setUploadingCoverImage] = useState(false);
+  const [uploadingSketchImage, setUploadingSketchImage] = useState(false);
   const [pendingBatchFiles, setPendingBatchFiles] = useState<
     Array<{ name: string; url: string; type: string }>
   >([]);
@@ -165,6 +166,37 @@ export function useDeveloperMediaActions({
       toast.error("Kapak görseli yüklenemedi.");
     } finally {
       setUploadingCoverImage(false);
+    }
+  };
+
+  const handleUploadProjectSketchFile = async (file: File) => {
+    try {
+      setUploadingSketchImage(true);
+      let fileToUpload: File = file;
+      const isStaticRaster =
+        file.type.startsWith("image/") &&
+        !file.type.includes("svg") &&
+        !file.type.includes("gif");
+      if (isStaticRaster) {
+        try {
+          fileToUpload = await compressImageFile(file, 1600, 0.85);
+        } catch {
+          fileToUpload = file;
+        }
+      }
+      const fd = new FormData();
+      fd.append("file", fileToUpload);
+      const res = await api.upload("/api/upload", fd);
+      if (res?.url) {
+        setProjectForm((prev) => ({ ...prev, sketch_image_url: res.url }));
+        toast.success("Mimari eskiz dosyası projeye eklendi.");
+      } else {
+        toast.error(res?.error || "Eskiz dosyası yüklenemedi.");
+      }
+    } catch {
+      toast.error("Eskiz dosyası yüklenemedi.");
+    } finally {
+      setUploadingSketchImage(false);
     }
   };
 
@@ -626,6 +658,7 @@ export function useDeveloperMediaActions({
     uploadingLocalFile,
     uploadingSectionMedia,
     uploadingCoverImage,
+    uploadingSketchImage,
     pendingBatchFiles,
     setPendingBatchFiles,
     isCustomFolderMode,
@@ -644,6 +677,7 @@ export function useDeveloperMediaActions({
     existingDuplicateFile,
     handleDeviceFileSelect,
     handleUploadProjectCoverFile,
+    handleUploadProjectSketchFile,
     handleSetProjectCoverImage,
     handleBatchUploadSectionMedia,
     handleBatchAddUrlsSectionMedia,

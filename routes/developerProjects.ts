@@ -275,7 +275,10 @@ export async function initDeveloperProjectsSchema() {
     // Add Multilingual & B2B Recruitment CRM, Bilingual Contract, Kill-Switch & Sketch columns if missing
     await pool.query(`
       ALTER TABLE developer_projects
-        ADD COLUMN IF NOT EXISTS sketch_image_url TEXT;
+        ADD COLUMN IF NOT EXISTS sketch_image_url TEXT,
+        ADD COLUMN IF NOT EXISTS latitude NUMERIC,
+        ADD COLUMN IF NOT EXISTS longitude NUMERIC,
+        ADD COLUMN IF NOT EXISTS map_embed_url TEXT;
 
       ALTER TABLE developer_b2b_agencies
         ADD COLUMN IF NOT EXISTS global_pool_id INTEGER,
@@ -642,7 +645,7 @@ async function ensureSeedDataForStore(storeId: number) {
       starting_price: 189000,
       currency: 'GBP',
       default_commission_rate: 8,
-      cover_image: '/assets/images/cyprus_sunlit_resort_hero_1794578840052.jpg',
+      cover_image: '/assets/images/lora_cyprus_villa_twilight_1794568366585.jpg',
       architectural_specs: [
         'Kesintisiz Akdeniz ve Beşparmak Dağları Panoraması (Kademeli Teras Mimarisi)',
         'Özel İskele, Lagün Tarzı Yüzme Havuzları ve Palmiye Adacıkları',
@@ -1666,7 +1669,17 @@ router.get('/overview', async (req: any, res) => {
         phone: activeStoreRow.phone,
         email: activeStoreRow.email,
         logo_url: activeStoreBranding?.logo_url || '',
-        whatsapp_number: activeStoreBranding?.whatsapp_number || ''
+        whatsapp_number: activeStoreBranding?.whatsapp_number || '',
+        instagram_url: activeStoreBranding?.instagram_url || activeStoreBranding?.social_media?.instagram || devWebConfig?.social_links?.instagram || '',
+        facebook_url: activeStoreBranding?.facebook_url || activeStoreBranding?.social_media?.facebook || devWebConfig?.social_links?.facebook || '',
+        youtube_url: activeStoreBranding?.youtube_url || activeStoreBranding?.social_media?.youtube || devWebConfig?.social_links?.youtube || '',
+        linkedin_url: activeStoreBranding?.linkedin_url || activeStoreBranding?.social_media?.linkedin || devWebConfig?.social_links?.linkedin || '',
+        twitter_url: activeStoreBranding?.twitter_url || activeStoreBranding?.social_media?.twitter || devWebConfig?.social_links?.twitter || '',
+        tiktok_url: activeStoreBranding?.tiktok_url || activeStoreBranding?.social_media?.tiktok || devWebConfig?.social_links?.tiktok || '',
+        social_media: {
+          ...(activeStoreBranding?.social_media || {}),
+          ...(devWebConfig?.social_links || {})
+        }
       } : null,
       developerWebConfig: devWebConfig,
       networkDeveloperStores: networkStoresRes.rows.map(({ branding, page_layout_settings, ...rest }: any) => rest),
@@ -1843,13 +1856,17 @@ router.post('/projects', authenticate, async (req: any, res) => {
       ? b.architectural_specs.split('\n').map((s: string) => s.trim()).filter(Boolean)
       : ['Panoramik Akdeniz ve Dağ Manzarası', 'Özel Tasarım Havuz & Geniş Teras Mimarisi', 'Yüksek Isı/Ses Yalıtımlı Alüminyum Doğrama & VRF Altyapısı'];
 
+    const parsedLat = b.latitude !== undefined && b.latitude !== '' && !isNaN(Number(b.latitude)) ? Number(b.latitude) : null;
+    const parsedLng = b.longitude !== undefined && b.longitude !== '' && !isNaN(Number(b.longitude)) ? Number(b.longitude) : null;
+
     const result = await pool.query(
       `INSERT INTO developer_projects (
         store_id, project_code, folder_prefix, name, region, sub_region, concept_tagline,
         status, completion_date, construction_progress, total_units, available_units,
         optioned_units, sold_units, starting_price, currency, default_commission_rate,
-        cover_image, sketch_image_url, architectural_specs, lifestyle_facilities, payment_plan, investment_metrics, media_vault
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,0,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING *`,
+        cover_image, sketch_image_url, latitude, longitude, map_embed_url,
+        architectural_specs, lifestyle_facilities, payment_plan, investment_metrics, media_vault
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,0,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING *`,
       [
         storeId,
         b.project_code || `PRJ-${Math.floor(10 + Math.random() * 89)}`,
@@ -1868,6 +1885,9 @@ router.post('/projects', authenticate, async (req: any, res) => {
         Number(b.default_commission_rate) || 8,
         b.cover_image || '/assets/images/atoll_hero_render.jpg',
         b.sketch_image_url || '/assets/images/atoll_hero_sketch.jpg',
+        parsedLat,
+        parsedLng,
+        b.map_embed_url ? String(b.map_embed_url).trim() : null,
         JSON.stringify(specs),
         JSON.stringify(b.lifestyle_facilities || {
           beach_marina: ['Özel Plaj & Beach Club', 'Güneşlenme İskelesi'],
@@ -1949,6 +1969,17 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
       ? (b.sketch_image_url ? await cleanDeepBase64(normalizeStorageUrl(b.sketch_image_url)) : '')
       : null;
 
+    const nextLatitude =
+      b.latitude !== undefined
+        ? (b.latitude === '' || b.latitude === null ? null : (!isNaN(Number(b.latitude)) ? Number(b.latitude) : cur.latitude))
+        : cur.latitude;
+    const nextLongitude =
+      b.longitude !== undefined
+        ? (b.longitude === '' || b.longitude === null ? null : (!isNaN(Number(b.longitude)) ? Number(b.longitude) : cur.longitude))
+        : cur.longitude;
+    const nextMapEmbedUrl =
+      b.map_embed_url !== undefined ? String(b.map_embed_url || '').trim() : cur.map_embed_url;
+
     const result = await pool.query(
       `UPDATE developer_projects
        SET name = COALESCE($1, name),
@@ -1968,8 +1999,11 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
            investment_metrics = $15,
            architectural_specs = $16,
            lifestyle_facilities = $17,
+           latitude = $18,
+           longitude = $19,
+           map_embed_url = $20,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $18 AND store_id = $19 RETURNING *`,
+       WHERE id = $21 AND store_id = $22 RETURNING *`,
       [
         b.name || null,
         b.folder_prefix || null,
@@ -1988,6 +2022,9 @@ router.put('/projects/:id', authenticate, async (req: any, res) => {
         JSON.stringify(updatedMetrics),
         JSON.stringify(updatedSpecs),
         JSON.stringify(updatedFacilities),
+        nextLatitude,
+        nextLongitude,
+        nextMapEmbedUrl,
         id,
         storeId
       ]
@@ -2376,7 +2413,7 @@ router.patch('/units/:id', authenticate, async (req: any, res) => {
     await syncRevisedProjectUnitsAndDrive(
       storeId,
       updatedUnit.project_id,
-      `${projName} — ${updatedUnit.block_name} / Kapı No: ${updatedUnit.unit_number} (${updatedUnit.unit_type}) revizyonu Google Drive'a işlendi`
+      `${projName} — ${updatedUnit.block_name} / Kapı No: ${updatedUnit.unit_number} (${updatedUnit.unit_type}) revizyonu kaydedildi`
     );
 
     res.json({
@@ -2397,7 +2434,7 @@ router.delete('/units/:id', authenticate, async (req: any, res) => {
     const delRes = await pool.query('DELETE FROM developer_project_units WHERE id = $1 AND store_id = $2 RETURNING project_id, unit_number', [req.params.id, storeId]);
     const deleted = delRes.rows[0];
     if (deleted?.project_id) {
-      await syncRevisedProjectUnitsAndDrive(storeId, deleted.project_id, `Bağımsız bölüm (${deleted.unit_number}) silindi ve Google Drive revize edildi`);
+      await syncRevisedProjectUnitsAndDrive(storeId, deleted.project_id, `Bağımsız bölüm (${deleted.unit_number}) silindi ve envanter güncellendi`);
     }
     res.json({ success: true, drive_revision_synced: true });
   } catch (err: any) {
@@ -2423,7 +2460,7 @@ router.post('/units/bulk-delete', authenticate, async (req: any, res) => {
       await syncRevisedProjectUnitsAndDrive(
         storeId,
         firstProjId,
-        `${delRes.rowCount} adet bağımsız bölüm kapı numarası toplu silindi ve Google Drive revize edildi`
+        `${delRes.rowCount} adet bağımsız bölüm kapı numarası toplu silindi ve envanter güncellendi`
       );
     }
     res.json({ success: true, deletedCount: delRes.rowCount, drive_revision_synced: true });
@@ -2474,14 +2511,14 @@ router.post('/units/bulk-price-update', authenticate, async (req: any, res) => {
     await syncRevisedProjectUnitsAndDrive(
       storeId,
       projectId && projectId !== 'all' ? Number(projectId) : undefined,
-      `${updatedUnits.rowCount} bağımsız bölümün fiyatı (%${pct > 0 ? `+${pct}` : pct}) toplu revize edildi ve Google Drive'a işlendi`
+      `${updatedUnits.rowCount} bağımsız bölümün fiyatı (%${pct > 0 ? `+${pct}` : pct}) toplu güncellendi`
     );
 
     res.json({
       success: true,
       updatedCount: updatedUnits.rowCount,
       drive_revision_synced: true,
-      message: `${updatedUnits.rowCount} ünitenin fiyatı %${pct > 0 ? `+${pct}` : pct} oranında güncellendi ve Google Drive üzerinde revize edildi.`
+      message: `${updatedUnits.rowCount} ünitenin fiyatı %${pct > 0 ? `+${pct}` : pct} oranında güncellendi.`
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -2524,7 +2561,7 @@ router.post('/units', authenticate, async (req: any, res) => {
     await syncRevisedProjectUnitsAndDrive(
       storeId,
       Number(b.project_id),
-      `${projName} — Yeni bağımsız bölüm (${result.rows[0].unit_number}) eklendi ve Google Drive'a işlendi`
+      `${projName} — Yeni bağımsız bölüm (${result.rows[0].unit_number}) eklendi`
     );
     res.json({
       ...result.rows[0],
@@ -2628,7 +2665,7 @@ router.post('/units/batch-generate', authenticate, async (req: any, res) => {
     await syncRevisedProjectUnitsAndDrive(
       storeId,
       projectId,
-      `${projName} — ${blockName} (${createdUnits.length} adet ${unitType} bağımsız bölüm kapı no serisi) oluşturuldu ve Google Drive'a işlendi`
+      `${projName} — ${blockName} (${createdUnits.length} adet ${unitType} bağımsız bölüm kapı no serisi) oluşturuldu`
     );
 
     res.json({
@@ -2693,7 +2730,7 @@ router.post('/units/bulk-group-revise', authenticate, async (req: any, res) => {
     await syncRevisedProjectUnitsAndDrive(
       storeId,
       firstProjId,
-      `${result.rowCount} bağımsız bölüm toplu olarak revize edildi ve Google Drive'da güncellendi`
+      `${result.rowCount} bağımsız bölüm toplu olarak revize edildi`
     );
 
     res.json({
@@ -3408,6 +3445,19 @@ async function persistStoreDeveloperWebConfig(storeId: number, patchConfig: Reco
   if (patchConfig.hero_image_url) {
     brandingObj.hero_image_url = sanitizeArchitecturalImageUrl(patchConfig.hero_image_url);
   }
+  if (patchConfig.social_links && typeof patchConfig.social_links === 'object') {
+    const sl = patchConfig.social_links;
+    brandingObj.social_media = { ...(brandingObj.social_media || {}), ...sl };
+    if (sl.instagram !== undefined) brandingObj.instagram_url = sl.instagram;
+    if (sl.facebook !== undefined) brandingObj.facebook_url = sl.facebook;
+    if (sl.youtube !== undefined) brandingObj.youtube_url = sl.youtube;
+    if (sl.linkedin !== undefined) brandingObj.linkedin_url = sl.linkedin;
+    if (sl.twitter !== undefined) brandingObj.twitter_url = sl.twitter;
+    if (sl.tiktok !== undefined) brandingObj.tiktok_url = sl.tiktok;
+  }
+  if (patchConfig.custom_copy?.office_address !== undefined) {
+    brandingObj.address = patchConfig.custom_copy.office_address;
+  }
 
   plsObj.developer_web_config = nextDevConfig;
   if (patchConfig.uiverse_preset) {
@@ -3416,13 +3466,34 @@ async function persistStoreDeveloperWebConfig(storeId: number, patchConfig: Reco
   brandingObj.page_layout_settings = plsObj;
 
   await pool.query(
-    `UPDATE stores SET branding = $1::jsonb, page_layout_settings = $2::jsonb WHERE id = $3`,
-    [JSON.stringify(brandingObj), JSON.stringify(plsObj), storeId]
+    `UPDATE stores
+     SET branding = $1::jsonb,
+         page_layout_settings = $2::jsonb,
+         instagram_url = COALESCE($4, instagram_url),
+         facebook_url = COALESCE($5, facebook_url),
+         twitter_url = COALESCE($6, twitter_url),
+         address = COALESCE($7, address)
+     WHERE id = $3`,
+    [
+      JSON.stringify(brandingObj),
+      JSON.stringify(plsObj),
+      storeId,
+      patchConfig.social_links?.instagram !== undefined ? patchConfig.social_links.instagram : null,
+      patchConfig.social_links?.facebook !== undefined ? patchConfig.social_links.facebook : null,
+      patchConfig.social_links?.twitter !== undefined ? patchConfig.social_links.twitter : null,
+      patchConfig.custom_copy?.office_address !== undefined ? patchConfig.custom_copy.office_address : null,
+    ]
   );
 
   try {
     publicApiCache.del(`store_${storeId}`);
-    if (row.slug) publicApiCache.del(`store_${String(row.slug).toLowerCase()}`);
+    if (row.slug) {
+      const slugLower = String(row.slug).trim().toLowerCase();
+      publicApiCache.del(`store_${slugLower}`);
+      publicApiCache.del(`store_web_${slugLower}`);
+      publicApiCache.del(`store_scan_${slugLower}`);
+      publicApiCache.del(`products_${slugLower}`);
+    }
     if (row.custom_domain) publicApiCache.del(`domain_${String(row.custom_domain).toLowerCase()}`);
   } catch {}
 

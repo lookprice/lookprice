@@ -3,6 +3,7 @@ import {
   Compass,
   Copy,
   Download,
+  Edit3,
   Eye,
   FolderOpen,
   Image as ImageIcon,
@@ -36,7 +37,7 @@ interface PropertyTypeWorkspaceProps {
   setPropertyTypeLayer: (l: "overview" | "photos" | "videos" | "floorplans" | "units") => void;
   revisingUnit: any | null;
   setRevisingUnit: React.Dispatch<React.SetStateAction<any | null>>;
-  renderUnitRevisionForm: () => React.ReactNode;
+  setRevisingGroup: React.Dispatch<React.SetStateAction<any | null>>;
   onSharePropertyTypePackage: (pt: any, mode: "copy" | "whatsapp") => void;
   onShareMediaAsset: (item: any, mode: "copy" | "whatsapp") => void;
   onDeleteUnit: (unitId: number, unitNoLabel?: string) => void;
@@ -71,7 +72,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
   setPropertyTypeLayer,
   revisingUnit,
   setRevisingUnit,
-  renderUnitRevisionForm,
+  setRevisingGroup,
   onSharePropertyTypePackage,
   onShareMediaAsset,
   onDeleteUnit,
@@ -94,7 +95,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-[#FAF8F4] border border-[#E5E0D5] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-[11px] font-medium uppercase text-slate-600 whitespace-nowrap">
             Mülk Tipi Seçin:
@@ -107,7 +108,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
               setUnitTypeFilter(nextType || "all");
               setRevisingUnit(null);
             }}
-            className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-950 cursor-pointer outline-none focus:border-indigo-600"
+            className="px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-medium text-slate-950 cursor-pointer outline-none focus:border-[#B8924A]"
           >
             {projectPropertyTypes.map((item, idx) => (
               <option key={item.unit_type} value={item.unit_type}>
@@ -129,7 +130,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                 e.target.value as "overview" | "photos" | "videos" | "floorplans" | "units"
               )
             }
-            className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900 cursor-pointer outline-none focus:border-indigo-600"
+            className="px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-medium text-slate-900 cursor-pointer outline-none focus:border-[#B8924A]"
           >
             <option value="overview">Tüm Özet Görünüm</option>
             <option value="units">
@@ -152,8 +153,8 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
       </div>
 
       {pt && (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
-          <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+        <div className="rounded-xl border border-[#E5E0D5] bg-white overflow-hidden shadow-2xs">
+          <div className="px-3.5 py-2.5 bg-[#FAF8F4] border-b border-[#E5E0D5] flex flex-col lg:flex-row lg:items-center justify-between gap-2">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <h4 className="text-sm sm:text-base font-semibold text-slate-950">
@@ -180,6 +181,30 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+              {pt.units.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRevisingGroup({
+                      title: `${activeProjectDetail.name} — ${pt.unit_type}`,
+                      unitIds: pt.units.map((u: any) => u.id),
+                      block_name: "",
+                      unit_type: pt.unit_type,
+                      view_direction: "",
+                      floor_level: "",
+                      status: "",
+                      price: "",
+                      gross_sqm: "",
+                      net_sqm: "",
+                    })
+                  }
+                  style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                  className="px-2.5 py-1 hover:opacity-90 text-white rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Edit3 className="w-3 h-3" style={{ color: "var(--panel-accent, #D8B46A)" }} />
+                  <span>Bu Tipi Toplu Revize Et</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onSharePropertyTypePackage(pt, "whatsapp")}
@@ -227,7 +252,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                         <div
                           key={u.id}
                           className={`inline-flex items-center rounded-lg border overflow-hidden shadow-2xs transition-all ${meta.chipBg} ${
-                            isRevisingThisUnit ? "ring-2 ring-indigo-600 ring-offset-1" : ""
+                            isRevisingThisUnit ? "ring-2 ring-[#B8924A] ring-offset-1" : ""
                           }`}
                         >
                           <button
@@ -258,10 +283,6 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                       );
                     })}
                   </div>
-
-                  {revisingUnit &&
-                    String(revisingUnit.unit_type || "").trim() === pt.unit_type &&
-                    renderUnitRevisionForm()}
                 </div>
               )}
 
@@ -316,9 +337,9 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                         }`}
                       >
                         <div className="space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-200 pb-2">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-stone-200 pb-2">
                             <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
-                              <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+                              <ImageIcon className="w-3.5 h-3.5 text-slate-700" />
                               <span>Görseller ({pt.matchedPhotos.length})</span>
                             </span>
 
@@ -327,7 +348,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                                 <button
                                   type="button"
                                   onClick={toggleSelectAllPtPhotos}
-                                  className="px-2 py-0.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-medium cursor-pointer"
+                                  className="px-2 py-0.5 rounded bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 text-[10px] font-medium cursor-pointer"
                                 >
                                   {allSelectedInPt ? "Seçimi Kaldır" : "Tümünü Seç"}
                                 </button>
@@ -339,7 +360,8 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                                     type="button"
                                     disabled={downloadingMedia}
                                     onClick={() => onBulkDownloadMedia(selectedInPt)}
-                                    className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+                                    style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                                    className="px-2 py-0.5 rounded hover:opacity-90 text-white text-[10px] font-medium flex items-center gap-1 cursor-pointer"
                                   >
                                     <Download className="w-3 h-3" />
                                     <span>Seçilenleri İndir ({selectedInPt.length})</span>
@@ -358,7 +380,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onOpenUploadForTarget(pt.unit_type, "photo")}
-                                className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-medium cursor-pointer"
+                                className="px-2 py-0.5 rounded bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border border-[#E5D5B5] text-[11px] font-medium cursor-pointer"
                               >
                                 + Resim Ekle
                               </button>
@@ -497,7 +519,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenUploadForTarget(pt.unit_type, "video")}
-                          className="text-[11px] font-medium text-indigo-600 hover:underline cursor-pointer"
+                          className="text-[11px] font-medium text-[#8A6829] hover:underline cursor-pointer"
                         >
                           + Video Ekle
                         </button>
@@ -621,7 +643,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenUploadForTarget(pt.unit_type, "floorplan")}
-                          className="text-[11px] font-medium text-indigo-600 hover:underline cursor-pointer"
+                          className="text-[11px] font-medium text-[#8A6829] hover:underline cursor-pointer"
                         >
                           + Kat Çizimi Ekle
                         </button>
@@ -717,7 +739,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                               "Fiyat Listesi & Ödeme Planı"
                             )
                           }
-                          className="text-[11px] font-medium text-indigo-600 hover:underline cursor-pointer"
+                          className="text-[11px] font-medium text-[#8A6829] hover:underline cursor-pointer"
                         >
                           + Fiyat Listesi Ekle
                         </button>

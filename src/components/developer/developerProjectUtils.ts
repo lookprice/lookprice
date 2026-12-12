@@ -348,44 +348,44 @@ export function getStatusBadgeMeta(status: string) {
 
 export const SECTION_BAND_THEMES = [
   {
+    name: "stone",
+    cardBg: "bg-white border-stone-200 border-l-4 border-l-[#101926] shadow-2xs",
+    headerBg: "bg-[#FAF8F4] border-b border-stone-200 text-slate-950",
+    badgeBg: "bg-[#101926] text-white",
+    subBadgeBg: "bg-white text-slate-900 border-stone-300",
+    innerBoxBg: "bg-[#FAF9F7] border-stone-200",
+    footerBg: "bg-[#FAF8F4] border-t border-stone-200",
+    rowBg: "bg-white hover:bg-[#FAF8F4] border-l-4 border-l-[#101926]"
+  },
+  {
+    name: "champagne",
+    cardBg: "bg-white border-stone-200 border-l-4 border-l-[#B8924A] shadow-2xs",
+    headerBg: "bg-[#FAF6EE] border-b border-[#E5D5B5] text-slate-950",
+    badgeBg: "bg-[#8A6829] text-white",
+    subBadgeBg: "bg-white text-[#6A4F1E] border-[#E5D5B5]",
+    innerBoxBg: "bg-[#FCFBF8] border-stone-200",
+    footerBg: "bg-[#FAF6EE]/70 border-t border-[#E5D5B5]",
+    rowBg: "bg-white hover:bg-[#FAF6EE]/60 border-l-4 border-l-[#B8924A]"
+  },
+  {
+    name: "emerald",
+    cardBg: "bg-white border-stone-200 border-l-4 border-l-[#2C7A68] shadow-2xs",
+    headerBg: "bg-[#F4F8F6] border-b border-[#DCE7E2] text-slate-950",
+    badgeBg: "bg-[#1E5C4E] text-white",
+    subBadgeBg: "bg-white text-[#1E5C4E] border-[#C5E2D9]",
+    innerBoxBg: "bg-[#F9FCFB] border-stone-200",
+    footerBg: "bg-[#F4F8F6]/70 border-t border-[#DCE7E2]",
+    rowBg: "bg-white hover:bg-[#F4F8F6]/60 border-l-4 border-l-[#2C7A68]"
+  },
+  {
     name: "slate",
-    cardBg: "bg-white border-slate-200 border-l-4 border-l-slate-800 shadow-2xs",
+    cardBg: "bg-white border-stone-200 border-l-4 border-l-slate-700 shadow-2xs",
     headerBg: "bg-slate-50 border-b border-slate-200 text-slate-950",
-    badgeBg: "bg-slate-900 text-white",
+    badgeBg: "bg-slate-800 text-white",
     subBadgeBg: "bg-white text-slate-900 border-slate-300",
     innerBoxBg: "bg-slate-50/70 border-slate-200",
     footerBg: "bg-slate-50 border-t border-slate-200",
     rowBg: "bg-white hover:bg-slate-50 border-l-4 border-l-slate-700"
-  },
-  {
-    name: "indigo",
-    cardBg: "bg-indigo-50/35 border-indigo-200 border-l-4 border-l-indigo-600 shadow-2xs",
-    headerBg: "bg-indigo-50/70 border-b border-indigo-200 text-slate-950",
-    badgeBg: "bg-indigo-600 text-white",
-    subBadgeBg: "bg-white text-indigo-950 border-indigo-200",
-    innerBoxBg: "bg-white border-indigo-100",
-    footerBg: "bg-indigo-50/40 border-t border-indigo-200",
-    rowBg: "bg-indigo-50/30 hover:bg-indigo-50/70 border-l-4 border-l-indigo-500"
-  },
-  {
-    name: "emerald",
-    cardBg: "bg-emerald-50/35 border-emerald-200 border-l-4 border-l-emerald-600 shadow-2xs",
-    headerBg: "bg-emerald-50/70 border-b border-emerald-200 text-slate-950",
-    badgeBg: "bg-emerald-600 text-white",
-    subBadgeBg: "bg-white text-emerald-950 border-emerald-200",
-    innerBoxBg: "bg-white border-emerald-100",
-    footerBg: "bg-emerald-50/40 border-t border-emerald-200",
-    rowBg: "bg-emerald-50/30 hover:bg-emerald-50/70 border-l-4 border-l-emerald-500"
-  },
-  {
-    name: "sky",
-    cardBg: "bg-sky-50/35 border-sky-200 border-l-4 border-l-sky-600 shadow-2xs",
-    headerBg: "bg-sky-50/70 border-b border-sky-200 text-slate-950",
-    badgeBg: "bg-sky-600 text-white",
-    subBadgeBg: "bg-white text-sky-950 border-sky-200",
-    innerBoxBg: "bg-white border-sky-100",
-    footerBg: "bg-sky-50/40 border-t border-sky-200",
-    rowBg: "bg-sky-50/30 hover:bg-sky-50/70 border-l-4 border-l-sky-500"
   }
 ];
 
@@ -501,7 +501,7 @@ export function printProjectSheet(
       </div>
       <div style="text-align:right;">
         <div><strong>İletişim:</strong> ${activeCompany?.phone || "+90 548 860 00 01"}</div>
-        <div><strong>E-Posta:</strong> ${activeCompany?.email || "info@cyprusconstructions.com"}</div>
+        <div><strong>E-Posta:</strong> ${activeCompany?.email || "info@seckininvest.com"}</div>
       </div>
     </div>
   </div>

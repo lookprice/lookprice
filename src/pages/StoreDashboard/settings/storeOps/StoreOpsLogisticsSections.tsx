@@ -241,7 +241,7 @@ export const StoreOpsLocationsSection: React.FC<StoreOpsLocationsSectionProps> =
           onClick={() => onBrandingChange('locations', [...(branding.locations || []), { name: '', address: '', active: true, lat: 0, lng: 0 }])}
           className="px-3 py-1 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl text-xs font-bold cursor-pointer"
         >
-          + Mağaza Ekle
+          {isPortfolio ? (lang === 'tr' ? '+ Ofis Ekle' : '+ Add Office') : (lang === 'tr' ? '+ Mağaza Ekle' : '+ Add Location')}
         </button>
       </div>
 
@@ -270,7 +270,7 @@ export const StoreOpsLocationsSection: React.FC<StoreOpsLocationsSectionProps> =
                   l[idx] = { ...l[idx], name: e.target.value };
                   onBrandingChange('locations', l);
                 }}
-                placeholder="Mağaza / Şube Adı"
+                placeholder={isPortfolio ? (lang === 'tr' ? "Satış Ofisi Adı" : "Office Name") : "Mağaza / Şube Adı"}
                 className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold"
               />
               <input
@@ -280,7 +280,7 @@ export const StoreOpsLocationsSection: React.FC<StoreOpsLocationsSectionProps> =
                   l[idx] = { ...l[idx], address: e.target.value };
                   onBrandingChange('locations', l);
                 }}
-                placeholder="Şube Adresi"
+                placeholder={isPortfolio ? (lang === 'tr' ? "Satış Ofisi Adresi" : "Office Address") : "Şube Adresi"}
                 className="md:col-span-3 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold"
               />
             </div>

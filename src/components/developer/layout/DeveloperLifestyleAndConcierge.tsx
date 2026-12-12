@@ -6,16 +6,39 @@ import {
   sanitizeArchitecturalGalleryRecord
 } from "../UiverseAndLoraWebStudio";
 import {
+  DeveloperCustomColors,
+  DeveloperCustomCopy,
   DeveloperThemeMeta,
   LeadFormState,
   marinaLifestyleAsset,
   resortHeroSunlitAsset
 } from "./developerThemesAndHelpers";
+import { normalizeSocialHref, SocialPlatformKey } from "./developerMapHelpers";
+import {
+  DEVELOPER_WEBSITE_COPY_I18N,
+  translateLoraCard,
+  WebLang
+} from "./developerWebsiteI18n";
+
+export interface DeveloperSocialLinks {
+  instagram?: string;
+  facebook?: string;
+  youtube?: string;
+  linkedin?: string;
+  twitter?: string;
+  tiktok?: string;
+}
 
 interface DeveloperLifestyleAndConciergeProps {
   companyName: string;
   phoneContact: string;
   theme: DeveloperThemeMeta;
+  webLang?: WebLang;
+  customColors?: DeveloperCustomColors;
+  customCopy?: DeveloperCustomCopy;
+  socialLinks?: DeveloperSocialLinks;
+  officeTitle?: string;
+  officeAddress?: string;
   cardInteractiveClass: string;
   showLifestyleSection: boolean;
   savedDevConfig: Record<string, any>;
@@ -34,6 +57,12 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
   companyName,
   phoneContact,
   theme,
+  webLang = "tr",
+  customColors,
+  customCopy,
+  socialLinks,
+  officeTitle,
+  officeAddress,
   cardInteractiveClass,
   showLifestyleSection,
   savedDevConfig,
@@ -47,6 +76,40 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
   onSelectProject,
   onOpenMediaModal
 }) => {
+  const I18N = DEVELOPER_WEBSITE_COPY_I18N[webLang] || DEVELOPER_WEBSITE_COPY_I18N.tr;
+  const L = I18N.lifestyle;
+  const resolvedOfficeTitle = officeTitle || customCopy?.office_title || I18N.defaults.office_title;
+  const resolvedOfficeAddress = officeAddress || customCopy?.office_address || I18N.defaults.office_address;
+
+  const socialItems: Array<{ key: SocialPlatformKey; label: string; href: string }> = (
+    [
+      { key: "instagram", label: "Instagram", raw: socialLinks?.instagram },
+      { key: "facebook", label: "Facebook", raw: socialLinks?.facebook },
+      { key: "youtube", label: "YouTube", raw: socialLinks?.youtube },
+      { key: "linkedin", label: "LinkedIn", raw: socialLinks?.linkedin },
+      { key: "twitter", label: "X / Twitter", raw: socialLinks?.twitter },
+      { key: "tiktok", label: "TikTok", raw: socialLinks?.tiktok }
+    ] as const
+  )
+    .map((item) => ({
+      key: item.key,
+      label: item.label,
+      href: normalizeSocialHref(item.raw, item.key)
+    }))
+    .filter((item) => Boolean(item.href));
+
+  const activeFacilitiesList: string[] =
+    Array.isArray(activeProject?._localizedFacilitiesAndSpecs) &&
+    activeProject._localizedFacilitiesAndSpecs.length > 0
+      ? activeProject._localizedFacilitiesAndSpecs
+      : [
+          ...(activeProject?.lifestyle_facilities?.beach_marina || []),
+          ...(activeProject?.lifestyle_facilities?.wellness_spa || []),
+          ...(activeProject?.lifestyle_facilities?.gastronomy || []),
+          ...(activeProject?.lifestyle_facilities?.entertainment || []),
+          ...(activeProject?.architectural_specs || [])
+        ];
+
   return (
     <>
       {/* =================================================================== */}
@@ -59,17 +122,17 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
             <div className="lg:col-span-6 relative rounded-2xl overflow-hidden border border-stone-200 min-h-[340px]">
               <img
                 src={marinaLifestyleAsset}
-                alt="Akdeniz Özel Marina, Sahil Plajı & Beach Club Yaşamı"
+                alt={L.coastalHeadline}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent" />
               <div className="absolute bottom-5 left-5 right-5 text-white space-y-1">
                 <div className="text-xs font-medium text-amber-200">
-                  Bölge & Yaşam Tarzı · {activeProject.sub_region}
+                  {L.coastalTag} · {activeProject.sub_region}
                 </div>
                 <h3 className={`text-2xl font-semibold ${theme.headingFontClass}`}>
-                  Dört Mevsim Akdeniz Resort Ayrıcalığı
+                  {customCopy?.lifestyle_heading || L.coastalHeadline}
                 </h3>
               </div>
             </div>
@@ -78,36 +141,28 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
             <div className={`lg:col-span-6 rounded-2xl border p-6 lg:p-8 flex flex-col justify-between space-y-5 ${theme.cardBg} ${theme.borderClass}`}>
               <div className="space-y-2">
                 <div className={`text-xs font-medium ${theme.accentText}`}>
-                  03. Bölgeyi & Yaşam Tarzını Deneyimleyin
+                  {L.eyebrow}
                 </div>
                 <h2 className={`text-2xl lg:text-3xl font-semibold ${theme.headingFontClass}`}>
-                  {activeProject.name} — Sosyal Tesisler & Mimari Standartlar
+                  {activeProject.name} — {L.facilitiesHeadingSuffix}
                 </h2>
                 <p className={`text-sm leading-relaxed ${theme.textSecondary}`}>
-                  Özel kum plajlar, ısıtmalı kapalı havuzlar, spa & wellness merkezleri ve açık hava sinemasıyla yüksek kira doluluğu sağlayan entegre yaşam konsepti.
+                  {L.facilitiesDesc}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[
-                  ...(activeProject.lifestyle_facilities?.beach_marina || []),
-                  ...(activeProject.lifestyle_facilities?.wellness_spa || []),
-                  ...(activeProject.lifestyle_facilities?.gastronomy || []),
-                  ...(activeProject.lifestyle_facilities?.entertainment || []),
-                  ...(activeProject.architectural_specs || [])
-                ]
-                  .slice(0, 8)
-                  .map((facility: string, fIdx: number) => (
-                    <div
-                      key={fIdx}
-                      className={`p-3.5 rounded-xl border flex items-start gap-2.5 ${theme.surfaceBg} ${theme.borderClass}`}
-                    >
-                      <span className={`font-mono text-xs font-semibold ${theme.accentText}`}>
-                        0{fIdx + 1}.
-                      </span>
-                      <div className="text-xs font-medium leading-snug">{facility}</div>
-                    </div>
-                  ))}
+                {activeFacilitiesList.slice(0, 8).map((facility: string, fIdx: number) => (
+                  <div
+                    key={fIdx}
+                    className={`p-3.5 rounded-xl border flex items-start gap-2.5 ${theme.surfaceBg} ${theme.borderClass}`}
+                  >
+                    <span className={`font-mono text-xs font-semibold ${theme.accentText}`}>
+                      0{fIdx + 1}.
+                    </span>
+                    <div className="text-xs font-medium leading-snug">{facility}</div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -117,14 +172,14 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
                 <div className={`text-xs font-medium ${theme.accentText}`}>
-                  04. Kurumsal Güven & Teslimat Kanıtı
+                  {L.trustEyebrow}
                 </div>
                 <h3 className={`text-2xl font-semibold mt-0.5 ${theme.headingFontClass}`}>
-                  Tamamlanmış Projeler & Şeffaf Şantiye İlerleme Raporu
+                  {L.trustHeading}
                 </h3>
               </div>
               <div className={`text-xs ${theme.textMuted}`}>
-                1. Sınıf Müteahhitlik Lisansı · Onaylı İnşaat İzinleri & Tapu Güvencesi
+                {L.trustBadges}
               </div>
             </div>
 
@@ -167,10 +222,10 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
           <div className="max-w-7xl mx-auto px-6 lg:px-12 space-y-6">
             <div>
               <div className={`text-xs font-medium ${theme.accentText}`}>
-                05. Mimari Görsel, Kat Kesiti & İç Mekan Tasarım Galerisi
+                {L.galleryEyebrow}
               </div>
               <h2 className={`text-2xl lg:text-3xl font-semibold mt-1 ${theme.headingFontClass}`}>
-                Dış Cephe Konsepti, Kat Kesiti & İç Mekan Tasarımı
+                {L.galleryHeading}
               </h2>
             </div>
 
@@ -195,13 +250,14 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                   )
               ).map((vis: any, vIdx: number) => {
                 const resolvedImgUrl = resolveArchitecturalAssetUrl(vis.imageUrl);
+                const locVis = translateLoraCard(vis, webLang);
                 return (
                   <div
                     key={vis.id || vIdx}
                     onClick={() =>
                       onOpenMediaModal({
-                        name: vis.title,
-                        category: vis.category || vis.loraUsed || "Mimari Görsel",
+                        name: locVis.title,
+                        category: locVis.category,
                         type: "photos",
                         url: resolvedImgUrl,
                         cover: resolvedImgUrl,
@@ -214,7 +270,7 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                       <div className="relative aspect-video w-full overflow-hidden bg-stone-200">
                         <img
                           src={resolvedImgUrl}
-                          alt={vis.title}
+                          alt={locVis.title}
                           referrerPolicy="no-referrer"
                           onError={e => {
                             (e.currentTarget as HTMLImageElement).src = resortHeroSunlitAsset;
@@ -224,24 +280,24 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
                         <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-xs text-white">
                           <span className="font-medium text-amber-200">
-                            0{vIdx + 1}. {vis.category || vis.loraUsed || "Mimari Görsel"}
+                            0{vIdx + 1}. {locVis.category}
                           </span>
-                          <span className="font-mono text-[11px] opacity-90">Tam Ekran İncele</span>
+                          <span className="font-mono text-[11px] opacity-90">{L.fullScreen}</span>
                         </div>
                       </div>
                       <div className="p-4 space-y-1.5">
                         <h4 className={`text-base font-semibold ${theme.headingFontClass}`}>
-                          {vis.title}
+                          {locVis.title}
                         </h4>
                         <p className={`text-xs line-clamp-2 leading-relaxed ${theme.textSecondary}`}>
-                          {vis.promptCommand}
+                          {locVis.description}
                         </p>
                       </div>
                     </div>
                     <div
                       className={`px-4 py-3 border-t ${theme.borderClass} flex items-center justify-between text-xs font-medium`}
                     >
-                      <span className={theme.accentText}>Yüksek Çözünürlüklü Görseli Aç</span>
+                      <span className={theme.accentText}>{L.openHighRes}</span>
                       <ArrowUpRight className="w-4 h-4" />
                     </div>
                   </div>
@@ -260,27 +316,47 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
           className={`rounded-3xl border p-8 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-10 ${theme.cardBg} ${theme.borderClass} shadow-sm`}
         >
           <div className="lg:col-span-5 space-y-5">
-            <div className={`text-xs font-medium ${theme.accentText}`}>
-              06. VIP Yatırımcı İlişkileri & Mimari Sunum Merkezi
+            <div className={`text-xs font-medium ${theme.accentText}`} style={customColors ? { color: customColors.accent_color } : undefined}>
+              {L.conciergeEyebrow}
             </div>
-            <h2 className={`text-2xl lg:text-4xl font-semibold ${theme.headingFontClass}`}>
-              Özel Proje Sunumu & Yerinde İnceleme Randevusu
+            <h2 className={`text-2xl lg:text-4xl font-semibold ${theme.headingFontClass}`} style={customColors ? { color: customColors.heading_color } : undefined}>
+              {customCopy?.contact_title || L.conciergeHeading}
             </h2>
-            <p className={`text-sm leading-relaxed ${theme.textSecondary}`}>
-              {companyName} mimari ve yatırım danışmanlarımızla çevrimiçi 3D sunum planlayın veya Kuzey Kıbrıs Esentepe sahil satış ofisimizde projelerimizi yerinde deneyimleyin.
+            <p className={`text-sm leading-relaxed ${theme.textSecondary}`} style={customColors ? { color: customColors.body_color } : undefined}>
+              {customCopy?.contact_subtitle || `${companyName} — ${L.conciergeDesc}`}
             </p>
 
             <div className="space-y-3 pt-2 text-sm">
               <div>
-                <div className={`text-xs ${theme.textMuted}`}>Doğrudan Satış & Yatırımcı Hattı</div>
+                <div className={`text-xs ${theme.textMuted}`}>{L.directLineLabel}</div>
                 <div className="font-mono font-semibold text-base mt-0.5">{phoneContact}</div>
               </div>
               <div>
-                <div className={`text-xs ${theme.textMuted}`}>Merkez Satış Ofisi</div>
+                <div className={`text-xs ${theme.textMuted}`}>{resolvedOfficeTitle}</div>
                 <div className="font-medium mt-0.5">
-                  Esentepe — Tatlısu Sahil Yolu, Girne, Kuzey Kıbrıs
+                  {resolvedOfficeAddress}
                 </div>
               </div>
+
+              {socialItems.length > 0 && (
+                <div className="pt-2">
+                  <div className={`text-xs mb-2 ${theme.textMuted}`}>{L.followUsLabel}</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {socialItems.map((soc) => (
+                      <a
+                        key={soc.key}
+                        href={soc.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition-colors hover:border-[#C5A059] ${theme.surfaceBg} ${theme.borderClass}`}
+                      >
+                        <span>{soc.label}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5 opacity-75" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -288,35 +364,38 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
             {leadSubmitted ? (
               <div className={`p-8 rounded-2xl border text-center space-y-3 ${theme.surfaceBg} ${theme.borderClass}`}>
                 <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-                <h3 className="text-xl font-semibold">Talebiniz Kaydedildi</h3>
+                <h3 className="text-xl font-semibold">{L.leadSuccessTitle}</h3>
                 <p className={`text-sm ${theme.textSecondary}`}>
-                  Sayın <strong>{leadForm.fullName}</strong>, <strong>{leadForm.preferredProject}</strong>{" "}
-                  {leadForm.preferredUnit ? `(${leadForm.preferredUnit})` : ""} projesi için{" "}
-                  {leadForm.presentationType} talebiniz alınmıştır. Yatırım ekibimiz en kısa sürede sizinle iletişime geçecektir.
+                  {L.leadSuccessBody(
+                    leadForm.fullName,
+                    leadForm.preferredProject,
+                    leadForm.preferredUnit,
+                    leadForm.presentationType
+                  )}
                 </p>
                 <button
                   type="button"
                   onClick={() => onSetLeadSubmitted(false)}
                   className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer ${theme.accentBg}`}
                 >
-                  Yeni Talep Oluştur
+                  {L.newLeadBtn}
                 </button>
               </div>
             ) : (
               <form onSubmit={onLeadSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium mb-1.5">Adınız Soyadınız *</label>
+                  <label className="block text-xs font-medium mb-1.5">{L.fullNameLabel}</label>
                   <input
                     type="text"
                     required
                     value={leadForm.fullName}
                     onChange={e => onChangeLeadForm({ ...leadForm, fullName: e.target.value })}
-                    placeholder="Örn: Ahmet Yılmaz"
+                    placeholder={L.fullNamePh}
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${theme.surfaceBg} ${theme.borderClass}`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1.5">Telefon / WhatsApp *</label>
+                  <label className="block text-xs font-medium mb-1.5">{L.phoneLabel}</label>
                   <input
                     type="tel"
                     required
@@ -327,17 +406,17 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1.5">Kurumsal E-Posta</label>
+                  <label className="block text-xs font-medium mb-1.5">{L.emailLabel}</label>
                   <input
                     type="email"
                     value={leadForm.email}
                     onChange={e => onChangeLeadForm({ ...leadForm, email: e.target.value })}
-                    placeholder="ornek@eposta.com"
+                    placeholder={L.emailPh}
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${theme.surfaceBg} ${theme.borderClass}`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1.5">İlgilendiğiniz Masterplan Proje</label>
+                  <label className="block text-xs font-medium mb-1.5">{L.preferredProjectLabel}</label>
                   <select
                     value={leadForm.preferredProject}
                     onChange={e => onChangeLeadForm({ ...leadForm, preferredProject: e.target.value })}
@@ -351,21 +430,15 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                   </select>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1.5">Sunum Tercihi</label>
+                  <label className="block text-xs font-medium mb-1.5">{L.presentationTypeLabel}</label>
                   <select
                     value={leadForm.presentationType}
                     onChange={e => onChangeLeadForm({ ...leadForm, presentationType: e.target.value })}
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${theme.surfaceBg} ${theme.borderClass}`}
                   >
-                    <option value="Canlı 3D Mimari Sunum & Online Görüşme">
-                      Canlı 3D Mimari Sunum & Online Görüşme
-                    </option>
-                    <option value="Kuzey Kıbrıs VIP Karşılama & Yerinde Proje Gezisi">
-                      Kuzey Kıbrıs VIP Karşılama & Yerinde Proje Gezisi
-                    </option>
-                    <option value="PDF Masterplan Katalog & Fiyat Listesi Gönderimi">
-                      PDF Masterplan Katalog & Fiyat Listesi Gönderimi
-                    </option>
+                    <option value={L.presOnline}>{L.presOnline}</option>
+                    <option value={L.presSite}>{L.presSite}</option>
+                    <option value={L.presPdf}>{L.presPdf}</option>
                   </select>
                 </div>
                 <div className="sm:col-span-2 pt-1">
@@ -373,7 +446,7 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                     type="submit"
                     className={`w-full py-3.5 rounded-xl text-xs font-semibold tracking-wide cursor-pointer transition-all ${theme.accentBg}`}
                   >
-                    VIP Sunum & Fiyat Dosyası Talep Et
+                    {L.submitBtn}
                   </button>
                 </div>
               </form>
@@ -386,25 +459,56 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
       {/* 8. QUIET ARCHITECTURAL FOOTER                                       */}
       {/* =================================================================== */}
       <footer className={`border-t py-10 px-6 lg:px-12 text-xs ${theme.surfaceBg} ${theme.borderClass} ${theme.textMuted}`}>
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className={`font-semibold text-sm ${theme.textPrimary} ${theme.headingFontClass}`}>
-            {companyName}
+        <div className="max-w-7xl mx-auto space-y-5">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="text-center sm:text-left">
+              <div className={`font-semibold text-sm ${theme.textPrimary} ${theme.headingFontClass}`}>
+                {companyName}
+              </div>
+              {customCopy?.footer_tagline && (
+                <div className={`text-[11px] mt-0.5 ${theme.textMuted}`}>
+                  {customCopy.footer_tagline}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-6">
+              <a href="#masterplan-portfolio" className="hover:underline">
+                {L.footerProjects}
+              </a>
+              <a href="#unit-availability" className="hover:underline">
+                {L.footerInventory}
+              </a>
+              <a href="#financial-simulator" className="hover:underline">
+                {L.footerPayment}
+              </a>
+              <a href="#investor-concierge" className="hover:underline">
+                {L.footerContact}
+              </a>
+            </div>
+            <div>
+              © {new Date().getFullYear()} {companyName}. {L.footerRights}
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-6">
-            <a href="#masterplan-portfolio" className="hover:underline">
-              Masterplan Projeler
-            </a>
-            <a href="#unit-availability" className="hover:underline">
-              Canlı Envanter & Mülkler
-            </a>
-            <a href="#financial-simulator" className="hover:underline">
-              Ödeme & Vergi Motoru
-            </a>
-            <a href="#investor-concierge" className="hover:underline">
-              İletişim
-            </a>
-          </div>
-          <div>© {new Date().getFullYear()} {companyName}. Tüm hakları saklıdır.</div>
+
+          {socialItems.length > 0 && (
+            <div className={`pt-4 border-t ${theme.borderClass} flex flex-wrap items-center justify-between gap-3`}>
+              <span className="text-[11px]">{L.followUsLabel}:</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {socialItems.map((soc) => (
+                  <a
+                    key={`footer_${soc.key}`}
+                    href={soc.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition-colors hover:border-[#C5A059] ${theme.cardBg} ${theme.borderClass}`}
+                  >
+                    <span>{soc.label}</span>
+                    <ArrowUpRight className="w-3 h-3 opacity-70" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </footer>
     </>

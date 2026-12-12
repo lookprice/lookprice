@@ -283,22 +283,14 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
 
   useEffect(() => {
     if (!isStoreIdentityReady) return;
-    if (isDeveloperProject && typeof window !== 'undefined' && window.innerWidth >= 1024) {
-      setSidebarOpen(false);
-      setDesktopSidebarCollapsed(localStorage.getItem('projectLP_sidebar_collapsed') === 'true');
-    } else if (!isDeveloperProject) {
-      setDesktopSidebarCollapsed(localStorage.getItem('desktopSidebarCollapsed') !== 'false');
-    }
+    setSidebarOpen(false);
+    setDesktopSidebarCollapsed(localStorage.getItem('desktopSidebarCollapsed') !== 'false');
     prevDevSidebarModeRef.current = isDeveloperProject;
   }, [isDeveloperProject, isStoreIdentityReady]);
 
   useEffect(() => {
     if (!isStoreIdentityReady || prevDevSidebarModeRef.current !== isDeveloperProject) return;
-    if (isDeveloperProject) {
-      localStorage.setItem('projectLP_sidebar_collapsed', desktopSidebarCollapsed.toString());
-    } else {
-      localStorage.setItem('desktopSidebarCollapsed', desktopSidebarCollapsed.toString());
-    }
+    localStorage.setItem('desktopSidebarCollapsed', desktopSidebarCollapsed.toString());
   }, [desktopSidebarCollapsed, isDeveloperProject, isStoreIdentityReady]);
 
   useEffect(() => {
@@ -634,11 +626,11 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
 
   const [savingBranding, setSavingBranding] = useState(false);
 
-  const handleSaveBranding = async () => {
+  const handleSaveBranding = async (_e?: any, overrideBranding?: any) => {
     const targetStoreId = user.role === 'superadmin' ? currentStoreId : undefined;
     setSavingBranding(true);
     try {
-      await api.updateBranding(branding, targetStoreId);
+      await api.updateBranding(overrideBranding || branding, targetStoreId);
       await fetchData();
       toast.success(t.saveSuccess || (lang === 'tr' ? "Başarıyla kaydedildi" : "Saved successfully"));
     } catch {

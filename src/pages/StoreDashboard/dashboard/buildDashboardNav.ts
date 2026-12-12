@@ -149,37 +149,36 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
     {
       type: 'category',
       key: "project_hub",
-      title: txt('Proje & Medya Havuzu', 'Project & Media Hub', 'Έργα & Πολυμέσα'),
+      title: txt('Portföy', 'Portfolio', 'Χαρτοφυλάκιο'),
       items: [
-        { id: "dev_showcase", label: txt('Projeler & Dosyalar', 'Projects & Files', 'Έργα & Αρχεία'), icon: Building2 },
-        { id: "dev_inventory", label: txt('Üniteler & Fiyatlar', 'Units & Pricing', 'Μονάδες & Τιμές'), icon: Home },
-        { id: "dev_compare", label: txt('Proje Karşılaştırma', 'Project Comparison', 'Σύγκριση Έργων'), icon: ArrowLeftRight },
-        { id: "dev_events", label: txt('Etkinlik & Lansmanlar', 'Events & Launches', 'Εκδηλώσεις'), icon: Sparkles },
+        { id: "dev_showcase", label: txt('Projeler', 'Projects', 'Έργα'), icon: Building2 },
+        { id: "dev_inventory", label: txt('Üniteler & Fiyat', 'Units & Pricing', 'Μονάδες & Τιμές'), icon: Home },
+        { id: "dev_compare", label: txt('Karşılaştır', 'Compare', 'Σύγκριση'), icon: ArrowLeftRight },
+        { id: "dev_events", label: txt('Lansmanlar', 'Events', 'Εκδηλώσεις'), icon: Sparkles },
       ],
     },
     {
       type: 'category',
       key: "b2b_agency_network",
-      title: txt('B2B Emlakçı Ağı & Sözleşme', 'B2B Agency Network', 'Δίκτυο Μεσιτών B2B'),
+      title: txt('Emlakçı & Portal', 'Agency Network', 'Δίκτυο Μεσιτών'),
       items: [
-        { id: "dev_leads", label: txt('Emlak Ofisleri & Sözleşmeler', 'Agencies & Contracts', 'Γραφεία & Συμβόλαια'), icon: FileCheck },
-        { id: "dev_portal", label: txt('B2B Veri Odası (Drive Yerine)', 'B2B Live Data Room', 'Αίθουσα Δεδομένων B2B'), icon: Globe },
+        { id: "dev_leads", label: txt('Acenteler & Sözleşme', 'Agencies & Contracts', 'Γραφεία & Συμβόλαια'), icon: FileCheck },
+        { id: "dev_portal", label: txt('B2B Portalı', 'B2B Portal', 'Πύλη B2B'), icon: Globe },
       ],
     },
     {
       type: 'category',
       key: "corporate_ops",
-      title: txt('Ekip & Kurumsal', 'Team & Corporate', 'Ομάδα & Εταιρικά'),
+      title: txt('Yönetim', 'Management', 'Διαχείριση'),
       items: [
-        { id: "dev_agencies", label: txt('Ekip & Yetkiler', 'Team & Permissions', 'Ομάδα & Δικαιώματα'), icon: Users },
-        { id: "hr_personnel", label: txt('Personel & İK', 'HR & Personnel', 'Προσωπικό & HR'), icon: Users },
-        { id: "portfolio_finances", label: txt('Finans & Kasa', 'Finance & Cash', 'Ταμείο'), icon: Wallet },
-        { id: "website-generator", label: txt('Web Vitrini & Tasarım', 'Web Showcase & Design', 'Ιστοσελίδα'), icon: Globe },
-        { id: "settings_yedekleme", label: txt('Yedekleme', 'Backup', 'Δημιουργία Αντιγράφων'), icon: Database },
+        { id: "dev_agencies", label: txt('Ekip & Yetki', 'Team', 'Ομάδα'), icon: Users },
+        { id: "hr_personnel", label: txt('Personel', 'HR', 'Προσωπικό'), icon: Users },
+        { id: "portfolio_finances", label: txt('Finans & Kasa', 'Finance', 'Ταμείο'), icon: Wallet },
+        { id: "dev_web", label: txt('Web & Renk Stüdyosu', 'Web & Color Studio', 'Στούντιο Web'), icon: Globe },
         { id: "audit-logs", label: t.auditLogs, icon: History },
       ],
     },
-    { type: 'item', id: "settings", label: txt('Firma Ayarları', 'Company Settings', 'Ρυθμίσεις Εταιρείας'), icon: SettingsIcon },
+    { type: 'item', id: "settings", label: txt('Ayarlar', 'Settings', 'Ρυθμίσεις'), icon: SettingsIcon },
   ] : isPortfolio ? [
     {
       type: 'category',
@@ -233,10 +232,9 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
     {
       type: 'category',
       key: "integrations",
-      title: txt('Yedekleme & Kanallar', 'Backup & Channels', 'Δημιουργία Αντιγράφων & Κανάλια'),
+      title: txt('Kanallar & Entegrasyonlar', 'Channels & Integrations', 'Κανάλια & Ενσωματώσεις'),
       items: [
         { id: "meta", label: "Meta Entegrasyonu", icon: Facebook },
-        { id: "settings_yedekleme", label: txt('Yedekleme', 'Backup', 'Δημιουργία Αντιγράφων'), icon: Database },
       ],
     },
     {
@@ -313,11 +311,10 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
     {
       type: 'category',
       key: "integrations",
-      title: txt('Yedekleme & Kanallar', 'Backup & Channels', 'Δημιουργία Αντιγράφων & Κανάλια'),
+      title: txt('Kanallar & Entegrasyonlar', 'Channels & Integrations', 'Κανάλια & Ενσωματώσεις'),
       items: [
         { id: "meta", label: "Meta Entegrasyonu", icon: Facebook },
         ...(!isCafeRestaurant ? [{ id: "google-merchant", label: "Google Merchant", icon: ShoppingBag }] : []),
-        { id: "settings_yedekleme", label: txt('Yedekleme', 'Backup', 'Δημιουργία Αντιγράφων'), icon: Database },
       ],
     },
     {

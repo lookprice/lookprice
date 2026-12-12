@@ -271,22 +271,22 @@ export default function B2BAgencyContractSignPage() {
             <div className="text-sm font-bold text-emerald-800 font-mono tabular-nums mt-0.5">
               %{agency.commission_rate || 8} + %{agency.bonus_commission_rate || 2} Bonus
             </div>
-            <div className="text-[11px] text-slate-600">Net satış bedeli üzerinden</div>
+            <div className="text-[11px] text-slate-600">Net satış / Net sales basis</div>
           </div>
           <div className="bg-white border border-stone-200 rounded-xl p-3">
-            <div className="text-[10px] uppercase font-semibold text-slate-500">Müşteri Koruma / Lead Protection</div>
+            <div className="text-[10px] uppercase font-semibold text-slate-500">Müşteri Koruma / Protection</div>
             <div className="text-sm font-bold text-slate-950 font-mono tabular-nums mt-0.5">
               {payload.company?.lead_protection_days || 60} Gün / Days
             </div>
-            <div className="text-[11px] text-slate-600">72 saat ünite opsiyon hakkı</div>
+            <div className="text-[11px] text-slate-600">72s Opsiyon / 72h Option</div>
           </div>
           <div className="bg-white border border-stone-200 rounded-xl p-3">
-            <div className="text-[10px] uppercase font-semibold text-slate-500">Sözleşme No / Durum</div>
+            <div className="text-[10px] uppercase font-semibold text-slate-500">Sözleşme No / Contract Status</div>
             <div className="text-sm font-bold text-slate-950 font-mono tabular-nums mt-0.5">
               {agency.contract_number || `B2B-${agency.id}`}
             </div>
             <div className={`text-[11px] font-semibold ${isAlreadySigned ? "text-emerald-700" : "text-amber-700"}`}>
-              {isAlreadySigned ? "Dijital İmzalı & Aktif" : "İmzanızı Bekliyor"}
+              {isAlreadySigned ? "İmzalı & Aktif / Signed & Active" : "İmza Bekliyor / Awaiting Signature"}
             </div>
           </div>
         </div>
@@ -303,7 +303,7 @@ export default function B2BAgencyContractSignPage() {
               dir={contractDoc.isRtlSecond ? "rtl" : "ltr"}
             >
               <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                {contractDoc.secondLangName.toUpperCase()} — BINDING COUNTERPART TEXT
+                {contractDoc.counterpartSectionBadge}
               </div>
               <h2 className="text-sm font-bold text-slate-950 mt-1">{contractDoc.documentTitleSecond}</h2>
             </div>
@@ -311,16 +311,16 @@ export default function B2BAgencyContractSignPage() {
 
           <div className="divide-y divide-stone-200">
             {contractDoc.clauses.map((clause) => (
-              <div key={clause.articleNo} className="grid grid-cols-1 md:grid-cols-2">
+              <div key={clause.trArticleNo} className="grid grid-cols-1 md:grid-cols-2">
                 <div className="p-4 border-b md:border-b-0 md:border-r border-stone-200">
                   <div className="text-xs font-bold text-slate-950 mb-1">
-                    {clause.articleNo} · {clause.trTitle}
+                    {clause.trArticleNo} · {clause.trTitle}
                   </div>
                   <p className="text-xs leading-relaxed text-slate-700">{clause.trBody}</p>
                 </div>
                 <div className="p-4 bg-stone-50/40" dir={contractDoc.isRtlSecond ? "rtl" : "ltr"}>
                   <div className="text-xs font-bold text-slate-950 mb-1">
-                    {clause.articleNo} · {clause.secondTitle}
+                    {clause.secondArticleNo} · {clause.secondTitle}
                   </div>
                   <p className="text-xs leading-relaxed text-slate-700">{clause.secondBody}</p>
                 </div>

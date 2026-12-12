@@ -17,10 +17,19 @@ import {
   SelectedUnitVisualsMap,
   UnitVisualTab
 } from "./developerThemesAndHelpers";
+import {
+  DEVELOPER_WEBSITE_COPY_I18N,
+  translateBlockName,
+  translateFloorLevel,
+  translateUnitType,
+  translateViewDirection,
+  WebLang
+} from "./developerWebsiteI18n";
 
 interface DeveloperInventoryAndSimulatorProps {
   companyName: string;
   theme: DeveloperThemeMeta;
+  webLang?: WebLang;
   activeProject: any;
   projectUnits: any[];
   availableUnitTypes: string[];
@@ -59,6 +68,7 @@ interface DeveloperInventoryAndSimulatorProps {
 export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimulatorProps> = ({
   companyName,
   theme,
+  webLang = "tr",
   activeProject,
   projectUnits,
   availableUnitTypes,
@@ -93,6 +103,10 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
   onChangeIncludeLegalFee,
   financialBreakdown
 }) => {
+  const I18N = DEVELOPER_WEBSITE_COPY_I18N[webLang] || DEVELOPER_WEBSITE_COPY_I18N.tr;
+  const INV = I18N.inventory;
+  const S = I18N.statuses;
+
   const formatConverted = (val: number | string) =>
     formatInSelectedCurrency(val, displayCurrency);
 
@@ -103,10 +117,10 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
         <div className={`flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b pb-6 ${theme.borderClass}`}>
           <div className="space-y-1.5">
             <div className={`text-xs font-medium tracking-wide ${theme.accentText}`}>
-              02. Canlı Envanter, Seçili Mülk Vitrini & Finansal Mühendislik
+              {INV.eyebrow}
             </div>
             <h2 className={`text-2xl lg:text-4xl font-semibold ${theme.headingFontClass}`}>
-              {activeProject?.name || "Proje"} — Bağımsız Bölüm & Fiyat Listesi
+              {activeProject?.name || I18N.portfolio.projectLabel} — {INV.headingSuffix}
             </h2>
           </div>
 
@@ -116,10 +130,10 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
               onChange={e => onChangeUnitTypeFilter(e.target.value)}
               className={`px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer ${theme.cardBg} ${theme.borderClass}`}
             >
-              <option value="all">Tüm Mülk Tipleri ({projectUnits.length})</option>
+              <option value="all">{INV.allTypes} ({projectUnits.length})</option>
               {availableUnitTypes.map(tName => (
                 <option key={tName} value={tName}>
-                  {tName}
+                  {translateUnitType(tName, webLang)}
                 </option>
               ))}
             </select>
@@ -129,18 +143,18 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
               onChange={e => onChangeUnitStatusFilter(e.target.value)}
               className={`px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer ${theme.cardBg} ${theme.borderClass}`}
             >
-              <option value="all">Tüm Statüler</option>
-              <option value="available">Müsait</option>
-              <option value="negotiation">Sonuçlanmakta</option>
-              <option value="optioned">Opsiyonlu</option>
-              <option value="sold">Satıldı</option>
+              <option value="all">{INV.allStatuses}</option>
+              <option value="available">{S.available}</option>
+              <option value="negotiation">{S.negotiation}</option>
+              <option value="optioned">{S.optioned}</option>
+              <option value="sold">{S.sold}</option>
             </select>
 
             <select
               value={displayCurrency}
               onChange={e => onChangeDisplayCurrency(e.target.value as DisplayCurrency)}
               className={`px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer ${theme.cardBg} ${theme.borderClass}`}
-              title="Gösterim Para Birimi"
+              title={INV.currencyTitle}
             >
               <option value="GBP">GBP (£)</option>
               <option value="EUR">EUR (€)</option>
@@ -155,7 +169,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
           {filteredProjectUnits.length === 0 ? (
             <div className="p-10 text-center space-y-3">
               <p className={`text-sm font-medium ${theme.textSecondary}`}>
-                Seçili mülk tipi veya durum filtresine uygun bağımsız bölüm bulunamadı.
+                {INV.emptyMsg}
               </p>
               <button
                 type="button"
@@ -165,7 +179,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                 }}
                 className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer ${theme.accentBg}`}
               >
-                Tüm Üniteleri Göster
+                {INV.showAllUnits}
               </button>
             </div>
           ) : (
@@ -173,19 +187,23 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className={`border-b ${theme.surfaceBg} ${theme.borderClass} text-[11px] font-semibold ${theme.textMuted}`}>
-                    <th className="py-3.5 px-4">Kapı No & Blok</th>
-                    <th className="py-3.5 px-4">Mülk Tipi</th>
-                    <th className="py-3.5 px-4">Alan (Brüt / Net / Teras)</th>
-                    <th className="py-3.5 px-4">Kat & Manzara</th>
-                    <th className="py-3.5 px-4">Liste Fiyatı</th>
-                    <th className="py-3.5 px-4">Durum</th>
-                    <th className="py-3.5 px-4 text-right">Mülkü İncele & Hesapla</th>
+                    <th className="py-3.5 px-4">{INV.colUnitBlock}</th>
+                    <th className="py-3.5 px-4">{INV.colType}</th>
+                    <th className="py-3.5 px-4">{INV.colArea}</th>
+                    <th className="py-3.5 px-4">{INV.colFloorView}</th>
+                    <th className="py-3.5 px-4">{INV.colPrice}</th>
+                    <th className="py-3.5 px-4">{INV.colStatus}</th>
+                    <th className="py-3.5 px-4 text-right">{INV.colAction}</th>
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${theme.borderClass}`}>
                   {filteredProjectUnits.map(u => {
                     const isUnitSelected = Number(selectedUnit?.id) === Number(u.id);
-                    const statusMeta = getStatusBadgeStyle(u.status, theme.isDark);
+                    const statusMeta = getStatusBadgeStyle(u.status, theme.isDark, webLang);
+                    const locType = translateUnitType(u.unit_type, webLang);
+                    const locBlock = translateBlockName(u.block_name, webLang);
+                    const locFloor = translateFloorLevel(u.floor_level, webLang);
+                    const locView = translateViewDirection(u.view_direction, webLang);
                     return (
                       <tr
                         key={u.id}
@@ -200,16 +218,16 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                       >
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <div className="font-mono font-semibold text-sm">{u.unit_number}</div>
-                          <div className={`text-[11px] ${theme.textMuted}`}>{u.block_name}</div>
+                          <div className={`text-[11px] ${theme.textMuted}`}>{locBlock}</div>
                         </td>
-                        <td className="py-3.5 px-4 font-medium whitespace-nowrap">{u.unit_type}</td>
+                        <td className="py-3.5 px-4 font-medium whitespace-nowrap">{locType}</td>
                         <td className="py-3.5 px-4 font-mono tabular-nums whitespace-nowrap">
-                          {u.gross_sqm} m² Brüt · {u.net_sqm} m² Net{" "}
+                          {u.gross_sqm} m² {INV.grossShort} · {u.net_sqm} m² {INV.netShort}{" "}
                           <span className={theme.textMuted}>(+{u.terrace_sqm} m²)</span>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-medium">{u.floor_level}</div>
-                          <div className={`text-[11px] ${theme.textMuted}`}>{u.view_direction}</div>
+                          <div className="font-medium">{locFloor}</div>
+                          <div className={`text-[11px] ${theme.textMuted}`}>{locView}</div>
                         </td>
                         <td className="py-3.5 px-4 font-mono tabular-nums whitespace-nowrap">
                           <div className="text-sm font-semibold">{formatGbp(u.price)}</div>
@@ -240,7 +258,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                             }`}
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>{isUnitSelected ? "Seçili Mülk" : "Mülkü Gör & Hesapla"}</span>
+                            <span>{isUnitSelected ? INV.selectedUnitBtn : INV.inspectUnitBtn}</span>
                           </button>
                         </td>
                       </tr>
@@ -265,10 +283,10 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className={`text-xs font-medium ${theme.accentText}`}>
-                        Seçili Bağımsız Bölüm Vitrini · {activeProject?.name}
+                        {INV.selectedShowcaseEyebrow} · {activeProject?.name}
                       </div>
                       <h3 className={`text-2xl font-semibold mt-0.5 ${theme.headingFontClass}`}>
-                        {selectedUnit.unit_number} — {selectedUnit.unit_type}
+                        {selectedUnit.unit_number} — {translateUnitType(selectedUnit.unit_type, webLang)}
                       </h3>
                     </div>
                     <div className="text-right">
@@ -300,7 +318,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                             onOpenMediaModal(
                               {
                                 name: currentSlide.title,
-                                category: `${selectedUnit.unit_number} · ${selectedUnit.unit_type}`,
+                                category: `${selectedUnit.unit_number} · ${translateUnitType(selectedUnit.unit_type, webLang)}`,
                                 type: "photos",
                                 cover: currentSlide.url,
                                 gallery: items,
@@ -332,7 +350,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                                   );
                                 }}
                                 className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-sm cursor-pointer transition-colors"
-                                title="Önceki Görsel"
+                                title={INV.prevImage}
                               >
                                 <ChevronLeft className="w-4 h-4" />
                               </button>
@@ -343,7 +361,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                                   onChangeSelectedUnitVisualIndex((prev) => (prev + 1) % itemCount);
                                 }}
                                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-white/90 hover:bg-white text-slate-900 shadow-sm cursor-pointer transition-colors"
-                                title="Sonraki Görsel"
+                                title={INV.nextImage}
                               >
                                 <ChevronRight className="w-4 h-4" />
                               </button>
@@ -357,7 +375,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                               {currentSlide.title}
                             </span>
                             <span className="px-2.5 py-1 rounded-md bg-white/95 text-slate-900 text-[11px] font-medium shrink-0">
-                              Büyüt
+                              {INV.zoomLabel}
                             </span>
                           </div>
                         </div>
@@ -366,10 +384,10 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                         <div className="grid grid-cols-4 gap-2">
                           {(
                             [
-                              { id: "exterior", label: "Dış Cephe" },
-                              { id: "interior", label: "İç Mekan" },
-                              { id: "floorplan", label: "3B Kat Planı" },
-                              { id: "lifestyle", label: "Sahil & Havuz" }
+                              { id: "exterior", label: INV.tabExterior },
+                              { id: "interior", label: INV.tabInterior },
+                              { id: "floorplan", label: INV.tabFloorplan },
+                              { id: "lifestyle", label: INV.tabLifestyle }
                             ] as const
                           ).map(vTab => {
                             const tabCount = selectedUnitVisuals[vTab.id].syncedCount;
@@ -424,31 +442,31 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                   {/* Complete Architectural Unit Specs */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                     <div className={`p-3 rounded-xl border ${theme.surfaceBg} ${theme.borderClass}`}>
-                      <div className={`text-[11px] ${theme.textMuted}`}>Blok & Kat</div>
-                      <div className="text-xs font-semibold mt-0.5">{selectedUnit.block_name}</div>
-                      <div className={`text-[11px] ${theme.textMuted}`}>{selectedUnit.floor_level}</div>
+                      <div className={`text-[11px] ${theme.textMuted}`}>{INV.blockFloor}</div>
+                      <div className="text-xs font-semibold mt-0.5">{translateBlockName(selectedUnit.block_name, webLang)}</div>
+                      <div className={`text-[11px] ${theme.textMuted}`}>{translateFloorLevel(selectedUnit.floor_level, webLang)}</div>
                     </div>
                     <div className={`p-3 rounded-xl border ${theme.surfaceBg} ${theme.borderClass}`}>
-                      <div className={`text-[11px] ${theme.textMuted}`}>Brüt / Net Alan</div>
+                      <div className={`text-[11px] ${theme.textMuted}`}>{INV.grossNetArea}</div>
                       <div className="text-xs font-semibold font-mono tabular-nums mt-0.5">
-                        {selectedUnit.gross_sqm} m² Brüt
+                        {selectedUnit.gross_sqm} m² {INV.grossShort}
                       </div>
                       <div className={`text-[11px] font-mono ${theme.textMuted}`}>
-                        {selectedUnit.net_sqm} m² Net
+                        {selectedUnit.net_sqm} m² {INV.netShort}
                       </div>
                     </div>
                     <div className={`p-3 rounded-xl border ${theme.surfaceBg} ${theme.borderClass}`}>
-                      <div className={`text-[11px] ${theme.textMuted}`}>Teras & Bahçe</div>
+                      <div className={`text-[11px] ${theme.textMuted}`}>{INV.terraceGarden}</div>
                       <div className="text-xs font-semibold font-mono tabular-nums mt-0.5">
                         +{selectedUnit.terrace_sqm} m²
                       </div>
-                      <div className={`text-[11px] ${theme.textMuted}`}>Özel Açık Alan</div>
+                      <div className={`text-[11px] ${theme.textMuted}`}>{INV.privateOpenArea}</div>
                     </div>
                     <div className={`p-3 rounded-xl border ${theme.surfaceBg} ${theme.borderClass}`}>
-                      <div className={`text-[11px] ${theme.textMuted}`}>Manzara & Cephe</div>
-                      <div className="text-xs font-semibold mt-0.5">{selectedUnit.view_direction}</div>
+                      <div className={`text-[11px] ${theme.textMuted}`}>{INV.viewAspect}</div>
+                      <div className="text-xs font-semibold mt-0.5">{translateViewDirection(selectedUnit.view_direction, webLang)}</div>
                       <div className={`text-[11px] ${theme.textMuted}`}>
-                        {getStatusBadgeStyle(selectedUnit.status, theme.isDark).label}
+                        {getStatusBadgeStyle(selectedUnit.status, theme.isDark, webLang).label}
                       </div>
                     </div>
                   </div>
@@ -460,15 +478,17 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                     type="button"
                     onClick={() =>
                       onWhatsAppDirect(
-                        `Merhaba ${companyName}, ${activeProject?.name} projesindeki ${selectedUnit.unit_number} (${selectedUnit.unit_type}, ${selectedUnit.gross_sqm} m², ${formatGbp(
-                          selectedUnit.price
-                        )}) bağımsız bölümü için kat planı ve resmi satış teklifini rica ediyorum.`
+                        webLang === "en"
+                          ? `Hello ${companyName}, please send me the floorplan and official sales offer for unit ${selectedUnit.unit_number} (${translateUnitType(selectedUnit.unit_type, webLang)}, ${selectedUnit.gross_sqm} m², ${formatGbp(selectedUnit.price)}) in ${activeProject?.name}.`
+                          : webLang === "ru"
+                          ? `Здравствуйте, ${companyName}! Прошу направить планировку и официальное предложение по объекту ${selectedUnit.unit_number} (${translateUnitType(selectedUnit.unit_type, webLang)}, ${selectedUnit.gross_sqm} м², ${formatGbp(selectedUnit.price)}) в проекте ${activeProject?.name}.`
+                          : `Merhaba ${companyName}, ${activeProject?.name} projesindeki ${selectedUnit.unit_number} (${selectedUnit.unit_type}, ${selectedUnit.gross_sqm} m², ${formatGbp(selectedUnit.price)}) bağımsız bölümü için kat planı ve resmi satış teklifini rica ediyorum.`
                       )
                     }
                     className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span>Bu Mülk İçin Teklif & Kat Planı İste</span>
+                    <span>{INV.requestOfferBtn}</span>
                   </button>
 
                   <button
@@ -477,13 +497,13 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                     className={`py-2.5 px-3.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${theme.surfaceBg} ${theme.borderClass} ${theme.textPrimary}`}
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    <span>Bilgi Kartı Yazdır</span>
+                    <span>{INV.printCardBtn}</span>
                   </button>
                 </div>
               </>
             ) : (
               <div className="py-12 text-center text-sm">
-                Detaylarını görmek için yukarıdaki listeden bir bağımsız bölüm seçin.
+                {INV.selectPrompt}
               </div>
             )}
           </div>
@@ -497,10 +517,12 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className={`text-xs font-medium ${theme.accentText}`}>
-                    Finansal Mühendislik & Şeffaf Maliyet Analizi
+                    {INV.finEyebrow}
                   </div>
                   <h3 className={`text-2xl font-semibold mt-0.5 ${theme.headingFontClass}`}>
-                    {selectedUnit ? `${selectedUnit.unit_number} Finansman Dosyası` : `${activeProject?.name || companyName} Planı`}
+                    {selectedUnit
+                      ? `${selectedUnit.unit_number} ${INV.finFileSuffix}`
+                      : `${activeProject?.name || companyName} ${INV.finPlanSuffix}`}
                   </h3>
                 </div>
 
@@ -513,7 +535,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                       simulatorTab === "payment_plan" ? theme.accentBg : theme.textSecondary
                     }`}
                   >
-                    %0 Faiz Ödeme Planı
+                    {INV.tabZeroInterest}
                   </button>
                   <button
                     type="button"
@@ -522,7 +544,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                       simulatorTab === "tax_costs" ? theme.accentBg : theme.textSecondary
                     }`}
                   >
-                    Yan Maliyet & Vergiler
+                    {INV.tabSideCosts}
                   </button>
                 </div>
               </div>
@@ -530,7 +552,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
               {/* Interactive Property Budget Control */}
               <div className={`p-4 rounded-xl border ${theme.surfaceBg} ${theme.borderClass} space-y-2.5`}>
                 <div className="flex items-center justify-between text-xs">
-                  <span className={theme.textSecondary}>Hesaplanan Mülk Bedeli (GBP £):</span>
+                  <span className={theme.textSecondary}>{INV.calcBudgetLabel}</span>
                   <div className="text-right font-mono tabular-nums">
                     <span className="text-base font-semibold">{formatGbp(simulatorBudget)}</span>
                     {displayCurrency !== "GBP" && (
@@ -542,7 +564,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                 </div>
                 <input
                   type="range"
-                  min={115000}
+                  min={80000}
                   max={1250000}
                   step={5000}
                   value={simulatorBudget}
@@ -557,7 +579,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className={`p-3.5 rounded-xl border ${theme.surfaceBg} ${theme.borderClass} space-y-2`}>
                       <div className="flex items-center justify-between text-xs">
-                        <span className={theme.textSecondary}>Peşinat Oranı</span>
+                        <span className={theme.textSecondary}>{INV.downRatioLabel}</span>
                         <span className="font-mono font-semibold tabular-nums">%{customDownPct}</span>
                       </div>
                       <input
@@ -572,7 +594,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                     </div>
 
                     <div className={`p-3.5 rounded-xl border ${theme.surfaceBg} ${theme.borderClass} space-y-2`}>
-                      <div className={`text-xs ${theme.textSecondary}`}>Faizsiz Taksit Vadesi</div>
+                      <div className={`text-xs ${theme.textSecondary}`}>{INV.installmentTermLabel}</div>
                       <div className="grid grid-cols-5 gap-1">
                         {[12, 18, 24, 36, 48].map(m => (
                           <button
@@ -585,7 +607,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                                 : `${theme.cardBg} border ${theme.borderClass} ${theme.textSecondary}`
                             }`}
                           >
-                            {m}A
+                            {m}{INV.monthUnit}
                           </button>
                         ))}
                       </div>
@@ -595,14 +617,14 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                   {/* Payment Breakdown Rows */}
                   <div className="space-y-2.5 text-xs">
                     <div className={`flex justify-between py-2 border-b ${theme.borderClass}`}>
-                      <span className={theme.textSecondary}>Rezervasyon Kapora Depozitosu (Opsiyon Kilidi):</span>
+                      <span className={theme.textSecondary}>{INV.depositRow}</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGbp(financialBreakdown.reservationDeposit)}
                       </span>
                     </div>
                     <div className={`flex justify-between py-2 border-b ${theme.borderClass}`}>
                       <span className={theme.textSecondary}>
-                        Sözleşme Peşinatı (%{customDownPct} — Kapora Dahil):
+                        {INV.contractDownRow} (%{customDownPct}):
                       </span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGbp(financialBreakdown.downPayment)}
@@ -610,7 +632,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                     </div>
                     <div className={`flex justify-between py-2 border-b ${theme.borderClass}`}>
                       <span className={theme.textSecondary}>
-                        Şirket İçi Faizsiz Kalan Anapara (%{100 - customDownPct}):
+                        {INV.remainingRow} (%{100 - customDownPct}):
                       </span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGbp(financialBreakdown.remaining)}
@@ -618,15 +640,15 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                     </div>
                     <div className="flex justify-between items-center py-2">
                       <span className="font-medium">
-                        {customMonths} Ay Sabit Taksit (%0 Faiz):
+                        {customMonths} {INV.fixedInstallmentRow}
                       </span>
                       <div className="text-right">
                         <div className={`font-mono text-lg font-semibold tabular-nums ${theme.accentText}`}>
-                          {formatGbp(financialBreakdown.monthly)} / Ay
+                          {formatGbp(financialBreakdown.monthly)} / {INV.perMonth}
                         </div>
                         {displayCurrency !== "GBP" && (
                           <div className={`text-[11px] font-mono ${theme.textMuted}`}>
-                            ≈ {formatConverted(financialBreakdown.monthly)} / Ay
+                            ≈ {formatConverted(financialBreakdown.monthly)} / {INV.perMonth}
                           </div>
                         )}
                       </div>
@@ -636,10 +658,10 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                   {/* Rental Offset Projection */}
                   <div className={`p-3.5 rounded-xl border ${theme.surfaceBg} ${theme.borderClass} flex items-center justify-between text-xs`}>
                     <span className={theme.textSecondary}>
-                      Tahmini Yıllık Kira Getirisi (%{financialBreakdown.rentalYieldPct} GBP):
+                      {INV.estRentalRow} (%{financialBreakdown.rentalYieldPct} GBP):
                     </span>
                     <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      ~{formatGbp(financialBreakdown.annualRentalIncome)} / Yıl
+                      ~{formatGbp(financialBreakdown.annualRentalIncome)} / {INV.perYear}
                     </span>
                   </div>
                 </div>
@@ -657,7 +679,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                             : `${theme.surfaceBg} ${theme.borderClass} ${theme.textSecondary}`
                         }`}
                       >
-                        İlk Konut / Standart Tapu (%6)
+                        {INV.firstHomeBtn}
                       </button>
                       <button
                         type="button"
@@ -668,7 +690,7 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                             : `${theme.surfaceBg} ${theme.borderClass} ${theme.textSecondary}`
                         }`}
                       >
-                        Yabancı / İkinci Konut (%12)
+                        {INV.foreignBuyerBtn}
                       </button>
                     </div>
 
@@ -679,40 +701,40 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                         onChange={e => onChangeIncludeLegalFee(e.target.checked)}
                         className="w-3.5 h-3.5 accent-[#B68D40]"
                       />
-                      <span className={theme.textSecondary}>Hukuki Tescil (£1.500)</span>
+                      <span className={theme.textSecondary}>{INV.legalFeeLabel}</span>
                     </label>
                   </div>
 
                   <div className="space-y-2 text-xs">
                     <div className={`flex justify-between py-2 border-b ${theme.borderClass}`}>
-                      <span className={theme.textSecondary}>Sözleşme Damga Pulu (%0,5 — Sözleşme Aşaması):</span>
+                      <span className={theme.textSecondary}>{INV.stampDutyRow}</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGbp(financialBreakdown.stampDuty)}
                       </span>
                     </div>
                     <div className={`flex justify-between py-2 border-b ${theme.borderClass}`}>
-                      <span className={theme.textSecondary}>Konut KDV Bedeli (%5 — Anahtar Tesliminde):</span>
+                      <span className={theme.textSecondary}>{INV.vatRow}</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGbp(financialBreakdown.vatAmount)}
                       </span>
                     </div>
                     <div className={`flex justify-between py-2 border-b ${theme.borderClass}`}>
                       <span className={theme.textSecondary}>
-                        Tapu Devir Harcı (%{buyerDeedRate} — Koçan Devri):
+                        {INV.deedTransferRow} (%{buyerDeedRate}):
                       </span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGbp(financialBreakdown.deedTransferFee)}
                       </span>
                     </div>
                     <div className={`flex justify-between py-2 border-b ${theme.borderClass}`}>
-                      <span className={theme.textSecondary}>Trafo & Altyapı Katkı Payı (Teslimde):</span>
+                      <span className={theme.textSecondary}>{INV.transformerRow}</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGbp(financialBreakdown.transformerFee)}
                       </span>
                     </div>
                     {includeLegalFee && (
                       <div className={`flex justify-between py-2 border-b ${theme.borderClass}`}>
-                        <span className={theme.textSecondary}>Avukatlık & Tapu İzin Takip Ücreti (Tahmini):</span>
+                        <span className={theme.textSecondary}>{INV.legalFeeRow}</span>
                         <span className="font-mono font-semibold tabular-nums">
                           {formatGbp(financialBreakdown.legalFee)}
                         </span>
@@ -722,13 +744,13 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
 
                   <div className={`p-4 rounded-xl border ${theme.surfaceBg} ${theme.borderClass} space-y-1.5`}>
                     <div className="flex justify-between text-xs">
-                      <span className={theme.textSecondary}>Toplam Resmi Vergi & Yan Maliyetler:</span>
+                      <span className={theme.textSecondary}>{INV.totalSideCostsRow}</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {formatGbp(financialBreakdown.totalSideCosts)}
                       </span>
                     </div>
                     <div className="flex justify-between items-center pt-1 border-t border-stone-200/70">
-                      <span className="text-xs font-semibold">Anahtar Teslim Toplam Yatırım Bütçesi:</span>
+                      <span className="text-xs font-semibold">{INV.turnkeyBudgetRow}</span>
                       <span className={`font-mono text-lg font-semibold tabular-nums ${theme.accentText}`}>
                         {formatGbp(financialBreakdown.turnkeyTotal)}
                       </span>
@@ -742,19 +764,31 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
               type="button"
               onClick={() =>
                 onWhatsAppDirect(
-                  `Merhaba ${companyName}, ${activeProject?.name || ""} ${
-                    selectedUnit ? `(${selectedUnit.unit_number} - ${selectedUnit.unit_type})` : ""
-                  } için ${formatGbp(simulatorBudget)} bütçeli %${customDownPct} peşinatlı ${customMonths} ay %0 faizli ödeme planı (Aylık ${formatGbp(
-                    financialBreakdown.monthly
-                  )}) ve tahmini ${formatGbp(
-                    financialBreakdown.totalSideCosts
-                  )} yan maliyet dosyası hakkında resmi teklif almak istiyorum.`
+                  webLang === "en"
+                    ? `Hello ${companyName}, I would like an official offer for ${activeProject?.name || ""} ${
+                        selectedUnit ? `(${selectedUnit.unit_number} - ${translateUnitType(selectedUnit.unit_type, webLang)})` : ""
+                      } based on ${formatGbp(simulatorBudget)}, ${customDownPct}% down payment, ${customMonths} months 0% interest (${formatGbp(
+                        financialBreakdown.monthly
+                      )}/mo) and ${formatGbp(financialBreakdown.totalSideCosts)} closing costs.`
+                    : webLang === "ru"
+                    ? `Здравствуйте, ${companyName}! Прошу официальное предложение по объекту ${activeProject?.name || ""} ${
+                        selectedUnit ? `(${selectedUnit.unit_number} - ${translateUnitType(selectedUnit.unit_type, webLang)})` : ""
+                      }: бюджет ${formatGbp(simulatorBudget)}, взнос ${customDownPct}%, рассрочка 0% на ${customMonths} мес. (${formatGbp(
+                        financialBreakdown.monthly
+                      )}/мес) и сборы ${formatGbp(financialBreakdown.totalSideCosts)}.`
+                    : `Merhaba ${companyName}, ${activeProject?.name || ""} ${
+                        selectedUnit ? `(${selectedUnit.unit_number} - ${selectedUnit.unit_type})` : ""
+                      } için ${formatGbp(simulatorBudget)} bütçeli %${customDownPct} peşinatlı ${customMonths} ay %0 faizli ödeme planı (Aylık ${formatGbp(
+                        financialBreakdown.monthly
+                      )}) ve tahmini ${formatGbp(
+                        financialBreakdown.totalSideCosts
+                      )} yan maliyet dosyası hakkında resmi teklif almak istiyorum.`
                 )
               }
               className={`w-full py-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer ${theme.accentBg}`}
             >
               <Calculator className="w-4 h-4" />
-              <span>Bu Ödeme & Maliyet Dosyasını Resmi Teklife Dönüştür</span>
+              <span>{INV.convertOfferBtn}</span>
             </button>
           </div>
         </div>

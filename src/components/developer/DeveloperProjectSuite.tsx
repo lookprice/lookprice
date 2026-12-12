@@ -12,6 +12,7 @@ import {
   DeveloperProjectEditForm,
   DeveloperUnitRevisionForm,
 } from "./DeveloperProjectForms";
+import { DeveloperGroupRevisionForm } from "./inventory/DeveloperInventoryForms";
 import { DeveloperShowcaseTab } from "./DeveloperShowcaseTab";
 import { DeveloperInventoryTab } from "./DeveloperInventoryTab";
 import { DeveloperCompareTab } from "./DeveloperCompareTab";
@@ -95,7 +96,7 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
 
   const activeCompany = companies[0] || null;
   const rawCompanyName =
-    activeCompany?.company_name || branding?.store_name || branding?.name || "Cyprus Constructions";
+    activeCompany?.company_name || branding?.store_name || branding?.name || "Seçkin İnşaat & Geliştirme";
   const companyDisplayName = String(rawCompanyName).replace(/\s*\(projectLP\)\s*/gi, "").trim();
   const activeProjectId = Number(activeProjectDetail?.id || selectedProjectId || projects[0]?.id || 0);
 
@@ -382,7 +383,9 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
       projectForm={adminActions.projectForm}
       setProjectForm={adminActions.setProjectForm}
       uploadingCover={mediaActions.uploadingCoverImage}
+      uploadingSketch={mediaActions.uploadingSketchImage}
       onUploadCoverFile={mediaActions.handleUploadProjectCoverFile}
+      onUploadSketchFile={mediaActions.handleUploadProjectSketchFile}
       onSubmit={adminActions.handleSaveProject}
       onClose={() => {
         adminActions.setIsProjectFormOpen(false);
@@ -445,7 +448,6 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
             if (activeTab === "compare" || activeTab === "events") setActiveTab("showcase");
           }}
           onOpenCreateProject={adminActions.openCreateProject}
-          renderProjectEditForm={renderProjectEditForm}
         />
       )}
 
@@ -462,7 +464,6 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           setEditingProjectId={adminActions.setEditingProjectId}
           onSelectSingleProject={handleSelectSingleProject}
           onOpenEditProject={adminActions.openEditProject}
-          renderProjectEditForm={renderProjectEditForm}
           onPrintProjectSheet={handlePrintSheet}
           isAddMediaOpen={mediaActions.isAddMediaOpen}
           setIsAddMediaOpen={mediaActions.setIsAddMediaOpen}
@@ -503,7 +504,7 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           setPropertyTypeLayer={setPropertyTypeLayer}
           revisingUnit={unitActions.revisingUnit}
           setRevisingUnit={unitActions.setRevisingUnit}
-          renderUnitRevisionForm={renderUnitRevisionForm}
+          setRevisingGroup={unitActions.setRevisingGroup}
           onSharePropertyTypePackage={handleSharePropertyTypePackage}
           onShareCommonAreasPackage={handleShareCommonAreasPackage}
           onShareMediaAsset={handleShareMediaAsset}
@@ -572,11 +573,7 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           onAddUnit={unitActions.handleAddUnit}
           revisingUnit={unitActions.revisingUnit}
           setRevisingUnit={unitActions.setRevisingUnit}
-          renderUnitRevisionForm={renderUnitRevisionForm}
-          revisingGroup={unitActions.revisingGroup}
           setRevisingGroup={unitActions.setRevisingGroup}
-          savingUnitRevision={unitActions.savingUnitRevision}
-          onSaveGroupBulkRevision={unitActions.handleSaveGroupBulkRevision}
           onDeleteUnit={unitActions.handleDeleteUnit}
           onDeleteUnitGroup={unitActions.handleDeleteUnitGroup}
           onUnitStatusChange={unitActions.handleUnitStatusChange}
@@ -662,6 +659,28 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           embeddedProjects={projects}
           embeddedUnits={units}
           embeddedAgency={agencies.find((a) => a.contract_status === "signed") || agencies[0]}
+        />
+      )}
+
+      {adminActions.isProjectFormOpen &&
+        renderProjectEditForm(
+          adminActions.editingProjectId
+            ? `Projeyi Düzenle: ${
+                projects.find((p) => Number(p.id) === Number(adminActions.editingProjectId))?.name ||
+                activeProjectDetail?.name ||
+                "Proje"
+              }`
+            : "Yeni Proje Klasörü Tanımla"
+        )}
+
+      {unitActions.revisingUnit && renderUnitRevisionForm()}
+
+      {unitActions.revisingGroup && (
+        <DeveloperGroupRevisionForm
+          revisingGroup={unitActions.revisingGroup}
+          setRevisingGroup={unitActions.setRevisingGroup}
+          savingUnitRevision={unitActions.savingUnitRevision}
+          onSaveGroupBulkRevision={unitActions.handleSaveGroupBulkRevision}
         />
       )}
 

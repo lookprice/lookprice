@@ -59,6 +59,8 @@ export interface DeveloperCustomCopy {
   lifestyle_heading: string;
   contact_title: string;
   contact_subtitle: string;
+  office_title?: string;
+  office_address?: string;
   footer_tagline: string;
 }
 
@@ -282,6 +284,8 @@ export const DEFAULT_DEVELOPER_COPY: DeveloperCustomCopy = {
   contact_title: "Özel Yatırım & Online Sunum Talebi",
   contact_subtitle:
     "Seçtiğiniz proje veya bağımsız bölüm için güncel kat planı, ödeme takvimi ve saha turu planlayalım.",
+  office_title: "Merkez Satış Ofisi",
+  office_address: "Karaoğlanoğlu Caddesi, Girne, Kuzey Kıbrıs",
   footer_tagline: "Resmi Proje Portföyü ve Canlı Müsaitlik Vitrini"
 };
 
@@ -434,9 +438,28 @@ export const getMasterplanGalleryForProject = (
   return items;
 };
 
-export const getLocationDistancesForRegion = (subRegion?: string) => {
+export const getLocationDistancesForRegion = (
+  subRegion?: string,
+  webLang: "tr" | "en" | "ru" = "tr"
+) => {
   const sub = String(subRegion || "").toLowerCase();
-  if (sub.includes("edremit") || sub.includes("merkez")) {
+  if (sub.includes("edremit") || sub.includes("merkez") || sub.includes("karaoğlan") || sub.includes("karaoglan")) {
+    if (webLang === "en") {
+      return [
+        { label: "Kyrenia Ancient Harbour", distance: "7 Minutes" },
+        { label: "Escape & Kervansaray Beach", distance: "5 Minutes" },
+        { label: "International Schools & Universities", distance: "4 Minutes" },
+        { label: "Ercan International Airport", distance: "38 Minutes" }
+      ];
+    }
+    if (webLang === "ru") {
+      return [
+        { label: "Старая гавань Кирении", distance: "7 минут" },
+        { label: "Пляжи Escape и Kervansaray", distance: "5 минут" },
+        { label: "Международные школы и вузы", distance: "4 минуты" },
+        { label: "Международный аэропорт Эрджан", distance: "38 минут" }
+      ];
+    }
     return [
       { label: "Girne Antik Liman", distance: "7 Dakika" },
       { label: "Escape & Kervansaray Plajı", distance: "5 Dakika" },
@@ -445,6 +468,22 @@ export const getLocationDistancesForRegion = (subRegion?: string) => {
     ];
   }
   if (sub.includes("tatlısu") || sub.includes("bahçeli")) {
+    if (webLang === "en") {
+      return [
+        { label: "Private Sandy Beach & Club", distance: "Walking (150m)" },
+        { label: "Korineum Golf & Resort", distance: "12 Minutes" },
+        { label: "Kyrenia Center & Marina", distance: "25 Minutes" },
+        { label: "Ercan International Airport", distance: "42 Minutes" }
+      ];
+    }
+    if (webLang === "ru") {
+      return [
+        { label: "Частный пляж и Beach Club", distance: "Пешком (150 м)" },
+        { label: "Гольф-клуб Korineum", distance: "12 минут" },
+        { label: "Центр Кирении и марина", distance: "25 минут" },
+        { label: "Международный аэропорт Эрджан", distance: "42 минуты" }
+      ];
+    }
     return [
       { label: "Özel Kumsal & Beach Club", distance: "Yürüme Mesafesi (150m)" },
       { label: "Korineum Golf & Resort", distance: "12 Dakika" },
@@ -452,10 +491,26 @@ export const getLocationDistancesForRegion = (subRegion?: string) => {
       { label: "Ercan Uluslararası Havalimanı", distance: "42 Dakika" }
     ];
   }
+  if (webLang === "en") {
+    return [
+      { label: "Private Coastal Path & Beaches", distance: "3–5 Minutes" },
+      { label: "British Colleges & Universities", distance: "5 Minutes" },
+      { label: "Kyrenia Center & Marina", distance: "12 Minutes" },
+      { label: "Ercan International Airport", distance: "40 Minutes" }
+    ];
+  }
+  if (webLang === "ru") {
+    return [
+      { label: "Набережная и пляжные клубы", distance: "3–5 минут" },
+      { label: "Британские школы и колледжи", distance: "5 минут" },
+      { label: "Центр Кирении и марина", distance: "12 минут" },
+      { label: "Международный аэропорт Эрджан", distance: "40 минут" }
+    ];
+  }
   return [
-    { label: "Özel Marina & Lagün Plajı", distance: "Denize Sıfır / 200m" },
-    { label: "Korineum Golf & Country Club", distance: "8 Dakika" },
-    { label: "Girne Merkez & Marina", distance: "20 Dakika" },
+    { label: "Sahil Yürüyüş Yolu & Plajlar", distance: "3–5 Dakika" },
+    { label: "Uluslararası Kolejler", distance: "5 Dakika" },
+    { label: "Girne Merkez & Yat Limanı", distance: "12 Dakika" },
     { label: "Ercan Uluslararası Havalimanı", distance: "40 Dakika" }
   ];
 };
@@ -516,7 +571,8 @@ export const computeFinancialBreakdown = (params: {
 export const resolveSelectedUnitVisuals = (
   activeProject: any,
   activeProjectMasterplanGallery: MasterplanGalleryItem[],
-  selectedUnit: any
+  selectedUnit: any,
+  webLang: "tr" | "en" | "ru" = "tr"
 ): SelectedUnitVisualsMap => {
   const vault: any[] = Array.isArray(activeProject?.media_vault) ? activeProject.media_vault : [];
   const normUnitNo = String(selectedUnit?.unit_number || "").trim().toLowerCase();
@@ -605,57 +661,72 @@ export const resolveSelectedUnitVisuals = (
     };
   };
 
-  const projectName = activeProject?.name || "Proje";
+  const projectName = activeProject?.name || (webLang === "en" ? "Project" : webLang === "ru" ? "Проект" : "Proje");
+  const titles = {
+    tr: {
+      ext: `${projectName} — Dış Cephe & Çevre Mimarisi`,
+      int: `${selectedUnit?.unit_type || "Ünite"} — İç Mekan & Deniz Manzaralı Teras`,
+      flr: `${selectedUnit?.unit_number || ""} — 3B Ölçekli Kat Kesiti & Yerleşim Planı`,
+      life: `${activeProject?.sub_region || "Sahil Hattı"} — Özel Beach Club & Marina`,
+    },
+    en: {
+      ext: `${projectName} — Exterior Architecture & Grounds`,
+      int: `${selectedUnit?.unit_type || "Residence"} — Interior & Sea View Terrace`,
+      flr: `${selectedUnit?.unit_number || ""} — 3D Scaled Floorplan & Layout`,
+      life: `${activeProject?.sub_region || "Coastline"} — Private Beach Club & Marina`,
+    },
+    ru: {
+      ext: `${projectName} — Экстерьер и архитектура`,
+      int: `${selectedUnit?.unit_type || "Апартаменты"} — Интерьер и терраса с видом на море`,
+      flr: `${selectedUnit?.unit_number || ""} — 3D планировка этажа`,
+      life: `${activeProject?.sub_region || "Побережье"} — Частный пляж и марина`,
+    },
+  }[webLang];
+
   return {
-    exterior: resolveSectionGallery(
-      "exterior",
-      `${projectName} — Dış Cephe & Çevre Mimarisi`,
-      resortHeroSunlitAsset
-    ),
-    interior: resolveSectionGallery(
-      "interior",
-      `${selectedUnit?.unit_type || "Ünite"} — İç Mekan & Deniz Manzaralı Teras`,
-      penthouseInteriorSunlitAsset
-    ),
-    floorplan: resolveSectionGallery(
-      "floorplan",
-      `${selectedUnit?.unit_number || ""} — 3B Ölçekli Kat Kesiti & Yerleşim Planı`,
-      isometricFloorplanAsset
-    ),
-    lifestyle: resolveSectionGallery(
-      "lifestyle",
-      `${activeProject?.sub_region || "Sahil Hattı"} — Özel Beach Club & Marina`,
-      marinaLifestyleAsset
-    )
+    exterior: resolveSectionGallery("exterior", titles.ext, resortHeroSunlitAsset),
+    interior: resolveSectionGallery("interior", titles.int, penthouseInteriorSunlitAsset),
+    floorplan: resolveSectionGallery("floorplan", titles.flr, isometricFloorplanAsset),
+    lifestyle: resolveSectionGallery("lifestyle", titles.life, marinaLifestyleAsset)
   };
 };
 
-export const getStatusBadgeStyle = (status: string, isDark: boolean) => {
+export const getStatusBadgeStyle = (
+  status: string,
+  isDark: boolean,
+  webLang: "tr" | "en" | "ru" = "tr"
+) => {
+  const labels = {
+    tr: { available: "Müsait", negotiation: "Sonuçlanmakta", optioned: "Opsiyonlu", sold: "Satıldı" },
+    en: { available: "Available", negotiation: "In Negotiation", optioned: "Optioned", sold: "Sold" },
+    ru: { available: "Свободно", negotiation: "В переговорах", optioned: "На опционе", sold: "Продано" }
+  }[webLang];
+
   switch (status) {
     case "available":
       return {
-        label: "Müsait",
+        label: labels.available,
         className: isDark
           ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
           : "bg-emerald-50 text-emerald-800 border-emerald-200"
       };
     case "negotiation":
       return {
-        label: "Sonuçlanmakta",
+        label: labels.negotiation,
         className: isDark
           ? "bg-sky-500/15 text-sky-300 border-sky-500/30"
           : "bg-sky-50 text-sky-800 border-sky-200"
       };
     case "optioned":
       return {
-        label: "Opsiyonlu",
+        label: labels.optioned,
         className: isDark
           ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
           : "bg-amber-50 text-amber-800 border-amber-200"
       };
     default:
       return {
-        label: "Satıldı",
+        label: labels.sold,
         className: isDark
           ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
           : "bg-rose-50 text-rose-800 border-rose-200"

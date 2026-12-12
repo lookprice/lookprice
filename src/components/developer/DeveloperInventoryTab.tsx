@@ -11,7 +11,6 @@ import { InventoryViewMode } from "./developerProjectUtils";
 import {
   DeveloperBatchGeneratorForm,
   DeveloperSingleUnitForm,
-  DeveloperGroupRevisionForm
 } from "./inventory/DeveloperInventoryForms";
 import {
   DeveloperGroupedTypesView,
@@ -60,11 +59,7 @@ interface DeveloperInventoryTabProps {
   onAddUnit: (e: React.FormEvent) => void;
   revisingUnit: any | null;
   setRevisingUnit: React.Dispatch<React.SetStateAction<any | null>>;
-  renderUnitRevisionForm: () => React.ReactNode;
-  revisingGroup: any | null;
   setRevisingGroup: React.Dispatch<React.SetStateAction<any | null>>;
-  savingUnitRevision: boolean;
-  onSaveGroupBulkRevision: (e: React.FormEvent) => void;
   onDeleteUnit: (unitId: number, unitNoLabel?: string) => void;
   onDeleteUnitGroup: (unitIds: number[], groupLabel: string) => void;
   onUnitStatusChange: (unitId: number, newStatus: string) => void;
@@ -114,11 +109,7 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
   onAddUnit,
   revisingUnit,
   setRevisingUnit,
-  renderUnitRevisionForm,
-  revisingGroup,
   setRevisingGroup,
-  savingUnitRevision,
-  onSaveGroupBulkRevision,
   onDeleteUnit,
   onDeleteUnitGroup,
   onUnitStatusChange,
@@ -127,20 +118,20 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
   onUnitPriceSave
 }) => {
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-2.5 shadow-2xs space-y-2.5">
+    <div className="bg-white border border-[#E5E0D5] rounded-xl p-2.5 shadow-2xs space-y-2.5">
       {/* STEP-BY-STEP INVENTORY FILTER & VIEW BAR */}
-      <div className="space-y-2 pb-2 border-b border-slate-200">
+      <div className="space-y-2 pb-2 border-b border-[#E5E0D5]">
         <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onReturnToPortfolio}
-              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-[11px] font-medium cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 rounded-lg bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border border-[#E5E0D5] text-[11px] font-medium cursor-pointer whitespace-nowrap"
             >
               ← Proje Portföyüne Dön
             </button>
 
-            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+            <div className="flex items-center gap-1 bg-[#FAF8F4] p-0.5 rounded-lg border border-[#E5E0D5] shrink-0">
               {[
                 { id: "grouped_types", label: "Tip & Grup", icon: ListFilter },
                 { id: "block_matrix", label: "Blok & Kat Şeması", icon: Grid },
@@ -153,10 +144,11 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
                     key={vm.id}
                     type="button"
                     onClick={() => setInventoryViewMode(vm.id as InventoryViewMode)}
+                    style={active ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" } : undefined}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-all ${
                       active
-                        ? "bg-slate-900 text-white shadow-2xs"
-                        : "text-slate-700 hover:text-slate-950 hover:bg-white/70"
+                        ? "shadow-2xs"
+                        : "text-slate-700 hover:text-slate-950 hover:bg-white/80"
                     }`}
                   >
                     <VIcon className="w-3 h-3 shrink-0" />
@@ -216,16 +208,17 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
                 setIsAddUnitOpen((prev) => !prev);
                 setIsBatchGeneratorOpen(false);
               }}
-              className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+              className="px-2.5 py-1 hover:opacity-90 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-opacity"
             >
-              <Plus className="w-3 h-3 shrink-0" />
+              <Plus className="w-3 h-3 shrink-0" style={{ color: "var(--panel-accent, #D8B46A)" }} />
               <span>+ Ünite</span>
             </button>
           </div>
         </div>
 
         {/* COLLAPSIBLE DROPDOWNS: 1. MÜLK TİPİ -> 2. DURUM */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F4] px-3 py-1.5 rounded-lg border border-[#E5E0D5]">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
               <label className="text-[10px] font-medium uppercase text-slate-600 whitespace-nowrap">
@@ -323,19 +316,6 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
         />
       )}
 
-      {/* UNIT REVISION DRAWER */}
-      {revisingUnit && renderUnitRevisionForm()}
-
-      {/* GROUP BULK REVISION DRAWER */}
-      {revisingGroup && (
-        <DeveloperGroupRevisionForm
-          revisingGroup={revisingGroup}
-          setRevisingGroup={setRevisingGroup}
-          savingUnitRevision={savingUnitRevision}
-          onSaveGroupBulkRevision={onSaveGroupBulkRevision}
-        />
-      )}
-
       {filteredUnits.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-8 text-center space-y-2.5">
           <p className="text-xs font-medium text-slate-700">
@@ -346,7 +326,8 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
               <button
                 type="button"
                 onClick={() => setUnitStatusFilter("all")}
-                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer transition-colors"
+                style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+                className="px-3 py-1.5 rounded-lg hover:opacity-90 text-xs font-medium cursor-pointer transition-opacity"
               >
                 Bu Mülk Tipinde Tüm Durumları Göster
               </button>

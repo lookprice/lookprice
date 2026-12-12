@@ -71,8 +71,9 @@ import { resolveDomainId } from "../../utils/sectorCapability";
 
 interface SettingsTabProps {
   branding: any;
+  setBranding?: React.Dispatch<React.SetStateAction<any>>;
   onBrandingChange: (field: string, value: any) => void;
-  onSaveBranding: () => void;
+  onSaveBranding: (e?: any, overrideBranding?: any) => void;
   onLogoUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onFaviconUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onBannerUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -92,6 +93,7 @@ interface SettingsTabProps {
 
 const SettingsTab = ({ 
   branding, 
+  setBranding,
   onBrandingChange, 
   onSaveBranding, 
   onLogoUpload, 
@@ -585,6 +587,7 @@ const SettingsTab = ({
           onBrandingChange={onBrandingChange} 
           onSaveBranding={onSaveBranding} 
           isPortfolio={isPortfolio} 
+          isDeveloperProject={isDeveloperProject}
           lang={lang} 
           translations={t} 
           bulkPriceForm={bulkPriceForm} 
@@ -670,19 +673,24 @@ const SettingsTab = ({
       {activeSubTab === 'web' && isDeveloperProject && (
         <SettingsDeveloperWebTab
           branding={branding}
-          onBrandingChange={onBrandingChange}
+          setBranding={
+            setBranding ||
+            ((updater: any) => {
+              const next = typeof updater === 'function' ? updater(branding) : updater;
+              if (next && typeof next === 'object') {
+                Object.keys(next).forEach((k) => {
+                  if (next[k] !== branding?.[k]) {
+                    onBrandingChange(k, next[k]);
+                  }
+                });
+              }
+            })
+          }
+          currentStoreId={currentStoreId ?? null}
           onSaveBranding={onSaveBranding}
           savingBranding={savingBranding}
           onLogoUpload={onLogoUpload}
           onFaviconUpload={onFaviconUpload}
-          emails={emails}
-          phones={phones}
-          updateEmail={updateEmail}
-          removeEmail={removeEmail}
-          addEmail={addEmail}
-          updatePhone={updatePhone}
-          removePhone={removePhone}
-          addPhone={addPhone}
         />
       )}
 

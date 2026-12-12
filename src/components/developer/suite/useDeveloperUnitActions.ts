@@ -55,7 +55,7 @@ export function useDeveloperUnitActions({
         setUnits((prev) => [created, ...prev]);
         setIsAddUnitOpen(false);
         toast.success(
-          `${created.block_name} / ${created.unit_number} eklendi ve Google Drive'da güncellendi.`
+          `${created.block_name} / ${created.unit_number} eklendi ve canlı envantere işlendi.`
         );
       }
     } catch {
@@ -77,7 +77,7 @@ export function useDeveloperUnitActions({
       if (res.ok && data.success) {
         setIsBatchGeneratorOpen(false);
         toast.success(
-          `${data.createdCount} adet bağımsız bölüm üretildi ve Google Drive'da revize edildi.`
+          `${data.createdCount} adet bağımsız bölüm üretildi ve canlı envantere işlendi.`
         );
         await fetchOverview();
       } else {
@@ -125,7 +125,7 @@ export function useDeveloperUnitActions({
           setDroneTargetUnit({ ...droneTargetUnit, ...updated });
         setRevisingUnit(null);
         toast.success(
-          `${updated.block_name} • Kapı No: ${updated.unit_number} revize edildi ve Google Drive'a işlendi.`
+          `${updated.block_name} • Kapı No: ${updated.unit_number} revize edildi ve canlı web vitrinine işlendi.`
         );
       } else {
         toast.error("Ünite revizyonu kaydedilemedi.");
@@ -155,13 +155,15 @@ export function useDeveloperUnitActions({
           new_floor_level: revisingGroup.floor_level || undefined,
           new_status: revisingGroup.status || undefined,
           new_price: revisingGroup.price ? Number(revisingGroup.price) : undefined,
+          gross_sqm: revisingGroup.gross_sqm ? Number(revisingGroup.gross_sqm) : undefined,
+          net_sqm: revisingGroup.net_sqm ? Number(revisingGroup.net_sqm) : undefined,
         }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setRevisingGroup(null);
         toast.success(
-          `${data.updatedCount} adet bağımsız bölüm toplu revize edildi ve Google Drive'da güncellendi.`
+          `${data.updatedCount} adet bağımsız bölüm toplu revize edildi ve canlı vitrine yansıtıldı.`
         );
         await fetchOverview();
       } else {
@@ -186,8 +188,8 @@ export function useDeveloperUnitActions({
         if (revisingUnit && Number(revisingUnit.id) === Number(unitId)) setRevisingUnit(null);
         toast.success(
           unitNoLabel
-            ? `Bağımsız bölüm Kapı No ${unitNoLabel} silindi ve Google Drive revize edildi.`
-            : "Bağımsız bölüm kapı numarası silindi ve Google Drive revize edildi."
+            ? `Bağımsız bölüm Kapı No ${unitNoLabel} portföyden kaldırıldı.`
+            : "Bağımsız bölüm kapı numarası portföyden kaldırıldı."
         );
       } else {
         toast.error("Bağımsız bölüm silinemedi.");
@@ -237,7 +239,7 @@ export function useDeveloperUnitActions({
           setDroneTargetUnit((prev: any) => (prev ? { ...prev, ...updated } : prev));
         }
         toast.success(
-          `Kapı No ${updated.unit_number} statüsü güncellendi ve Google Drive'a işlendi.`
+          `Kapı No ${updated.unit_number} statüsü güncellendi ve canlı portföye işlendi.`
         );
       }
     } catch {

@@ -91,20 +91,23 @@ export const MasterplanGallerySyncPanel: React.FC<MasterplanGallerySyncPanelProp
   };
 
   return (
-    <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-2.5 space-y-2">
+    <div className="rounded-xl border border-stone-200 bg-[#FAF8F4] p-2.5 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setExpanded((p) => !p)}
           className="flex items-center gap-2 text-left cursor-pointer"
         >
-          <span className="p-1.5 rounded-lg bg-indigo-600 text-white shrink-0">
-            <Layers className="w-3.5 h-3.5" />
+          <span
+            style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+            className="p-1.5 rounded-lg text-white shrink-0"
+          >
+            <Layers className="w-3.5 h-3.5" style={{ color: "var(--panel-accent, #D8B46A)" }} />
           </span>
           <div>
             <div className="text-xs font-semibold text-slate-950 flex items-center gap-1.5 flex-wrap">
               <span>Masterplan Proje Görselleri & Web Vitrini Senkronizasyonu</span>
-              <span className="px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-800 text-[10px] font-medium">
+              <span className="px-1.5 py-0.5 rounded bg-white border border-stone-200 text-slate-800 text-[10px] font-medium">
                 {masterplanItems.length + (hasSeparateCover ? 1 : 0)} Görsel
               </span>
             </div>
@@ -138,12 +141,13 @@ export const MasterplanGallerySyncPanel: React.FC<MasterplanGallerySyncPanelProp
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+            className="px-2.5 py-1 hover:opacity-90 disabled:opacity-60 text-white rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             {uploading ? (
               <Loader2 className="w-3 h-3 animate-spin" />
             ) : (
-              <Upload className="w-3 h-3" />
+              <Upload className="w-3 h-3" style={{ color: "var(--panel-accent, #D8B46A)" }} />
             )}
             <span>+ Çoklu Masterplan Resmi Yükle</span>
           </button>
@@ -151,9 +155,9 @@ export const MasterplanGallerySyncPanel: React.FC<MasterplanGallerySyncPanelProp
           <button
             type="button"
             onClick={() => setShowUrlInput((p) => !p)}
-            className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="px-2.5 py-1 bg-white hover:bg-stone-100 text-slate-800 border border-stone-300 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
-            <Link2 className="w-3 h-3 text-indigo-600" />
+            <Link2 className="w-3 h-3 text-slate-700" />
             <span>+ URL Ekle</span>
           </button>
         </div>
@@ -466,7 +470,7 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                       type="button"
                       disabled={uploading}
                       onClick={() => inputRefs.current[sec.role]?.click()}
-                      className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 text-[10px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                      className="px-2 py-1 rounded-lg bg-[#FAF6EE] hover:bg-[#101926] text-[#7A5B22] hover:text-white border border-[#E5D5B5] text-[10px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                     >
                       <Upload className="w-3 h-3" />
                       <span>+ Çoklu Resim</span>

@@ -1,9 +1,25 @@
-import React, { useRef, useState } from "react";
-import { Edit3, Image as ImageIcon, Loader2, Save, Trash2, Upload, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Compass,
+  Edit3,
+  ExternalLink,
+  Image as ImageIcon,
+  Loader2,
+  MapPin,
+  Save,
+  Trash2,
+  Upload,
+  X
+} from "lucide-react";
 import {
   SectionUploadOptions,
   UnitShowcase4SectionSyncPanel
 } from "./DeveloperVisualSyncPanels";
+import {
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsEmbedUrl,
+  guessKktcCoordinates
+} from "./layout/developerMapHelpers";
 
 export interface ProjectFormState {
   name: string;
@@ -23,6 +39,9 @@ export interface ProjectFormState {
   cover_image: string;
   sketch_image_url?: string;
   payment_notes: string;
+  latitude?: string | number;
+  longitude?: string | number;
+  map_embed_url?: string;
 }
 
 interface DeveloperProjectEditFormProps {
@@ -30,7 +49,9 @@ interface DeveloperProjectEditFormProps {
   projectForm: ProjectFormState;
   setProjectForm: React.Dispatch<React.SetStateAction<ProjectFormState>>;
   uploadingCover?: boolean;
+  uploadingSketch?: boolean;
   onUploadCoverFile?: (file: File) => Promise<void>;
+  onUploadSketchFile?: (file: File) => Promise<void>;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
 }
@@ -40,209 +61,458 @@ export const DeveloperProjectEditForm: React.FC<DeveloperProjectEditFormProps> =
   projectForm,
   setProjectForm,
   uploadingCover,
+  uploadingSketch,
   onUploadCoverFile,
+  onUploadSketchFile,
   onSubmit,
   onClose
 }) => {
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const sketchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <form
-      onSubmit={onSubmit}
-      className="p-3 bg-indigo-50/90 text-slate-900 rounded-xl border-2 border-indigo-400 space-y-2.5 shadow-sm"
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5"
     >
-      <div className="flex items-center justify-between border-b border-indigo-200 pb-1.5">
-        <span className="text-xs font-semibold text-indigo-950 flex items-center gap-1.5">
-          <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
-          <span>{titleLabel}</span>
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-          <span>Kapat</span>
-        </button>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Proje Adı *</label>
-          <input
-            type="text"
-            required
-            value={projectForm.name}
-            onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })}
-            placeholder="Örn: Santorini Villas"
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
-          />
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Klasör Kodu</label>
-          <input
-            type="text"
-            value={projectForm.folder_prefix}
-            onChange={(e) => setProjectForm({ ...projectForm, folder_prefix: e.target.value })}
-            placeholder="Örn: 11. Santorini Homes"
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
-          />
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Bölge</label>
-          <input
-            type="text"
-            value={projectForm.sub_region}
-            onChange={(e) => setProjectForm({ ...projectForm, sub_region: e.target.value })}
-            placeholder="Esentepe / Tatlısu"
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
-          />
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Başlangıç Fiyatı (GBP £)
-          </label>
-          <input
-            type="number"
-            value={projectForm.starting_price}
-            onChange={(e) =>
-              setProjectForm({ ...projectForm, starting_price: Number(e.target.value) || 0 })
-            }
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-950 font-semibold"
-          />
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Peşinat % / Taksit (Ay)
-          </label>
-          <div className="flex items-center gap-1">
-            <input
-              type="number"
-              value={projectForm.down_payment_percent}
-              onChange={(e) =>
-                setProjectForm({
-                  ...projectForm,
-                  down_payment_percent: Number(e.target.value) || 35
-                })
-              }
-              className="w-16 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
-              title="Peşinat %"
-            />
-            <input
-              type="number"
-              value={projectForm.installment_months}
-              onChange={(e) =>
-                setProjectForm({
-                  ...projectForm,
-                  installment_months: Number(e.target.value) || 36
-                })
-              }
-              className="w-20 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
-              title="Faizsiz Vade (Ay)"
-            />
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={onSubmit}
+        className="w-full max-w-3xl max-h-[90vh] bg-white text-slate-900 rounded-2xl border border-stone-200 shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="px-5 py-3.5 bg-[#FAF8F4] border-b border-stone-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+              className="p-1.5 rounded-lg text-white shrink-0"
+            >
+              <Edit3 className="w-4 h-4" style={{ color: "var(--panel-accent, #B8924A)" }} />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-950 truncate">{titleLabel}</h3>
+              <p className="text-[11px] text-slate-500 truncate">
+                Proje bilgileri güncellendiğinde web vitrini ve B2B portföyü eşzamanlı güncellenir.
+              </p>
+            </div>
           </div>
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Teslim & İnşaat %
-          </label>
-          <div className="flex items-center gap-1">
-            <input
-              type="text"
-              value={projectForm.completion_date}
-              onChange={(e) => setProjectForm({ ...projectForm, completion_date: e.target.value })}
-              className="w-24 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
-              placeholder="Q4 2027"
-            />
-            <input
-              type="number"
-              value={projectForm.construction_progress}
-              onChange={(e) =>
-                setProjectForm({
-                  ...projectForm,
-                  construction_progress: Number(e.target.value) || 0
-                })
-              }
-              className="w-14 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-emerald-800 font-semibold"
-              title="İnşaat %"
-            />
-          </div>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <input
-          type="text"
-          value={projectForm.concept_tagline}
-          onChange={(e) => setProjectForm({ ...projectForm, concept_tagline: e.target.value })}
-          placeholder="Proje Konsept Özeti"
-          className="px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900"
-        />
-        <input
-          type="text"
-          value={projectForm.payment_notes}
-          onChange={(e) => setProjectForm({ ...projectForm, payment_notes: e.target.value })}
-          placeholder="Ödeme Planı Açıklaması"
-          className="px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900"
-        />
-        <div className="flex items-center gap-1.5">
-          <input
-            type="text"
-            value={projectForm.cover_image}
-            onChange={(e) => setProjectForm({ ...projectForm, cover_image: e.target.value })}
-            placeholder="Masterplan Kapak Görseli URL"
-            className="flex-1 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900"
-          />
-          {onUploadCoverFile && (
-            <>
-              <input
-                ref={coverInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    await onUploadCoverFile(f);
-                    e.target.value = "";
-                  }
-                }}
-              />
-              <button
-                type="button"
-                disabled={uploadingCover}
-                onClick={() => coverInputRef.current?.click()}
-                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded text-xs font-medium flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
-                title="Bilgisayardan Masterplan Kapak Resmi Yükle"
-              >
-                {uploadingCover ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                <span>Kapak Yükle</span>
-              </button>
-            </>
-          )}
           <button
-            type="submit"
-            className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+            type="button"
+            onClick={onClose}
+            className="p-1.5 bg-white hover:bg-stone-100 text-slate-600 hover:text-slate-950 border border-stone-200 rounded-lg transition-colors cursor-pointer shrink-0"
+            aria-label="Kapat"
           >
-            <Save className="w-3.5 h-3.5" />
-            <span>Kaydet</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <label className="text-[10px] font-semibold text-indigo-900 whitespace-nowrap">
-          Mimari Eskiz Görseli (Opsiyonel — Eskiz→Gerçek):
-        </label>
-        <input
-          type="text"
-          value={projectForm.sketch_image_url || ""}
-          onChange={(e) => setProjectForm({ ...projectForm, sketch_image_url: e.target.value })}
-          placeholder="Boş bırakılırsa kapak görselinden otomatik mimari eskiz üretilir"
-          className="flex-1 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900"
-        />
-      </div>
-    </form>
+
+        <div className="p-5 overflow-y-auto space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Proje Adı *
+              </label>
+              <input
+                type="text"
+                required
+                value={projectForm.name}
+                onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })}
+                placeholder="Örn: Atoll Park"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Klasör / Liste Kodu
+              </label>
+              <input
+                type="text"
+                value={projectForm.folder_prefix}
+                onChange={(e) => setProjectForm({ ...projectForm, folder_prefix: e.target.value })}
+                placeholder="Örn: 01. Atoll Rain"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Bölge / Lokasyon
+              </label>
+              <input
+                type="text"
+                value={projectForm.sub_region}
+                onChange={(e) => setProjectForm({ ...projectForm, sub_region: e.target.value })}
+                placeholder="Esentepe / Lapta / Alsancak"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Başlangıç Fiyatı (GBP £)
+              </label>
+              <input
+                type="number"
+                value={projectForm.starting_price}
+                onChange={(e) =>
+                  setProjectForm({ ...projectForm, starting_price: Number(e.target.value) || 0 })
+                }
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-950 font-semibold font-mono focus:outline-none focus:border-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Peşinat (%)
+              </label>
+              <input
+                type="number"
+                value={projectForm.down_payment_percent}
+                onChange={(e) =>
+                  setProjectForm({
+                    ...projectForm,
+                    down_payment_percent: Number(e.target.value) || 35
+                  })
+                }
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Faizsiz Taksit (Ay)
+              </label>
+              <input
+                type="number"
+                value={projectForm.installment_months}
+                onChange={(e) =>
+                  setProjectForm({
+                    ...projectForm,
+                    installment_months: Number(e.target.value) || 36
+                  })
+                }
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                  Teslim
+                </label>
+                <input
+                  type="text"
+                  value={projectForm.completion_date}
+                  onChange={(e) =>
+                    setProjectForm({ ...projectForm, completion_date: e.target.value })
+                  }
+                  placeholder="Q4 2027"
+                  className="w-full px-2.5 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                  İnşaat %
+                </label>
+                <input
+                  type="number"
+                  value={projectForm.construction_progress}
+                  onChange={(e) =>
+                    setProjectForm({
+                      ...projectForm,
+                      construction_progress: Number(e.target.value) || 0
+                    })
+                  }
+                  className="w-full px-2.5 py-2 bg-white border border-stone-300 rounded-lg text-xs text-emerald-800 font-semibold font-mono focus:outline-none focus:border-slate-900"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Proje Konsept Özeti
+              </label>
+              <input
+                type="text"
+                value={projectForm.concept_tagline}
+                onChange={(e) => setProjectForm({ ...projectForm, concept_tagline: e.target.value })}
+                placeholder="Proje konsept cümlesi..."
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Ödeme Planı Açıklaması
+              </label>
+              <input
+                type="text"
+                value={projectForm.payment_notes}
+                onChange={(e) => setProjectForm({ ...projectForm, payment_notes: e.target.value })}
+                placeholder="Örn: %35 Peşinat, teslimde bakiye %0 faiz..."
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-stone-200">
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Ana Kapak Görseli
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={projectForm.cover_image}
+                  onChange={(e) => setProjectForm({ ...projectForm, cover_image: e.target.value })}
+                  placeholder="/assets/images/..."
+                  className="flex-1 min-w-0 px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-slate-900"
+                />
+                {onUploadCoverFile && (
+                  <>
+                    <input
+                      ref={coverInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          await onUploadCoverFile(f);
+                          e.target.value = "";
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingCover}
+                      onClick={() => coverInputRef.current?.click()}
+                      style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                      className="px-3 py-2 hover:opacity-90 disabled:opacity-60 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      {uploadingCover ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>Görsel Yükle</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Özel Eskiz Dosyası (Görsel / GIF / MP4-WebM — Opsiyonel)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={projectForm.sketch_image_url || ""}
+                  onChange={(e) =>
+                    setProjectForm({ ...projectForm, sketch_image_url: e.target.value })
+                  }
+                  placeholder="Boşsa proje fotoğrafından canlı kıvrım çizimi üretilir"
+                  className="flex-1 min-w-0 px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-slate-900"
+                />
+                {onUploadSketchFile && (
+                  <>
+                    <input
+                      ref={sketchInputRef}
+                      type="file"
+                      accept="image/*,video/mp4,video/webm,.gif,.svg"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          await onUploadSketchFile(f);
+                          e.target.value = "";
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingSketch}
+                      onClick={() => sketchInputRef.current?.click()}
+                      className="px-3 py-2 bg-[#B8924A] hover:opacity-90 disabled:opacity-60 text-slate-950 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      {uploadingSketch ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>Eskiz Yükle</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Harita Konumu & Müşteri Harita Pini */}
+          {(() => {
+            const parsedLat = Number(projectForm.latitude);
+            const parsedLng = Number(projectForm.longitude);
+            const hasValidCoords =
+              projectForm.latitude !== undefined &&
+              projectForm.latitude !== "" &&
+              projectForm.longitude !== undefined &&
+              projectForm.longitude !== "" &&
+              Number.isFinite(parsedLat) &&
+              Number.isFinite(parsedLng) &&
+              parsedLat !== 0 &&
+              parsedLng !== 0;
+            const fallbackCoords = guessKktcCoordinates(projectForm.sub_region, projectForm.region);
+            const previewLat = hasValidCoords ? parsedLat : fallbackCoords.lat;
+            const previewLng = hasValidCoords ? parsedLng : fallbackCoords.lng;
+            const embedSrc = buildGoogleMapsEmbedUrl(
+              previewLat,
+              previewLng,
+              projectForm.name,
+              projectForm.map_embed_url
+            );
+            return (
+              <div className="pt-3 border-t border-stone-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#B8924A]" />
+                    <span className="text-xs font-semibold text-slate-900">
+                      Harita Konumu & Müşteri Harita Pini
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      (Web sitesinde proje haritasında ve yol tarifinde görünür)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const guessed = guessKktcCoordinates(
+                          projectForm.sub_region,
+                          projectForm.region
+                        );
+                        setProjectForm({
+                          ...projectForm,
+                          latitude: String(guessed.lat),
+                          longitude: String(guessed.lng)
+                        });
+                      }}
+                      className="px-2.5 py-1 bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Compass className="w-3 h-3 text-[#B8924A]" />
+                      <span>Bölgeden Koordinat Bul</span>
+                    </button>
+                    {hasValidCoords && (
+                      <a
+                        href={buildGoogleMapsDirectionsUrl(previewLat, previewLng)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 bg-white hover:bg-stone-50 text-slate-700 border border-stone-300 rounded-lg text-[11px] font-medium inline-flex items-center gap-1"
+                      >
+                        <span>Maps&apos;te Aç</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="w-36">
+                    <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                      Enlem (Latitude)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={projectForm.latitude ?? ""}
+                      onChange={(e) =>
+                        setProjectForm({ ...projectForm, latitude: e.target.value })
+                      }
+                      placeholder="35.3512"
+                      className="w-full px-2.5 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                  <div className="w-36">
+                    <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                      Boylam (Longitude)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={projectForm.longitude ?? ""}
+                      onChange={(e) =>
+                        setProjectForm({ ...projectForm, longitude: e.target.value })
+                      }
+                      placeholder="33.1785"
+                      className="w-full px-2.5 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-[220px]">
+                    <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                      Google Maps Embed URL veya iframe (Opsiyonel)
+                    </label>
+                    <input
+                      type="text"
+                      value={projectForm.map_embed_url || ""}
+                      onChange={(e) =>
+                        setProjectForm({ ...projectForm, map_embed_url: e.target.value })
+                      }
+                      placeholder="Boş bırakılırsa enlem/boylamdan otomatik harita oluşturulur"
+                      className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-slate-900"
+                    />
+                  </div>
+                </div>
+
+                {(hasValidCoords || String(projectForm.map_embed_url || "").trim()) && (
+                  <div className="rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
+                    <div className="px-3 py-1.5 bg-[#FAF8F4] border-b border-stone-200 flex items-center justify-between text-[11px] text-slate-600">
+                      <span>
+                        Canlı Harita Önizleme · {projectForm.name || "Proje"} ({previewLat.toFixed(4)},{" "}
+                        {previewLng.toFixed(4)})
+                      </span>
+                      <span className="font-mono text-[10px] text-emerald-700 font-semibold">
+                        {projectForm.map_embed_url ? "Özel Embed Aktif" : "Koordinat Pini Aktif"}
+                      </span>
+                    </div>
+                    <iframe
+                      title={`Harita Önizleme ${projectForm.name || ""}`}
+                      src={embedSrc}
+                      className="w-full h-44 border-0"
+                      loading="lazy"
+                      referrerPolicy="no-referrer-when-downgrade"
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        <div className="px-5 py-3 bg-[#FAF8F4] border-t border-stone-200 flex items-center justify-end gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 rounded-lg text-xs font-medium cursor-pointer"
+          >
+            İptal
+          </button>
+          <button
+            type="submit"
+            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Değişiklikleri Kaydet</span>
+          </button>
+        </div>
+      </form>
+    </div>
   );
 };
 
@@ -280,258 +550,296 @@ export const DeveloperUnitRevisionForm: React.FC<DeveloperUnitRevisionFormProps>
   onDeleteUnit
 }) => {
   const [showUnitVisuals, setShowUnitVisuals] = useState(false);
+
+  useEffect(() => {
+    if (!revisingUnit) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRevisingUnit(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [revisingUnit, setRevisingUnit]);
+
   if (!revisingUnit) return null;
+
   return (
-    <form
-      onSubmit={onSubmit}
-      className="p-3 bg-indigo-50/80 text-slate-900 rounded-xl border border-indigo-300 space-y-2.5 shadow-sm"
+    <div
+      onClick={() => setRevisingUnit(null)}
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-indigo-200 pb-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono text-xs font-medium">
-            Kapı No: {revisingUnit.unit_number}
-          </span>
-          <span className="text-xs font-semibold text-slate-900">
-            Bağımsız Bölüm & Blok Revizyonu ({revisingUnit.unit_type || activePropertyTypeKey})
-          </span>
-          <span className="text-[10px] text-emerald-700 font-medium">
-            · Kaydedildiğinde aynı ekran ve statüde kalır
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onDeleteUnit(revisingUnit.id, revisingUnit.unit_number)}
-            className="px-2.5 py-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded text-[11px] font-medium flex items-center gap-1 cursor-pointer border border-rose-300 whitespace-nowrap"
-          >
-            <Trash2 className="w-3 h-3" />
-            <span>Kapı Numarasını Sil</span>
-          </button>
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={onSubmit}
+        className="w-full max-w-3xl max-h-[90vh] bg-white text-slate-900 rounded-2xl border border-stone-200 shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="px-5 py-3.5 bg-[#FAF8F4] border-b border-stone-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+            <span
+              style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+              className="px-2.5 py-1 rounded-lg text-white font-mono text-xs font-semibold shrink-0"
+            >
+              Kapı No: {revisingUnit.unit_number}
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-950 truncate">
+                Bağımsız Bölüm Revizyonu ({revisingUnit.unit_type || activePropertyTypeKey})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Fiyat, statü, m², kat ve cephe bilgilerini tek pencereden güncelleyin.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => setRevisingUnit(null)}
-            className="text-slate-600 hover:text-slate-950 text-xs font-medium flex items-center gap-1 cursor-pointer px-1.5 py-1 rounded hover:bg-white/70"
+            className="p-1.5 bg-white hover:bg-stone-100 text-slate-600 hover:text-slate-950 border border-stone-200 rounded-lg cursor-pointer shrink-0"
+            aria-label="Kapat"
           >
-            <X className="w-3.5 h-3.5" />
-            <span>Kapat</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
-      </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Blok Adı</label>
-          <input
-            type="text"
-            required
-            list="project-blocks-datalist"
-            value={revisingUnit.block_name || ""}
-            onChange={(e) => setRevisingUnit({ ...revisingUnit, block_name: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
-          />
-          <datalist id="project-blocks-datalist">
-            {availableBlocks.map((b) => (
-              <option key={b} value={b} />
-            ))}
-          </datalist>
-        </div>
+        <div className="p-5 overflow-y-auto space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Blok Adı
+              </label>
+              <input
+                type="text"
+                required
+                list="project-blocks-datalist"
+                value={revisingUnit.block_name || ""}
+                onChange={(e) => setRevisingUnit({ ...revisingUnit, block_name: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              />
+              <datalist id="project-blocks-datalist">
+                {availableBlocks.map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
+            </div>
 
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Bağımsız Kapı No
-          </label>
-          <input
-            type="text"
-            required
-            value={revisingUnit.unit_number || ""}
-            onChange={(e) => setRevisingUnit({ ...revisingUnit, unit_number: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-indigo-700 font-mono font-medium"
-          />
-        </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Bağımsız Kapı No
+              </label>
+              <input
+                type="text"
+                required
+                value={revisingUnit.unit_number || ""}
+                onChange={(e) => setRevisingUnit({ ...revisingUnit, unit_number: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-950 font-mono font-semibold focus:outline-none focus:border-slate-900"
+              />
+            </div>
 
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Ünite Tipi</label>
-          <input
-            type="text"
-            required
-            value={revisingUnit.unit_type || ""}
-            onChange={(e) => setRevisingUnit({ ...revisingUnit, unit_type: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-          />
-        </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Ünite Tipi
+              </label>
+              <input
+                type="text"
+                required
+                value={revisingUnit.unit_type || ""}
+                onChange={(e) => setRevisingUnit({ ...revisingUnit, unit_type: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              />
+            </div>
 
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Kat / Kot</label>
-          <input
-            type="text"
-            value={revisingUnit.floor_level || ""}
-            onChange={(e) => setRevisingUnit({ ...revisingUnit, floor_level: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-          />
-        </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Kat / Kot
+              </label>
+              <input
+                type="text"
+                value={revisingUnit.floor_level || ""}
+                onChange={(e) => setRevisingUnit({ ...revisingUnit, floor_level: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
 
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Manzara & Cephe
-          </label>
-          <input
-            type="text"
-            value={revisingUnit.view_direction || ""}
-            onChange={(e) => setRevisingUnit({ ...revisingUnit, view_direction: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-          />
-        </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Manzara & Cephe
+              </label>
+              <input
+                type="text"
+                value={revisingUnit.view_direction || ""}
+                onChange={(e) =>
+                  setRevisingUnit({ ...revisingUnit, view_direction: e.target.value })
+                }
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
 
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Konum / Aks (Köşe/Orta)
-          </label>
-          <input
-            type="text"
-            value={revisingUnit.position_tag || "Panoramik Aks"}
-            onChange={(e) => setRevisingUnit({ ...revisingUnit, position_tag: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-          />
-        </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Konum / Aks
+              </label>
+              <input
+                type="text"
+                value={revisingUnit.position_tag || "Panoramik Aks"}
+                onChange={(e) => setRevisingUnit({ ...revisingUnit, position_tag: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
 
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Brüt / Net / Teras m²
-          </label>
-          <div className="flex items-center gap-1">
-            <input
-              type="number"
-              value={revisingUnit.gross_sqm || 0}
-              onChange={(e) =>
-                setRevisingUnit({ ...revisingUnit, gross_sqm: Number(e.target.value) })
-              }
-              className="w-12 px-1 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-              title="Brüt m²"
-            />
-            <input
-              type="number"
-              value={revisingUnit.net_sqm || 0}
-              onChange={(e) =>
-                setRevisingUnit({ ...revisingUnit, net_sqm: Number(e.target.value) })
-              }
-              className="w-12 px-1 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-              title="Net m²"
-            />
-            <input
-              type="number"
-              value={revisingUnit.terrace_sqm || 0}
-              onChange={(e) =>
-                setRevisingUnit({ ...revisingUnit, terrace_sqm: Number(e.target.value) })
-              }
-              className="w-10 px-1 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-              title="Teras m²"
-            />
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Brüt / Net / Teras m²
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                <input
+                  type="number"
+                  value={revisingUnit.gross_sqm || 0}
+                  onChange={(e) =>
+                    setRevisingUnit({ ...revisingUnit, gross_sqm: Number(e.target.value) })
+                  }
+                  className="w-full px-2 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono"
+                  title="Brüt m²"
+                />
+                <input
+                  type="number"
+                  value={revisingUnit.net_sqm || 0}
+                  onChange={(e) =>
+                    setRevisingUnit({ ...revisingUnit, net_sqm: Number(e.target.value) })
+                  }
+                  className="w-full px-2 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono"
+                  title="Net m²"
+                />
+                <input
+                  type="number"
+                  value={revisingUnit.terrace_sqm || 0}
+                  onChange={(e) =>
+                    setRevisingUnit({ ...revisingUnit, terrace_sqm: Number(e.target.value) })
+                  }
+                  className="w-full px-2 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono"
+                  title="Teras m²"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Liste Fiyatı (GBP £)
+              </label>
+              <input
+                type="number"
+                value={revisingUnit.price || 0}
+                onChange={(e) =>
+                  setRevisingUnit({ ...revisingUnit, price: Number(e.target.value) })
+                }
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-950 font-mono font-semibold focus:outline-none focus:border-slate-900"
+              />
+            </div>
           </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-stone-200">
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Bağımsız Bölüm Satış Statüsü
+              </label>
+              <select
+                value={revisingUnit.status || "available"}
+                onChange={(e) => setRevisingUnit({ ...revisingUnit, status: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-medium text-slate-900 focus:outline-none focus:border-slate-900"
+              >
+                <option value="available">MÜSAİT (Satışa Açık)</option>
+                <option value="negotiation">SONUÇLANMAKTA (Sözleşme / Kaparo Aşamasında)</option>
+                <option value="optioned">OPSİYONLU (Rezerve)</option>
+                <option value="sold">SATILDI (Sözleşmesi Tamamlandı)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Alıcı / Sözleşme Notu (Opsiyonel)
+              </label>
+              <input
+                type="text"
+                placeholder="Örn: Avukat sözleşme onayı bekleniyor / Müşteri Adı"
+                value={revisingUnit.optioned_client_name || ""}
+                onChange={(e) =>
+                  setRevisingUnit({ ...revisingUnit, optioned_client_name: e.target.value })
+                }
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
+          </div>
+
+          {project &&
+            onBatchUploadSectionMedia &&
+            onBatchAddUrlsSectionMedia &&
+            onDeleteMedia &&
+            onDirectDownload &&
+            onPreviewAsset && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowUnitVisuals((p) => !p)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer inline-flex items-center gap-1.5 border transition-colors ${
+                    showUnitVisuals
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-stone-300"
+                  }`}
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>Kapı No Özel Vitrin Görselleri</span>
+                </button>
+              </div>
+            )}
+
+          {showUnitVisuals &&
+            project &&
+            onBatchUploadSectionMedia &&
+            onBatchAddUrlsSectionMedia &&
+            onDeleteMedia &&
+            onDirectDownload &&
+            onPreviewAsset && (
+              <UnitShowcase4SectionSyncPanel
+                project={project}
+                targetUnitType={revisingUnit.unit_type || activePropertyTypeKey}
+                targetUnitNumber={revisingUnit.unit_number}
+                compactTitle={`Kapı No ${revisingUnit.unit_number} İçin Özel Vitrin Görselleri (Boş Bırakılırsa "${revisingUnit.unit_type}" Tip Görsellerini Kullanır)`}
+                uploading={uploadingMedia}
+                onBatchUploadFiles={onBatchUploadSectionMedia}
+                onBatchAddUrls={onBatchAddUrlsSectionMedia}
+                onDeleteMedia={onDeleteMedia}
+                onDirectDownload={onDirectDownload}
+                onPreviewAsset={onPreviewAsset}
+              />
+            )}
         </div>
 
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Liste Fiyatı (GBP £)
-          </label>
-          <input
-            type="number"
-            value={revisingUnit.price || 0}
-            onChange={(e) => setRevisingUnit({ ...revisingUnit, price: Number(e.target.value) })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-950 font-mono font-medium"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end pt-1">
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Bağımsız Bölüm Satış Statüsü
-          </label>
-          <select
-            value={revisingUnit.status || "available"}
-            onChange={(e) => setRevisingUnit({ ...revisingUnit, status: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs font-medium text-slate-900"
-          >
-            <option value="available">MÜSAİT (Satışa Açık)</option>
-            <option value="negotiation">SONUÇLANMAKTA (Sözleşme / Kaparo Aşamasında)</option>
-            <option value="optioned">OPSİYONLU (Rezerve)</option>
-            <option value="sold">SATILDI (Sözleşmesi Tamamlandı)</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Alıcı / Sözleşme Notu (Opsiyonel)
-          </label>
-          <input
-            type="text"
-            placeholder="Örn: Avukat sözleşme onayı bekleniyor / Müşteri Adı"
-            value={revisingUnit.optioned_client_name || ""}
-            onChange={(e) =>
-              setRevisingUnit({ ...revisingUnit, optioned_client_name: e.target.value })
-            }
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900"
-          />
-        </div>
-
-        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-          {project && onBatchUploadSectionMedia && onBatchAddUrlsSectionMedia && onDeleteMedia && onDirectDownload && onPreviewAsset && (
-            <button
-              type="button"
-              onClick={() => setShowUnitVisuals((p) => !p)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1 border whitespace-nowrap ${
-                showUnitVisuals
-                  ? "bg-indigo-600 text-white border-indigo-600"
-                  : "bg-white hover:bg-indigo-50 text-indigo-700 border-indigo-300"
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>Kapı No Özel Vitrin Görselleri</span>
-            </button>
-          )}
+        <div className="px-5 py-3 bg-[#FAF8F4] border-t border-stone-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onDeleteUnit(revisingUnit.id, revisingUnit.unit_number)}
-            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-300 rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap"
+            className="px-3 py-2 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>Sil</span>
+            <span>Kapı Numarasını Sil</span>
           </button>
-          <button
-            type="submit"
-            disabled={savingUnitRevision}
-            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>
-              {savingUnitRevision
-                ? "Kaydediliyor..."
-                : "Revizyonu Kaydet & Canlı Veri Odasına İşle"}
-            </span>
-          </button>
-        </div>
-      </div>
 
-      {showUnitVisuals &&
-        project &&
-        onBatchUploadSectionMedia &&
-        onBatchAddUrlsSectionMedia &&
-        onDeleteMedia &&
-        onDirectDownload &&
-        onPreviewAsset && (
-          <UnitShowcase4SectionSyncPanel
-            project={project}
-            targetUnitType={revisingUnit.unit_type || activePropertyTypeKey}
-            targetUnitNumber={revisingUnit.unit_number}
-            compactTitle={`Kapı No ${revisingUnit.unit_number} İçin Özel Vitrin Görselleri (Boş Bırakılırsa "${revisingUnit.unit_type}" Tip Görsellerini Kullanır)`}
-            uploading={uploadingMedia}
-            onBatchUploadFiles={onBatchUploadSectionMedia}
-            onBatchAddUrls={onBatchAddUrlsSectionMedia}
-            onDeleteMedia={onDeleteMedia}
-            onDirectDownload={onDirectDownload}
-            onPreviewAsset={onPreviewAsset}
-          />
-        )}
-    </form>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRevisingUnit(null)}
+              className="px-4 py-2 bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 rounded-lg text-xs font-medium cursor-pointer"
+            >
+              İptal
+            </button>
+            <button
+              type="submit"
+              disabled={savingUnitRevision}
+              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-60"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingUnitRevision ? "Kaydediliyor..." : "Değişiklikleri Kaydet"}</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
   );
 };

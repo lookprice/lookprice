@@ -2,12 +2,15 @@ import { pool } from '../models/db';
 
 export const ATOLL_DEFAULT_WEB_CONFIG = {
   theme: 'atoll_signature',
+  panel_theme: 'atoll_signature',
   uiverse_preset: 'atoll_architectural',
   hero_image_url: '/assets/images/atoll_hero_render.jpg',
   hero_sketch_url: '/assets/images/atoll_hero_sketch.jpg',
   sketch_morph_enabled: true,
-  sketch_morph_mode: 'dual_image',
-  sketch_morph_duration: 4.5,
+  sketch_morph_mode: 'contour_pencil_auto',
+  sketch_morph_duration: 4.0,
+  hero_slide_duration: 4.5,
+  hero_autoplay_enabled: true,
   sketch_card_morph_enabled: true,
   default_language: 'tr',
   enabled_languages: ['tr', 'en', 'ru'],
@@ -47,7 +50,17 @@ export const ATOLL_DEFAULT_WEB_CONFIG = {
     contact_title: 'Özel Yatırım & Online Sunum Talebi',
     contact_subtitle:
       'Seçtiğiniz proje veya bağımsız bölüm için güncel kat planı, ödeme takvimi ve canlı saha turu planlayalım.',
+    office_title: 'Merkez Satış Ofisi',
+    office_address: 'Karaoğlanoğlu Caddesi, Girne, Kuzey Kıbrıs',
     footer_tagline: 'Atoll Development · Girne, Kuzey Kıbrıs — ProjeLP Canlı Altyapısı',
+  },
+  social_links: {
+    instagram: 'https://www.instagram.com/atolldevelopment/',
+    facebook: 'https://www.facebook.com/atolldevelopment/',
+    youtube: 'https://www.youtube.com/@atolldevelopment',
+    linkedin: 'https://www.linkedin.com/company/atoll-development/',
+    twitter: '',
+    tiktok: '',
   },
   section_visibility: {
     show_kpi_bar: true,
@@ -76,7 +89,20 @@ export async function ensureAtollStoreRecord(): Promise<number | null> {
     store_type: 'developer_project',
     sub_sector: 'developer_project',
     store_concept: 'developer_project',
+    panel_theme: 'atoll_signature',
     hero_image_url: '/assets/images/atoll_hero_render.jpg',
+    instagram_url: 'https://www.instagram.com/atolldevelopment/',
+    facebook_url: 'https://www.facebook.com/atolldevelopment/',
+    youtube_url: 'https://www.youtube.com/@atolldevelopment',
+    linkedin_url: 'https://www.linkedin.com/company/atoll-development/',
+    social_media: {
+      instagram: 'https://www.instagram.com/atolldevelopment/',
+      facebook: 'https://www.facebook.com/atolldevelopment/',
+      youtube: 'https://www.youtube.com/@atolldevelopment',
+      linkedin: 'https://www.linkedin.com/company/atoll-development/',
+      twitter: '',
+      tiktok: '',
+    },
     developer_web_config: ATOLL_DEFAULT_WEB_CONFIG,
     page_layout_settings: {
       sector: 'developer_project',
@@ -110,13 +136,51 @@ export async function ensureAtollStoreRecord(): Promise<number | null> {
         curBranding = {};
       }
     }
-    if (!curBranding?.developer_web_config?.custom_colors) {
+    const curDevCfg = curBranding?.developer_web_config || {};
+    const curCustomCopy = curDevCfg?.custom_copy || {};
+    if (
+      !curDevCfg?.custom_colors ||
+      !curBranding?.panel_theme ||
+      curDevCfg?.hero_slide_duration === undefined ||
+      !curCustomCopy?.office_address ||
+      !curCustomCopy?.office_title ||
+      !curDevCfg?.social_links
+    ) {
+      const upgradedMode =
+        curDevCfg?.hero_slide_duration === undefined &&
+        curDevCfg?.sketch_morph_mode === 'dual_image' &&
+        (!curDevCfg?.hero_sketch_url || curDevCfg?.hero_sketch_url === '/assets/images/atoll_hero_sketch.jpg')
+          ? 'contour_pencil_auto'
+          : curDevCfg?.sketch_morph_mode || 'contour_pencil_auto';
       const merged = {
         ...defaultBranding,
         ...curBranding,
+        panel_theme: curBranding?.panel_theme || curDevCfg?.panel_theme || 'atoll_signature',
+        instagram_url: curBranding?.instagram_url ?? defaultBranding.instagram_url,
+        facebook_url: curBranding?.facebook_url ?? defaultBranding.facebook_url,
+        youtube_url: curBranding?.youtube_url ?? defaultBranding.youtube_url,
+        linkedin_url: curBranding?.linkedin_url ?? defaultBranding.linkedin_url,
+        social_media: {
+          ...defaultBranding.social_media,
+          ...(curBranding?.social_media || {}),
+        },
         developer_web_config: {
           ...ATOLL_DEFAULT_WEB_CONFIG,
-          ...(curBranding?.developer_web_config || {}),
+          ...curDevCfg,
+          social_links: {
+            ...ATOLL_DEFAULT_WEB_CONFIG.social_links,
+            ...(curDevCfg?.social_links || {}),
+          },
+          custom_copy: {
+            ...ATOLL_DEFAULT_WEB_CONFIG.custom_copy,
+            ...curCustomCopy,
+            office_title: curCustomCopy?.office_title || ATOLL_DEFAULT_WEB_CONFIG.custom_copy.office_title,
+            office_address: curCustomCopy?.office_address || ATOLL_DEFAULT_WEB_CONFIG.custom_copy.office_address,
+          },
+          sketch_morph_mode: upgradedMode,
+          hero_slide_duration: curDevCfg?.hero_slide_duration ?? 4.5,
+          hero_autoplay_enabled: curDevCfg?.hero_autoplay_enabled ?? true,
+          panel_theme: curBranding?.panel_theme || curDevCfg?.panel_theme || 'atoll_signature',
         },
       };
       await pool.query(
@@ -180,6 +244,8 @@ export async function ensureAtollStoreData(
         name: 'Atoll Rain',
         region: 'Girne',
         sub_region: 'Lapta Kıyı Hattı',
+        lat: 35.3442,
+        lng: 33.1495,
         tagline: 'Akdeniz’in mavisine açılan teraslar, doğal traverten cepheler ve modern resort havuzlarıyla Lapta’nın imza yaşam projesi.',
         status: 'under_construction',
         completion: 'Q4 2026',
@@ -222,6 +288,8 @@ export async function ensureAtollStoreData(
         name: 'Atoll Park',
         region: 'Girne',
         sub_region: 'Karaoğlanoğlu',
+        lat: 35.3365,
+        lng: 33.2847,
         tagline: 'Girne merkeze ve üniversitelere dakikalar mesafesinde, geniş yeşil avlu etrafında kurgulanan yüksek kira getirili rezidanslar.',
         status: 'under_construction',
         completion: 'Q2 2026',
@@ -263,6 +331,8 @@ export async function ensureAtollStoreData(
         name: 'Mountain Hill 2',
         region: 'Girne',
         sub_region: 'Alsancak Yamaç',
+        lat: 35.3398,
+        lng: 33.2265,
         tagline: 'Beşparmak eteklerinde kesintisiz Akdeniz panoramasına hakim, özel havuzlu ve geniş bahçeli modern mimari konutlar.',
         status: 'under_construction',
         completion: 'Q3 2027',
@@ -304,6 +374,8 @@ export async function ensureAtollStoreData(
         name: 'Olivia Court',
         region: 'Girne',
         sub_region: 'Lapta',
+        lat: 35.3412,
+        lng: 33.1628,
         tagline: 'Asırlık zeytin ağaçlarının gölgesinde, az katlı butik site konseptiyle aile yaşamına odaklanan huzurlu Akdeniz rezidansları.',
         status: 'ready_to_move',
         completion: 'Teslime Hazır',
@@ -313,7 +385,7 @@ export async function ensureAtollStoreData(
         opt: 2,
         sold: 28,
         price: 129000,
-        cover: '/assets/images/cyprus_sunlit_resort_hero_1794578840052.jpg',
+        cover: '/assets/images/lora_cyprus_villa_twilight_1794568366585.jpg',
         sketch: '/assets/images/atoll_hero_sketch.jpg',
         specs: [
           'Hemen taşınmaya ve kira geliri elde etmeye hazır anahtar teslim üniteler',
@@ -343,6 +415,8 @@ export async function ensureAtollStoreData(
         name: 'Plan B Residences',
         region: 'Girne',
         sub_region: 'Girne Batı Aksı',
+        lat: 35.3358,
+        lng: 33.2715,
         tagline: 'Minimalist çizgiler, akıllı ev otomasyonu ve yüksek likidite sağlayan şehir & sahil dengesi.',
         status: 'off_plan',
         completion: 'Q4 2027',
@@ -352,7 +426,7 @@ export async function ensureAtollStoreData(
         opt: 7,
         sold: 22,
         price: 109000,
-        cover: '/assets/images/cyprus_villa_masterplan_1794578840537.jpg',
+        cover: '/assets/images/cyprus_launch_banner_1790708092704.jpg',
         sketch: '/assets/images/atoll_hero_sketch.jpg',
         specs: [
           'Lansman öncesi özel fiyat avantajı ile yüksek değer artışı potansiyeli',
@@ -382,6 +456,8 @@ export async function ensureAtollStoreData(
         name: 'Jalisu Olive Garden',
         region: 'Girne',
         sub_region: 'Lapta Zeytinlik',
+        lat: 35.3372,
+        lng: 33.1585,
         tagline: 'Doğa ile iç içe bahçeli dubleksler ve çatı teraslı penthouse dairelerle dört mevsim Akdeniz konforu.',
         status: 'under_construction',
         completion: 'Q1 2027',
@@ -391,7 +467,7 @@ export async function ensureAtollStoreData(
         opt: 3,
         sold: 23,
         price: 154000,
-        cover: '/assets/images/cyprus_marina_lifestyle_1794578840217.jpg',
+        cover: '/assets/images/lora_virtual_staging_interior_1794568367265.jpg',
         sketch: '/assets/images/atoll_hero_sketch.jpg',
         specs: [
           'Özel bahçe kullanımlı 2+1 dubleksler ve panoramik çatı teraslı penthouse’lar',
@@ -421,6 +497,8 @@ export async function ensureAtollStoreData(
         name: 'Monde Life Villas',
         region: 'Girne',
         sub_region: 'Alsancak',
+        lat: 35.3468,
+        lng: 33.2310,
         tagline: 'Müstakil arsa paylı, özel havuzlu, yüksek mahremiyetli 3+1 ve 4+1 lüks villa koleksiyonu.',
         status: 'under_construction',
         completion: 'Q3 2026',
@@ -460,6 +538,8 @@ export async function ensureAtollStoreData(
         name: 'Alpino Island',
         region: 'Girne',
         sub_region: 'Lapta Sahil',
+        lat: 35.3485,
+        lng: 33.1415,
         tagline: 'Ada konseptli peyzaj havuzları, modern loft daireler ve yüksek turizm getirili tatil rezidansı.',
         status: 'off_plan',
         completion: 'Q2 2028',
@@ -469,7 +549,7 @@ export async function ensureAtollStoreData(
         opt: 9,
         sold: 33,
         price: 89000,
-        cover: '/assets/images/cyprus_penthouse_interior_1794578840887.jpg',
+        cover: '/assets/images/atoll_project_park.jpg',
         sketch: '/assets/images/atoll_hero_sketch.jpg',
         specs: [
           'Stüdyo, 1+1 Loft ve 2+1 Bahçe Dubleks seçenekleri',
@@ -536,7 +616,7 @@ export async function ensureAtollStoreData(
           category: '4K Görsel & Render Paketi',
           media_role: 'interior',
           unit_type_match: '__common_area__',
-          url: '/assets/images/cyprus_penthouse_interior_1794578840887.jpg',
+          url: '/assets/images/lora_virtual_staging_interior_1794568367265.jpg',
           size: '3.4 MB',
         },
         {
@@ -556,8 +636,8 @@ export async function ensureAtollStoreData(
           store_id, project_code, folder_prefix, name, region, sub_region, concept_tagline,
           status, completion_date, construction_progress, total_units, available_units,
           optioned_units, sold_units, starting_price, currency, default_commission_rate,
-          cover_image, sketch_image_url, architectural_specs, lifestyle_facilities, payment_plan, investment_metrics, media_vault
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'GBP',8,$16,$17,$18::jsonb,$19::jsonb,$20::jsonb,$21::jsonb,$22::jsonb)
+          cover_image, sketch_image_url, latitude, longitude, architectural_specs, lifestyle_facilities, payment_plan, investment_metrics, media_vault
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'GBP',8,$16,$17,$18,$19,$20::jsonb,$21::jsonb,$22::jsonb,$23::jsonb,$24::jsonb)
         RETURNING id`,
         [
           storeId,
@@ -577,6 +657,8 @@ export async function ensureAtollStoreData(
           p.price,
           p.cover,
           p.sketch,
+          (p as any).lat ?? null,
+          (p as any).lng ?? null,
           JSON.stringify(p.specs),
           JSON.stringify(p.facilities),
           JSON.stringify(p.plan),
@@ -626,11 +708,83 @@ export async function ensureAtollStoreData(
     }
   }
 
+  // Repair any legacy broken asset paths on already-seeded projects
+  await pool.query(
+    `UPDATE developer_projects
+     SET cover_image = CASE
+       WHEN cover_image LIKE '%cyprus_sunlit_resort_hero_1794578840052%' THEN '/assets/images/lora_cyprus_villa_twilight_1794568366585.jpg'
+       WHEN cover_image LIKE '%cyprus_villa_masterplan_1794578840537%' THEN '/assets/images/cyprus_launch_banner_1790708092704.jpg'
+       WHEN cover_image LIKE '%cyprus_marina_lifestyle_1794578840217%' THEN '/assets/images/lora_virtual_staging_interior_1794568367265.jpg'
+       WHEN cover_image LIKE '%cyprus_penthouse_interior_1794578840887%' THEN '/assets/images/atoll_project_park.jpg'
+       ELSE cover_image
+     END,
+     media_vault = REPLACE(
+       REPLACE(
+         REPLACE(
+           REPLACE(
+             COALESCE(media_vault::text, '[]'),
+             '/assets/images/cyprus_sunlit_resort_hero_1794578840052.jpg',
+             '/assets/images/lora_cyprus_villa_twilight_1794568366585.jpg'
+           ),
+           '/assets/images/cyprus_villa_masterplan_1794578840537.jpg',
+           '/assets/images/cyprus_launch_banner_1790708092704.jpg'
+         ),
+         '/assets/images/cyprus_marina_lifestyle_1794578840217.jpg',
+         '/assets/images/lora_virtual_staging_interior_1794568367265.jpg'
+       ),
+       '/assets/images/cyprus_penthouse_interior_1794578840887.jpg',
+       '/assets/images/lora_virtual_staging_interior_1794568367265.jpg'
+     )::jsonb
+     WHERE store_id = $1
+       AND (cover_image LIKE '%cyprus_%179457884%' OR media_vault::text LIKE '%cyprus_%179457884%')`,
+    [storeId]
+  );
+
+  // Backfill KKTC coordinates for already-seeded Atoll projects lacking latitude/longitude
+  await pool.query(
+    `UPDATE developer_projects
+     SET latitude = CASE project_code
+           WHEN 'ATL-01' THEN 35.3442
+           WHEN 'ATL-02' THEN 35.3365
+           WHEN 'ATL-03' THEN 35.3398
+           WHEN 'ATL-04' THEN 35.3412
+           WHEN 'ATL-05' THEN 35.3358
+           WHEN 'ATL-06' THEN 35.3372
+           WHEN 'ATL-07' THEN 35.3468
+           WHEN 'ATL-08' THEN 35.3485
+           ELSE 35.3365
+         END,
+         longitude = CASE project_code
+           WHEN 'ATL-01' THEN 33.1495
+           WHEN 'ATL-02' THEN 33.2847
+           WHEN 'ATL-03' THEN 33.2265
+           WHEN 'ATL-04' THEN 33.1628
+           WHEN 'ATL-05' THEN 33.2715
+           WHEN 'ATL-06' THEN 33.1585
+           WHEN 'ATL-07' THEN 33.2310
+           WHEN 'ATL-08' THEN 33.1415
+           ELSE 33.2800
+         END
+     WHERE store_id = $1
+       AND (latitude IS NULL OR longitude IS NULL)`,
+    [storeId]
+  );
+
   // 3. Sync Global Agency Pool into Atoll & enrich contract metadata for live demo
   await syncGlobalPoolFn(storeId);
-  const agenciesRes = await pool.query('SELECT id, agency_code, country, contract_token, contract_status FROM developer_b2b_agencies WHERE store_id = $1 ORDER BY id ASC', [storeId]);
+  const agenciesRes = await pool.query(
+    'SELECT id, agency_code, broker_name, country, contract_token, contract_status, contract_mode, contract_signed_ip, contract_signature_data FROM developer_b2b_agencies WHERE store_id = $1 ORDER BY id ASC',
+    [storeId]
+  );
+  const demoIps = ['185.44.12.91', '88.241.90.14', '81.149.202.33', '95.165.88.104'];
   for (let i = 0; i < agenciesRes.rows.length; i++) {
     const ag = agenciesRes.rows[i];
+    const demoIp = demoIps[i % demoIps.length];
+    const safeSigner = String(ag.broker_name || 'Authorized Broker').replace(/[<>&"']/g, '');
+    const demoSigSvg = `data:image/svg+xml;utf8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="72" viewBox="0 0 260 72"><path d="M18 46 C 36 16, 48 56, 68 28 C 82 14, 92 50, 118 34 C 142 20, 168 48, 224 30" fill="none" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round"/><path d="M24 54 Q 130 48 238 56" fill="none" stroke="#B8924A" stroke-width="1.2" opacity="0.75"/><text x="24" y="67" font-family="Georgia, serif" font-style="italic" font-size="11" fill="#334155">${safeSigner}</text></svg>`
+    )}`;
+
     if (!ag.contract_token) {
       const token = `atoll-b2b-${String(ag.agency_code || ag.id).toLowerCase().replace(/[^a-z0-9]/g, '')}-${ag.id}`;
       const langPair =
@@ -650,6 +804,9 @@ export async function ensureAtollStoreData(
              contract_valid_until = '2027-12-31',
              contract_signer_name = CASE WHEN $4 = 'signed' THEN broker_name ELSE NULL END,
              contract_signed_at = CASE WHEN $4 = 'signed' THEN COALESCE(contract_signed_at, CURRENT_TIMESTAMP - INTERVAL '12 days') ELSE NULL END,
+             contract_signed_ip = CASE WHEN $4 = 'signed' THEN COALESCE(contract_signed_ip, $7) ELSE NULL END,
+             contract_signature_data = CASE WHEN $4 = 'signed' THEN COALESCE(contract_signature_data, $8) ELSE NULL END,
+             last_meeting_note = CASE WHEN $3 = 'manual_uploaded' AND (last_meeting_note IS NULL OR last_meeting_note = '') THEN 'Girne Merkez Ofis üzerinden ıslak imzalı olarak teslim alındı ve sisteme arşivlendi.' ELSE last_meeting_note END,
              access_enabled = TRUE
          WHERE id = $6`,
         [
@@ -659,7 +816,18 @@ export async function ensureAtollStoreData(
           isPending ? 'pending' : 'signed',
           `ATL-B2B-2026-${String(100 + i)}`,
           ag.id,
+          demoIp,
+          demoSigSvg,
         ]
+      );
+    } else if (ag.contract_status === 'signed' && (!ag.contract_signed_ip || !ag.contract_signature_data)) {
+      await pool.query(
+        `UPDATE developer_b2b_agencies
+         SET contract_signed_ip = COALESCE(contract_signed_ip, $1),
+             contract_signature_data = COALESCE(contract_signature_data, $2),
+             last_meeting_note = CASE WHEN contract_mode = 'manual_uploaded' AND (last_meeting_note IS NULL OR last_meeting_note = '') THEN 'Girne Merkez Ofis üzerinden ıslak imzalı olarak teslim alındı ve sisteme arşivlendi.' ELSE last_meeting_note END
+         WHERE id = $3`,
+        [demoIp, demoSigSvg, ag.id]
       );
     }
   }
@@ -686,7 +854,7 @@ export async function ensureAtollStoreData(
   if (logsCheck.rows[0].cnt === 0 && agenciesRes.rows.length > 0) {
     const firstAgencies = await pool.query('SELECT id, company_name FROM developer_b2b_agencies WHERE store_id = $1 ORDER BY id ASC LIMIT 5', [storeId]);
     const sampleLogs = [
-      { idx: 0, action: 'pricelist_download', proj: 'Atoll Rain', unit: 'Tüm Müsait Liste', detail: 'Güncel GBP fiyat ve ödeme tablosunu PDF olarak indirdi (Google Drive yerine Canlı Veri Odası).', ip: '185.44.12.91' },
+      { idx: 0, action: 'pricelist_download', proj: 'Atoll Rain', unit: 'Tüm Müsait Liste', detail: 'Güncel GBP fiyat ve ödeme tablosunu B2B Portal üzerinden PDF olarak indirdi.', ip: '185.44.12.91' },
       { idx: 1, action: 'contract_signed', proj: 'Genel Portföy', unit: 'ATL-B2B-2026-101', detail: 'Islak imzalı manuel acente sözleşmesi yönetici tarafından PDF olarak sisteme arşivlendi.', ip: '88.241.90.14' },
       { idx: 2, action: 'media_download', proj: 'Mountain Hill 2', unit: 'ATL-03-A04', detail: '4K dış cephe render + 3B kat planı paketini WhatsApp müşteri sunumu için indirdi.', ip: '81.149.202.33' },
       { idx: 3, action: 'option_requested', proj: 'Atoll Park', unit: 'ATL-02-A08', detail: '72 saatlik ünite opsiyon talebi ve müşteri zimmetleme kaydı oluşturdu.', ip: '95.165.88.104' },

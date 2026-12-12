@@ -44,6 +44,7 @@ const FaqTab = React.lazy(() => import("../FaqTab"));
 const HotelRoomManagement = React.lazy(() => import("../../../components/horeca/HotelRoomManagement").then(m => ({ default: m.HotelRoomManagement })));
 const CorporateWebsiteStudioTab = React.lazy(() => import("../CorporateWebsiteStudioTab"));
 const DeveloperProjectSuite = React.lazy(() => import("../../../components/developer/DeveloperProjectSuite").then(m => ({ default: m.DeveloperProjectSuite })));
+const SettingsDeveloperWebTab = React.lazy(() => import("../settings/SettingsDeveloperWebTab").then(m => ({ default: m.SettingsDeveloperWebTab })));
 const HrPersonnelTab = React.lazy(() => import("../HrPersonnelTab"));
 
 export interface DashboardTabContentProps {
@@ -59,7 +60,7 @@ export interface DashboardTabContentProps {
   branding: any;
   setBranding: React.Dispatch<React.SetStateAction<any>>;
   onBrandingChange: (field: string, value: any) => void;
-  handleSaveBranding: () => Promise<void>;
+  handleSaveBranding: (_e?: any, overrideBranding?: any) => Promise<void>;
   savingBranding: boolean;
   handleFileUpload: (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'favicon' | 'banner') => Promise<void>;
   currentStoreId?: number;
@@ -350,6 +351,18 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             branding={branding}
             setBranding={setBranding}
             currentStoreId={currentStoreId}
+            onSaveBranding={handleSaveBranding}
+            savingBranding={savingBranding}
+            onLogoUpload={(e) => handleFileUpload(e, 'logo')}
+            onFaviconUpload={(e) => handleFileUpload(e, 'favicon')}
+          />
+        )}
+
+        {activeTab === "dev_web" && isDeveloperProject && permittedTabIds.has("dev_web") && (
+          <SettingsDeveloperWebTab
+            branding={branding}
+            setBranding={setBranding}
+            currentStoreId={currentStoreId || null}
             onSaveBranding={handleSaveBranding}
             savingBranding={savingBranding}
             onLogoUpload={(e) => handleFileUpload(e, 'logo')}
@@ -663,6 +676,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         {(activeTab === "settings" || activeTab === "settings_yedekleme") && permittedTabIds.has(activeTab) && (
           <SettingsTab
             branding={branding}
+            setBranding={setBranding}
             onBrandingChange={onBrandingChange}
             onSaveBranding={handleSaveBranding}
             onLogoUpload={(e) => handleFileUpload(e, 'logo')}
@@ -762,7 +776,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
           />
         )}
 
-        {activeTab === "website-generator" && permittedTabIds.has("website-generator") && (
+        {activeTab === "website-generator" && !isDeveloperProject && permittedTabIds.has("website-generator") && (
           <PortfolioWebsiteGeneratorTab storeId={currentStoreId!} />
         )}
 

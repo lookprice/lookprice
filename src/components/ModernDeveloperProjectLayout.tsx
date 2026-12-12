@@ -29,6 +29,13 @@ import { DeveloperMasterplanSection } from "./developer/layout/DeveloperMasterpl
 import { DeveloperInventoryAndSimulator } from "./developer/layout/DeveloperInventoryAndSimulator";
 import { DeveloperLifestyleAndConcierge } from "./developer/layout/DeveloperLifestyleAndConcierge";
 import { DeveloperMediaLightboxModal } from "./developer/layout/DeveloperMediaLightboxModal";
+import {
+  DEVELOPER_WEBSITE_COPY_I18N,
+  resolveLocalizedCustomCopy,
+  translateOfficeAddress,
+  translateProjectForDisplay,
+  WebLang
+} from "./developer/layout/developerWebsiteI18n";
 
 export { DEVELOPER_ARCHITECTURAL_THEMES };
 export type { DeveloperThemeId, DeveloperThemeMeta };
@@ -64,8 +71,8 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
       parsed = raw;
     }
     return {
-      ...apiDevConfig,
-      ...parsed
+      ...parsed,
+      ...apiDevConfig
     };
   }, [store, apiDevConfig]);
 
@@ -106,16 +113,36 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
     [savedDevConfig?.section_visibility]
   );
 
-  const [webLang, setWebLang] = useState<"tr" | "en" | "ru">(() => {
+  const [webLang, setWebLang] = useState<WebLang>(() => {
     const d = savedDevConfig?.default_language;
     return d === "en" || d === "ru" ? d : "tr";
   });
 
+  const localizedCustomCopy = useMemo(
+    () => resolveLocalizedCustomCopy(customCopy, webLang),
+    [customCopy, webLang]
+  );
+
+  const handleChangeWebLang = (nextLang: WebLang) => {
+    setWebLang(nextLang);
+    setSelectedRegion("all");
+    setLeadForm(prev => ({
+      ...prev,
+      presentationType: DEVELOPER_WEBSITE_COPY_I18N[nextLang].lifestyle.presOnline
+    }));
+  };
+
   const sketchMorphEnabled = savedDevConfig?.sketch_morph_enabled !== false;
   const sketchCardMorphEnabled = savedDevConfig?.sketch_card_morph_enabled !== false;
   const sketchMorphMode: SketchMorphMode =
-    savedDevConfig?.sketch_morph_mode === "auto_sketch_filter" ? "auto_sketch_filter" : "dual_image";
-  const sketchMorphDuration = Number(savedDevConfig?.sketch_morph_duration) || 4.5;
+    savedDevConfig?.sketch_morph_mode === "dual_image"
+      ? "dual_image"
+      : savedDevConfig?.sketch_morph_mode === "auto_sketch_filter"
+      ? "auto_sketch_filter"
+      : "contour_pencil_auto";
+  const sketchMorphDuration = Number(savedDevConfig?.sketch_morph_duration) || 4.0;
+  const heroSlideDuration = Number(savedDevConfig?.hero_slide_duration) || 4.5;
+  const heroAutoPlayEnabled = savedDevConfig?.hero_autoplay_enabled !== false;
   const resolvedHeroSketchImage = savedDevConfig?.hero_sketch_url || atollHeroSketchAsset;
   const storeSlug = store?.slug || store?.branding?.slug || "atoll-construction";
   const resolvedLogoUrl = store?.branding?.logo_url || "";
@@ -133,6 +160,7 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   const [projects, setProjects] = useState<any[]>([]);
   const [units, setUnits] = useState<any[]>([]);
   const [activeCompany, setActiveCompany] = useState<any>(null);
+  const [storeMeta, setStoreMeta] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
   const [selectedProjectId, setSelectedProjectId] = useState<number>(1);
@@ -183,6 +211,7 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
           setProjects(projList);
           setUnits(unitList);
           if (data.activeCompany) setActiveCompany(data.activeCompany);
+          if (data.storeMeta) setStoreMeta(data.storeMeta);
           if (data.developerWebConfig && typeof data.developerWebConfig === "object") {
             setApiDevConfig(data.developerWebConfig);
           }
@@ -218,23 +247,28 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
     fetchDeveloperPortfolio();
   }, [store?.id, store?.slug]);
 
+  const localizedProjects = useMemo(
+    () => projects.map(p => translateProjectForDisplay(p, webLang)),
+    [projects, webLang]
+  );
+
   const activeProject = useMemo(
-    () => projects.find(p => Number(p.id) === Number(selectedProjectId)) || projects[0] || null,
-    [projects, selectedProjectId]
+    () => localizedProjects.find(p => Number(p.id) === Number(selectedProjectId)) || localizedProjects[0] || null,
+    [localizedProjects, selectedProjectId]
   );
 
   const regions = useMemo(() => {
     const set = new Set<string>();
-    projects.forEach(p => {
+    localizedProjects.forEach(p => {
       if (p.sub_region) set.add(p.sub_region);
     });
     return Array.from(set);
-  }, [projects]);
+  }, [localizedProjects]);
 
   const filteredProjects = useMemo(() => {
-    if (selectedRegion === "all") return projects;
-    return projects.filter(p => p.sub_region === selectedRegion);
-  }, [projects, selectedRegion]);
+    if (selectedRegion === "all") return localizedProjects;
+    return localizedProjects.filter(p => p.sub_region === selectedRegion);
+  }, [localizedProjects, selectedRegion]);
 
   const projectUnits = useMemo(() => {
     if (!activeProject) return units;
@@ -261,14 +295,61 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
     activeCompany?.phone || store?.branding?.phone || store?.phone || "+90 548 860 00 01";
 
   const heroTitle =
+    localizedCustomCopy.hero_title ||
     savedDevConfig?.hero_title ||
     store?.hero_title ||
-    "Akdeniz Kıyı Şeridinde Ödüllü Sahil Masterplan Projeleri";
+    companyName;
 
   const heroSubtitle =
+    localizedCustomCopy.hero_subtitle ||
     savedDevConfig?.hero_subtitle ||
     store?.hero_subtitle ||
-    "Esentepe ve Tatlısu sahil hattında özel marina, lagün havuzları ve panoramik deniz manzaralı mimari yaşam alanları.";
+    DEVELOPER_WEBSITE_COPY_I18N[webLang].defaults.hero_subtitle;
+
+  const resolvedOfficeTitle =
+    localizedCustomCopy.office_title ||
+    DEVELOPER_WEBSITE_COPY_I18N[webLang].defaults.office_title;
+
+  const resolvedOfficeAddress = translateOfficeAddress(
+    customCopy.office_address ||
+      storeMeta?.address ||
+      store?.branding?.address ||
+      store?.address ||
+      activeCompany?.headquarters_region ||
+      "Karaoğlanoğlu Caddesi, Girne, Kuzey Kıbrıs",
+    webLang
+  );
+
+  const socialLinks = useMemo(() => {
+    const devLinks =
+      savedDevConfig?.social_links && typeof savedDevConfig.social_links === "object"
+        ? savedDevConfig.social_links
+        : {};
+    const metaSocial =
+      storeMeta?.social_media && typeof storeMeta.social_media === "object"
+        ? storeMeta.social_media
+        : {};
+    const brandingSocial =
+      store?.branding?.social_media && typeof store?.branding?.social_media === "object"
+        ? store.branding.social_media
+        : {};
+    const pick = (key: "instagram" | "facebook" | "youtube" | "linkedin" | "twitter" | "tiktok", colKey: string) => {
+      if (devLinks[key] !== undefined) return String(devLinks[key] || "").trim();
+      if (storeMeta && storeMeta[colKey] !== undefined) return String(storeMeta[colKey] || "").trim();
+      if (metaSocial[key] !== undefined) return String(metaSocial[key] || "").trim();
+      if (store?.branding && store.branding[colKey] !== undefined) return String(store.branding[colKey] || "").trim();
+      if (brandingSocial[key] !== undefined) return String(brandingSocial[key] || "").trim();
+      return "";
+    };
+    return {
+      instagram: pick("instagram", "instagram_url"),
+      facebook: pick("facebook", "facebook_url"),
+      youtube: pick("youtube", "youtube_url"),
+      linkedin: pick("linkedin", "linkedin_url"),
+      twitter: pick("twitter", "twitter_url"),
+      tiktok: pick("tiktok", "tiktok_url"),
+    };
+  }, [savedDevConfig?.social_links, storeMeta, store?.branding]);
 
   // Bright, luminous Hero image fallback chain (never a dark murky background)
   const resolvedHeroImage = useMemo(() => {
@@ -285,10 +366,10 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   const activeProjectMasterplanGallery = useMemo(() => {
     const idx = Math.max(
       0,
-      projects.findIndex((p) => Number(p.id) === Number(activeProject?.id))
+      localizedProjects.findIndex((p) => Number(p.id) === Number(activeProject?.id))
     );
     return getMasterplanGalleryForProject(activeProject, idx);
-  }, [activeProject, projects]);
+  }, [activeProject, localizedProjects]);
 
   const scrollToElement = (elId: string) => {
     const el = document.getElementById(elId);
@@ -349,7 +430,13 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   const handleLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!leadForm.fullName.trim() || !leadForm.phone.trim()) {
-      toast.error("Lütfen ad soyad ve telefon numaranızı girin.");
+      toast.error(
+        webLang === "en"
+          ? "Please enter your full name and phone number."
+          : webLang === "ru"
+          ? "Пожалуйста, укажите имя и номер телефона."
+          : "Lütfen ad soyad ve telefon numaranızı girin."
+      );
       return;
     }
     try {
@@ -368,22 +455,42 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
           notes: leadForm.notes
         })
       });
-      if (!res.ok) throw new Error("Talep kaydedilemedi.");
+      if (!res.ok) throw new Error("Lead submission error");
       setLeadSubmitted(true);
-      toast.success("VIP Yatırımcı talebiniz doğrudan ProjeLP paneline iletildi!");
+      toast.success(
+        webLang === "en"
+          ? "Your VIP Investor request has been received!"
+          : webLang === "ru"
+          ? "Ваш VIP-запрос успешно отправлен!"
+          : "VIP Yatırımcı talebiniz doğrudan ProjeLP paneline iletildi!"
+      );
     } catch {
       setLeadSubmitted(true);
-      toast.success("VIP Yatırımcı talebiniz alındı.");
+      toast.success(
+        webLang === "en"
+          ? "Your VIP Investor request has been received."
+          : webLang === "ru"
+          ? "Ваш VIP-запрос получен."
+          : "VIP Yatırımcı talebiniz alındı."
+      );
     }
   };
 
   const handleWhatsAppDirect = (customText?: string) => {
     const cleanPhone = String(phoneContact).replace(/[^0-9]/g, "");
-    const msg =
-      customText ||
-      `Merhaba ${companyName}, ${activeProject?.name || "projeleriniz"} ${
-        selectedUnit ? `(${selectedUnit.unit_number} - ${selectedUnit.unit_type})` : ""
-      } hakkında detaylı bilgi, kat planları ve güncel ödeme planını talep ediyorum.`;
+    const defaultMsg =
+      webLang === "en"
+        ? `Hello ${companyName}, I would like to receive floorplans, availability, and the current payment plan for ${activeProject?.name || "your projects"}${
+            selectedUnit ? ` (${selectedUnit.unit_number} - ${selectedUnit.unit_type})` : ""
+          }.`
+        : webLang === "ru"
+        ? `Здравствуйте, ${companyName}! Прошу направить планировки, наличие и график рассрочки по проекту ${activeProject?.name || "вашим проектам"}${
+            selectedUnit ? ` (${selectedUnit.unit_number} - ${selectedUnit.unit_type})` : ""
+          }.`
+        : `Merhaba ${companyName}, ${activeProject?.name || "projeleriniz"} ${
+            selectedUnit ? `(${selectedUnit.unit_number} - ${selectedUnit.unit_type})` : ""
+          } hakkında detaylı bilgi, kat planları ve güncel ödeme planını talep ediyorum.`;
+    const msg = customText || defaultMsg;
     window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
   };
 
@@ -392,8 +499,8 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   };
 
   const locationDistances = useMemo(
-    () => getLocationDistancesForRegion(activeProject?.sub_region),
-    [activeProject?.sub_region]
+    () => getLocationDistancesForRegion(activeProject?.sub_region, webLang),
+    [activeProject?.sub_region, webLang]
   );
 
   const financialBreakdown = useMemo(
@@ -410,8 +517,8 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   );
 
   const selectedUnitVisuals = useMemo(
-    () => resolveSelectedUnitVisuals(activeProject, activeProjectMasterplanGallery, selectedUnit),
-    [activeProject, activeProjectMasterplanGallery, selectedUnit]
+    () => resolveSelectedUnitVisuals(activeProject, activeProjectMasterplanGallery, selectedUnit, webLang),
+    [activeProject, activeProjectMasterplanGallery, selectedUnit, webLang]
   );
 
   const readyProjectsCount = useMemo(
@@ -438,10 +545,10 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         logoUrl={resolvedLogoUrl}
         theme={theme}
         customColors={customColors}
-        customCopy={customCopy}
+        customCopy={localizedCustomCopy}
         sectionVisibility={sectionVisibility}
         webLang={webLang}
-        onChangeWebLang={setWebLang}
+        onChangeWebLang={handleChangeWebLang}
         ctaButtonClass={ctaButtonClass}
         showUnitMatrixSection={showUnitMatrixSection && sectionVisibility.show_unit_matrix}
         showLifestyleSection={showLifestyleSection && sectionVisibility.show_lifestyle_section}
@@ -450,13 +557,17 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         sketchMorphEnabled={sketchMorphEnabled}
         sketchMorphMode={sketchMorphMode}
         sketchMorphDuration={sketchMorphDuration}
-        heroTitle={customCopy.hero_title || heroTitle || companyName}
-        heroSubtitle={customCopy.hero_subtitle || heroSubtitle}
+        heroSlideDuration={heroSlideDuration}
+        heroAutoPlayEnabled={heroAutoPlayEnabled}
+        heroTitle={heroTitle}
+        heroSubtitle={heroSubtitle}
         heroVideoUrl={heroVideoUrl}
-        projectsCount={projects.length}
+        projects={localizedProjects}
+        projectsCount={localizedProjects.length}
         activeProject={activeProject}
         readyProjectsCount={readyProjectsCount}
         totalAvailableUnitsCount={totalAvailableUnitsCount}
+        onSelectHeroProject={handleSelectProject}
         onScrollToElement={scrollToElement}
         onOpenMediaModal={handleOpenMediaModal}
       />
@@ -464,14 +575,15 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
       <DeveloperMasterplanSection
         companyName={companyName}
         theme={theme}
+        webLang={webLang}
         customColors={customColors}
-        customCopy={customCopy}
+        customCopy={localizedCustomCopy}
         sketchCardMorphEnabled={sketchCardMorphEnabled}
         sketchMorphMode={sketchMorphMode}
         sketchMorphDuration={sketchMorphDuration}
         cardInteractiveClass={cardInteractiveClass}
         loading={loading}
-        projects={projects}
+        projects={localizedProjects}
         filteredProjects={filteredProjects}
         regions={regions}
         selectedRegion={selectedRegion}
@@ -490,6 +602,7 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         <DeveloperInventoryAndSimulator
           companyName={companyName}
           theme={theme}
+          webLang={webLang}
           activeProject={activeProject}
           projectUnits={projectUnits}
           availableUnitTypes={availableUnitTypes}
@@ -530,11 +643,17 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         companyName={companyName}
         phoneContact={phoneContact}
         theme={theme}
+        webLang={webLang}
+        customColors={customColors}
+        customCopy={localizedCustomCopy}
+        socialLinks={socialLinks}
+        officeTitle={resolvedOfficeTitle}
+        officeAddress={resolvedOfficeAddress}
         cardInteractiveClass={cardInteractiveClass}
         showLifestyleSection={showLifestyleSection}
         savedDevConfig={savedDevConfig}
         activeProject={activeProject}
-        projects={projects}
+        projects={localizedProjects}
         leadForm={leadForm}
         onChangeLeadForm={setLeadForm}
         leadSubmitted={leadSubmitted}
@@ -551,6 +670,7 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         onClose={() => setActiveMediaModal(null)}
         companyName={companyName}
         theme={theme}
+        webLang={webLang}
       />
     </div>
   );

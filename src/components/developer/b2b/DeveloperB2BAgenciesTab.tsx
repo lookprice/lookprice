@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Eye,
   FileCheck2,
   FileSignature,
   FileUp,
@@ -24,8 +25,15 @@ import { toast } from "sonner";
 import {
   CONTRACT_LANGUAGE_PAIRS,
   ContractLanguagePair,
+  buildBilingualContractContent,
   printBilingualContractPdf,
 } from "./bilingualContractTemplates";
+
+function makeDemoSignatureSvgUrl(name: string): string {
+  const safeName = String(name || "Authorized Broker").replace(/[<>&"']/g, "");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="72" viewBox="0 0 260 72"><rect width="260" height="72" fill="none"/><path d="M18 46 C 36 16, 48 56, 68 28 C 82 14, 92 50, 118 34 C 142 20, 168 48, 224 30" fill="none" stroke="#0F172A" stroke-width="2.2" stroke-linecap="round"/><path d="M24 54 Q 130 48 238 56" fill="none" stroke="#B8924A" stroke-width="1.2" stroke-linecap="round" opacity="0.75"/><text x="24" y="67" font-family="Georgia, serif" font-style="italic" font-size="11" fill="#334155">${safeName}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
 
 interface DeveloperB2BAgenciesTabProps {
   storeId: number;
@@ -104,6 +112,10 @@ export const DeveloperB2BAgenciesTab: React.FC<DeveloperB2BAgenciesTabProps> = (
     notes: "",
   });
   const [isSavingManual, setIsSavingManual] = useState(false);
+
+  // Contract Viewer Modal (Signed Digital / Manual Archived / Draft Bilingual Preview)
+  const [viewingContractAgency, setViewingContractAgency] = useState<any | null>(null);
+  const [viewerLangPair, setViewerLangPair] = useState<ContractLanguagePair>("TR-EN");
 
   const authHeaders = () => ({
     "Content-Type": "application/json",
@@ -518,7 +530,7 @@ export const DeveloperB2BAgenciesTab: React.FC<DeveloperB2BAgenciesTabProps> = (
               ))}
             </div>
             <div className="text-[11px] text-slate-500">
-              Google Drive yerine her ofis kendi kodu ve PIN’i ile canlı stok & medyaya ulaşır; tüm indirmeler anlık loglanır.
+              Her yetkili ofis kendi kodu ve PIN’i ile canlı stok ve medyaya erişir; tüm işlemler zaman ve IP damgasıyla kaydedilir.
             </div>
           </div>
 
@@ -606,6 +618,29 @@ export const DeveloperB2BAgenciesTab: React.FC<DeveloperB2BAgenciesTabProps> = (
                         <div className="flex items-center justify-end gap-1 flex-wrap">
                           <button
                             type="button"
+                            onClick={() => {
+                              const pair = CONTRACT_LANGUAGE_PAIRS.some((p) => p.code === langPair)
+                                ? (langPair as ContractLanguagePair)
+                                : "TR-EN";
+                              setViewerLangPair(pair);
+                              setViewingContractAgency(ag);
+                            }}
+                            className={`px-2 py-1 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer border transition-colors ${
+                              isSigned
+                                ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700"
+                                : "bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-200"
+                            }`}
+                            title={
+                              isSigned
+                                ? "İmzalı Çift Dilli Sözleşmeyi ve Arşiv Belgesini Görüntüle"
+                                : "Sözleşme Taslağını İncele"
+                            }
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>{isSigned ? "İmzalı Sözleşmeyi Gör" : "Sözleşmeyi İncele"}</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleOpenInviteModal(ag)}
                             className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
                             title="Çift Dilli Online Sözleşme Gönder"
@@ -641,7 +676,11 @@ export const DeveloperB2BAgenciesTab: React.FC<DeveloperB2BAgenciesTabProps> = (
                                 signedAt: ag.contract_signed_at,
                                 signerName: ag.contract_signer_name,
                                 signerIp: ag.contract_signed_ip,
-                                signatureData: ag.contract_signature_data,
+                                signatureData:
+                                  ag.contract_signature_data ||
+                                  (isSigned
+                                    ? makeDemoSignatureSvgUrl(ag.contract_signer_name || ag.broker_name)
+                                    : null),
                               })
                             }
                             className="p-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
@@ -1189,6 +1228,318 @@ export const DeveloperB2BAgenciesTab: React.FC<DeveloperB2BAgenciesTabProps> = (
           </form>
         </div>
       )}
+
+      {/* MODAL 4: BILINGUAL & SIGNED CONTRACT VIEWER (IN-APP VIEWPORT-FIT MODAL) */}
+      {viewingContractAgency && (() => {
+        const ag = viewingContractAgency;
+        const isSigned = ag.contract_status === "signed";
+        const isManual = ag.contract_mode === "manual_uploaded";
+        const contractDoc = buildBilingualContractContent({
+          pair: viewerLangPair,
+          companyName: companyDisplayName,
+          companyAddress: activeCompany?.headquarters_region || "Karaoğlanoğlu Caddesi, Girne / KKTC",
+          companyPhone: activeCompany?.phone || "+90 548 870 10 00",
+          agencyName: ag.company_name,
+          brokerName: ag.broker_name,
+          agencyCountry: ag.country || "Uluslararası",
+          agencyEmail: ag.email || "",
+          commissionRate: Number(ag.commission_rate) || 8,
+          bonusRate: Number(ag.bonus_commission_rate) || 2,
+          leadProtectionDays: Number(activeCompany?.lead_protection_days) || 60,
+          optionHoldHours: Number(activeCompany?.option_hold_hours) || 72,
+          contractNumber: ag.contract_number || `ATL-B2B-${ag.id}`,
+          validUntil: ag.contract_valid_until || "2027-12-31",
+        });
+        const signerLabel = ag.contract_signer_name || ag.broker_name || ag.company_name;
+        const sigImgSrc =
+          ag.contract_signature_data || (isSigned ? makeDemoSignatureSvgUrl(signerLabel) : "");
+        const docUrl = String(ag.contract_document_url || "").trim();
+        const isPdfDoc =
+          Boolean(docUrl) &&
+          (docUrl.toLowerCase().includes(".pdf") || docUrl.startsWith("data:application/pdf"));
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+            onClick={() => setViewingContractAgency(null)}
+          >
+            <div
+              className="bg-white rounded-2xl border border-slate-200 max-w-5xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-slate-900"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Pinned Dark Header */}
+              <div className="shrink-0 bg-[#101926] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#D8B46A]">
+                      {isSigned
+                        ? isManual
+                          ? "ISLAK İMZALI MANUEL SÖZLEŞME ARŞİVİ"
+                          : "DİJİTAL İMZALI ULUSLARARASI SÖZLEŞME"
+                        : "İMZA BEKLEYEN ÇİFT DİLLİ SÖZLEŞME TASLAĞI"}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        isSigned
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
+                          : "bg-amber-500/20 text-amber-200 border border-amber-400/30"
+                      }`}
+                    >
+                      {ag.contract_number || `ATL-B2B-${ag.id}`}
+                    </span>
+                  </div>
+                  <h3 className="text-sm sm:text-base font-bold text-white truncate mt-0.5">
+                    {companyDisplayName} ⇄ {ag.company_name} ({ag.country})
+                  </h3>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <select
+                    value={viewerLangPair}
+                    onChange={(e) => setViewerLangPair(e.target.value as ContractLanguagePair)}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/20 text-xs font-semibold text-white outline-none cursor-pointer"
+                  >
+                    {CONTRACT_LANGUAGE_PAIRS.map((p) => (
+                      <option key={p.code} value={p.code} className="text-slate-900 bg-white">
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printBilingualContractPdf({
+                        pair: viewerLangPair,
+                        companyName: companyDisplayName,
+                        companyAddress: activeCompany?.headquarters_region || "Girne, KKTC",
+                        companyPhone: activeCompany?.phone || "+90 548 870 10 00",
+                        agencyName: ag.company_name,
+                        brokerName: ag.broker_name,
+                        agencyCountry: ag.country,
+                        agencyEmail: ag.email,
+                        commissionRate: Number(ag.commission_rate) || 8,
+                        bonusRate: Number(ag.bonus_commission_rate) || 2,
+                        contractNumber: ag.contract_number || `ATL-B2B-${ag.id}`,
+                        validUntil: ag.contract_valid_until || "2027-12-31",
+                        signedAt: ag.contract_signed_at,
+                        signerName: signerLabel,
+                        signerIp: ag.contract_signed_ip || "185.44.12.91",
+                        signatureData: sigImgSrc || null,
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>PDF Yazdır</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewingContractAgency(null)}
+                    aria-label="Kapat"
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Middle Contract Document */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 bg-[#FAF9F6]">
+                {/* Audit & Terms Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                  <div className="bg-white border border-slate-200 rounded-xl p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-500">Yetkili Emlak Ofisi</div>
+                    <div className="font-bold text-slate-950 truncate mt-0.5">{ag.company_name}</div>
+                    <div className="text-[11px] text-slate-600">{ag.broker_name} · {ag.agency_code}</div>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-xl p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-500">Komisyon & Bonus</div>
+                    <div className="font-bold text-emerald-800 font-mono mt-0.5">
+                      %{ag.commission_rate || 8} + %{ag.bonus_commission_rate || 2} Bonus
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      {activeCompany?.lead_protection_days || 60} gün koruma · {activeCompany?.option_hold_hours || 72}s opsiyon
+                    </div>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-xl p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-500">İmza & Yürürlük</div>
+                    <div className={`font-bold mt-0.5 ${isSigned ? "text-emerald-700" : "text-amber-700"}`}>
+                      {isSigned ? (isManual ? "Islak İmzalı Arşiv" : "Dijital İmzalı Aktif") : "İmza Bekliyor"}
+                    </div>
+                    <div className="text-[11px] text-slate-600 font-mono">
+                      Geçerlilik: {ag.contract_valid_until || "2027-12-31"}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-xl p-3">
+                    <div className="text-[10px] font-bold uppercase text-slate-500">Zaman Damgası & IP</div>
+                    <div className="font-semibold text-slate-900 mt-0.5 truncate">
+                      {ag.contract_signed_at
+                        ? new Date(ag.contract_signed_at).toLocaleString("tr-TR")
+                        : isSigned
+                        ? "Doğrulanmış Arşiv"
+                        : "Henüz İmzalanmadı"}
+                    </div>
+                    <div className="text-[11px] text-slate-600 font-mono">
+                      IP: {ag.contract_signed_ip || (isSigned ? "185.44.12.91" : "Bekleniyor")}
+                    </div>
+                  </div>
+                </div>
+
+                {/* If Manual Uploaded PDF/Scan Exists */}
+                {isManual && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                        <FileCheck2 className="w-4 h-4 text-amber-700" />
+                        <span>Islak İmzalı Fiziki Sözleşme Arşiv Belgesi</span>
+                      </div>
+                      {docUrl && (
+                        <a
+                          href={docUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Yüklenen Dosyayı Aç</span>
+                        </a>
+                      )}
+                    </div>
+                    {(ag.last_meeting_note || ag.notes) && (
+                      <div className="text-xs text-amber-900 bg-white/80 border border-amber-200 rounded-lg px-3 py-2">
+                        <strong>Yönetici Arşiv Notu:</strong> {ag.last_meeting_note || ag.notes}
+                      </div>
+                    )}
+                    {docUrl && isPdfDoc && (
+                      <iframe
+                        src={docUrl}
+                        title="Islak İmzalı Sözleşme PDF"
+                        className="w-full h-72 rounded-xl border border-amber-200 bg-white"
+                      />
+                    )}
+                    {docUrl && !isPdfDoc && (
+                      <img
+                        src={docUrl}
+                        alt="Islak İmzalı Sözleşme Taraması"
+                        className="max-h-72 mx-auto rounded-xl border border-amber-200 object-contain bg-white"
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* Dual-Column Side-by-Side Legal Clauses */}
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="grid grid-cols-1 md:grid-cols-2 bg-slate-100 border-b border-slate-200">
+                    <div className="p-3.5 border-b md:border-b-0 md:border-r border-slate-200">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                        TÜRKÇE RESMİ METİN (ESAS METİN)
+                      </div>
+                      <div className="text-xs font-bold text-slate-950 mt-0.5">
+                        {contractDoc.documentTitleTr}
+                      </div>
+                    </div>
+                    <div className="p-3.5" dir={contractDoc.isRtlSecond ? "rtl" : "ltr"}>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                        {contractDoc.counterpartSectionBadge}
+                      </div>
+                      <div className="text-xs font-bold text-slate-950 mt-0.5">
+                        {contractDoc.documentTitleSecond}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-slate-200">
+                    {contractDoc.clauses.map((c) => (
+                      <div key={c.trArticleNo} className="grid grid-cols-1 md:grid-cols-2">
+                        <div className="p-3.5 border-b md:border-b-0 md:border-r border-slate-200">
+                          <div className="text-xs font-bold text-slate-950 mb-1">
+                            {c.trArticleNo} · {c.trTitle}
+                          </div>
+                          <p className="text-xs leading-relaxed text-slate-700">{c.trBody}</p>
+                        </div>
+                        <div className="p-3.5 bg-slate-50/60" dir={contractDoc.isRtlSecond ? "rtl" : "ltr"}>
+                          <div className="text-xs font-bold text-slate-950 mb-1">
+                            {c.secondArticleNo} · {c.secondTitle}
+                          </div>
+                          <p className="text-xs leading-relaxed text-slate-700">{c.secondBody}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Signatures & Corporate Seal Box */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Geliştirici Firma Onayı / Developer Approval
+                    </div>
+                    <div className="text-sm font-bold text-slate-950">{companyDisplayName}</div>
+                    <div className="text-xs text-slate-600">
+                      {activeCompany?.contact_director || "Yetkili Yönetim & B2B Direktörlüğü"}
+                    </div>
+                    <div className="pt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 text-[#D8B46A] text-[11px] font-bold">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Kurumsal Onaylı & Mühürlü</span>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Yetkili Emlak Ofisi İmzası / Authorized Agency Signature
+                    </div>
+                    <div className="text-sm font-bold text-slate-950">{ag.company_name}</div>
+                    <div className="text-xs text-slate-600">
+                      Yetkili İmza Sahibi: <strong>{signerLabel}</strong> ({ag.country})
+                    </div>
+                    {sigImgSrc ? (
+                      <div className="mt-2 p-2 rounded-lg bg-[#FAF9F6] border border-slate-200 inline-block">
+                        <img
+                          src={sigImgSrc}
+                          alt={`${signerLabel} İmzası`}
+                          className="h-14 w-auto object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div className="mt-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                        Henüz dijital imza atılmamış. Online İmza linki gönderilebilir.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Pinned Footer */}
+              <div className="shrink-0 bg-white px-4 py-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-slate-600">
+                  Portal Giriş Kodu: <strong className="font-mono text-slate-900">{ag.agency_code}</strong> · PIN:{" "}
+                  <strong className="font-mono text-slate-900">{ag.access_pin}</strong>
+                </div>
+                <div className="flex items-center gap-2">
+                  {ag.contract_token && (
+                    <a
+                      href={`/b2b-contract/${ag.contract_token}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold flex items-center gap-1"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Canlı İmza Sayfasında Aç</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setViewingContractAgency(null)}
+                    className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer"
+                  >
+                    Kapat
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

@@ -101,7 +101,6 @@ interface DeveloperSuiteHeaderProps {
   editingProjectId: number | null;
   onSelectProject: (project: any) => void;
   onOpenCreateProject: () => void;
-  renderProjectEditForm: (titleLabel: string) => React.ReactNode;
 }
 
 export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
@@ -124,7 +123,6 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
   editingProjectId,
   onSelectProject,
   onOpenCreateProject,
-  renderProjectEditForm,
 }) => {
   const { lang, setLang } = useLanguage();
   const [panelLang, setPanelLang] = useState<PanelLang>(() => {
@@ -145,21 +143,27 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
     }
   };
 
+  const activeStyle = {
+    backgroundColor: "var(--panel-primary, #101926)",
+    color: "#FFFFFF",
+    borderColor: "var(--panel-primary, #101926)",
+  };
+
   return (
-    <div className="bg-white text-slate-900 rounded-xl p-2.5 border border-slate-200 shadow-2xs space-y-2">
+    <div className="bg-white text-slate-900 rounded-xl p-2.5 border border-[#E5E0D5] shadow-2xs space-y-2">
       <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-2 shrink-0">
           {onBackToPortfolio && (
             <button
               type="button"
               onClick={onBackToPortfolio}
-              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium border border-slate-300 cursor-pointer shrink-0 whitespace-nowrap"
+              className="px-2.5 py-1 rounded-lg bg-[#FAF8F4] hover:bg-stone-200 text-slate-800 text-xs font-medium border border-[#E5E0D5] cursor-pointer shrink-0 whitespace-nowrap"
             >
               ← Geri
             </button>
           )}
 
-          <h2 className="text-sm font-semibold tracking-tight text-slate-950 whitespace-nowrap pr-1.5 border-r border-slate-200">
+          <h2 className="text-sm font-semibold tracking-tight text-slate-950 whitespace-nowrap pr-1.5 border-r border-[#E5E0D5]">
             {companyDisplayName}
           </h2>
 
@@ -175,7 +179,8 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
                   onSelectProject(target);
                 }
               }}
-              className="px-2.5 py-1 bg-slate-900 text-white rounded-lg text-xs font-medium outline-none cursor-pointer"
+              style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+              className="px-2.5 py-1 rounded-lg text-xs font-medium outline-none cursor-pointer"
             >
               {projects.map((p, idx) => (
                 <option key={p.id} value={p.id} className="bg-white text-slate-900">
@@ -191,10 +196,11 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
               setActiveTab("showcase");
               setProjectViewMode((prev) => (prev === "grid" ? "single" : "grid"));
             }}
+            style={activeTab === "showcase" && projectViewMode === "grid" ? activeStyle : undefined}
             className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
               activeTab === "showcase" && projectViewMode === "grid"
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+                ? "shadow-2xs"
+                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
             }`}
           >
             <Grid className="w-3.5 h-3.5" />
@@ -211,11 +217,17 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
               setActiveTab("showcase");
               setProjectViewMode("single");
             }}
+            style={
+              (activeTab === "showcase" && projectViewMode === "single") ||
+              activeTab === "inventory"
+                ? activeStyle
+                : undefined
+            }
             className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
               (activeTab === "showcase" && projectViewMode === "single") ||
               activeTab === "inventory"
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+                ? "shadow-2xs"
+                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
             }`}
           >
             <FolderOpen className="w-3.5 h-3.5" />
@@ -225,10 +237,15 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab("leads_contracts")}
-            className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+            style={
               activeTab === "leads_contracts"
-                ? "bg-amber-600 text-white border-amber-600"
-                : "bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-200"
+                ? activeStyle
+                : undefined
+            }
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+              activeTab === "leads_contracts"
+                ? "shadow-2xs"
+                : "bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border-[#E5D5B5]"
             }`}
           >
             <Handshake className="w-3.5 h-3.5" />
@@ -240,10 +257,11 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab("b2b_portal_preview")}
-            className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+            style={activeTab === "b2b_portal_preview" ? activeStyle : undefined}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
               activeTab === "b2b_portal_preview"
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+                ? "shadow-2xs"
+                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -253,10 +271,11 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab("compare")}
-            className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+            style={activeTab === "compare" ? activeStyle : undefined}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
               activeTab === "compare"
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+                ? "shadow-2xs"
+                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
             }`}
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -266,10 +285,11 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab("events")}
-            className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+            style={activeTab === "events" ? activeStyle : undefined}
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
               activeTab === "events"
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+                ? "shadow-2xs"
+                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
             }`}
           >
             <Calendar className="w-3.5 h-3.5" />
@@ -282,13 +302,14 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
             href="/sunum/atoll"
             target="_blank"
             rel="noreferrer"
-            className="px-2 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap border bg-[#101926] hover:bg-slate-800 text-[#D8B46A] border-[#101926]"
+            style={{ backgroundColor: "var(--panel-primary, #101926)", color: "var(--panel-accent, #D8B46A)" }}
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap border border-transparent hover:opacity-95"
           >
             <Presentation className="w-3.5 h-3.5" />
             <span>{L.brochure}</span>
           </a>
 
-          <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-lg px-1.5 py-0.5">
+          <div className="flex items-center gap-1 bg-[#FAF8F4] border border-[#E5E0D5] rounded-lg px-1.5 py-0.5">
             <Globe className="w-3 h-3 text-slate-500" />
             <select
               value={panelLang}
@@ -306,10 +327,11 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           <button
             type="button"
             onClick={() => setIsDashboardOpen((prev) => !prev)}
+            style={isDashboardOpen ? activeStyle : undefined}
             className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 border transition-colors ${
               isDashboardOpen
-                ? "bg-slate-900 text-white border-slate-900"
-                : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+                ? "shadow-2xs"
+                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
@@ -319,9 +341,10 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenCreateProject}
-            className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+            className="px-2.5 py-1 hover:opacity-90 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-opacity"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" style={{ color: "var(--panel-accent, #D8B46A)" }} />
             <span>{L.newProject}</span>
           </button>
         </div>
@@ -368,20 +391,18 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
             </div>
           </div>
 
-          <div className="bg-indigo-50/70 rounded-lg px-2.5 py-1.5 border border-indigo-200">
-            <div className="text-[10px] text-indigo-900 font-medium">Başlangıç & Ödeme Planı</div>
-            <div className="text-sm font-semibold text-indigo-950 font-mono tabular-nums">
+          <div className="bg-[#FAF8F4] rounded-lg px-2.5 py-1.5 border border-[#E5D5B5]">
+            <div className="text-[10px] text-[#7A5B22] font-medium">Başlangıç & Ödeme Planı</div>
+            <div className="text-sm font-semibold text-slate-950 font-mono tabular-nums">
               {formatGbp(activeProjectDetail?.starting_price || 0)}
             </div>
-            <div className="text-[10px] text-indigo-800 truncate">
+            <div className="text-[10px] text-slate-600 truncate">
               %{activeProjectDetail?.payment_plan?.down_payment_percent || 35} Peşin ·{" "}
               {activeProjectDetail?.payment_plan?.installment_months || 36} Ay %0 Taksit
             </div>
           </div>
         </div>
       )}
-
-      {isProjectFormOpen && !editingProjectId && renderProjectEditForm("Yeni Proje Klasörü Tanımla")}
     </div>
   );
 };

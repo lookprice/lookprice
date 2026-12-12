@@ -41,6 +41,7 @@ interface SettingsStoreOpsTabProps {
   lang: string;
   translations: any;
   isPortfolio: boolean;
+  isDeveloperProject?: boolean;
   bulkPriceForm: any;
   setBulkPriceForm: (val: any) => void;
   handleBulkPriceSubmit: (e: React.FormEvent) => void;
@@ -59,6 +60,7 @@ export const SettingsStoreOpsTab = ({
   lang,
   translations,
   isPortfolio,
+  isDeveloperProject: isDeveloperProjectProp,
   bulkPriceForm,
   setBulkPriceForm,
   handleBulkPriceSubmit,
@@ -84,7 +86,13 @@ export const SettingsStoreOpsTab = ({
     branding?.page_layout_settings?.sector === 'weblp' ||
     branding?.sector === 'corporate_website'
   );
-  const isCafeRestaurant = !isCorporateWebsite && (branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'cafe_restaurant');
+  const isDeveloperProject = Boolean(
+    isDeveloperProjectProp ||
+    branding?.store_type === 'developer_project' ||
+    branding?.page_layout_settings?.sector === 'developer_project' ||
+    branding?.sector === 'developer_project'
+  );
+  const isCafeRestaurant = !isCorporateWebsite && !isDeveloperProject && (branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'cafe_restaurant');
 
   const txt = (tr: string, en: string, el: string) => {
     if (lang === 'tr') return tr;
@@ -201,11 +209,11 @@ export const SettingsStoreOpsTab = ({
       id: 'shipping',
       label: lang === 'tr' ? 'Kargo' : 'Shipping',
       icon: Truck,
-      show: !isPortfolio && !isCafeRestaurant && !isCorporateWebsite && !isBranchStore
+      show: !isPortfolio && !isDeveloperProject && !isCafeRestaurant && !isCorporateWebsite && !isBranchStore
     },
     {
       id: 'locations',
-      label: isPortfolio ? (lang === 'tr' ? 'Ofisler' : 'Offices') : (lang === 'tr' ? 'Konumlar' : 'Locations'),
+      label: isPortfolio || isDeveloperProject ? (lang === 'tr' ? 'Satış Ofisleri' : 'Offices') : (lang === 'tr' ? 'Konumlar' : 'Locations'),
       icon: MapPin,
       show: !isBranchStore
     },
@@ -219,7 +227,7 @@ export const SettingsStoreOpsTab = ({
       id: 'bulk_price',
       label: lang === 'tr' ? 'Toplu Fiyat' : 'Bulk Price',
       icon: Percent,
-      show: !isPortfolio && !isCorporateWebsite && !isBranchStore
+      show: !isPortfolio && !isDeveloperProject && !isCorporateWebsite && !isBranchStore
     },
     {
       id: 'wifi',
@@ -258,6 +266,10 @@ export const SettingsStoreOpsTab = ({
               <p className="text-[11px] text-slate-500 font-medium">
                 {isBranchStore
                   ? (lang === 'tr' ? 'Şube iletişim, adres, çalışma saatleri ve lokal operasyon ayarları' : 'Branch contact, address, working hours & local operations')
+                  : isDeveloperProject
+                  ? (lang === 'tr' ? 'Müteahhitlik firması, satış ofisi konumları, iletişim ve döviz kurları' : 'Developer company, sales offices, contact & currency settings')
+                  : isPortfolio
+                  ? (lang === 'tr' ? 'Portföy firma, ofis konumları, iletişim ve döviz yapılandırması' : 'Portfolio company, office locations & settings')
                   : (lang === 'tr' ? 'Operasyonel mağaza, firma ve kargo yapılandırması' : 'Store operations & business configuration')}
               </p>
             </div>
@@ -309,6 +321,7 @@ export const SettingsStoreOpsTab = ({
               onBrandingChange={onBrandingChange}
               lang={lang}
               isBranchStore={isBranchStore}
+              isDeveloperProject={isDeveloperProject}
             />
           )}
 
@@ -345,12 +358,12 @@ export const SettingsStoreOpsTab = ({
               branding={branding}
               onBrandingChange={onBrandingChange}
               lang={lang}
-              isPortfolio={isPortfolio}
+              isPortfolio={isPortfolio || isDeveloperProject}
               allStoreCategories={allStoreCategories}
             />
           )}
 
-          {activeOpsTab === 'shipping' && !isPortfolio && !isCafeRestaurant && (
+          {activeOpsTab === 'shipping' && !isPortfolio && !isDeveloperProject && !isCafeRestaurant && (
             <StoreOpsShippingSection
               branding={branding}
               onBrandingChange={onBrandingChange}
@@ -367,7 +380,7 @@ export const SettingsStoreOpsTab = ({
               branding={branding}
               onBrandingChange={onBrandingChange}
               lang={lang}
-              isPortfolio={isPortfolio}
+              isPortfolio={isPortfolio || isDeveloperProject}
             />
           )}
 
@@ -380,7 +393,7 @@ export const SettingsStoreOpsTab = ({
             />
           )}
 
-          {activeOpsTab === 'bulk_price' && !isPortfolio && (
+          {activeOpsTab === 'bulk_price' && !isPortfolio && !isDeveloperProject && (
             <StoreOpsBulkPriceSection
               lang={lang}
               bulkPriceForm={bulkPriceForm}

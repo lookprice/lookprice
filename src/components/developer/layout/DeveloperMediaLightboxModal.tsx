@@ -8,6 +8,7 @@ import {
   isYouTubeUrl
 } from "../developerProjectUtils";
 import { DeveloperThemeMeta, resortHeroSunlitAsset } from "./developerThemesAndHelpers";
+import { DEVELOPER_WEBSITE_COPY_I18N, WebLang } from "./developerWebsiteI18n";
 
 interface DeveloperMediaLightboxModalProps {
   activeMediaModal: any;
@@ -16,6 +17,7 @@ interface DeveloperMediaLightboxModalProps {
   onClose: () => void;
   companyName: string;
   theme: DeveloperThemeMeta;
+  webLang?: WebLang;
 }
 
 export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalProps> = ({
@@ -24,8 +26,19 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
   onChangeModalGalleryIndex,
   onClose,
   companyName,
-  theme
+  theme,
+  webLang = "tr"
 }) => {
+  const LB = (DEVELOPER_WEBSITE_COPY_I18N[webLang] || DEVELOPER_WEBSITE_COPY_I18N.tr).lightbox;
+  React.useEffect(() => {
+    if (!activeMediaModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeMediaModal, onClose]);
+
   if (!activeMediaModal) return null;
 
   const gallery: Array<{ title: string; url: string }> =
@@ -59,17 +72,18 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-stone-200 rounded-2xl max-w-4xl w-full p-5 text-slate-900 space-y-4 shadow-2xl"
+        className="bg-white border border-stone-200 rounded-2xl max-w-4xl w-full max-h-[90dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden text-slate-900 shadow-2xl"
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-stone-200 pb-3">
-          <div>
-            <div className="text-xs text-[#9A7228] font-medium flex items-center gap-2 flex-wrap">
-              <span>
+        {/* Pinned Header with Always-Accessible Close Button */}
+        <div className="shrink-0 px-4 py-2.5 sm:py-3 border-b border-stone-200 bg-[#FAF8F4] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] text-[#9A7228] font-medium flex items-center gap-2 flex-wrap">
+              <span className="truncate">
                 {activeMediaModal.projectName} · {activeMediaModal.category}
                 {!activeVideoUrl && gallery.length > 1 ? ` · (${safeIdx + 1} / ${gallery.length})` : ""}
               </span>
@@ -79,128 +93,139 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                 </span>
               )}
             </div>
-            <h4 className={`text-base font-semibold ${theme.headingFontClass}`}>{displayTitle}</h4>
+            <h4 className={`text-sm sm:text-base font-semibold text-slate-950 truncate ${theme.headingFontClass}`}>
+              {displayTitle}
+            </h4>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-700 cursor-pointer"
+            aria-label={LB.close}
+            className="p-1.5 rounded-lg bg-white hover:bg-stone-200 border border-stone-300 text-slate-800 cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="relative rounded-xl overflow-hidden bg-stone-100 border border-stone-200">
-          {ytEmbedUrl ? (
-            <div className="aspect-video w-full bg-slate-950">
-              <iframe
-                src={ytEmbedUrl}
-                title={displayTitle}
-                className="w-full h-full border-0"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
+        {/* Flexible Middle Media & Thumbnails Area */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-2.5">
+          <div className="relative rounded-xl overflow-hidden bg-stone-100 border border-stone-200 flex items-center justify-center">
+            {ytEmbedUrl ? (
+              <div className="aspect-video w-full max-h-[50dvh] bg-slate-950">
+                <iframe
+                  src={ytEmbedUrl}
+                  title={displayTitle}
+                  className="w-full h-full border-0"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
+              </div>
+            ) : isDirectVid ? (
+              <video
+                controls
+                autoPlay
+                playsInline
+                poster={displayImg}
+                className="w-full max-h-[46dvh] sm:max-h-[54dvh] object-contain bg-slate-950"
+              >
+                <source src={activeVideoUrl} type="video/mp4" />
+              </video>
+            ) : drivePreviewUrl ? (
+              <div className="aspect-video w-full max-h-[50dvh] bg-slate-950">
+                <iframe
+                  src={drivePreviewUrl}
+                  title={displayTitle}
+                  className="w-full h-full border-0"
+                  allow="autoplay; encrypted-media"
+                  allowFullScreen
+                />
+              </div>
+            ) : (
+              <img
+                src={displayImg}
+                alt={displayTitle}
+                referrerPolicy="no-referrer"
+                onError={e => {
+                  (e.currentTarget as HTMLImageElement).src = resortHeroSunlitAsset;
+                }}
+                className="w-full max-h-[45dvh] sm:max-h-[54dvh] object-contain bg-stone-950/5"
               />
-            </div>
-          ) : isDirectVid ? (
-            <video
-              controls
-              autoPlay
-              playsInline
-              poster={displayImg}
-              className="w-full max-h-[480px] object-cover bg-slate-950"
-            >
-              <source src={activeVideoUrl} type="video/mp4" />
-            </video>
-          ) : drivePreviewUrl ? (
-            <div className="aspect-video w-full bg-slate-950">
-              <iframe
-                src={drivePreviewUrl}
-                title={displayTitle}
-                className="w-full h-full border-0"
-                allow="autoplay; encrypted-media"
-                allowFullScreen
-              />
-            </div>
-          ) : (
-            <img
-              src={displayImg}
-              alt={displayTitle}
-              referrerPolicy="no-referrer"
-              onError={e => {
-                (e.currentTarget as HTMLImageElement).src = resortHeroSunlitAsset;
-              }}
-              className="w-full max-h-[480px] object-contain bg-stone-950/5"
-            />
-          )}
+            )}
+
+            {!activeVideoUrl && gallery.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeModalGalleryIndex((prev) => (prev - 1 + gallery.length) % gallery.length)
+                  }
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1.5 sm:p-2 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-md cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeModalGalleryIndex((prev) => (prev + 1) % gallery.length)
+                  }
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 sm:p-2 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-md cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+              </>
+            )}
+          </div>
 
           {!activeVideoUrl && gallery.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeModalGalleryIndex((prev) => (prev - 1 + gallery.length) % gallery.length)
-                }
-                className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-md cursor-pointer"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeModalGalleryIndex((prev) => (prev + 1) % gallery.length)
-                }
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-md cursor-pointer"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </>
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              {gallery.map((gItem, gIdx) => (
+                <button
+                  key={`${gItem.url}_${gIdx}`}
+                  type="button"
+                  onClick={() => onChangeModalGalleryIndex(gIdx)}
+                  className={`relative w-16 h-10 sm:w-20 sm:h-12 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
+                    gIdx === safeIdx
+                      ? "border-[#C5A059] ring-1 ring-[#C5A059]"
+                      : "border-stone-200 opacity-70 hover:opacity-100"
+                  }`}
+                >
+                  <img
+                    src={gItem.url}
+                    alt={gItem.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeMediaModal.description && (
+            <p className="text-xs text-slate-600 leading-relaxed bg-stone-50 border border-stone-200 rounded-xl px-3 py-2">
+              {activeMediaModal.description}
+            </p>
           )}
         </div>
 
-        {!activeVideoUrl && gallery.length > 1 && (
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-            {gallery.map((gItem, gIdx) => (
-              <button
-                key={`${gItem.url}_${gIdx}`}
-                type="button"
-                onClick={() => onChangeModalGalleryIndex(gIdx)}
-                className={`relative w-20 h-12 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
-                  gIdx === safeIdx
-                    ? "border-[#C5A059] ring-1 ring-[#C5A059]"
-                    : "border-stone-200 opacity-70 hover:opacity-100"
-                }`}
-              >
-                <img
-                  src={gItem.url}
-                  alt={gItem.title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <span className="text-xs text-slate-500">
-            {isYt
-              ? "YouTube üzerinden canlı akış — linki kopyalayabilir veya WhatsApp ile paylaşabilirsiniz."
-              : "Ortak proje medya havuzu ile senkronize yüksek çözünürlüklü mimari görsel / doküman."}
+        {/* Pinned Footer Action Bar — Always Visible Inside Viewport */}
+        <div className="shrink-0 px-4 py-2.5 border-t border-stone-200 bg-[#FAF8F4] flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] sm:text-xs text-slate-600 min-w-0 flex-1">
+            {isYt ? LB.ytNote : LB.highResNote}
           </span>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
             {shareTargetUrl && (
               <>
                 <button
                   type="button"
                   onClick={() => {
                     navigator.clipboard.writeText(shareTargetUrl);
-                    toast.success("Bağlantı panoya kopyalandı.");
+                    toast.success(LB.copiedToast);
                   }}
-                  className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-900 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-slate-900 border border-stone-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  <span>Linki Kopyala</span>
+                  <span>{LB.copyLink}</span>
                 </button>
                 <button
                   type="button"
@@ -212,10 +237,10 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                       "noopener,noreferrer"
                     );
                   }}
-                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Share2 className="w-3.5 h-3.5" />
-                  <span>WhatsApp Paylaş</span>
+                  <span>{LB.waShare}</span>
                 </button>
               </>
             )}
@@ -224,14 +249,21 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                 href={activeVideoUrl || activeSlide?.url || activeMediaModal.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`px-4 py-2 rounded-xl text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap ${
-                  isYt ? "bg-rose-600 hover:bg-rose-700" : "bg-slate-900 hover:bg-slate-800"
+                className={`px-3 py-1.5 rounded-lg text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap ${
+                  isYt ? "bg-rose-600 hover:bg-rose-700" : "bg-[#101926] hover:bg-slate-800"
                 }`}
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>{isYt ? "YouTube'da İzle" : "Orijinal Dosyayı Aç"}</span>
+                <span>{isYt ? LB.watchYoutube : LB.openOriginal}</span>
               </a>
             )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-slate-900 text-xs font-medium cursor-pointer whitespace-nowrap"
+            >
+              {LB.close}
+            </button>
           </div>
         </div>
       </div>

@@ -232,7 +232,7 @@ export default function DeveloperB2BDataRoomPage({
     a.download = `${activeProject.name.replace(/\s+/g, "_")}_Canli_Fiyat_Listesi.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("Güncel canlı fiyat listesi indirildi (Eski Excel/Drive sürümü yok!).");
+    toast.success("Güncel fiyat listesi indirildi.");
   };
 
   const handleSubmitOption = async (e: React.FormEvent) => {
@@ -292,7 +292,7 @@ export default function DeveloperB2BDataRoomPage({
             </div>
             <h1 className="text-xl font-bold tracking-tight">Yetkili Emlak Ofisi Girişi</h1>
             <p className="text-xs text-slate-300">
-              Google Drive klasörü aramadan güncel kapı no müsaitliği, 4K medya ve anlık fiyat listelerine sözleşmeli erişim.
+              Yetkili emlak ofisleri için anlık kapı numarası müsaitliği, yüksek çözünürlüklü medya arşivi ve güncel fiyat listesi erişimi.
             </p>
           </div>
 
@@ -370,7 +370,7 @@ export default function DeveloperB2BDataRoomPage({
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-[#D8B46A] flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Canlı B2B Emlakçı Veri Odası · Sıfır Google Drive Kaosu</span>
+              <span>Kurumsal B2B Emlakçı Portalı</span>
             </div>
             <h2 className="text-base font-bold tracking-tight mt-0.5">
               {companyName} <span className="text-slate-400 font-normal">/ {session?.agency?.company_name}</span>
@@ -444,7 +444,7 @@ export default function DeveloperB2BDataRoomPage({
                     {activeProject.name} — Anlık Kapı No & Fiyat Matrisi
                   </h3>
                   <div className="text-[11px] text-slate-600">
-                    Geliştirici fiyatı güncellediği saniye burada güncellenir — eski Excel/Drive riski sıfır.
+                    Anlık stok durumu, metrekare ölçüleri ve çoklu döviz kuru senkronizasyonu.
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">

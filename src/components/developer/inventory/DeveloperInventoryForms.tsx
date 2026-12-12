@@ -1,5 +1,5 @@
-import React from "react";
-import { Loader2, Sparkles, X } from "lucide-react";
+import React, { useEffect } from "react";
+import { Edit3, Loader2, Save, Sparkles, X } from "lucide-react";
 
 interface DeveloperBatchGeneratorFormProps {
   projects: any[];
@@ -39,15 +39,15 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
   return (
     <form
       onSubmit={onBatchGenerateUnits}
-      className="p-3 bg-slate-50 text-slate-900 rounded-xl border border-slate-300 space-y-2.5"
+      className="p-3.5 bg-[#FAF8F4] text-slate-900 rounded-xl border border-stone-200 space-y-3"
     >
-      <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+      <div className="flex items-center justify-between border-b border-stone-200 pb-2">
         <div>
-          <span className="text-xs font-semibold text-indigo-950">
+          <span className="text-xs font-semibold text-slate-950">
             {activeProjectDetail?.name} — Otomatik Blok, Kat & Kapı No Serisi Üretici
           </span>
           <p className="text-[10px] text-slate-600">
-            Blok, kat aralığı, kat başına kapı adedi ve kat/köşe şerefiye kurallarını girerek tüm bağımsız bölümleri tek tıkla oluşturun.
+            Blok, kat aralığı, kat başına kapı adedi ve şerefiye kurallarını girerek bağımsız bölümleri tek tıkla oluşturun.
           </p>
         </div>
         <button
@@ -60,13 +60,13 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
         </button>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Proje</label>
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Proje</label>
           <select
             value={batchForm.project_id}
             onChange={(e) => setBatchForm({ ...batchForm, project_id: Number(e.target.value) })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium"
           >
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -77,16 +77,16 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
         </div>
 
         <div>
-          <div className="flex items-center justify-between">
-            <label className="block text-[9px] text-slate-700 uppercase font-medium">
+          <div className="flex items-center justify-between mb-0.5">
+            <label className="block text-[9px] text-slate-600 uppercase font-semibold">
               Blok Adı
             </label>
             <button
               type="button"
               onClick={() => setIsAddingCustomBlock((prev) => !prev)}
-              className="text-[9px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+              className="text-[9px] font-semibold text-slate-700 hover:underline cursor-pointer"
             >
-              {isAddingCustomBlock ? "Listeden Seç" : "+ Yeni Blok Ekle"}
+              {isAddingCustomBlock ? "Listeden Seç" : "+ Yeni Blok"}
             </button>
           </div>
           {isAddingCustomBlock ? (
@@ -96,7 +96,7 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
                 value={newCustomBlockName}
                 onChange={(e) => setNewCustomBlockName(e.target.value)}
                 placeholder="Yeni Blok (Örn: D Blok)"
-                className="flex-1 min-w-0 px-2 py-1 bg-white border border-indigo-400 rounded text-xs text-slate-900 font-medium"
+                className="flex-1 min-w-0 px-2 py-1.5 bg-white border border-stone-400 rounded-lg text-xs text-slate-900 font-medium"
               />
               <button
                 type="button"
@@ -113,7 +113,8 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
                     }
                   )
                 }
-                className="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[10px] font-medium cursor-pointer shrink-0"
+                style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                className="px-2 py-1.5 text-white rounded-lg text-[10px] font-medium cursor-pointer shrink-0"
               >
                 Ekle
               </button>
@@ -138,7 +139,7 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
                   door_prefix: prefixGuess
                 });
               }}
-              className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium cursor-pointer"
+              className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium cursor-pointer"
             >
               {!availableBlocks.includes(batchForm.block_name) && batchForm.block_name && (
                 <option value={batchForm.block_name}>{batchForm.block_name}</option>
@@ -154,7 +155,7 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
         </div>
 
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">
             Kapı No Öneki (C-101)
           </label>
           <input
@@ -162,19 +163,19 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
             value={batchForm.door_prefix}
             onChange={(e) => setBatchForm({ ...batchForm, door_prefix: e.target.value })}
             placeholder="C"
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-indigo-700 font-mono font-semibold"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono font-semibold"
           />
         </div>
 
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Ünite Tipi</label>
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Ünite Tipi</label>
           <input
             type="text"
             list="project-unit-types-list"
             value={batchForm.unit_type}
             onChange={(e) => setBatchForm({ ...batchForm, unit_type: e.target.value })}
             placeholder="1+1 Loft Penthouse"
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium"
           />
           <datalist id="project-unit-types-list">
             {availableUnitTypes.map((ut) => (
@@ -184,8 +185,8 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
         </div>
 
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Kat Aralığı (Başlangıç - Bitiş)
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">
+            Kat Aralığı
           </label>
           <div className="flex items-center gap-1">
             <input
@@ -194,7 +195,7 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
               max={30}
               value={batchForm.start_floor}
               onChange={(e) => setBatchForm({ ...batchForm, start_floor: Number(e.target.value) })}
-              className="w-14 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
+              className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium"
               title="Başlangıç Katı (0 = Zemin)"
             />
             <span className="text-slate-500">-</span>
@@ -204,14 +205,14 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
               max={30}
               value={batchForm.end_floor}
               onChange={(e) => setBatchForm({ ...batchForm, end_floor: Number(e.target.value) })}
-              className="w-14 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
+              className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium"
               title="Bitiş Katı"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">
             Kattaki Daire Adedi
           </label>
           <input
@@ -222,56 +223,56 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
             onChange={(e) =>
               setBatchForm({ ...batchForm, units_per_floor: Number(e.target.value) })
             }
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-950 font-semibold"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-950 font-semibold"
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 items-end">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 items-end">
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">
             Brüt / Net / Teras m²
           </label>
-          <div className="flex items-center gap-1">
+          <div className="grid grid-cols-3 gap-1">
             <input
               type="number"
               value={batchForm.gross_sqm}
               onChange={(e) => setBatchForm({ ...batchForm, gross_sqm: Number(e.target.value) })}
-              className="w-14 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+              className="w-full px-1.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
               title="Brüt m²"
             />
             <input
               type="number"
               value={batchForm.net_sqm}
               onChange={(e) => setBatchForm({ ...batchForm, net_sqm: Number(e.target.value) })}
-              className="w-14 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+              className="w-full px-1.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
               title="Net m²"
             />
             <input
               type="number"
               value={batchForm.terrace_sqm}
               onChange={(e) => setBatchForm({ ...batchForm, terrace_sqm: Number(e.target.value) })}
-              className="w-12 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+              className="w-full px-1.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
               title="Teras m²"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">
             Baz Fiyat (GBP £)
           </label>
           <input
             type="number"
             value={batchForm.base_price}
             onChange={(e) => setBatchForm({ ...batchForm, base_price: Number(e.target.value) })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-950 font-semibold"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-950 font-semibold"
           />
         </div>
 
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Kat Şerefiye Artışı (+£/Kat)
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">
+            Kat Artışı (+£/Kat)
           </label>
           <input
             type="number"
@@ -279,13 +280,13 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
             onChange={(e) =>
               setBatchForm({ ...batchForm, floor_price_increment: Number(e.target.value) })
             }
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-emerald-700 font-medium"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-emerald-700 font-medium"
           />
         </div>
 
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Köşe Cephe Farkı (+£)
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">
+            Köşe Farkı (+£)
           </label>
           <input
             type="number"
@@ -293,19 +294,19 @@ export const DeveloperBatchGeneratorForm: React.FC<DeveloperBatchGeneratorFormPr
             onChange={(e) =>
               setBatchForm({ ...batchForm, corner_price_bonus: Number(e.target.value) })
             }
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
           />
         </div>
 
         <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Manzara & Konum Değişkeni
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">
+            Manzara & Konum
           </label>
           <input
             type="text"
             value={batchForm.view_direction}
             onChange={(e) => setBatchForm({ ...batchForm, view_direction: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
           />
         </div>
 
@@ -364,14 +365,14 @@ export const DeveloperSingleUnitForm: React.FC<DeveloperSingleUnitFormProps> = (
   return (
     <form
       onSubmit={onAddUnit}
-      className="p-2.5 bg-slate-50 text-slate-900 border border-slate-300 rounded-xl grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-2 items-end"
+      className="p-3 bg-[#FAF8F4] text-slate-900 border border-stone-200 rounded-xl grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2 items-end"
     >
       <div>
-        <label className="block text-[9px] text-slate-700 uppercase font-medium">Proje</label>
+        <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Proje</label>
         <select
           value={newUnitForm.project_id}
           onChange={(e) => setNewUnitForm({ ...newUnitForm, project_id: Number(e.target.value) })}
-          className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
+          className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium"
         >
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
@@ -381,12 +382,12 @@ export const DeveloperSingleUnitForm: React.FC<DeveloperSingleUnitFormProps> = (
         </select>
       </div>
       <div>
-        <div className="flex items-center justify-between">
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">Blok Adı</label>
+        <div className="flex items-center justify-between mb-0.5">
+          <label className="block text-[9px] text-slate-600 uppercase font-semibold">Blok Adı</label>
           <button
             type="button"
             onClick={() => setIsAddingCustomBlock((prev) => !prev)}
-            className="text-[9px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+            className="text-[9px] font-semibold text-slate-700 hover:underline cursor-pointer"
           >
             {isAddingCustomBlock ? "Seç" : "+ Ekle"}
           </button>
@@ -398,7 +399,7 @@ export const DeveloperSingleUnitForm: React.FC<DeveloperSingleUnitFormProps> = (
               value={newCustomBlockName}
               onChange={(e) => setNewCustomBlockName(e.target.value)}
               placeholder="Yeni Blok"
-              className="flex-1 min-w-0 px-2 py-1 bg-white border border-indigo-400 rounded text-xs text-slate-900 font-medium"
+              className="flex-1 min-w-0 px-2 py-1.5 bg-white border border-stone-400 rounded-lg text-xs text-slate-900 font-medium"
             />
             <button
               type="button"
@@ -408,7 +409,8 @@ export const DeveloperSingleUnitForm: React.FC<DeveloperSingleUnitFormProps> = (
                   (blk) => setNewUnitForm((prev: any) => ({ ...prev, block_name: blk }))
                 )
               }
-              className="px-1.5 py-1 bg-indigo-600 text-white rounded text-[10px] font-medium cursor-pointer"
+              style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+              className="px-1.5 py-1.5 text-white rounded-lg text-[10px] font-medium cursor-pointer"
             >
               Ekle
             </button>
@@ -423,7 +425,7 @@ export const DeveloperSingleUnitForm: React.FC<DeveloperSingleUnitFormProps> = (
               }
               setNewUnitForm({ ...newUnitForm, block_name: e.target.value });
             }}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium cursor-pointer"
+            className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium cursor-pointer"
           >
             {!availableBlocks.includes(newUnitForm.block_name) && newUnitForm.block_name && (
               <option value={newUnitForm.block_name}>{newUnitForm.block_name}</option>
@@ -438,79 +440,79 @@ export const DeveloperSingleUnitForm: React.FC<DeveloperSingleUnitFormProps> = (
         )}
       </div>
       <div>
-        <label className="block text-[9px] text-slate-700 uppercase font-medium">Kapı No</label>
+        <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Kapı No</label>
         <input
           type="text"
           value={newUnitForm.unit_number}
           onChange={(e) => setNewUnitForm({ ...newUnitForm, unit_number: e.target.value })}
-          className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-indigo-700 font-mono font-semibold"
+          className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-950 font-mono font-semibold"
         />
       </div>
       <div>
-        <label className="block text-[9px] text-slate-700 uppercase font-medium">Ünite Tipi</label>
+        <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Ünite Tipi</label>
         <input
           type="text"
           list="project-unit-types-list"
           value={newUnitForm.unit_type}
           onChange={(e) => setNewUnitForm({ ...newUnitForm, unit_type: e.target.value })}
-          className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+          className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
         />
       </div>
       <div>
-        <label className="block text-[9px] text-slate-700 uppercase font-medium">Kat & Konum</label>
+        <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Kat & Konum</label>
         <input
           type="text"
           value={newUnitForm.floor_level}
           onChange={(e) => setNewUnitForm({ ...newUnitForm, floor_level: e.target.value })}
-          className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+          className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
         />
       </div>
       <div>
-        <label className="block text-[9px] text-slate-700 uppercase font-medium">Manzara / Cephe</label>
+        <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Manzara / Cephe</label>
         <input
           type="text"
           value={newUnitForm.view_direction}
           onChange={(e) => setNewUnitForm({ ...newUnitForm, view_direction: e.target.value })}
-          className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+          className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
         />
       </div>
       <div>
-        <label className="block text-[9px] text-slate-700 uppercase font-medium">Brüt / Net m²</label>
-        <div className="flex gap-1">
+        <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Brüt / Net m²</label>
+        <div className="grid grid-cols-2 gap-1">
           <input
             type="number"
             value={newUnitForm.gross_sqm}
             onChange={(e) => setNewUnitForm({ ...newUnitForm, gross_sqm: Number(e.target.value) })}
-            className="w-14 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+            className="w-full px-1.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
           />
           <input
             type="number"
             value={newUnitForm.net_sqm}
             onChange={(e) => setNewUnitForm({ ...newUnitForm, net_sqm: Number(e.target.value) })}
-            className="w-14 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
+            className="w-full px-1.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-normal"
           />
         </div>
       </div>
       <div>
-        <label className="block text-[9px] text-slate-700 uppercase font-medium">Fiyat (GBP £)</label>
+        <label className="block text-[9px] text-slate-600 uppercase font-semibold mb-0.5">Fiyat (GBP £)</label>
         <input
           type="number"
           value={newUnitForm.price}
           onChange={(e) => setNewUnitForm({ ...newUnitForm, price: Number(e.target.value) })}
-          className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-950 font-semibold"
+          className="w-full px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-slate-950 font-semibold"
         />
       </div>
       <div className="flex gap-1">
         <button
           type="submit"
-          className="flex-1 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-semibold cursor-pointer whitespace-nowrap"
+          className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
         >
           Ekle
         </button>
         <button
           type="button"
           onClick={onClose}
-          className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded text-xs font-medium flex items-center justify-center cursor-pointer"
+          className="px-2 py-1.5 bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 rounded-lg text-xs font-medium flex items-center justify-center cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -532,98 +534,178 @@ export const DeveloperGroupRevisionForm: React.FC<DeveloperGroupRevisionFormProp
   savingUnitRevision,
   onSaveGroupBulkRevision
 }) => {
+  useEffect(() => {
+    if (!revisingGroup) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRevisingGroup(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [revisingGroup, setRevisingGroup]);
+
+  if (!revisingGroup) return null;
+
   return (
-    <form
-      onSubmit={onSaveGroupBulkRevision}
-      className="p-3 bg-amber-50/80 text-slate-900 rounded-xl border border-amber-300 space-y-2.5"
+    <div
+      onClick={() => setRevisingGroup(null)}
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5"
     >
-      <div className="flex items-center justify-between border-b border-amber-200 pb-1.5">
-        <span className="text-xs font-semibold text-amber-950">
-          Toplu Grup Revizyonu: {revisingGroup.title} ({revisingGroup.unitIds.length} Bağımsız Bölüm)
-        </span>
-        <button
-          type="button"
-          onClick={() => setRevisingGroup(null)}
-          className="text-slate-600 hover:text-slate-950 text-xs font-medium flex items-center gap-1 cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-          <span>Kapat</span>
-        </button>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2 items-end">
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Blok Adını Değiştir
-          </label>
-          <input
-            type="text"
-            placeholder="Değiştirmek için yazın"
-            value={revisingGroup.block_name}
-            onChange={(e) => setRevisingGroup({ ...revisingGroup, block_name: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-          />
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Ünite Tipini Değiştir
-          </label>
-          <input
-            type="text"
-            value={revisingGroup.unit_type}
-            onChange={(e) => setRevisingGroup({ ...revisingGroup, unit_type: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-          />
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Manzara / Cephe Değiştir
-          </label>
-          <input
-            type="text"
-            placeholder="Örn: Tam Deniz & Havuz"
-            value={revisingGroup.view_direction}
-            onChange={(e) =>
-              setRevisingGroup({ ...revisingGroup, view_direction: e.target.value })
-            }
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-normal"
-          />
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Sabit Fiyat Ata (GBP £)
-          </label>
-          <input
-            type="number"
-            placeholder="Boş bırakılırsa değişmez"
-            value={revisingGroup.price}
-            onChange={(e) => setRevisingGroup({ ...revisingGroup, price: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-950 font-semibold"
-          />
-        </div>
-        <div>
-          <label className="block text-[9px] text-slate-700 uppercase font-medium">
-            Toplu Statü Ata
-          </label>
-          <select
-            value={revisingGroup.status}
-            onChange={(e) => setRevisingGroup({ ...revisingGroup, status: e.target.value })}
-            className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-xs text-slate-900 font-medium"
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={onSaveGroupBulkRevision}
+        className="w-full max-w-2xl max-h-[90vh] bg-white text-slate-900 rounded-2xl border border-stone-200 shadow-2xl flex flex-col overflow-hidden"
+      >
+        <div className="px-5 py-3.5 bg-[#FAF8F4] border-b border-stone-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+              className="p-1.5 rounded-lg text-white shrink-0"
+            >
+              <Edit3 className="w-4 h-4" style={{ color: "var(--panel-accent, #B8924A)" }} />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-slate-950 truncate">
+                Tip Grubu Toplu Revizyon: {revisingGroup.title}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Seçili gruptaki {revisingGroup.unitIds.length} bağımsız bölüm toplu olarak güncellenir; boş bırakılan alanlar mevcut değerini korur.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRevisingGroup(null)}
+            className="p-1.5 bg-white hover:bg-stone-100 text-slate-600 hover:text-slate-950 border border-stone-200 rounded-lg cursor-pointer shrink-0"
+            aria-label="Kapat"
           >
-            <option value="">Mevcut Statüleri Koru</option>
-            <option value="available">Tümü Müsait</option>
-            <option value="negotiation">Tümü Sonuçlanmakta (Sözleşme)</option>
-            <option value="optioned">Tümü Opsiyonlu</option>
-            <option value="sold">Tümü Satıldı</option>
-          </select>
+            <X className="w-4 h-4" />
+          </button>
         </div>
-        <button
-          type="submit"
-          disabled={savingUnitRevision}
-          className="py-1.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
-        >
-          Grubu Revize Et & Drive'a İşle
-        </button>
-      </div>
-    </form>
+
+        <div className="p-5 overflow-y-auto space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Ünite Tipi Adı
+              </label>
+              <input
+                type="text"
+                value={revisingGroup.unit_type}
+                onChange={(e) => setRevisingGroup({ ...revisingGroup, unit_type: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Blok Adını Değiştir (Opsiyonel)
+              </label>
+              <input
+                type="text"
+                placeholder="Değiştirmek için blok adını yazın"
+                value={revisingGroup.block_name}
+                onChange={(e) => setRevisingGroup({ ...revisingGroup, block_name: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Manzara / Cephe Değiştir (Opsiyonel)
+              </label>
+              <input
+                type="text"
+                placeholder="Örn: Tam Deniz & Havuz"
+                value={revisingGroup.view_direction}
+                onChange={(e) =>
+                  setRevisingGroup({ ...revisingGroup, view_direction: e.target.value })
+                }
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Sabit Liste Fiyatı Ata (GBP £)
+              </label>
+              <input
+                type="number"
+                placeholder="Boş bırakılırsa mevcut fiyatlar korunur"
+                value={revisingGroup.price}
+                onChange={(e) => setRevisingGroup({ ...revisingGroup, price: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-950 font-mono font-semibold focus:outline-none focus:border-slate-900"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                  Brüt m² (Opsiyonel)
+                </label>
+                <input
+                  type="number"
+                  placeholder="Değiştir"
+                  value={revisingGroup.gross_sqm || ""}
+                  onChange={(e) =>
+                    setRevisingGroup({ ...revisingGroup, gross_sqm: e.target.value })
+                  }
+                  className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                  Net m² (Opsiyonel)
+                </label>
+                <input
+                  type="number"
+                  placeholder="Değiştir"
+                  value={revisingGroup.net_sqm || ""}
+                  onChange={(e) =>
+                    setRevisingGroup({ ...revisingGroup, net_sqm: e.target.value })
+                  }
+                  className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-mono focus:outline-none focus:border-slate-900"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-600 uppercase font-semibold mb-1">
+                Toplu Satış Statüsü
+              </label>
+              <select
+                value={revisingGroup.status}
+                onChange={(e) => setRevisingGroup({ ...revisingGroup, status: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 font-medium focus:outline-none focus:border-slate-900"
+              >
+                <option value="">Mevcut Statüleri Koru</option>
+                <option value="available">Tümü Müsait</option>
+                <option value="negotiation">Tümü Sonuçlanmakta (Sözleşme)</option>
+                <option value="optioned">Tümü Opsiyonlu</option>
+                <option value="sold">Tümü Satıldı</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div className="px-5 py-3 bg-[#FAF8F4] border-t border-stone-200 flex items-center justify-end gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setRevisingGroup(null)}
+            className="px-4 py-2 bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 rounded-lg text-xs font-medium cursor-pointer"
+          >
+            İptal
+          </button>
+          <button
+            type="submit"
+            disabled={savingUnitRevision}
+            style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+            className="px-5 py-2 hover:opacity-90 text-white rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-60"
+          >
+            <Save className="w-3.5 h-3.5" style={{ color: "var(--panel-accent, #B8924A)" }} />
+            <span>{savingUnitRevision ? "Kaydediliyor..." : "Grubu Kaydet"}</span>
+          </button>
+        </div>
+      </form>
+    </div>
   );
 };

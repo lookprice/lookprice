@@ -41,6 +41,10 @@ export const createDefaultProjectForm = (
   annual_rental_yield_percent: 10.2,
   capital_appreciation_percent: 45,
   cover_image: "/assets/images/atoll_hero_render.jpg",
+  sketch_image_url: "",
+  latitude: "",
+  longitude: "",
+  map_embed_url: "",
   payment_notes:
     "%35 Peşinat, kalan %65 için teslim tarihine kadar 36 ay %0 faiz şirket içi taksit.",
   ...overrides,

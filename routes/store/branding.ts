@@ -349,12 +349,30 @@ router.post("/", async (req: any, res) => {
     updatedBranding.social_media = {
       ...(existingBranding.social_media || {}),
       ...(cleanedBody.social_media || {}),
-      instagram: instagram_url || cleanedBody.social_media?.instagram || existingBranding.social_media?.instagram || '',
-      facebook: facebook_url || cleanedBody.social_media?.facebook || existingBranding.social_media?.facebook || '',
-      twitter: twitter_url || cleanedBody.social_media?.twitter || existingBranding.social_media?.twitter || '',
-      youtube: youtube_url || cleanedBody.social_media?.youtube || existingBranding.social_media?.youtube || '',
-      tiktok: tiktok_url || cleanedBody.social_media?.tiktok || existingBranding.social_media?.tiktok || '',
-      linkedin: linkedin_url || cleanedBody.social_media?.linkedin || existingBranding.social_media?.linkedin || '',
+      instagram:
+        cleanedBody.instagram_url !== undefined || cleanedBody.social_media?.instagram !== undefined
+          ? String(cleanedBody.instagram_url ?? cleanedBody.social_media?.instagram ?? "")
+          : instagram_url || existingBranding.social_media?.instagram || '',
+      facebook:
+        cleanedBody.facebook_url !== undefined || cleanedBody.social_media?.facebook !== undefined
+          ? String(cleanedBody.facebook_url ?? cleanedBody.social_media?.facebook ?? "")
+          : facebook_url || existingBranding.social_media?.facebook || '',
+      twitter:
+        cleanedBody.twitter_url !== undefined || cleanedBody.social_media?.twitter !== undefined
+          ? String(cleanedBody.twitter_url ?? cleanedBody.social_media?.twitter ?? "")
+          : twitter_url || existingBranding.social_media?.twitter || '',
+      youtube:
+        cleanedBody.youtube_url !== undefined || cleanedBody.social_media?.youtube !== undefined
+          ? String(cleanedBody.youtube_url ?? cleanedBody.social_media?.youtube ?? "")
+          : youtube_url || existingBranding.social_media?.youtube || '',
+      tiktok:
+        cleanedBody.tiktok_url !== undefined || cleanedBody.social_media?.tiktok !== undefined
+          ? String(cleanedBody.tiktok_url ?? cleanedBody.social_media?.tiktok ?? "")
+          : tiktok_url || existingBranding.social_media?.tiktok || '',
+      linkedin:
+        cleanedBody.linkedin_url !== undefined || cleanedBody.social_media?.linkedin !== undefined
+          ? String(cleanedBody.linkedin_url ?? cleanedBody.social_media?.linkedin ?? "")
+          : linkedin_url || existingBranding.social_media?.linkedin || '',
     };
     if (cleanedBody.whatsapp_widget_enabled !== undefined) {
       updatedBranding.whatsapp_widget_enabled = Boolean(cleanedBody.whatsapp_widget_enabled);

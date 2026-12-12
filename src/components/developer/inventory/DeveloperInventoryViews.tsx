@@ -173,7 +173,7 @@ export const DeveloperGroupedTypesView: React.FC<DeveloperGroupedTypesViewProps>
                         price: ""
                       })
                     }
-                    className="px-2.5 py-1 bg-white hover:bg-indigo-600 text-slate-800 hover:text-white border border-slate-300 rounded-lg text-[10px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                    className="px-2.5 py-1 bg-white hover:bg-[#101926] text-slate-800 hover:text-white border border-stone-300 rounded-lg text-[10px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     <Edit3 className="w-3 h-3" />
                     <span>Grubu Toplu Revize Et</span>
@@ -302,7 +302,8 @@ export const DeveloperBlockMatrixView: React.FC<DeveloperBlockMatrixViewProps> =
                                 <button
                                   type="button"
                                   onClick={() => setRevisingUnit({ ...u })}
-                                  className="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[9px] font-medium cursor-pointer whitespace-nowrap"
+                                  style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                                  className="px-1.5 py-0.5 hover:opacity-90 text-white rounded text-[9px] font-medium cursor-pointer whitespace-nowrap"
                                 >
                                   Revize Et
                                 </button>
@@ -441,7 +442,8 @@ export const DeveloperUnitsTableView: React.FC<DeveloperUnitsTableViewProps> = (
                     <button
                       type="button"
                       onClick={() => setRevisingUnit({ ...unit })}
-                      className="px-2 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[10px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                      style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                      className="px-2 py-0.5 hover:opacity-90 text-white rounded text-[10px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap"
                       title="Blok, Kapı No, Tip, Kat, Manzara ve Fiyatı Revize Et"
                     >
                       <Edit3 className="w-2.5 h-2.5" />

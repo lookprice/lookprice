@@ -1,15 +1,31 @@
-import React from "react";
-import { ArrowRight, ArrowUpRight, Globe, Handshake, Layers, Play } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Globe,
+  Handshake,
+  Layers,
+  Pause,
+  Pencil,
+  Play,
+  Sparkles,
+} from "lucide-react";
 import {
   DeveloperCustomColors,
   DeveloperCustomCopy,
   DeveloperSectionVisibility,
   DeveloperThemeMeta,
+  atollHeroRenderAsset,
   atollHeroSketchAsset,
   formatGbp,
-  resortHeroSunlitAsset
+  getFallbackVisualForProject,
+  resortHeroSunlitAsset,
 } from "./developerThemesAndHelpers";
+import { resolveArchitecturalAssetUrl } from "../UiverseAndLoraWebStudio";
 import { SketchMorphMode, SketchToRealityImage } from "./SketchToRealityImage";
+import { DEVELOPER_WEBSITE_COPY_I18N } from "./developerWebsiteI18n";
 
 interface DeveloperHeroAndHeaderProps {
   companyName: string;
@@ -29,85 +45,20 @@ interface DeveloperHeroAndHeaderProps {
   sketchMorphEnabled: boolean;
   sketchMorphMode: SketchMorphMode;
   sketchMorphDuration: number;
+  heroSlideDuration: number;
+  heroAutoPlayEnabled: boolean;
   heroTitle: string;
   heroSubtitle: string;
   heroVideoUrl: string;
+  projects: any[];
   projectsCount: number;
   activeProject: any;
   readyProjectsCount: number;
   totalAvailableUnitsCount: number;
+  onSelectHeroProject?: (proj: any, scrollToDossier?: boolean) => void;
   onScrollToElement: (elId: string) => void;
   onOpenMediaModal: (payload: any) => void;
 }
-
-const NAV_I18N: Record<
-  "tr" | "en" | "ru",
-  {
-    projects: string;
-    inventory: string;
-    payment: string;
-    lifestyle: string;
-    contact: string;
-    b2bPortal: string;
-    vipCta: string;
-    livePriceBtn: string;
-    featuredLabel: string;
-    deliveryLabel: string;
-    startingLabel: string;
-    availUnitsLabel: string;
-    progressLabel: string;
-    openDossierBtn: string;
-  }
-> = {
-  tr: {
-    projects: "Projeler",
-    inventory: "Canlı Müsaitlik",
-    payment: "Ödeme Planı",
-    lifestyle: "Yaşam & Konum",
-    contact: "İletişim",
-    b2bPortal: "B2B Acente Portalı",
-    vipCta: "VIP Sunum",
-    livePriceBtn: "Canlı Fiyat & Stok",
-    featuredLabel: "Öne Çıkan Proje",
-    deliveryLabel: "Teslim",
-    startingLabel: "Başlangıç",
-    availUnitsLabel: "Müsait",
-    progressLabel: "İnşaat",
-    openDossierBtn: "Kat Planları & Müsaitliği Aç"
-  },
-  en: {
-    projects: "Projects",
-    inventory: "Live Availability",
-    payment: "Payment Plan",
-    lifestyle: "Lifestyle",
-    contact: "Contact",
-    b2bPortal: "B2B Agency Portal",
-    vipCta: "VIP Consultation",
-    livePriceBtn: "Live Inventory",
-    featuredLabel: "Featured Development",
-    deliveryLabel: "Handover",
-    startingLabel: "Starting From",
-    availUnitsLabel: "Available",
-    progressLabel: "Progress",
-    openDossierBtn: "Open Floorplans & Units"
-  },
-  ru: {
-    projects: "Проекты",
-    inventory: "Наличие",
-    payment: "Рассрочка",
-    lifestyle: "Локация",
-    contact: "Контакты",
-    b2bPortal: "B2B Портал",
-    vipCta: "VIP Консультация",
-    livePriceBtn: "Прайс и наличие",
-    featuredLabel: "Флагманский проект",
-    deliveryLabel: "Сдача",
-    startingLabel: "От",
-    availUnitsLabel: "Доступно",
-    progressLabel: "Готовность",
-    openDossierBtn: "Планировки и наличие"
-  }
-};
 
 export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
   companyName,
@@ -127,18 +78,172 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
   sketchMorphEnabled,
   sketchMorphMode,
   sketchMorphDuration,
+  heroSlideDuration,
+  heroAutoPlayEnabled,
   heroTitle,
   heroSubtitle,
   heroVideoUrl,
+  projects,
   projectsCount,
   activeProject,
   readyProjectsCount,
   totalAvailableUnitsCount,
+  onSelectHeroProject,
   onScrollToElement,
-  onOpenMediaModal
+  onOpenMediaModal,
 }) => {
-  const N = NAV_I18N[webLang] || NAV_I18N.tr;
-  const startingFloorPrice = activeProject?.starting_price || 89000;
+  const N = (DEVELOPER_WEBSITE_COPY_I18N[webLang] || DEVELOPER_WEBSITE_COPY_I18N.tr).nav;
+
+  const slides = useMemo(() => {
+    if (Array.isArray(projects) && projects.length > 0) return projects;
+    return activeProject ? [activeProject] : [];
+  }, [projects, activeProject]);
+
+  const [heroIndex, setHeroIndex] = useState<number>(0);
+  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(heroAutoPlayEnabled);
+  const [heroPhase, setHeroPhase] = useState<"sketch" | "reality">(
+    sketchMorphEnabled ? "sketch" : "reality"
+  );
+  const [manualPhaseLock, setManualPhaseLock] = useState<boolean>(false);
+  const [isDrawingContours, setIsDrawingContours] = useState<boolean>(false);
+
+  // Sync autoplay default if Web Settings changes
+  useEffect(() => {
+    setIsAutoPlaying(heroAutoPlayEnabled);
+  }, [heroAutoPlayEnabled]);
+
+  // Clamp heroIndex safely if projects list length changes
+  useEffect(() => {
+    if (slides.length > 0 && heroIndex >= slides.length) {
+      setHeroIndex(0);
+    }
+  }, [slides.length, heroIndex]);
+
+  const safeSketchDurationSec = Math.min(20, Math.max(1.5, Number(sketchMorphDuration) || 4.0));
+  const safeSlideHoldSec = Math.min(25, Math.max(1.5, Number(heroSlideDuration) || 4.5));
+
+  // Sequential Hero Choreography:
+  // For each project slide:
+  //   1) Draw contours / show sketch for `safeSketchDurationSec` seconds
+  //   2) Dissolve to full photorealistic view and hold for `safeSlideHoldSec` seconds
+  //   3) Advance to next project (01 -> 02 -> ... -> 0N -> 01)
+  useEffect(() => {
+    if (!isAutoPlaying || manualPhaseLock || slides.length === 0) {
+      return;
+    }
+
+    if (sketchMorphEnabled && heroPhase === "sketch") {
+      const t1 = window.setTimeout(() => {
+        setHeroPhase("reality");
+      }, Math.round(safeSketchDurationSec * 1000));
+      return () => window.clearTimeout(t1);
+    }
+
+    const holdMs = Math.round(safeSlideHoldSec * 1000);
+    const t2 = window.setTimeout(() => {
+      if (slides.length > 1) {
+        setHeroIndex((prev) => (prev + 1) % slides.length);
+      }
+      setHeroPhase(sketchMorphEnabled ? "sketch" : "reality");
+    }, holdMs);
+
+    return () => window.clearTimeout(t2);
+  }, [
+    isAutoPlaying,
+    manualPhaseLock,
+    heroPhase,
+    heroIndex,
+    slides.length,
+    sketchMorphEnabled,
+    safeSketchDurationSec,
+    safeSlideHoldSec,
+  ]);
+
+  const handleGoToSlide = useCallback(
+    (nextIdx: number) => {
+      if (slides.length === 0) return;
+      const wrapped = ((nextIdx % slides.length) + slides.length) % slides.length;
+      setManualPhaseLock(false);
+      setHeroIndex(wrapped);
+      setHeroPhase(sketchMorphEnabled ? "sketch" : "reality");
+    },
+    [slides.length, sketchMorphEnabled]
+  );
+
+  const handlePhaseChangeFromCanvas = useCallback(
+    (_phase: "sketch" | "reality", drawing: boolean) => {
+      setIsDrawingContours(drawing);
+    },
+    []
+  );
+
+  const slideProject = slides[heroIndex] || activeProject || null;
+  const startingFloorPrice = slideProject?.starting_price || activeProject?.starting_price || 89000;
+
+  // Resolve render & custom sketch assets for current hero slide project
+  const slideRenderSrc = useMemo(() => {
+    if (slideProject?.cover_image) {
+      const resolved = resolveArchitecturalAssetUrl(slideProject.cover_image);
+      if (resolved) return resolved;
+    }
+    if (slides.length === 0 && resolvedHeroImage) return resolvedHeroImage;
+    return getFallbackVisualForProject(heroIndex) || resolvedHeroImage || resortHeroSunlitAsset || atollHeroRenderAsset;
+  }, [slideProject, slides.length, heroIndex, resolvedHeroImage]);
+
+  const slideCustomSketchInfo = useMemo(() => {
+    const projectSketchRaw = String(slideProject?.sketch_image_url || "").trim();
+    const globalSketchRaw = String(resolvedHeroSketchImage || "").trim();
+    const isGenericStockSketch = (u: string) =>
+      !u || u === atollHeroSketchAsset || u.endsWith("/atoll_hero_sketch.jpg");
+
+    // Per-project uploaded external sketch (custom image / GIF / SVG / MP4-WebM) always activates dual_image
+    if (projectSketchRaw && !isGenericStockSketch(projectSketchRaw)) {
+      return {
+        sketchSrc: resolveArchitecturalAssetUrl(projectSketchRaw),
+        mode: "dual_image" as SketchMorphMode,
+      };
+    }
+
+    // If Web Settings explicitly runs dual_image mode and user uploaded a custom global sketch or slide 0 stock sketch
+    if (sketchMorphMode === "dual_image") {
+      const candidate =
+        !isGenericStockSketch(globalSketchRaw)
+          ? globalSketchRaw
+          : heroIndex === 0
+          ? globalSketchRaw || projectSketchRaw || atollHeroSketchAsset
+          : "";
+      if (candidate) {
+        return {
+          sketchSrc: resolveArchitecturalAssetUrl(candidate),
+          mode: "dual_image" as SketchMorphMode,
+        };
+      }
+    }
+
+    // Default: real contour pencil line drawing extracted from each project's own cover photo
+    return {
+      sketchSrc: undefined,
+      mode:
+        sketchMorphMode === "auto_sketch_filter"
+          ? ("auto_sketch_filter" as SketchMorphMode)
+          : ("contour_pencil_auto" as SketchMorphMode),
+    };
+  }, [slideProject?.sketch_image_url, resolvedHeroSketchImage, sketchMorphMode, heroIndex]);
+
+  const activeNumStr = String(heroIndex + 1).padStart(2, "0");
+  const totalSlidesStr = String(Math.max(1, slides.length)).padStart(2, "0");
+  const effectiveHeroPhase: "sketch" | "reality" = sketchMorphEnabled ? heroPhase : "reality";
+  const isSketchActive = effectiveHeroPhase === "sketch";
+
+  const customHeroTitleText = String(customCopy.hero_title || "").trim();
+  const slideDisplayTitle = customHeroTitleText || slideProject?.name || heroTitle;
+  const slideRegionTag = [slideProject?.sub_region, slideProject?.region].filter(Boolean).join(" · ");
+  const slideMetaLine = slideProject
+    ? `${N.startingLabel} ${formatGbp(slideProject.starting_price || 89000)} · ${N.progressLabel} %${
+        slideProject.construction_progress ?? 50
+      }${slideProject.completion_date ? ` (${slideProject.completion_date})` : ""}`
+    : "";
+  const effectiveHeroSubtitle = String(customCopy.hero_subtitle ?? heroSubtitle ?? "").trim();
 
   return (
     <>
@@ -148,7 +253,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
         style={{
           backgroundColor: `${customColors.card_bg}F2`,
           borderColor: `${customColors.muted_color}28`,
-          color: customColors.heading_color
+          color: customColors.heading_color,
         }}
       >
         <a href="#top" className="flex items-center gap-3 whitespace-nowrap shrink-0">
@@ -219,7 +324,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
             className="flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs font-semibold"
             style={{
               borderColor: `${customColors.muted_color}35`,
-              color: customColors.heading_color
+              color: customColors.heading_color,
             }}
           >
             <Globe className="w-3.5 h-3.5" style={{ color: customColors.accent_color }} />
@@ -229,9 +334,15 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
               aria-label="Language"
               className="bg-transparent outline-none cursor-pointer text-xs font-bold"
             >
-              <option value="tr" className="text-slate-900 bg-white">TR</option>
-              <option value="en" className="text-slate-900 bg-white">EN</option>
-              <option value="ru" className="text-slate-900 bg-white">RU</option>
+              <option value="tr" className="text-slate-900 bg-white">
+                TR
+              </option>
+              <option value="en" className="text-slate-900 bg-white">
+                EN
+              </option>
+              <option value="ru" className="text-slate-900 bg-white">
+                RU
+              </option>
             </select>
           </div>
 
@@ -241,7 +352,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
               className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
               style={{
                 borderColor: `${customColors.accent_color}66`,
-                color: customColors.heading_color
+                color: customColors.heading_color,
               }}
             >
               <Handshake className="w-3.5 h-3.5" style={{ color: customColors.accent_color }} />
@@ -254,7 +365,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
             className={`px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 rounded-lg transition-opacity hover:opacity-90 ${ctaButtonClass}`}
             style={{
               backgroundColor: customColors.button_bg,
-              color: customColors.button_text
+              color: customColors.button_text,
             }}
           >
             {customCopy.hero_cta_secondary || N.vipCta}
@@ -262,191 +373,323 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
         </div>
       </header>
 
-      {/* 2. SKETCH-TO-REALITY ARCHITECTURAL HERO */}
+      {/* 2. SEQUENTIAL MULTI-PROJECT ARCHITECTURAL CONTOUR HERO */}
       <section
         id="top"
         className="relative w-full overflow-hidden border-b"
         style={{ borderColor: `${customColors.muted_color}25` }}
       >
-        <div className="relative min-h-[560px] lg:min-h-[630px] w-full flex flex-col justify-end">
-          <div className="absolute inset-0 z-0 overflow-hidden bg-slate-900">
+        <div className="relative min-h-[560px] lg:min-h-[650px] w-full flex flex-col justify-between">
+          {/* Background Interactive Contour Sketch -> Photorealistic Render */}
+          <div className="absolute inset-0 z-0 overflow-hidden bg-[#F5F1E8]">
             <SketchToRealityImage
-              renderSrc={resolvedHeroImage || resortHeroSunlitAsset}
-              sketchSrc={resolvedHeroSketchImage || atollHeroSketchAsset}
-              alt={`${companyName} Mimari Projeler`}
+              renderSrc={slideRenderSrc}
+              sketchSrc={slideCustomSketchInfo.sketchSrc}
+              alt={slideDisplayTitle}
               enabled={sketchMorphEnabled}
-              mode={sketchMorphMode}
-              durationSec={sketchMorphDuration}
-              showInteractiveToggle={true}
+              mode={slideCustomSketchInfo.mode}
+              durationSec={safeSketchDurationSec}
+              phaseOverride={effectiveHeroPhase}
+              cycleKey={`hero-${slideProject?.id || heroIndex}`}
+              onPhaseChange={handlePhaseChangeFromCanvas}
+              showInteractiveToggle={false}
               className="w-full h-full"
             />
-            {/* Measured gradient scrim ONLY for bottom-left typography contrast */}
+            {/* Adaptive contrast veil ONLY at top/bottom edge zones so architectural sketch center stays crystal bright */}
             <div
-              className="pointer-events-none absolute inset-0"
+              className="pointer-events-none absolute inset-0 transition-opacity duration-700"
               style={{
-                background: `linear-gradient(50deg, ${customColors.hero_overlay_bg}D4 0%, ${customColors.hero_overlay_bg}55 48%, transparent 100%)`
+                background: isSketchActive
+                  ? "linear-gradient(180deg, rgba(16,25,38,0.16) 0%, rgba(16,25,38,0.0) 24%, rgba(16,25,38,0.04) 55%, rgba(12,20,31,0.82) 100%)"
+                  : `linear-gradient(180deg, rgba(12,20,31,0.34) 0%, rgba(12,20,31,0.06) 30%, rgba(12,20,31,0.18) 60%, ${customColors.hero_overlay_bg}E6 100%)`,
               }}
             />
           </div>
 
-          <div className="relative z-10 max-w-7xl mx-auto w-full px-6 lg:px-12 py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
-            <div className="lg:col-span-8 space-y-4">
-              <div
-                className="flex flex-wrap items-center gap-2 text-xs font-semibold tracking-wider uppercase"
-                style={{ color: customColors.hero_accent_color }}
+          {/* TOP HUD BAR: Slide Counter (`02 / 08`, `02 · Eskiz`) + Header Location Badge + Mode Toggle */}
+          <div className="relative z-10 max-w-7xl mx-auto w-full px-6 lg:px-12 pt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-3 py-1.5 rounded-full bg-white/92 backdrop-blur-md text-slate-950 border border-slate-900/10 text-xs font-mono font-bold shadow-sm tabular-nums">
+                {activeNumStr} / {totalSlidesStr}
+              </span>
+              <span className="px-3 py-1.5 rounded-full bg-white/92 backdrop-blur-md text-slate-950 border border-slate-900/10 text-xs font-semibold shadow-sm flex items-center gap-1.5">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isSketchActive
+                      ? isDrawingContours
+                        ? "bg-amber-500 animate-pulse"
+                        : "bg-[#B8924A]"
+                      : "bg-emerald-600"
+                  }`}
+                />
+                <span className="font-mono">{activeNumStr}</span>
+                <span>·</span>
+                <span>
+                  {isSketchActive
+                    ? isDrawingContours
+                      ? N.drawingLabel
+                      : N.sketchLabel
+                    : N.photoLabel}
+                </span>
+              </span>
+              {customCopy.header_badge && (
+                <span className="hidden md:inline-flex px-3 py-1.5 rounded-full bg-slate-950/70 backdrop-blur-md text-white border border-white/15 text-[11px] font-semibold tracking-wider uppercase shadow-sm">
+                  {customCopy.header_badge}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {sketchMorphEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualPhaseLock(true);
+                    setHeroPhase((p) => (p === "sketch" ? "reality" : "sketch"));
+                  }}
+                  className="px-3.5 py-1.5 rounded-full bg-white/92 hover:bg-white backdrop-blur-md text-slate-950 border border-slate-900/10 text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Pencil className="w-3 h-3 text-[#B8924A]" />
+                  <span>{isSketchActive ? (isDrawingContours ? N.drawingLabel : N.sketchLabel) : N.photoLabel}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setManualPhaseLock(false);
+                  setIsAutoPlaying((prev) => !prev);
+                }}
+                className="px-3.5 py-1.5 rounded-full bg-white/92 hover:bg-white backdrop-blur-md text-slate-950 border border-slate-900/10 text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <span>{customCopy.hero_eyebrow}</span>
-                {customCopy.header_badge && (
+                {isAutoPlaying ? (
                   <>
-                    <span aria-hidden="true">·</span>
-                    <span>{customCopy.header_badge}</span>
+                    <Pause className="w-3 h-3 text-slate-800" />
+                    <span>{N.autoLabel}</span>
                   </>
+                ) : (
+                  <>
+                    <Play className="w-3 h-3 text-emerald-700" />
+                    <span>{N.startAutoLabel}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* BOTTOM HERO CONTENT & PROJECT PAGINATION STRIP */}
+          <div className="relative z-10 max-w-7xl mx-auto w-full px-6 lg:px-12 pb-6 pt-16 space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              {/* Bottom-Left: Eyebrow + Active Slide Info + Hero Title + Hero Subtitle */}
+              <div className="space-y-2 max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  {customCopy.hero_eyebrow && (
+                    <span
+                      className="text-xs font-bold tracking-[0.14em] uppercase drop-shadow-xs"
+                      style={{ color: customColors.hero_accent_color }}
+                    >
+                      {customCopy.hero_eyebrow}
+                    </span>
+                  )}
+                  {(slideRegionTag || (customHeroTitleText && slideProject?.name)) && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-950/65 text-white/95 border border-white/15 text-[11px] font-medium">
+                      {customHeroTitleText && slideProject?.name
+                        ? `${slideProject.name}${slideRegionTag ? ` · ${slideRegionTag}` : ""}`
+                        : slideRegionTag}
+                    </span>
+                  )}
+                </div>
+
+                <h1
+                  className={`font-semibold leading-[1.06] tracking-tight [text-wrap:balance] drop-shadow-sm ${theme.headingFontClass}`}
+                  style={{
+                    fontSize: "clamp(2.25rem, 4.4vw, 4rem)",
+                    color: customColors.hero_text_color,
+                  }}
+                >
+                  {slideDisplayTitle}
+                </h1>
+
+                {slideMetaLine && (
+                  <p
+                    className="text-sm sm:text-base leading-relaxed font-semibold drop-shadow-xs"
+                    style={{ color: customColors.hero_accent_color }}
+                  >
+                    {slideMetaLine}
+                  </p>
+                )}
+
+                {effectiveHeroSubtitle && (
+                  <p
+                    className="text-xs sm:text-sm max-w-2xl leading-relaxed opacity-95 drop-shadow-xs"
+                    style={{ color: customColors.hero_text_color }}
+                  >
+                    {effectiveHeroSubtitle}
+                  </p>
+                )}
+
+                {slideProject?.concept_tagline && slideProject.concept_tagline !== effectiveHeroSubtitle && (
+                  <p
+                    className="text-xs max-w-xl leading-relaxed opacity-80 line-clamp-1"
+                    style={{ color: customColors.hero_text_color }}
+                  >
+                    {slideProject.concept_tagline}
+                  </p>
                 )}
               </div>
 
-              <h1
-                className={`font-semibold leading-[1.08] tracking-tight max-w-3xl [text-wrap:balance] drop-shadow-sm ${theme.headingFontClass}`}
-                style={{
-                  fontSize: "clamp(2.25rem, 4.1vw, 3.75rem)",
-                  color: customColors.hero_text_color
-                }}
-              >
-                {heroTitle}
-              </h1>
+              {/* Bottom-Right Interactive Pills (`Eskiz` | `Fotoğraf` | `Birincil CTA` | `Projeyi Keşfet ↗`) */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {sketchMorphEnabled && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualPhaseLock(true);
+                        setHeroPhase("sketch");
+                      }}
+                      className={`px-4 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm border transition-all ${
+                        isSketchActive
+                          ? "bg-[#101926] text-white border-[#B8924A] ring-2 ring-[#B8924A]/50"
+                          : "bg-white/92 hover:bg-white text-slate-900 border-slate-900/10"
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>{N.sketchLabel}</span>
+                    </button>
 
-              <p
-                className="text-base lg:text-lg max-w-2xl leading-relaxed font-normal drop-shadow-xs opacity-95"
-                style={{ color: customColors.hero_text_color }}
-              >
-                {heroSubtitle}
-              </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualPhaseLock(true);
+                        setHeroPhase("reality");
+                      }}
+                      className={`px-4 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm border transition-all ${
+                        !isSketchActive
+                          ? "bg-[#101926] text-white border-[#B8924A] ring-2 ring-[#B8924A]/50"
+                          : "bg-white/92 hover:bg-white text-slate-900 border-slate-900/10"
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{N.photoLabel}</span>
+                    </button>
+                  </>
+                )}
 
-              <div className="pt-2 flex flex-wrap items-center gap-3">
-                <a
-                  href="#masterplan-portfolio"
-                  className={`px-6 py-3 rounded-xl text-xs font-bold tracking-wide flex items-center gap-2 whitespace-nowrap transition-opacity hover:opacity-90 ${ctaButtonClass}`}
-                  style={{
-                    backgroundColor: customColors.accent_color,
-                    color: "#0F172A"
-                  }}
-                >
-                  <span>
-                    {customCopy.hero_cta_primary || `Projeleri Keşfet`} ({projectsCount})
-                  </span>
-                  <ArrowRight className="w-4 h-4" />
-                </a>
-
-                {showUnitMatrixSection && (
+                {customCopy.hero_cta_primary && (
                   <a
-                    href="#unit-availability"
-                    className="px-5 py-3 rounded-xl bg-white/95 hover:bg-white text-slate-900 text-xs font-semibold flex items-center gap-2 whitespace-nowrap shadow-sm transition-colors"
+                    href="#masterplan-portfolio"
+                    className="px-4 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-md transition-opacity hover:opacity-90 border border-white/20"
+                    style={{
+                      backgroundColor: customColors.button_bg,
+                      color: customColors.button_text,
+                    }}
                   >
-                    <Layers className="w-4 h-4" style={{ color: customColors.accent_color }} />
-                    <span>{N.livePriceBtn}</span>
+                    <span>{customCopy.hero_cta_primary}</span>
                   </a>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (slideProject && onSelectHeroProject) {
+                      onSelectHeroProject(slideProject, true);
+                    } else {
+                      onScrollToElement("selected-project-dossier");
+                    }
+                  }}
+                  className={`px-5 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md transition-opacity hover:opacity-90 ${ctaButtonClass}`}
+                  style={{
+                    backgroundColor: customColors.accent_color,
+                    color: "#0F172A",
+                  }}
+                >
+                  <span>{N.exploreProjectBtn}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
 
                 {heroVideoUrl && (
                   <button
                     type="button"
                     onClick={() =>
                       onOpenMediaModal({
-                        name: `${companyName} — Proje Tanıtım Filmi`,
-                        category: "Tanıtım Videosu",
+                        name: `${companyName} — ${N.promoFilmTitleSuffix}`,
+                        category: N.promoFilmCategory,
                         type: "video",
                         videoUrl: heroVideoUrl,
-                        cover: resolvedHeroImage,
-                        projectName: activeProject?.name || companyName
+                        cover: slideRenderSrc,
+                        projectName: slideDisplayTitle,
                       })
                     }
-                    className="px-4 py-3 rounded-xl bg-slate-950/65 hover:bg-slate-950/85 backdrop-blur-sm text-white border border-white/30 text-xs font-medium flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+                    className="px-4 py-2.5 rounded-full bg-slate-950/75 hover:bg-slate-950/90 backdrop-blur-sm text-white border border-white/25 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Play className="w-3.5 h-3.5 text-amber-300" />
-                    <span>Tanıtım Filmini İzle</span>
+                    <span>{N.filmLabel}</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Active Flagship Project Spotlight Card */}
-            {activeProject && (
-              <div
-                className="lg:col-span-4 backdrop-blur-md border rounded-2xl p-5 space-y-3.5 shadow-xl"
-                style={{
-                  backgroundColor: `${customColors.card_bg}F5`,
-                  borderColor: `${customColors.accent_color}45`,
-                  color: customColors.heading_color
-                }}
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold" style={{ color: customColors.accent_color }}>
-                    {N.featuredLabel}
-                  </span>
-                  <span className="font-mono font-medium" style={{ color: customColors.body_color }}>
-                    {N.deliveryLabel}: {activeProject.completion_date}
-                  </span>
-                </div>
-                <div>
-                  <h2
-                    className={`text-xl font-semibold ${theme.headingFontClass}`}
-                    style={{ color: customColors.heading_color }}
+            {/* Bottom Sequential Numbered Project Strip: `[←] [01] [02] ... [08] [→]  Locations ↓` */}
+            {slides.length > 0 && (
+              <div className="pt-3 border-t border-white/20 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleGoToSlide(heroIndex - 1)}
+                    aria-label={N.prevProject}
+                    className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 flex items-center justify-center shadow-sm cursor-pointer transition-colors"
                   >
-                    {activeProject.name}
-                  </h2>
-                  <p
-                    className="text-xs line-clamp-2 mt-1 leading-relaxed"
-                    style={{ color: customColors.muted_color }}
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </button>
+
+                  {slides.map((proj, idx) => {
+                    const isCurrent = idx === heroIndex;
+                    const numLabel = String(idx + 1).padStart(2, "0");
+                    return (
+                      <button
+                        key={proj.id || idx}
+                        type="button"
+                        title={proj.name}
+                        onClick={() => handleGoToSlide(idx)}
+                        className={`w-9 h-9 rounded-full text-xs font-mono font-bold flex items-center justify-center cursor-pointer transition-all shadow-sm border ${
+                          isCurrent
+                            ? "bg-[#101926] text-white border-[#B8924A] ring-2 ring-[#B8924A]/60 scale-105"
+                            : "bg-white/88 hover:bg-white text-slate-800 border-slate-900/10"
+                        }`}
+                      >
+                        {numLabel}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => handleGoToSlide(heroIndex + 1)}
+                    aria-label={N.nextProject}
+                    className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 flex items-center justify-center shadow-sm cursor-pointer transition-colors"
                   >
-                    {activeProject.concept_tagline || activeProject.description}
-                  </p>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+
+                  <a
+                    href="#portfolio-location-map"
+                    className="ml-2 px-3 py-1.5 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 text-xs font-semibold flex items-center gap-1 shadow-sm transition-colors"
+                  >
+                    <span>{N.locationsBtn}</span>
+                    <ArrowDown className="w-3 h-3" />
+                  </a>
                 </div>
-                <div
-                  className="grid grid-cols-3 gap-2 pt-2.5 border-t text-center"
-                  style={{ borderColor: `${customColors.muted_color}25` }}
-                >
-                  <div>
-                    <div className="text-[11px]" style={{ color: customColors.muted_color }}>
-                      {N.startingLabel}
-                    </div>
-                    <div
-                      className="text-sm font-semibold font-mono tabular-nums mt-0.5"
-                      style={{ color: customColors.accent_color }}
-                    >
-                      {formatGbp(activeProject.starting_price)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px]" style={{ color: customColors.muted_color }}>
-                      {N.availUnitsLabel}
-                    </div>
-                    <div className="text-sm font-semibold text-emerald-700 font-mono tabular-nums mt-0.5">
-                      {activeProject.available_units} / {activeProject.total_units}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px]" style={{ color: customColors.muted_color }}>
-                      {N.progressLabel}
-                    </div>
-                    <div
-                      className="text-sm font-semibold font-mono tabular-nums mt-0.5"
-                      style={{ color: customColors.heading_color }}
-                    >
-                      %{activeProject.construction_progress}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onScrollToElement("selected-project-dossier")}
-                  className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
-                  style={{
-                    backgroundColor: customColors.button_bg,
-                    color: customColors.button_text
-                  }}
-                >
-                  <span>{N.openDossierBtn}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
+
+                {showUnitMatrixSection && (
+                  <a
+                    href="#unit-availability"
+                    className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 text-xs font-semibold shadow-sm transition-colors"
+                  >
+                    <Layers className="w-3.5 h-3.5" style={{ color: customColors.accent_color }} />
+                    <span>{N.livePriceBtn}</span>
+                  </a>
+                )}
               </div>
             )}
           </div>
@@ -458,7 +701,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
             className="border-t"
             style={{
               backgroundColor: customColors.card_bg,
-              borderColor: `${customColors.muted_color}25`
+              borderColor: `${customColors.muted_color}25`,
             }}
           >
             <div className="max-w-7xl mx-auto px-6 lg:px-12 py-6 grid grid-cols-2 lg:grid-cols-4 gap-6">
