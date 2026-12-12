@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertTriangle, CheckCircle2, Loader2, Upload, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CopyPlus, FolderPlus, List, Loader2, RefreshCw, Upload, Wand2, X } from "lucide-react";
 import { isYouTubeUrl, MediaRoleType } from "../developerProjectUtils";
 
 interface ProjectAddMediaModalProps {
@@ -72,10 +72,11 @@ export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
           <button
             type="button"
             onClick={() => setIsAddMediaOpen(false)}
-            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors"
+            title="Kapat"
+            aria-label="Kapat"
+            className="w-8 h-8 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-lg flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
-            <X className="w-3.5 h-3.5" />
-            <span>Kapat</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -147,28 +148,35 @@ export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
                 accept=".pdf,.jpg,.jpeg,.png,.webp,.mp4,.mov,.dwg,.xlsx,.xls,.doc,.docx,.zip"
                 className="hidden"
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingLocalFile}
-                className="w-full px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
-              >
-                {uploadingLocalFile ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Yükleniyor...</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>
-                      {pendingBatchFiles.length > 0
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingLocalFile}
+                  title={
+                    uploadingLocalFile
+                      ? "Yükleniyor..."
+                      : pendingBatchFiles.length > 0
                         ? `${pendingBatchFiles.length} Dosya Seçildi (+ Ekle)`
-                        : "Cihazdan Dosya Seç (Çoklu)"}
-                    </span>
-                  </>
-                )}
-              </button>
+                        : "Cihazdan Dosya Seç (Çoklu)"
+                  }
+                  aria-label="Cihazdan Dosya Seç (Çoklu)"
+                  className="w-9 h-9 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl flex items-center justify-center cursor-pointer transition-all shrink-0"
+                >
+                  {uploadingLocalFile ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
+                </button>
+                <span className="text-xs text-slate-600 truncate">
+                  {uploadingLocalFile
+                    ? "Yükleniyor..."
+                    : pendingBatchFiles.length > 0
+                      ? `${pendingBatchFiles.length} dosya seçildi`
+                      : "Cihazdan çoklu dosya seçin"}
+                </span>
+              </div>
               {pendingBatchFiles.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {pendingBatchFiles.map((bf, bIdx) => (
@@ -200,9 +208,15 @@ export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCustomFolderMode((prev) => !prev)}
-                  className="text-[10px] text-indigo-700 hover:underline font-medium cursor-pointer whitespace-nowrap"
+                  title={isCustomFolderMode ? "Listeden Seç" : "Yeni Klasör Tanımla"}
+                  aria-label={isCustomFolderMode ? "Listeden Seç" : "Yeni Klasör Tanımla"}
+                  className="w-6 h-6 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  {isCustomFolderMode ? "Listeden Seç" : "+ Yeni Klasör Tanımla"}
+                  {isCustomFolderMode ? (
+                    <List className="w-3.5 h-3.5" />
+                  ) : (
+                    <FolderPlus className="w-3.5 h-3.5" />
+                  )}
                 </button>
               </div>
               {isCustomFolderMode ? (
@@ -255,9 +269,11 @@ export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
                           name: `${activeProjectName} — ${prev.unit_type_match} Kat Planı & Teknik Föy.pdf`,
                         }))
                       }
-                      className="text-[10px] text-emerald-700 hover:underline font-medium cursor-pointer whitespace-nowrap"
+                      title="Daire Tipiyle Adlandır"
+                      aria-label="Daire Tipiyle Adlandır"
+                      className="w-6 h-6 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center cursor-pointer transition-colors"
                     >
-                      Daire Tipiyle Adlandır
+                      <Wand2 className="w-3.5 h-3.5" />
                     </button>
                   )}
               </div>
@@ -333,24 +349,28 @@ export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
               <button
                 type="button"
                 onClick={() => setDuplicateConflictMode("overwrite")}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                title="Üzerine Yaz (Güncelle)"
+                aria-label="Üzerine Yaz (Güncelle)"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
                   duplicateConflictMode === "overwrite"
                     ? "bg-amber-500 text-slate-950"
                     : "bg-white text-slate-700 border border-slate-300 hover:bg-slate-100"
                 }`}
               >
-                Üzerine Yaz (Güncelle)
+                <RefreshCw className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => setDuplicateConflictMode("new_version")}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                title="Yeni Versiyon Kaydet"
+                aria-label="Yeni Versiyon Kaydet"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
                   duplicateConflictMode === "new_version"
                     ? "bg-indigo-600 text-white"
                     : "bg-white text-slate-700 border border-slate-300 hover:bg-slate-100"
                 }`}
               >
-                Yeni Versiyon Kaydet
+                <CopyPlus className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -360,18 +380,20 @@ export const ProjectAddMediaModal: React.FC<ProjectAddMediaModalProps> = ({
           <button
             type="button"
             onClick={() => setIsAddMediaOpen(false)}
-            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+            title="Vazgeç"
+            aria-label="Vazgeç"
+            className="w-9 h-9 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl flex items-center justify-center cursor-pointer transition-colors"
           >
-            <X className="w-3.5 h-3.5" />
-            <span>Vazgeç</span>
+            <X className="w-4 h-4" />
           </button>
           <button
             type="submit"
             disabled={uploadingLocalFile}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-all"
+            title="Kaydet & Eşleştir"
+            aria-label="Kaydet & Eşleştir"
+            className="w-9 h-9 bg-slate-900 hover:bg-slate-800 text-white rounded-xl flex items-center justify-center cursor-pointer shrink-0 transition-all disabled:opacity-60"
           >
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Kaydet & Eşleştir</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           </button>
         </div>
       </form>

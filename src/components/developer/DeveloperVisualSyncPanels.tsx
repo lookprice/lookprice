@@ -9,6 +9,7 @@ import {
   Layers,
   Link2,
   Loader2,
+  Plus,
   Star,
   Trash2,
   Upload,
@@ -142,24 +143,26 @@ export const MasterplanGallerySyncPanel: React.FC<MasterplanGallerySyncPanelProp
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
+            title="Çoklu Masterplan Resmi Yükle"
+            aria-label="Çoklu Masterplan Resmi Yükle"
             style={{ backgroundColor: "var(--panel-primary, #101926)" }}
-            className="px-2.5 py-1 hover:opacity-90 disabled:opacity-60 text-white rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="w-8 h-8 hover:opacity-90 disabled:opacity-60 text-white rounded-lg flex items-center justify-center cursor-pointer transition-opacity"
           >
             {uploading ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <Upload className="w-3 h-3" style={{ color: "var(--panel-accent, #D8B46A)" }} />
+              <Upload className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
             )}
-            <span>+ Çoklu Masterplan Resmi Yükle</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowUrlInput((p) => !p)}
-            className="px-2.5 py-1 bg-white hover:bg-stone-100 text-slate-800 border border-stone-300 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            title="URL ile Masterplan Görseli Ekle"
+            aria-label="URL ile Masterplan Görseli Ekle"
+            className="w-8 h-8 bg-white hover:bg-stone-100 text-slate-800 border border-stone-300 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
           >
-            <Link2 className="w-3 h-3 text-slate-700" />
-            <span>+ URL Ekle</span>
+            <Link2 className="w-4 h-4 text-slate-700" />
           </button>
         </div>
       </div>
@@ -176,9 +179,11 @@ export const MasterplanGallerySyncPanel: React.FC<MasterplanGallerySyncPanelProp
           <button
             type="submit"
             disabled={uploading}
-            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap"
+            title="Masterplan'a Ekle"
+            aria-label="Masterplan'a Ekle"
+            className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
-            Masterplan'a Ekle
+            <Plus className="w-4 h-4" />
           </button>
         </form>
       )}
@@ -266,10 +271,11 @@ export const MasterplanGallerySyncPanel: React.FC<MasterplanGallerySyncPanelProp
                         e.stopPropagation();
                         onSetCoverImage(item.url);
                       }}
-                      className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-900/85 hover:bg-emerald-600 text-white text-[9px] font-medium cursor-pointer"
+                      className="absolute top-1 left-1 w-6 h-6 rounded-md bg-slate-900/85 hover:bg-emerald-600 text-white flex items-center justify-center cursor-pointer transition-colors"
                       title="Projenin ana web kapağı yap"
+                      aria-label="Projenin ana web kapağı yap"
                     >
-                      Kapak Yap
+                      <Star className="w-3 h-3" />
                     </button>
                   )}
                 </div>
@@ -478,19 +484,21 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                       type="button"
                       disabled={uploading}
                       onClick={() => inputRefs.current[sec.role]?.click()}
-                      className="px-2 py-1 rounded-lg bg-[#FAF6EE] hover:bg-[#101926] text-[#7A5B22] hover:text-white border border-[#E5D5B5] text-[10px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                      title={`${sec.label} Görseli Ekle`}
+                      aria-label={`${sec.label} Görseli Ekle`}
+                      className="w-7 h-7 rounded-lg bg-[#FAF6EE] hover:bg-[#101926] text-[#7A5B22] hover:text-white border border-[#E5D5B5] flex items-center justify-center cursor-pointer transition-colors"
                     >
-                      <Upload className="w-3 h-3" />
-                      <span>+ Ekle</span>
+                      <Upload className="w-3.5 h-3.5" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setActiveUrlRole((prev) => (prev === sec.role ? null : sec.role))}
-                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[10px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title={`${sec.label} URL Ekle`}
+                      aria-label={`${sec.label} URL Ekle`}
+                      className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 flex items-center justify-center cursor-pointer transition-colors"
                     >
-                      <Link2 className="w-3 h-3" />
-                      <span>URL</span>
+                      <Link2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -521,9 +529,11 @@ export const UnitShowcase4SectionSyncPanel: React.FC<UnitShowcase4SectionSyncPan
                         setUrlInputs((prev) => ({ ...prev, [sec.role]: "" }));
                         setActiveUrlRole(null);
                       }}
-                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-medium cursor-pointer whitespace-nowrap"
+                      title="URL Ekle"
+                      aria-label="URL Ekle"
+                      className="w-7 h-7 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                     >
-                      Ekle
+                      <Plus className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}

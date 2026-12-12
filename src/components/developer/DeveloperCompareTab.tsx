@@ -1,5 +1,5 @@
 import React from "react";
-import { Calculator } from "lucide-react";
+import { Calculator, Printer } from "lucide-react";
 import { formatGbp, getSectionBandTheme } from "./developerProjectUtils";
 
 interface DeveloperCompareTabProps {
@@ -89,9 +89,11 @@ export const DeveloperCompareTab: React.FC<DeveloperCompareTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onPrintProjectSheet(p)}
-                        className="px-2.5 py-1 bg-white hover:bg-indigo-600 text-slate-800 hover:text-white border border-slate-300 rounded text-[10px] font-medium cursor-pointer whitespace-nowrap transition-colors"
+                        title="Proje Bilgi Formu Yazdır (PDF)"
+                        aria-label="Proje Bilgi Formu Yazdır"
+                        className="w-8 h-8 inline-flex items-center justify-center bg-white hover:bg-indigo-600 text-slate-800 hover:text-white border border-slate-300 rounded-lg cursor-pointer transition-colors"
                       >
-                        Bilgi Formu
+                        <Printer className="w-4 h-4" />
                       </button>
                     </td>
                   </tr>

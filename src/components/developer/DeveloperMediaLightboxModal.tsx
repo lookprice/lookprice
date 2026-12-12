@@ -210,10 +210,11 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                 onClick={() =>
                   onDeleteMediaFromProject(previewAsset.id, previewAsset.rawName)
                 }
-                className="px-3 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                title="Medyayı Sil"
+                aria-label="Medyayı Sil"
+                className="w-9 h-9 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Sil</span>
+                <Trash2 className="w-4 h-4" />
               </button>
             )}
 
@@ -222,21 +223,21 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                 <button
                   type="button"
                   onClick={() => handleFallbackShare("copy")}
-                  className="px-3 py-1.5 bg-white hover:bg-stone-100 text-slate-900 border border-stone-300 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-                  title="Paydaşlarla paylaşmak için bağlantıyı kopyala"
+                  className="w-9 h-9 bg-white hover:bg-stone-100 text-slate-900 border border-stone-300 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
+                  title="Linki Kopyala"
+                  aria-label="Linki Kopyala"
                 >
-                  <Copy className="w-3.5 h-3.5 text-[#9A7228]" />
-                  <span>Linki Kopyala</span>
+                  <Copy className="w-4 h-4 text-[#9A7228]" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleFallbackShare("whatsapp")}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-                  title="Paydaşlara WhatsApp üzerinden gönder"
+                  className="w-9 h-9 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer transition-colors"
+                  title="WhatsApp ile Paylaş"
+                  aria-label="WhatsApp ile Paylaş"
                 >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>Paydaşla Paylaş</span>
+                  <Share2 className="w-4 h-4" />
                 </button>
               </>
             )}
@@ -246,10 +247,11 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                 href={rawUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                title="YouTube'da Aç"
+                aria-label="YouTube'da Aç"
+                className="w-9 h-9 bg-rose-600 hover:bg-rose-700 text-white rounded-lg flex items-center justify-center transition-colors"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>YouTube'da Aç</span>
+                <ExternalLink className="w-4 h-4" />
               </a>
             )}
 
@@ -264,20 +266,23 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                     previewAsset.cover
                   )
                 }
+                title="Yerel Dosyalara İndir"
+                aria-label="Yerel Dosyalara İndir"
                 style={{ backgroundColor: "var(--panel-primary, #101926)" }}
-                className="px-3.5 py-1.5 hover:opacity-90 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-opacity"
+                className="w-9 h-9 hover:opacity-90 text-white rounded-lg flex items-center justify-center cursor-pointer transition-opacity"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Yerel Dosyalara İndir</span>
+                <Download className="w-4 h-4" />
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setPreviewAsset(null)}
-              className="px-3 py-1.5 bg-stone-200 hover:bg-stone-300 text-slate-900 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap"
+              title="Kapat"
+              aria-label="Kapat"
+              className="w-9 h-9 bg-stone-200 hover:bg-stone-300 text-slate-900 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
             >
-              Kapat
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>

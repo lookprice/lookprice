@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
+  Archive,
+  ArrowLeft,
+  BookmarkPlus,
   Building2,
+  CheckSquare,
   Download,
   ExternalLink,
   Eye,
@@ -12,12 +16,14 @@ import {
   Image as ImageIcon,
   KeyRound,
   Layers,
+  Loader2,
   Lock,
   LogOut,
   Play,
   Send,
   ShieldCheck,
   Sparkles,
+  Square,
   Waves,
   X,
 } from "lucide-react";
@@ -78,6 +84,8 @@ export default function DeveloperB2BDataRoomPage({
 }: DeveloperB2BDataRoomPageProps) {
   const { slug } = useParams<{ slug?: string }>();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const returnUrl = searchParams.get("from") || `/s/${slug || "atoll-construction"}`;
 
   const [agencyCode, setAgencyCode] = useState(searchParams.get("code") || "");
   const [accessPin, setAccessPin] = useState(searchParams.get("pin") || "");
@@ -503,14 +511,25 @@ export default function DeveloperB2BDataRoomPage({
     return (
       <div className="min-h-screen bg-[#0D1520] text-white flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#131E2E] border border-white/10 rounded-2xl p-6 space-y-5">
-          <div className="space-y-1">
-            <div className="text-[11px] uppercase tracking-widest text-[#D8B46A] font-semibold">
-              ProjeLP Canlı B2B Veri Odası
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-[11px] uppercase tracking-widest text-[#D8B46A] font-semibold">
+                ProjeLP Canlı B2B Veri Odası
+              </div>
+              <h1 className="text-xl font-bold tracking-tight">Yetkili Emlak Ofisi Girişi</h1>
+              <p className="text-xs text-slate-300">
+                Yetkili emlak ofisleri için anlık kapı numarası müsaitliği, daireye özel görsel arşivi ve güncel fiyat listesi erişimi.
+              </p>
             </div>
-            <h1 className="text-xl font-bold tracking-tight">Yetkili Emlak Ofisi Girişi</h1>
-            <p className="text-xs text-slate-300">
-              Yetkili emlak ofisleri için anlık kapı numarası müsaitliği, daireye özel görsel arşivi ve güncel fiyat listesi erişimi.
-            </p>
+            <button
+              type="button"
+              onClick={() => navigate(returnUrl)}
+              title="Web Sitesine Dön"
+              aria-label="Web Sitesine Dön"
+              className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
           </div>
 
           {loginError && (
@@ -548,25 +567,35 @@ export default function DeveloperB2BDataRoomPage({
                 className="w-full px-3 py-2 rounded-lg bg-[#0B121C] border border-white/15 text-sm text-white font-mono outline-none focus:border-[#D8B46A]"
               />
             </div>
-            <button
-              type="submit"
-              disabled={loggingIn}
-              className="w-full py-2.5 rounded-lg bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <KeyRound className="w-4 h-4" />
-              <span>{loggingIn ? "Doğrulanıyor..." : "Veri Odasına Giriş Yap"}</span>
-            </button>
-          </form>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDemoQuickFill}
+                  title="Sunum İçin Tek Tıkla Demo Acente Girişi"
+                  aria-label="Sunum İçin Tek Tıkla Demo Acente Girişi"
+                  className="w-10 h-10 rounded-lg bg-white/5 hover:bg-white/15 border border-white/15 text-[#D8B46A] flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <Sparkles className="w-4 h-4" />
+                </button>
+                <span className="text-[11px] text-slate-400">Tek Tıkla Demo Girişi</span>
+              </div>
 
-          <div className="pt-3 border-t border-white/10">
-            <button
-              type="button"
-              onClick={handleDemoQuickFill}
-              className="w-full py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-[#D8B46A] cursor-pointer"
-            >
-              Sunum İçin Tek Tıkla Yetkili Acente Demo Girişi Yap
-            </button>
-          </div>
+              <button
+                type="submit"
+                disabled={loggingIn}
+                title={loggingIn ? "Doğrulanıyor..." : "Veri Odasına Giriş Yap"}
+                aria-label={loggingIn ? "Doğrulanıyor..." : "Veri Odasına Giriş Yap"}
+                className="w-11 h-10 rounded-lg bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 flex items-center justify-center cursor-pointer transition-colors disabled:opacity-60"
+              >
+                {loggingIn ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <KeyRound className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     );
@@ -667,8 +696,9 @@ export default function DeveloperB2BDataRoomPage({
           <button
             type="button"
             onClick={() => setPreviewItem({ ...m, thumb })}
-            className="p-1.5 rounded-md bg-white hover:bg-indigo-600 text-slate-700 hover:text-white border border-stone-200 cursor-pointer transition-colors"
+            className="w-7 h-7 rounded-md bg-white hover:bg-indigo-600 text-slate-700 hover:text-white border border-stone-200 flex items-center justify-center cursor-pointer transition-colors"
             title="Önizle"
+            aria-label="Önizle"
           >
             <Eye className="w-3.5 h-3.5" />
           </button>
@@ -676,21 +706,21 @@ export default function DeveloperB2BDataRoomPage({
             <button
               type="button"
               onClick={() => triggerSingleDownload(m)}
-              className="px-2 py-1.5 rounded-md bg-[#101926] hover:bg-slate-800 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+              className="w-7 h-7 rounded-md bg-[#101926] hover:bg-slate-800 text-white flex items-center justify-center cursor-pointer transition-colors"
               title="İndir"
+              aria-label="İndir"
             >
-              <Download className="w-3 h-3" />
-              <span className="hidden sm:inline">İndir</span>
+              <Download className="w-3.5 h-3.5" />
             </button>
           ) : (
             <button
               type="button"
               onClick={() => triggerSingleDownload(m)}
-              className="px-2 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-              title="İzle"
+              className="w-7 h-7 rounded-md bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center cursor-pointer transition-colors"
+              title="Aç / İzle"
+              aria-label="Aç / İzle"
             >
-              <ExternalLink className="w-3 h-3" />
-              <span className="hidden sm:inline">Aç</span>
+              <ExternalLink className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -711,25 +741,39 @@ export default function DeveloperB2BDataRoomPage({
             embeddedMode ? "" : "max-w-7xl mx-auto"
           } flex flex-wrap items-center justify-between gap-3`}
         >
-          <div>
-            <div className="text-[10px] font-bold uppercase tracking-widest text-[#D8B46A] flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Kurumsal B2B Emlakçı Portalı</span>
+          <div className="flex items-center gap-3 min-w-0">
+            {!embeddedMode && (
+              <button
+                type="button"
+                onClick={() => navigate(returnUrl)}
+                title="Web Sitesine Dön"
+                aria-label="Web Sitesine Dön"
+                className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-widest text-[#D8B46A] flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Kurumsal B2B Emlakçı Portalı</span>
+              </div>
+              <h2 className="text-base font-bold tracking-tight mt-0.5 truncate">
+                {companyName}{" "}
+                <span className="text-slate-400 font-normal">/ {session?.agency?.company_name}</span>
+              </h2>
             </div>
-            <h2 className="text-base font-bold tracking-tight mt-0.5">
-              {companyName}{" "}
-              <span className="text-slate-400 font-normal">/ {session?.agency?.company_name}</span>
-            </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 font-semibold font-mono">
+            <span className="px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 font-semibold font-mono tabular-nums">
               Komisyon: %{session?.agency?.commission_rate || 8} + %
               {session?.agency?.bonus_commission_rate || 2}
             </span>
             <select
               value={currency}
               onChange={(e) => setCurrency(e.target.value as DisplayCurrency)}
+              aria-label="Para Birimi"
               className="px-2.5 py-1 rounded-md bg-white/10 border border-white/20 text-white font-semibold outline-none"
             >
               {(Object.keys(CURRENCY_FX_APPROX) as DisplayCurrency[]).map((c) => (
@@ -742,10 +786,11 @@ export default function DeveloperB2BDataRoomPage({
               <button
                 type="button"
                 onClick={() => setSession(null)}
-                className="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center gap-1 cursor-pointer"
+                title="Çıkış Yap"
+                aria-label="Çıkış Yap"
+                className="w-8 h-8 rounded-md bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center cursor-pointer transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>Çıkış</span>
               </button>
             )}
           </div>
@@ -804,10 +849,11 @@ export default function DeveloperB2BDataRoomPage({
                   <button
                     type="button"
                     onClick={handleDownloadLivePricelist}
-                    className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    title="Canlı Fiyat Listesi İndir (.csv)"
+                    aria-label="Canlı Fiyat Listesi İndir (.csv)"
+                    className="w-8 h-8 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center cursor-pointer transition-colors"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Canlı Fiyat Listesi (.csv)</span>
+                    <FileSpreadsheet className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -910,9 +956,11 @@ export default function DeveloperB2BDataRoomPage({
                                   e.stopPropagation();
                                   setOptionUnitModal(u);
                                 }}
-                                className="px-2.5 py-1 rounded bg-[#101926] hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+                                title="72 Saatlik Opsiyon / Müşteri Zimmetle"
+                                aria-label="72 Saatlik Opsiyon / Müşteri Zimmetle"
+                                className="w-8 h-8 rounded-lg bg-[#101926] hover:bg-slate-800 text-white inline-flex items-center justify-center cursor-pointer transition-colors"
                               >
-                                Opsiyon / Zimmetle
+                                <BookmarkPlus className="w-3.5 h-3.5 text-[#D8B46A]" />
                               </button>
                             ) : (
                               <span className="text-[11px] text-slate-400">—</span>
@@ -974,9 +1022,15 @@ export default function DeveloperB2BDataRoomPage({
                       <button
                         type="button"
                         onClick={toggleSelectAllMedia}
-                        className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] font-medium cursor-pointer border border-white/15"
+                        title={allSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                        aria-label={allSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                        className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer border border-white/15 transition-colors"
                       >
-                        {allSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                        {allSelected ? (
+                          <CheckSquare className="w-3.5 h-3.5 text-[#D8B46A]" />
+                        ) : (
+                          <Square className="w-3.5 h-3.5" />
+                        )}
                       </button>
                     )}
                     {selectedDownloadableCount > 0 && (
@@ -989,14 +1043,19 @@ export default function DeveloperB2BDataRoomPage({
                             `${activeProject.name}-${selectedUnit?.unit_number || "Secili-Medya"}`
                           )
                         }
-                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>
-                          {downloadingZip
+                        title={
+                          downloadingZip
                             ? "ZIP Hazırlanıyor..."
-                            : `Seçilenleri ZIP İndir (${selectedDownloadableCount})`}
-                        </span>
+                            : `Seçilenleri ZIP İndir (${selectedDownloadableCount})`
+                        }
+                        aria-label={`Seçilenleri ZIP İndir (${selectedDownloadableCount})`}
+                        className="w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center cursor-pointer transition-colors disabled:opacity-60"
+                      >
+                        {downloadingZip ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Archive className="w-3.5 h-3.5" />
+                        )}
                       </button>
                     )}
                   </div>
@@ -1011,14 +1070,19 @@ export default function DeveloperB2BDataRoomPage({
                           `${activeProject.name}-${selectedUnit?.unit_number || "Satis"}-Satis-Kiti`
                         )
                       }
-                      className="px-2.5 py-1 rounded bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>
-                        {downloadingZip
+                      title={
+                        downloadingZip
                           ? "Hazırlanıyor..."
-                          : `Tüm Satış Kitini İndir (.zip) (${categorizedMedia.allDownloadable.length})`}
-                      </span>
+                          : `Tüm Satış Kitini İndir (.zip) (${categorizedMedia.allDownloadable.length})`
+                      }
+                      aria-label={`Tüm Satış Kitini İndir (.zip) (${categorizedMedia.allDownloadable.length})`}
+                      className="w-8 h-8 rounded-lg bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 flex items-center justify-center cursor-pointer transition-colors disabled:opacity-60"
+                    >
+                      {downloadingZip ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   )}
                 </div>
@@ -1208,18 +1272,21 @@ export default function DeveloperB2BDataRoomPage({
                   <button
                     type="button"
                     onClick={() => triggerSingleDownload(previewItem)}
-                    className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    title="Dosyayı İndir"
+                    aria-label="Dosyayı İndir"
+                    className="w-9 h-9 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center cursor-pointer transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Dosyayı İndir</span>
+                    <Download className="w-4 h-4" />
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setPreviewItem(null)}
-                  className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-slate-800 border border-stone-300 text-xs font-medium cursor-pointer"
+                  title="Kapat"
+                  aria-label="Kapat"
+                  className="w-9 h-9 rounded-lg bg-white hover:bg-stone-100 text-slate-800 border border-stone-300 flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  Kapat
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -1241,7 +1308,9 @@ export default function DeveloperB2BDataRoomPage({
               <button
                 type="button"
                 onClick={() => setOptionUnitModal(null)}
-                className="text-slate-300 hover:text-white cursor-pointer"
+                title="Kapat"
+                aria-label="Kapat"
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1334,17 +1403,24 @@ export default function DeveloperB2BDataRoomPage({
                 <button
                   type="button"
                   onClick={() => setOptionUnitModal(null)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+                  title="İptal"
+                  aria-label="İptal"
+                  className="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  İptal
+                  <X className="w-4 h-4" />
                 </button>
                 <button
                   type="submit"
                   disabled={submittingOption}
-                  className="px-4 py-1.5 rounded-lg bg-[#101926] hover:bg-slate-800 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                  title={submittingOption ? "Gönderiliyor..." : "Geliştiriciye Gönder"}
+                  aria-label={submittingOption ? "Gönderiliyor..." : "Geliştiriciye Gönder"}
+                  className="w-9 h-9 rounded-lg bg-[#101926] hover:bg-slate-800 text-white flex items-center justify-center cursor-pointer transition-colors disabled:opacity-60"
                 >
-                  <Send className="w-3.5 h-3.5 text-[#D8B46A]" />
-                  <span>{submittingOption ? "Gönderiliyor..." : "Geliştiriciye Gönder"}</span>
+                  {submittingOption ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#D8B46A]" />
+                  ) : (
+                    <Send className="w-4 h-4 text-[#D8B46A]" />
+                  )}
                 </button>
               </div>
             </div>

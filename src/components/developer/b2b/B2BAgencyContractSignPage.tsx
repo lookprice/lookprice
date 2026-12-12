@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import {
+  ArrowLeft,
   CheckCircle2,
   Download,
   ExternalLink,
   FileSignature,
   Globe,
+  Loader2,
   Lock,
   Printer,
   RotateCcw,
@@ -233,6 +235,14 @@ export default function B2BAgencyContractSignPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={`/s/${storeSlug}`}
+              title="Web Sitesine Dön"
+              aria-label="Web Sitesine Dön"
+              className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
             <div className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1.5 rounded-lg border border-white/15">
               <Globe className="w-3.5 h-3.5 text-[#D8B46A]" />
               <select
@@ -251,10 +261,11 @@ export default function B2BAgencyContractSignPage() {
             <button
               type="button"
               onClick={handlePrintPdf}
-              className="px-3 py-1.5 rounded-lg bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              title="PDF İndir / Yazdır"
+              aria-label="PDF İndir / Yazdır"
+              className="w-9 h-9 rounded-lg bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 flex items-center justify-center cursor-pointer shrink-0"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>PDF İndir / Yazdır</span>
+              <Printer className="w-4 h-4" />
             </button>
           </div>
         </header>
@@ -354,14 +365,15 @@ export default function B2BAgencyContractSignPage() {
                 </span>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handlePrintPdf}
-                className="px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 flex items-center gap-1.5 cursor-pointer"
+                title="İmzalı PDF İndir"
+                aria-label="İmzalı PDF İndir"
+                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/20 flex items-center justify-center cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>İmzalı PDF Al</span>
               </button>
               <button
                 type="button"
@@ -369,13 +381,14 @@ export default function B2BAgencyContractSignPage() {
                   navigate(
                     `/b2b-portal/${storeSlug}?code=${encodeURIComponent(agency.agency_code)}&pin=${encodeURIComponent(
                       agency.access_pin
-                    )}`
+                    )}&from=${encodeURIComponent(`/s/${storeSlug}`)}`
                   )
                 }
-                className="px-5 py-2.5 rounded-lg bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                title="Canlı B2B Veri Odasına Gir"
+                aria-label="Canlı B2B Veri Odasına Gir"
+                className="w-10 h-10 rounded-lg bg-[#C49B5F] hover:bg-[#b58b4e] text-slate-950 flex items-center justify-center cursor-pointer"
               >
                 <ExternalLink className="w-4 h-4" />
-                <span>Canlı B2B Veri Odasına Gir</span>
               </button>
             </div>
           </section>
@@ -439,10 +452,11 @@ export default function B2BAgencyContractSignPage() {
                   <button
                     type="button"
                     onClick={clearSignature}
-                    className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
+                    title="İmza Çizimini Temizle"
+                    aria-label="İmza Çizimini Temizle"
+                    className="w-7 h-7 rounded-md bg-stone-100 hover:bg-stone-200 text-slate-700 flex items-center justify-center cursor-pointer"
                   >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Temizle</span>
+                    <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                 </div>
                 <canvas
@@ -461,18 +475,22 @@ export default function B2BAgencyContractSignPage() {
               </div>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-stone-200">
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-stone-200">
+              <span className="text-xs font-medium text-slate-600">
+                {isSubmitting ? "Mühürleniyor..." : "Çift Dilli Sözleşmeyi İmzala & Veri Odasını Aç"}
+              </span>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-6 py-2.5 rounded-lg bg-[#101926] hover:bg-slate-800 text-white text-sm font-bold flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                title="Çift Dilli Sözleşmeyi İmzala & Veri Odasını Aç"
+                aria-label="Çift Dilli Sözleşmeyi İmzala ve Veri Odasını Aç"
+                className="w-10 h-10 rounded-lg bg-[#101926] hover:bg-slate-800 text-white flex items-center justify-center cursor-pointer disabled:opacity-60 shrink-0"
               >
-                <CheckCircle2 className="w-4 h-4 text-[#D8B46A]" />
-                <span>
-                  {isSubmitting
-                    ? "Mühürleniyor..."
-                    : "Çift Dilli Sözleşmeyi İmzala & Veri Odasını Aç"}
-                </span>
+                {isSubmitting ? (
+                  <Loader2 className="w-5 h-5 animate-spin text-[#D8B46A]" />
+                ) : (
+                  <CheckCircle2 className="w-5 h-5 text-[#D8B46A]" />
+                )}
               </button>
             </div>
           </form>

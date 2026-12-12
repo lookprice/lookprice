@@ -1,13 +1,17 @@
 import React from "react";
 import {
+  Archive,
+  CheckSquare,
   Copy,
   Download,
   Eye,
   FileText,
   FolderOpen,
   Image as ImageIcon,
+  Loader2,
   Play,
   Share2,
+  Square,
   Trash2,
   TrendingUp,
 } from "lucide-react";
@@ -117,9 +121,15 @@ export const FoldersArchiveSubTab: React.FC<FoldersArchiveSubTabProps> = ({
                 <button
                   type="button"
                   onClick={toggleSelectAllFolders}
-                  className="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-[10px] font-medium cursor-pointer"
+                  title={allFilteredSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                  aria-label={allFilteredSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                  className="w-7 h-7 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-md flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  {allFilteredSelected ? "Seçimi Kaldır" : "Tümünü Seç"}
+                  {allFilteredSelected ? (
+                    <CheckSquare className="w-3.5 h-3.5 text-indigo-600" />
+                  ) : (
+                    <Square className="w-3.5 h-3.5" />
+                  )}
                 </button>
                 {selectedFiltered.length > 0 && (
                   <>
@@ -133,24 +143,30 @@ export const FoldersArchiveSubTab: React.FC<FoldersArchiveSubTabProps> = ({
                             `${activeProjectDetail.name}-${mediaCategoryFilter === "all" ? "Tum-Klasorler" : mediaCategoryFilter}`
                           )
                         }
-                        style={{ backgroundColor: "var(--panel-primary, #101926)" }}
-                        className="px-2.5 py-0.5 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer hover:opacity-90"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>
-                          {downloadingMedia
+                        title={
+                          downloadingMedia
                             ? "ZIP Hazırlanıyor..."
-                            : `Seçilenleri İndir (.zip) (${selectedDownloadable.length})`}
-                        </span>
+                            : `Seçilenleri İndir (.zip) (${selectedDownloadable.length})`
+                        }
+                        aria-label={`Seçilenleri İndir (.zip) (${selectedDownloadable.length})`}
+                        style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                        className="w-7 h-7 text-white rounded-md flex items-center justify-center cursor-pointer hover:opacity-90 transition-opacity"
+                      >
+                        {downloadingMedia ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => onBulkDeleteMediaFromProject(selectedFiltered)}
-                      className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+                      title={`Seçilenleri Sil (${selectedFiltered.length})`}
+                      aria-label={`Seçilenleri Sil (${selectedFiltered.length})`}
+                      className="w-7 h-7 bg-rose-600 hover:bg-rose-700 text-white rounded-md flex items-center justify-center cursor-pointer transition-colors"
                     >
-                      <Trash2 className="w-3 h-3" />
-                      <span>Sil ({selectedFiltered.length})</span>
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </>
                 )}
@@ -166,14 +182,19 @@ export const FoldersArchiveSubTab: React.FC<FoldersArchiveSubTabProps> = ({
                       `${activeProjectDetail.name}-${mediaCategoryFilter === "all" ? "Tum-Arsiv" : mediaCategoryFilter}`
                     )
                   }
-                  className="px-2.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer"
-                >
-                  <Download className="w-3 h-3" />
-                  <span>
-                    {downloadingMedia
+                  title={
+                    downloadingMedia
                       ? "ZIP Hazırlanıyor..."
-                      : `Klasörü ZIP İndir (${allFilteredDownloadable.length})`}
-                  </span>
+                      : `Klasörü ZIP İndir (${allFilteredDownloadable.length})`
+                  }
+                  aria-label={`Klasörü ZIP İndir (${allFilteredDownloadable.length})`}
+                  className="w-7 h-7 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  {downloadingMedia ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Archive className="w-3.5 h-3.5" />
+                  )}
                 </button>
               )}
             </div>

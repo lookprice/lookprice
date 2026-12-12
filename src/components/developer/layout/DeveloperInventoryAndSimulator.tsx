@@ -4,8 +4,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  Maximize2,
   MessageCircle,
-  Printer
+  RotateCcw
 } from "lucide-react";
 import {
   DeveloperThemeMeta,
@@ -49,7 +50,6 @@ interface DeveloperInventoryAndSimulatorProps {
   onInspectUnit: (u: any, scrollToShowcase?: boolean) => void;
   onOpenMediaModal: (payload: any, galleryIndex?: number) => void;
   onWhatsAppDirect: (customText?: string) => void;
-  onPrintUnitCard: () => void;
   simulatorTab: "payment_plan" | "tax_costs";
   onChangeSimulatorTab: (tab: "payment_plan" | "tax_costs") => void;
   simulatorBudget: number;
@@ -88,7 +88,6 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
   onInspectUnit,
   onOpenMediaModal,
   onWhatsAppDirect,
-  onPrintUnitCard,
   simulatorTab,
   onChangeSimulatorTab,
   simulatorBudget,
@@ -177,9 +176,11 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                   onChangeUnitTypeFilter("all");
                   onChangeUnitStatusFilter("all");
                 }}
-                className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer ${theme.accentBg}`}
+                title={INV.showAllUnits}
+                aria-label={INV.showAllUnits}
+                className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center cursor-pointer ${theme.accentBg}`}
               >
-                {INV.showAllUnits}
+                <RotateCcw className="w-4 h-4" />
               </button>
             </div>
           ) : (
@@ -251,14 +252,15 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                               e.stopPropagation();
                               onInspectUnit(u, true);
                             }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            title={isUnitSelected ? INV.selectedUnitBtn : INV.inspectUnitBtn}
+                            aria-label={isUnitSelected ? INV.selectedUnitBtn : INV.inspectUnitBtn}
+                            className={`w-8 h-8 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors ${
                               isUnitSelected
                                 ? "bg-emerald-600 text-white"
                                 : theme.accentBg
                             }`}
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>{isUnitSelected ? INV.selectedUnitBtn : INV.inspectUnitBtn}</span>
+                            <Eye className="w-4 h-4" />
                           </button>
                         </td>
                       </tr>
@@ -374,8 +376,11 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                             <span className="font-medium truncate pr-3">
                               {currentSlide.title}
                             </span>
-                            <span className="px-2.5 py-1 rounded-md bg-white/95 text-slate-900 text-[11px] font-medium shrink-0">
-                              {INV.zoomLabel}
+                            <span
+                              title={INV.zoomLabel}
+                              className="w-8 h-8 rounded-lg bg-white/95 text-slate-900 flex items-center justify-center shrink-0 shadow-sm"
+                            >
+                              <Maximize2 className="w-3.5 h-3.5" />
                             </span>
                           </div>
                         </div>
@@ -472,8 +477,8 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                   </div>
                 </div>
 
-                {/* Unit Direct Conversion Actions */}
-                <div className={`pt-4 border-t ${theme.borderClass} flex flex-wrap items-center gap-2.5`}>
+                {/* Unit Direct Conversion Action */}
+                <div className={`pt-4 border-t ${theme.borderClass} flex items-center justify-end gap-2.5`}>
                   <button
                     type="button"
                     onClick={() =>
@@ -485,19 +490,11 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
                           : `Merhaba ${companyName}, ${activeProject?.name} projesindeki ${selectedUnit.unit_number} (${selectedUnit.unit_type}, ${selectedUnit.gross_sqm} m², ${formatGbp(selectedUnit.price)}) bağımsız bölümü için kat planı ve resmi satış teklifini rica ediyorum.`
                       )
                     }
-                    className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
+                    title={INV.requestOfferBtn}
+                    aria-label={INV.requestOfferBtn}
+                    className="w-11 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center cursor-pointer transition-colors shadow-sm"
                   >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>{INV.requestOfferBtn}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onPrintUnitCard}
-                    className={`py-2.5 px-3.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${theme.surfaceBg} ${theme.borderClass} ${theme.textPrimary}`}
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>{INV.printCardBtn}</span>
+                    <MessageCircle className="w-5 h-5" />
                   </button>
                 </div>
               </>
@@ -760,36 +757,39 @@ export const DeveloperInventoryAndSimulator: React.FC<DeveloperInventoryAndSimul
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                onWhatsAppDirect(
-                  webLang === "en"
-                    ? `Hello ${companyName}, I would like an official offer for ${activeProject?.name || ""} ${
-                        selectedUnit ? `(${selectedUnit.unit_number} - ${translateUnitType(selectedUnit.unit_type, webLang)})` : ""
-                      } based on ${formatGbp(simulatorBudget)}, ${customDownPct}% down payment, ${customMonths} months 0% interest (${formatGbp(
-                        financialBreakdown.monthly
-                      )}/mo) and ${formatGbp(financialBreakdown.totalSideCosts)} closing costs.`
-                    : webLang === "ru"
-                    ? `Здравствуйте, ${companyName}! Прошу официальное предложение по объекту ${activeProject?.name || ""} ${
-                        selectedUnit ? `(${selectedUnit.unit_number} - ${translateUnitType(selectedUnit.unit_type, webLang)})` : ""
-                      }: бюджет ${formatGbp(simulatorBudget)}, взнос ${customDownPct}%, рассрочка 0% на ${customMonths} мес. (${formatGbp(
-                        financialBreakdown.monthly
-                      )}/мес) и сборы ${formatGbp(financialBreakdown.totalSideCosts)}.`
-                    : `Merhaba ${companyName}, ${activeProject?.name || ""} ${
-                        selectedUnit ? `(${selectedUnit.unit_number} - ${selectedUnit.unit_type})` : ""
-                      } için ${formatGbp(simulatorBudget)} bütçeli %${customDownPct} peşinatlı ${customMonths} ay %0 faizli ödeme planı (Aylık ${formatGbp(
-                        financialBreakdown.monthly
-                      )}) ve tahmini ${formatGbp(
-                        financialBreakdown.totalSideCosts
-                      )} yan maliyet dosyası hakkında resmi teklif almak istiyorum.`
-                )
-              }
-              className={`w-full py-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer ${theme.accentBg}`}
-            >
-              <Calculator className="w-4 h-4" />
-              <span>{INV.convertOfferBtn}</span>
-            </button>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() =>
+                  onWhatsAppDirect(
+                    webLang === "en"
+                      ? `Hello ${companyName}, I would like an official offer for ${activeProject?.name || ""} ${
+                          selectedUnit ? `(${selectedUnit.unit_number} - ${translateUnitType(selectedUnit.unit_type, webLang)})` : ""
+                        } based on ${formatGbp(simulatorBudget)}, ${customDownPct}% down payment, ${customMonths} months 0% interest (${formatGbp(
+                          financialBreakdown.monthly
+                        )}/mo) and ${formatGbp(financialBreakdown.totalSideCosts)} closing costs.`
+                      : webLang === "ru"
+                      ? `Здравствуйте, ${companyName}! Прошу официальное предложение по объекту ${activeProject?.name || ""} ${
+                          selectedUnit ? `(${selectedUnit.unit_number} - ${translateUnitType(selectedUnit.unit_type, webLang)})` : ""
+                        }: бюджет ${formatGbp(simulatorBudget)}, взнос ${customDownPct}%, рассрочка 0% на ${customMonths} мес. (${formatGbp(
+                          financialBreakdown.monthly
+                        )}/мес) и сборы ${formatGbp(financialBreakdown.totalSideCosts)}.`
+                      : `Merhaba ${companyName}, ${activeProject?.name || ""} ${
+                          selectedUnit ? `(${selectedUnit.unit_number} - ${selectedUnit.unit_type})` : ""
+                        } için ${formatGbp(simulatorBudget)} bütçeli %${customDownPct} peşinatlı ${customMonths} ay %0 faizli ödeme planı (Aylık ${formatGbp(
+                          financialBreakdown.monthly
+                        )}) ve tahmini ${formatGbp(
+                          financialBreakdown.totalSideCosts
+                        )} yan maliyet dosyası hakkında resmi teklif almak istiyorum.`
+                  )
+                }
+                title={INV.convertOfferBtn}
+                aria-label={INV.convertOfferBtn}
+                className={`w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90 ${theme.accentBg}`}
+              >
+                <Calculator className="w-5 h-5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

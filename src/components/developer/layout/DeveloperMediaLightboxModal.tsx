@@ -218,10 +218,11 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
               <button
                 type="button"
                 onClick={() => activeMediaModal.onPrintDossier()}
-                className="px-3 py-1.5 rounded-lg bg-[#C5A059] hover:bg-[#b58e44] text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                title={LB.downloadPdfBtn}
+                aria-label={LB.downloadPdfBtn}
+                className="w-9 h-9 rounded-lg bg-[#C5A059] hover:bg-[#b58e44] text-slate-950 flex items-center justify-center cursor-pointer transition-colors"
               >
-                <FileText className="w-3.5 h-3.5" />
-                <span>{LB.downloadPdfBtn}</span>
+                <FileText className="w-4 h-4" />
               </button>
             )}
             {shareTargetUrl && (
@@ -232,10 +233,11 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                     navigator.clipboard.writeText(shareTargetUrl);
                     toast.success(LB.copiedToast);
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-slate-900 border border-stone-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title={LB.copyLink}
+                  aria-label={LB.copyLink}
+                  className="w-9 h-9 rounded-lg bg-white hover:bg-stone-100 text-slate-900 border border-stone-300 flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>{LB.copyLink}</span>
+                  <Copy className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
@@ -247,10 +249,11 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                       "noopener,noreferrer"
                     );
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title={LB.waShare}
+                  aria-label={LB.waShare}
+                  className="w-9 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>{LB.waShare}</span>
+                  <Share2 className="w-4 h-4" />
                 </button>
               </>
             )}
@@ -259,20 +262,23 @@ export const DeveloperMediaLightboxModal: React.FC<DeveloperMediaLightboxModalPr
                 href={activeVideoUrl || activeSlide?.url || activeMediaModal.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`px-3 py-1.5 rounded-lg text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap ${
+                title={isYt ? LB.watchYoutube : LB.openOriginal}
+                aria-label={isYt ? LB.watchYoutube : LB.openOriginal}
+                className={`w-9 h-9 rounded-lg text-white flex items-center justify-center transition-colors ${
                   isYt ? "bg-rose-600 hover:bg-rose-700" : "bg-[#101926] hover:bg-slate-800"
                 }`}
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>{isYt ? LB.watchYoutube : LB.openOriginal}</span>
+                <ExternalLink className="w-4 h-4" />
               </a>
             )}
             <button
               type="button"
               onClick={onClose}
-              className="px-2.5 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-slate-900 text-xs font-medium cursor-pointer whitespace-nowrap"
+              title={LB.close}
+              aria-label={LB.close}
+              className="w-9 h-9 rounded-lg bg-stone-200 hover:bg-stone-300 text-slate-900 flex items-center justify-center cursor-pointer transition-colors"
             >
-              {LB.close}
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>

@@ -7,7 +7,8 @@ import {
   Video,
   Edit3,
   Trash2,
-  Play
+  Play,
+  Save
 } from "lucide-react";
 import {
   getSectionBandTheme,
@@ -99,10 +100,11 @@ export const DeveloperEventsTab: React.FC<DeveloperEventsTabProps> = ({
             });
             setIsNewEventOpen((prev) => !prev);
           }}
-          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+          title="Yeni Etkinlik Oluştur"
+          aria-label="Yeni Etkinlik Oluştur"
+          className="w-8 h-8 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0"
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Yeni Etkinlik Oluştur</span>
+          <Plus className="w-4 h-4" />
         </button>
       </div>
 
@@ -137,10 +139,11 @@ export const DeveloperEventsTab: React.FC<DeveloperEventsTabProps> = ({
                   setIsNewEventOpen(false);
                   setEditingEventId(null);
                 }}
-                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer"
+                title="Kapat"
+                aria-label="Kapat"
+                className="w-8 h-8 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg flex items-center justify-center cursor-pointer shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
-                <span>Kapat</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -231,24 +234,28 @@ export const DeveloperEventsTab: React.FC<DeveloperEventsTabProps> = ({
                   onChange={(e) => onEventMediaUpload(e, "image")}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  onClick={() => eventImageInputRef.current?.click()}
-                  disabled={uploadingEventMedia}
-                  className="w-full px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  {uploadingEventMedia ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <ImageIcon className="w-3.5 h-3.5" />
-                  )}
-                  <span>+ Resim Yükle</span>
-                </button>
+                <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                  <span className="text-[11px] text-slate-600">Çoklu Resim</span>
+                  <button
+                    type="button"
+                    onClick={() => eventImageInputRef.current?.click()}
+                    disabled={uploadingEventMedia}
+                    title="Cihazdan Fotoğraf / Görsel Yükle"
+                    aria-label="Cihazdan Fotoğraf / Görsel Yükle"
+                    className="w-8 h-8 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    {uploadingEventMedia ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ImageIcon className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div>
                 <label className="block text-[10px] text-slate-700 uppercase font-medium mb-1">
-                  Lansman Videosu Ekle (Cihazdan)
+                  Lansman Videosu Ekle (MP4/MOV)
                 </label>
                 <input
                   ref={eventVideoInputRef}
@@ -258,19 +265,23 @@ export const DeveloperEventsTab: React.FC<DeveloperEventsTabProps> = ({
                   onChange={(e) => onEventMediaUpload(e, "video")}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  onClick={() => eventVideoInputRef.current?.click()}
-                  disabled={uploadingEventMedia}
-                  className="w-full px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  {uploadingEventMedia ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Video className="w-3.5 h-3.5" />
-                  )}
-                  <span>+ Video Yükle (MP4/MOV)</span>
-                </button>
+                <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                  <span className="text-[11px] text-slate-600">Video Dosyası</span>
+                  <button
+                    type="button"
+                    onClick={() => eventVideoInputRef.current?.click()}
+                    disabled={uploadingEventMedia}
+                    title="Cihazdan Video Yükle (MP4/MOV)"
+                    aria-label="Cihazdan Video Yükle (MP4/MOV)"
+                    className="w-8 h-8 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    {uploadingEventMedia ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Video className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -335,16 +346,20 @@ export const DeveloperEventsTab: React.FC<DeveloperEventsTabProps> = ({
                   setIsNewEventOpen(false);
                   setEditingEventId(null);
                 }}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium cursor-pointer"
+                title="Vazgeç"
+                aria-label="Vazgeç"
+                className="w-8 h-8 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg flex items-center justify-center cursor-pointer"
               >
-                Vazgeç
+                <X className="w-4 h-4" />
               </button>
               <button
                 type="submit"
                 disabled={uploadingEventMedia}
-                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                title="Kaydet & Güncelle"
+                aria-label="Kaydet & Güncelle"
+                className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0"
               >
-                Kaydet & Güncelle
+                <Save className="w-4 h-4" />
               </button>
             </div>
           </form>
@@ -416,20 +431,22 @@ export const DeveloperEventsTab: React.FC<DeveloperEventsTabProps> = ({
               <div
                 className={`px-3 py-2 border-t flex items-center justify-between gap-1.5 ${evTheme.footerBg}`}
               >
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => onOpenEditEvent(ev)}
-                    className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 rounded-lg text-[10px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                    title="Medya Ekle / Düzenle"
+                    aria-label="Medya Ekle / Düzenle"
+                    className="w-8 h-8 bg-white hover:bg-slate-100 text-indigo-600 border border-slate-200 rounded-lg cursor-pointer flex items-center justify-center"
                   >
-                    <Edit3 className="w-3 h-3 text-indigo-600" />
-                    <span>Medya Ekle / Düzenle</span>
+                    <Edit3 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onDeleteEvent(ev.id)}
-                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    className="w-8 h-8 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
                     title="Etkinliği Sil"
+                    aria-label="Etkinliği Sil"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -448,10 +465,11 @@ export const DeveloperEventsTab: React.FC<DeveloperEventsTabProps> = ({
                       projectName: ev.project_name
                     })
                   }
-                  className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-medium cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap"
+                  title="Etkinlik Medyasını Aç"
+                  aria-label="Etkinlik Medyasını Aç"
+                  className="w-8 h-8 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg cursor-pointer flex items-center justify-center shrink-0"
                 >
-                  <Play className="w-3 h-3" />
-                  <span>Medyayı Aç</span>
+                  <Play className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>

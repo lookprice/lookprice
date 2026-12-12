@@ -1,5 +1,5 @@
 import React from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Ban, Check, Save, Trash2, UserPlus } from "lucide-react";
 import { getSectionBandTheme } from "./developerProjectUtils";
 
 export interface StaffFormState {
@@ -80,10 +80,11 @@ export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
           <button
             type="button"
             onClick={() => setIsNewStaffOpen((prev) => !prev)}
-            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+            title="Kullanıcı Ekle"
+            aria-label="Kullanıcı Ekle"
+            className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Kullanıcı Ekle</span>
+            <UserPlus className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -150,9 +151,11 @@ export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium cursor-pointer shrink-0 whitespace-nowrap"
+                title="Kullanıcıyı Kaydet"
+                aria-label="Kullanıcıyı Kaydet"
+                className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0"
               >
-                Kaydet
+                <Save className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -216,13 +219,15 @@ export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
                         <button
                           type="button"
                           onClick={() => onToggleStaffPermission(st, permKey)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer border whitespace-nowrap transition-colors ${
+                          title={enabled ? "Yetkili — Kapatmak için tıklayın" : "Kapalı — Açmak için tıklayın"}
+                          aria-label={enabled ? "Yetkili" : "Kapalı"}
+                          className={`w-7 h-7 rounded-md inline-flex items-center justify-center cursor-pointer border transition-colors ${
                             enabled
-                              ? "bg-emerald-50 text-emerald-800 border-emerald-300"
-                              : "bg-white text-slate-400 border-slate-200"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100"
+                              : "bg-white text-slate-400 border-slate-200 hover:text-slate-600"
                           }`}
                         >
-                          {enabled ? "Yetkili" : "Kapalı"}
+                          {enabled ? <Check className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
                         </button>
                       </td>
                     );
@@ -231,8 +236,9 @@ export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onDeleteInternalStaff(st.id)}
-                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
                       title="Kullanıcıyı Kaldır"
+                      aria-label="Kullanıcıyı Kaldır"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

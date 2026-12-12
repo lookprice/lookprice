@@ -4,12 +4,15 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Compass,
-  ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   Layers,
   MapPin,
+  Maximize2,
   MessageCircle,
   Navigation,
   Play
@@ -17,7 +20,7 @@ import {
 import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsEmbedUrl,
-  computeNorthCoastPlotPosition,
+  computeAdaptivePortfolioPinPositions,
   resolveProjectCoordinates
 } from "./developerMapHelpers";
 import {
@@ -177,6 +180,11 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
       webLang
     });
   };
+  const adaptivePinsByProjectId = useMemo(
+    () => computeAdaptivePortfolioPinPositions(filteredProjects),
+    [filteredProjects]
+  );
+
   const activeCoords = activeProject ? resolveProjectCoordinates(activeProject) : null;
   const activeMapEmbedUrl = activeCoords
     ? buildGoogleMapsEmbedUrl(
@@ -384,52 +392,63 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
             <button
               type="button"
               onClick={() => setShowPortfolioMap((p) => !p)}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-medium cursor-pointer shrink-0 inline-flex items-center gap-1.5 ${theme.surfaceBg} ${theme.borderClass}`}
+              title={showPortfolioMap ? P.hideMapBtn : P.showMapBtn}
+              aria-label={showPortfolioMap ? P.hideMapBtn : P.showMapBtn}
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer shrink-0 transition-colors hover:border-[#C5A059] ${theme.surfaceBg} ${theme.borderClass}`}
             >
-              <Compass className="w-3.5 h-3.5" />
-              <span>{showPortfolioMap ? P.hideMapBtn : P.showMapBtn}</span>
+              {showPortfolioMap ? <EyeOff className="w-4 h-4" /> : <Compass className="w-4 h-4" />}
             </button>
           </div>
 
           {showPortfolioMap && (
             <div className="grid grid-cols-1 lg:grid-cols-12">
-              {/* Left 5 cols: Interactive North Cyprus Pin Plot & Project Selector */}
+              {/* Left 5 cols: Spacious Adaptive North Cyprus Coastal Pin Locator & Selector */}
               <div
                 className={`lg:col-span-5 p-4 sm:p-5 border-b lg:border-b-0 lg:border-r space-y-4 ${theme.surfaceBg} ${theme.borderClass}`}
                 style={customColors ? { borderColor: `${customColors.muted_color}25` } : undefined}
               >
-                {/* Coastal Pin Locator Plot */}
-                <div className="relative h-44 rounded-xl overflow-hidden border border-slate-300/60 bg-gradient-to-br from-[#0F2438] via-[#13304A] to-[#0B1927] text-white p-3">
+                {/* Coastal Pin Locator Plot — Spacious & Collision-Free */}
+                <div className="relative h-64 sm:h-72 rounded-xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#0D2235] via-[#122D46] to-[#0A1826] text-white p-3.5">
                   <div
                     className="pointer-events-none absolute inset-0 opacity-20"
                     style={{
                       backgroundImage:
                         "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.35) 1px, transparent 0)",
-                      backgroundSize: "18px 18px"
+                      backgroundSize: "20px 20px"
                     }}
                   />
-                  {/* Stylized North Coast contour line */}
+                  {/* Stylized North Cyprus Coastline + Besparmak Ridge SVG */}
                   <svg
-                    viewBox="0 0 400 160"
-                    className="pointer-events-none absolute inset-0 w-full h-full opacity-25"
+                    viewBox="0 0 400 220"
+                    className="pointer-events-none absolute inset-0 w-full h-full opacity-35"
                     preserveAspectRatio="none"
                   >
                     <path
-                      d="M0,45 Q75,28 145,42 T290,34 T400,52 L400,160 L0,160 Z"
+                      d="M0,78 Q62,56 125,68 T248,58 T340,66 L400,52 L400,220 L0,220 Z"
                       fill="#B8924A"
-                      fillOpacity="0.22"
+                      fillOpacity="0.16"
                       stroke="#E3C17A"
                       strokeWidth="1.2"
                     />
+                    <path
+                      d="M0,128 Q90,110 190,122 T400,115"
+                      fill="none"
+                      stroke="#E3C17A"
+                      strokeOpacity="0.28"
+                      strokeDasharray="4 4"
+                      strokeWidth="1"
+                    />
                   </svg>
-                  <div className="relative z-10 flex items-center justify-between text-[10px] font-mono text-white/75">
+
+                  {/* Top HUD */}
+                  <div className="relative z-10 flex items-center justify-between text-[10px] font-mono text-white/80">
                     <span>{P.selectPinHint}</span>
-                    <span className="text-[#E3C17A] font-semibold">KKTC · MEDITERRANEAN</span>
+                    <span className="text-[#E3C17A] font-semibold tracking-wider">KKTC · GIRNE COAST</span>
                   </div>
 
+                  {/* Clean Circular Numbered Pins (No Overlapping Pills) */}
                   {filteredProjects.map((proj, pIdx) => {
-                    const pCoords = resolveProjectCoordinates(proj);
-                    const { xPct, yPct } = computeNorthCoastPlotPosition(pCoords.lat, pCoords.lng);
+                    const pos = adaptivePinsByProjectId[String(proj.id)] || { xPct: 50, yPct: 45 };
                     const isSelected = Number(proj.id) === Number(activeProject.id);
                     const pinNo = String(pIdx + 1).padStart(2, "0");
                     return (
@@ -437,19 +456,47 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                         key={proj.id}
                         type="button"
                         onClick={() => onSelectProject(proj, false)}
-                        style={{ left: `${xPct}%`, top: `${yPct}%` }}
-                        title={`${proj.name} (${proj.sub_region})`}
-                        className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 cursor-pointer transition-all duration-200 flex items-center gap-1 rounded-full font-mono text-[10px] font-semibold shadow-md ${
+                        style={{ left: `${pos.xPct}%`, top: `${pos.yPct}%` }}
+                        title={`${pinNo}. ${proj.name} (${proj.sub_region}) · ${formatGbp(proj.starting_price)}+`}
+                        aria-label={`${pinNo}. ${proj.name}`}
+                        className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-all duration-200 flex items-center justify-center rounded-full font-mono text-xs font-bold shadow-lg border ${
                           isSelected
-                            ? "px-2.5 py-1 bg-[#C5A059] text-slate-950 ring-4 ring-[#C5A059]/35 scale-110 z-30"
-                            : "w-6 h-6 justify-center bg-white text-slate-900 hover:bg-[#C5A059] hover:text-slate-950 hover:scale-110"
+                            ? "w-9 h-9 bg-[#C5A059] text-slate-950 border-white ring-4 ring-[#C5A059]/40 scale-115 z-30"
+                            : "w-7 h-7 bg-white/95 text-slate-900 border-slate-900/20 hover:bg-[#E3C17A] hover:text-slate-950 hover:scale-110 z-20"
                         }`}
                       >
-                        <span>{pinNo}</span>
-                        {isSelected && <span className="max-w-[92px] truncate font-sans">{proj.name}</span>}
+                        {pinNo}
                       </button>
                     );
                   })}
+
+                  {/* Non-Blocking Docked Active Pin Info Bar */}
+                  <div className="absolute bottom-2.5 left-2.5 right-2.5 z-30 rounded-lg bg-slate-950/85 backdrop-blur-md border border-white/15 px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-full bg-[#C5A059] text-slate-950 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                        {String(
+                          Math.max(0, filteredProjects.findIndex((p) => Number(p.id) === Number(activeProject.id))) + 1
+                        ).padStart(2, "0")}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">
+                          {activeProject.name}
+                        </div>
+                        <div className="text-[10px] text-slate-300 truncate">
+                          {activeProject.sub_region} · {formatGbp(activeProject.starting_price)}+
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectProject(activeProject, true)}
+                      title={P.inspectShort}
+                      aria-label={P.inspectShort}
+                      className="w-7 h-7 rounded-md bg-white/15 hover:bg-[#C5A059] text-white hover:text-slate-950 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                    >
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Clickable Project Coordinates List */}
@@ -489,7 +536,7 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                           </div>
                         </div>
                         <span
-                          className={`text-[10px] font-mono shrink-0 px-2 py-0.5 rounded ${
+                          className={`text-[10px] font-mono shrink-0 px-2 py-0.5 rounded tabular-nums ${
                             isSelected ? "bg-white/10 text-amber-200" : "bg-stone-100 text-slate-600"
                           }`}
                         >
@@ -530,19 +577,21 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                     <button
                       type="button"
                       onClick={() => onSelectProject(activeProject, true)}
-                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium cursor-pointer"
+                      title={P.inspectShort}
+                      aria-label={P.inspectShort}
+                      className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
                     >
-                      {P.inspectShort}
+                      <Eye className="w-4 h-4" />
                     </button>
                     <a
                       href={activeDirectionsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3.5 py-1.5 rounded-lg bg-[#C5A059] hover:bg-[#d3b06b] text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5"
+                      title={P.directionsBtn}
+                      aria-label={P.directionsBtn}
+                      className="w-9 h-9 rounded-lg bg-[#C5A059] hover:bg-[#d3b06b] text-slate-950 flex items-center justify-center transition-colors"
                     >
-                      <Navigation className="w-3.5 h-3.5" />
-                      <span>{P.directionsBtn}</span>
-                      <ExternalLink className="w-3 h-3" />
+                      <Navigation className="w-4 h-4" />
                     </a>
                   </div>
                 </div>
@@ -629,9 +678,12 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                           </span>
                         </>
                       )}
-                      <div className="absolute bottom-3 right-3 px-3 py-1.5 rounded-lg bg-white/95 text-slate-900 text-[11px] font-medium flex items-center gap-1.5 shadow-sm">
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>{P.fullScreenInspect}</span>
+                      <div
+                        title={P.fullScreenInspect}
+                        aria-label={P.fullScreenInspect}
+                        className="absolute bottom-3 right-3 w-8 h-8 rounded-lg bg-white/95 text-slate-900 flex items-center justify-center shadow-sm"
+                      >
+                        <Maximize2 className="w-4 h-4" />
                       </div>
                     </div>
 
@@ -701,8 +753,8 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
 
             {/* Right 7 Cols: Dossier Header, Location Distance Matrix & Media Vault */}
             <div className="lg:col-span-7 space-y-5">
-              <div className={`flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b pb-4 ${theme.borderClass}`}>
-                <div className="space-y-1.5">
+              <div className={`space-y-4 border-b pb-5 ${theme.borderClass}`}>
+                <div className="space-y-1.5 min-w-0">
                   <div className={`flex flex-wrap items-center gap-2 text-xs font-medium ${theme.accentText}`}>
                     <span>{activeProject.region}</span>
                     <span aria-hidden="true">·</span>
@@ -710,7 +762,7 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                     <span aria-hidden="true">·</span>
                     <span>{activeProject.available_units} {P.availableUnitsSuffix}</span>
                   </div>
-                  <h3 className={`text-2xl lg:text-3xl font-semibold ${theme.headingFontClass}`}>
+                  <h3 className={`text-2xl lg:text-3xl font-semibold break-words ${theme.headingFontClass}`}>
                     {activeProject.name}
                   </h3>
                   <p className={`text-sm leading-relaxed ${theme.textSecondary}`}>
@@ -718,7 +770,7 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5">
                   {(() => {
                     const vault: any[] = Array.isArray(activeProject.media_vault)
                       ? activeProject.media_vault
@@ -747,18 +799,18 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                             0
                           );
                         }}
-                        className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                        className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                       >
-                        <Play className="w-4 h-4 fill-current" />
+                        <Play className="w-3.5 h-3.5 fill-current" />
                         <span>{P.watchVideo}</span>
                       </button>
                     );
                   })()}
                   <a
                     href="#unit-availability"
-                    className={`px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${theme.accentBg}`}
+                    className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${theme.accentBg}`}
                   >
-                    <Layers className="w-4 h-4" />
+                    <Layers className="w-3.5 h-3.5" />
                     <span>{P.goToUnitList}</span>
                   </a>
                   <button
@@ -772,9 +824,9 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                           : `Merhaba ${companyName}, ${activeProject.name} projesi için katalog, kat planları ve ödeme planı talep ediyorum.`
                       )
                     }
-                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                   >
-                    <MessageCircle className="w-4 h-4" />
+                    <MessageCircle className="w-3.5 h-3.5" />
                     <span>{P.requestCatalog}</span>
                   </button>
                 </div>
@@ -812,11 +864,11 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                       href={activeDirectionsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1 rounded-lg bg-[#101926] hover:bg-[#1a2638] text-white text-[11px] font-medium inline-flex items-center gap-1"
+                      title={P.openInGoogleMaps}
+                      aria-label={P.openInGoogleMaps}
+                      className="w-8 h-8 rounded-lg bg-[#101926] hover:bg-[#1a2638] text-white inline-flex items-center justify-center transition-colors"
                     >
-                      <Navigation className="w-3 h-3 text-[#C5A059]" />
-                      <span>{P.openInGoogleMaps}</span>
-                      <ExternalLink className="w-3 h-3" />
+                      <Navigation className="w-3.5 h-3.5 text-[#C5A059]" />
                     </a>
                   </div>
                   <iframe
@@ -961,11 +1013,11 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                                 e.stopPropagation();
                                 triggerDocPdfDossier(doc);
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#101926] hover:bg-slate-800 text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                              className="w-8 h-8 rounded-lg bg-[#101926] hover:bg-slate-800 text-white flex items-center justify-center cursor-pointer transition-colors"
                               title={P.downloadPdfDossierBtn}
+                              aria-label={P.downloadPdfDossierBtn}
                             >
-                              <FileText className="w-3 h-3 text-[#C5A059]" />
-                              <span>{P.downloadPdfDossierBtn}</span>
+                              <FileText className="w-3.5 h-3.5 text-[#C5A059]" />
                             </button>
                           )}
                           {isVideo ? (
@@ -999,9 +1051,15 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                 <button
                   type="button"
                   onClick={toggleAllTechSpecs}
-                  className={`px-3.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto ${theme.surfaceBg} ${theme.borderClass}`}
+                  title={areAllSpecsOpen ? P.collapseAllLabel : P.expandAllLabel}
+                  aria-label={areAllSpecsOpen ? P.collapseAllLabel : P.expandAllLabel}
+                  className={`w-9 h-9 rounded-lg border flex items-center justify-center cursor-pointer shrink-0 self-start sm:self-auto transition-colors hover:border-[#C5A059] ${theme.surfaceBg} ${theme.borderClass}`}
                 >
-                  {areAllSpecsOpen ? P.collapseAllLabel : P.expandAllLabel}
+                  {areAllSpecsOpen ? (
+                    <ChevronsDownUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronsUpDown className="w-4 h-4" />
+                  )}
                 </button>
               </div>
 

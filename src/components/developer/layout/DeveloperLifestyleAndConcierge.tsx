@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpRight, CheckCircle2 } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Maximize2, RotateCcw, Send } from "lucide-react";
 import {
   ARCHITECTURAL_LORA_MODELS,
   resolveArchitecturalAssetUrl,
@@ -282,7 +282,9 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                           <span className="font-medium text-amber-200">
                             0{vIdx + 1}. {locVis.category}
                           </span>
-                          <span className="font-mono text-[11px] opacity-90">{L.fullScreen}</span>
+                          <span title={L.fullScreen} className="w-7 h-7 rounded-md bg-white/90 text-slate-900 flex items-center justify-center">
+                            <Maximize2 className="w-3.5 h-3.5" />
+                          </span>
                         </div>
                       </div>
                       <div className="p-4 space-y-1.5">
@@ -295,10 +297,11 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                       </div>
                     </div>
                     <div
-                      className={`px-4 py-3 border-t ${theme.borderClass} flex items-center justify-between text-xs font-medium`}
+                      className={`px-4 py-2.5 border-t ${theme.borderClass} flex items-center justify-end text-xs font-medium`}
                     >
-                      <span className={theme.accentText}>{L.openHighRes}</span>
-                      <ArrowUpRight className="w-4 h-4" />
+                      <span title={L.openHighRes} className={theme.accentText}>
+                        <ArrowUpRight className="w-4 h-4" />
+                      </span>
                     </div>
                   </div>
                 );
@@ -376,9 +379,11 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                 <button
                   type="button"
                   onClick={() => onSetLeadSubmitted(false)}
-                  className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer ${theme.accentBg}`}
+                  title={L.newLeadBtn}
+                  aria-label={L.newLeadBtn}
+                  className={`w-10 h-10 mx-auto rounded-xl flex items-center justify-center cursor-pointer ${theme.accentBg}`}
                 >
-                  {L.newLeadBtn}
+                  <RotateCcw className="w-4 h-4" />
                 </button>
               </div>
             ) : (
@@ -441,12 +446,14 @@ export const DeveloperLifestyleAndConcierge: React.FC<DeveloperLifestyleAndConci
                     <option value={L.presPdf}>{L.presPdf}</option>
                   </select>
                 </div>
-                <div className="sm:col-span-2 pt-1">
+                <div className="sm:col-span-2 pt-1 flex justify-end">
                   <button
                     type="submit"
-                    className={`w-full py-3.5 rounded-xl text-xs font-semibold tracking-wide cursor-pointer transition-all ${theme.accentBg}`}
+                    title={L.submitBtn}
+                    aria-label={L.submitBtn}
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90 ${theme.accentBg}`}
                   >
-                    {L.submitBtn}
+                    <Send className="w-4 h-4" />
                   </button>
                 </div>
               </form>

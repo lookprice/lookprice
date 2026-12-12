@@ -669,28 +669,31 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
           <button
             type="button"
             onClick={handlePrintA4Pdf}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-white text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+            title="A4 PDF Broşür Yazdır"
+            aria-label="A4 PDF Broşür Yazdır"
+            className="w-9 h-9 rounded-lg flex items-center justify-center bg-white text-slate-900 hover:bg-slate-100 transition cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span>A4 PDF Broşür</span>
+            <Printer className="w-4 h-4" />
           </button>
 
           <a
             href={demoInfo.webUrl}
             target="_blank"
             rel="noreferrer"
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+            title="Canlı Atoll Web Sitesini Aç"
+            aria-label="Canlı Atoll Web Sitesini Aç"
+            className="w-9 h-9 rounded-lg flex items-center justify-center transition"
             style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Canlı Atoll Web</span>
+            <ExternalLink className="w-4 h-4" />
           </a>
 
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+            className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
             title={isFullscreen ? "Tam Ekrandan Çık" : "Tam Ekran Sunum"}
+            aria-label={isFullscreen ? "Tam Ekrandan Çık" : "Tam Ekran Sunum"}
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
@@ -1260,11 +1263,12 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                 href={demoInfo.webUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"
+                title="Canlı Vitrinde İncele"
+                aria-label="Canlı Vitrinde İncele"
+                className="w-9 h-9 rounded-lg flex items-center justify-center transition"
                 style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Canlı Vitrinde İncele</span>
+                <ExternalLink className="w-4 h-4" />
               </a>
             </div>
 
@@ -1368,10 +1372,11 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                 type="button"
                 onClick={seedAtollDemo}
                 disabled={seedingDemo}
-                className="px-4 py-2 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 text-white border border-white/15 flex items-center gap-2 cursor-pointer"
+                title={seedingDemo ? "Demo Hazırlanıyor..." : seedReady ? "Atoll Demosu Hazır (Yenile)" : "Atoll Demosunu Başlat"}
+                aria-label="Atoll Demosunu Başlat veya Yenile"
+                className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/15 text-white border border-white/15 flex items-center justify-center cursor-pointer shrink-0"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${seedingDemo ? "animate-spin" : ""}`} />
-                <span>{seedingDemo ? "Demo Hazırlanıyor..." : seedReady ? "Atoll Demosu Hazır (Yenile)" : "Atoll Demosunu Başlat"}</span>
+                <RefreshCw className={`w-4 h-4 ${seedingDemo ? "animate-spin" : ""}`} />
               </button>
             </div>
 
@@ -1391,11 +1396,12 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                     href={demoInfo.webUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"
+                    title="Web Sitesini Aç"
+                    aria-label="Web Sitesini Aç"
+                    className="w-9 h-9 rounded-lg flex items-center justify-center transition"
                     style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
                   >
-                    <span>Web Sitesini Aç</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-4 h-4" />
                   </a>
                 </div>
               </div>
@@ -1415,10 +1421,11 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                     href={demoInfo.contractSignUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+                    title="Sözleşme Ekranını Aç"
+                    aria-label="Sözleşme Ekranını Aç"
+                    className="w-9 h-9 rounded-lg flex items-center justify-center bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition"
                   >
-                    <span>Sözleşme Ekranını Aç</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-4 h-4" />
                   </a>
                 </div>
               </div>
@@ -1442,10 +1449,11 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                     href={demoInfo.b2bPortalUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-sky-400 hover:bg-sky-300 text-slate-950"
+                    title="Veri Odasını Aç"
+                    aria-label="Veri Odasını Aç"
+                    className="w-9 h-9 rounded-lg flex items-center justify-center bg-sky-400 hover:bg-sky-300 text-slate-950 transition"
                   >
-                    <span>Veri Odasını Aç</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-4 h-4" />
                   </a>
                 </div>
               </div>
@@ -1469,10 +1477,11 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                     href={`/login?redirect=${encodeURIComponent(demoInfo.dashboardUrl)}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-white hover:bg-slate-100 text-slate-950"
+                    title="Yönetim Panelini Aç"
+                    aria-label="Yönetim Panelini Aç"
+                    className="w-9 h-9 rounded-lg flex items-center justify-center bg-white hover:bg-slate-100 text-slate-950 transition"
                   >
-                    <span>Yönetim Panelini Aç</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-4 h-4" />
                   </a>
                 </div>
               </div>
@@ -1488,10 +1497,11 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
             type="button"
             onClick={goPrev}
             disabled={activeSlide === 0}
-            className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/20 disabled:opacity-35 text-white flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
+            title="Önceki Slayt"
+            aria-label="Önceki Slayt"
+            className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 text-white flex items-center justify-center transition cursor-pointer disabled:cursor-not-allowed shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Önceki</span>
           </button>
 
           {/* Slide Index Dots / Pills */}
@@ -1521,10 +1531,11 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
             type="button"
             onClick={goNext}
             disabled={activeSlide === SLIDES.length - 1}
-            className="px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+            title="Sonraki Slayt"
+            aria-label="Sonraki Slayt"
+            className="w-9 h-9 rounded-lg flex items-center justify-center transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed shrink-0"
             style={{ backgroundColor: activeTheme.accent, color: "#0D1520" }}
           >
-            <span className="hidden sm:inline">Sonraki</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

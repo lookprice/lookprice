@@ -1,10 +1,13 @@
 import React from "react";
 import {
+  ArrowLeft,
   Building2,
+  FilterX,
   Grid,
   Layers,
   ListFilter,
   Plus,
+  RotateCcw,
   Search
 } from "lucide-react";
 import { InventoryViewMode } from "./developerProjectUtils";
@@ -126,9 +129,11 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
             <button
               type="button"
               onClick={onReturnToPortfolio}
-              className="px-2.5 py-1 rounded-lg bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border border-[#E5E0D5] text-[11px] font-medium cursor-pointer whitespace-nowrap"
+              title="Proje Portföyüne Dön"
+              aria-label="Proje Portföyüne Dön"
+              className="w-8 h-8 rounded-lg bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border border-[#E5E0D5] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
-              ← Proje Portföyüne Dön
+              <ArrowLeft className="w-4 h-4" />
             </button>
 
             <div className="flex items-center gap-1 bg-[#FAF8F4] p-0.5 rounded-lg border border-[#E5E0D5] shrink-0">
@@ -193,10 +198,11 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
                 setIsBatchGeneratorOpen((prev) => !prev);
                 setIsAddUnitOpen(false);
               }}
-              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              title="Seri Ünite Üret"
+              aria-label="Seri Ünite Üret"
+              className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
-              <Building2 className="w-3 h-3 shrink-0" />
-              <span>+ Seri Üret</span>
+              <Building2 className="w-4 h-4" />
             </button>
 
             <button
@@ -209,10 +215,11 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
                 setIsBatchGeneratorOpen(false);
               }}
               style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
-              className="px-2.5 py-1 hover:opacity-90 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-opacity"
+              title="Tekil Ünite Ekle"
+              aria-label="Tekil Ünite Ekle"
+              className="w-8 h-8 hover:opacity-90 rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-opacity"
             >
-              <Plus className="w-3 h-3 shrink-0" style={{ color: "var(--panel-accent, #D8B46A)" }} />
-              <span>+ Ünite</span>
+              <Plus className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
             </button>
           </div>
         </div>
@@ -327,9 +334,11 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
                 type="button"
                 onClick={() => setUnitStatusFilter("all")}
                 style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
-                className="px-3 py-1.5 rounded-lg hover:opacity-90 text-xs font-medium cursor-pointer transition-opacity"
+                title="Bu Mülk Tipinde Tüm Durumları Göster"
+                aria-label="Bu Mülk Tipinde Tüm Durumları Göster"
+                className="w-8 h-8 rounded-lg hover:opacity-90 flex items-center justify-center cursor-pointer transition-opacity"
               >
-                Bu Mülk Tipinde Tüm Durumları Göster
+                <RotateCcw className="w-4 h-4" />
               </button>
             )}
             {unitTypeFilter !== "all" && (
@@ -339,9 +348,11 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
                   setUnitTypeFilter("all");
                   setUnitStatusFilter("all");
                 }}
-                className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-medium cursor-pointer transition-colors"
+                title="Tüm Mülk Tiplerini ve Durumları Göster"
+                aria-label="Tüm Mülk Tiplerini ve Durumları Göster"
+                className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 flex items-center justify-center cursor-pointer transition-colors"
               >
-                Tüm Tipleri Göster
+                <FilterX className="w-4 h-4" />
               </button>
             )}
           </div>

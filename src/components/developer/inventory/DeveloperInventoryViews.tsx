@@ -1,5 +1,5 @@
 import React from "react";
-import { Edit3, Trash2 } from "lucide-react";
+import { Check, Edit3, Trash2 } from "lucide-react";
 import {
   formatGbp,
   getSectionBandTheme,
@@ -158,7 +158,7 @@ export const DeveloperGroupedTypesView: React.FC<DeveloperGroupedTypesViewProps>
                 <span className="text-[10px] font-normal text-slate-600">
                   Grup #{gIdx + 1} • {grp.unit_type} ({grp.total} Bağımsız Bölüm)
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
@@ -173,10 +173,11 @@ export const DeveloperGroupedTypesView: React.FC<DeveloperGroupedTypesViewProps>
                         price: ""
                       })
                     }
-                    className="px-2.5 py-1 bg-white hover:bg-[#101926] text-slate-800 hover:text-white border border-stone-300 rounded-lg text-[10px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                    title="Grubu Toplu Revize Et"
+                    aria-label="Grubu Toplu Revize Et"
+                    className="w-8 h-8 bg-white hover:bg-[#101926] text-slate-800 hover:text-white border border-stone-300 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
                   >
-                    <Edit3 className="w-3 h-3" />
-                    <span>Grubu Toplu Revize Et</span>
+                    <Edit3 className="w-3.5 h-3.5" />
                   </button>
 
                   <button
@@ -187,10 +188,11 @@ export const DeveloperGroupedTypesView: React.FC<DeveloperGroupedTypesViewProps>
                         grp.unit_type
                       )
                     }
-                    className="px-2.5 py-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg text-[10px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                    title="Grubun Kapı Nolarını Sil"
+                    aria-label="Grubun Kapı Nolarını Sil"
+                    className="w-8 h-8 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
                   >
-                    <Trash2 className="w-3 h-3" />
-                    <span>Grubun Kapı Nolarını Sil</span>
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -303,18 +305,20 @@ export const DeveloperBlockMatrixView: React.FC<DeveloperBlockMatrixViewProps> =
                                   type="button"
                                   onClick={() => setRevisingUnit({ ...u })}
                                   style={{ backgroundColor: "var(--panel-primary, #101926)" }}
-                                  className="px-1.5 py-0.5 hover:opacity-90 text-white rounded text-[9px] font-medium cursor-pointer whitespace-nowrap"
+                                  title={`Kapı No ${u.unit_number} Revize Et`}
+                                  aria-label={`Kapı No ${u.unit_number} Revize Et`}
+                                  className="w-7 h-7 hover:opacity-90 text-white rounded-md flex items-center justify-center cursor-pointer"
                                 >
-                                  Revize Et
+                                  <Edit3 className="w-3 h-3" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => onDeleteUnit(u.id, u.unit_number)}
-                                  className="px-1.5 py-0.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded text-[9px] font-medium cursor-pointer flex items-center gap-0.5 whitespace-nowrap transition-colors"
+                                  className="w-7 h-7 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-md flex items-center justify-center cursor-pointer transition-colors"
                                   title={`Kapı No ${u.unit_number} Sil`}
+                                  aria-label={`Kapı No ${u.unit_number} Sil`}
                                 >
-                                  <Trash2 className="w-2.5 h-2.5" />
-                                  <span>Sil</span>
+                                  <Trash2 className="w-3 h-3" />
                                 </button>
                               </div>
                             </div>
@@ -418,9 +422,11 @@ export const DeveloperUnitsTableView: React.FC<DeveloperUnitsTableViewProps> = (
                       <button
                         type="button"
                         onClick={() => onUnitPriceSave(unit.id)}
-                        className="px-1.5 py-0.5 bg-emerald-600 text-white rounded text-[9px] font-semibold cursor-pointer whitespace-nowrap"
+                        title="Yeni Fiyatı Kaydet"
+                        aria-label="Yeni Fiyatı Kaydet"
+                        className="w-7 h-7 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md flex items-center justify-center cursor-pointer shrink-0"
                       >
-                        Kaydet
+                        <Check className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
@@ -443,16 +449,16 @@ export const DeveloperUnitsTableView: React.FC<DeveloperUnitsTableViewProps> = (
                       type="button"
                       onClick={() => setRevisingUnit({ ...unit })}
                       style={{ backgroundColor: "var(--panel-primary, #101926)" }}
-                      className="px-2 py-0.5 hover:opacity-90 text-white rounded text-[10px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap"
+                      className="w-7 h-7 hover:opacity-90 text-white rounded-md cursor-pointer flex items-center justify-center shrink-0"
                       title="Blok, Kapı No, Tip, Kat, Manzara ve Fiyatı Revize Et"
+                      aria-label="Üniteyi Revize Et"
                     >
-                      <Edit3 className="w-2.5 h-2.5" />
-                      <span>Revize Et</span>
+                      <Edit3 className="w-3 h-3" />
                     </button>
                     <select
                       value={unit.status}
                       onChange={(e) => onUnitStatusChange(unit.id, e.target.value)}
-                      className="px-1.5 py-0.5 bg-white border border-slate-300 rounded text-[10px] font-medium text-slate-800 cursor-pointer"
+                      className="px-1.5 py-1 bg-white border border-slate-300 rounded text-[10px] font-medium text-slate-800 cursor-pointer"
                     >
                       <option value="available">Müsait Yap</option>
                       <option value="negotiation">Sonuçlanmakta</option>
@@ -462,11 +468,11 @@ export const DeveloperUnitsTableView: React.FC<DeveloperUnitsTableViewProps> = (
                     <button
                       type="button"
                       onClick={() => onDeleteUnit(unit.id, unit.unit_number)}
-                      className="px-2 py-0.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded text-[10px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap transition-colors"
+                      className="w-7 h-7 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-md cursor-pointer flex items-center justify-center shrink-0 transition-colors"
                       title={`Kapı No ${unit.unit_number} Bağımsız Bölümünü Sil`}
+                      aria-label={`Kapı No ${unit.unit_number} Sil`}
                     >
-                      <Trash2 className="w-2.5 h-2.5" />
-                      <span>Sil</span>
+                      <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 </td>

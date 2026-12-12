@@ -130,7 +130,6 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       privateOpenArea: string;
       viewAspect: string;
       requestOfferBtn: string;
-      printCardBtn: string;
       selectPrompt: string;
       finEyebrow: string;
       finFileSuffix: string;
@@ -159,6 +158,21 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       totalSideCostsRow: string;
       turnkeyBudgetRow: string;
       convertOfferBtn: string;
+    };
+    availableShowcase: {
+      eyebrow: string;
+      heading: string;
+      subtitle: string;
+      countBadge: (count: number) => string;
+      allProjects: string;
+      allRegions: string;
+      allTypes: string;
+      resetFilters: string;
+      emptyText: string;
+      availableBadge: string;
+      inspectBtnTitle: string;
+      waBtnTitle: string;
+      returnToWebsite: string;
     };
     lifestyle: {
       eyebrow: string;
@@ -280,9 +294,9 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       appreciation: "Değer Artışı",
       avgOccupancy: "Doluluk Ort.",
       availableUnitsSuffix: "Müsait Bağımsız Bölüm",
-      watchVideo: "Proje Videosunu İzle",
-      goToUnitList: "Mülk & Fiyat Listesine Git",
-      requestCatalog: "Katalog & Teklif Al",
+      watchVideo: "Tanıtım Videosu",
+      goToUnitList: "Fiyat Listesi",
+      requestCatalog: "İletişime Geç",
       locationAdvantages: "Konum & Stratejik Mesafe Avantajları",
       docsAndPlansTitle: "Proje Dokümanları, Videolar & Kat Planları",
       defaultCategory: "Mimari Doküman",
@@ -340,7 +354,6 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       privateOpenArea: "Özel Açık Alan",
       viewAspect: "Manzara & Cephe",
       requestOfferBtn: "Bu Mülk İçin Teklif & Kat Planı İste",
-      printCardBtn: "Bilgi Kartı Yazdır",
       selectPrompt: "Detaylarını görmek için yukarıdaki listeden bir bağımsız bölüm seçin.",
       finEyebrow: "Finansal Mühendislik & Şeffaf Maliyet Analizi",
       finFileSuffix: "Finansman Dosyası",
@@ -369,6 +382,21 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       totalSideCostsRow: "Toplam Resmi Vergi & Yan Maliyetler:",
       turnkeyBudgetRow: "Anahtar Teslim Toplam Yatırım Bütçesi:",
       convertOfferBtn: "Bu Ödeme & Maliyet Dosyasını Resmi Teklife Dönüştür",
+    },
+    availableShowcase: {
+      eyebrow: "TÜM PROJELERDEN CANLI VİTRİN",
+      heading: "Tüm Projelerdeki Müsait Bağımsız Bölümler",
+      subtitle: "Portföyümüzdeki tüm projelerde satışa açık daire, loft ve villaları tek ekranda filtreleyip kat planı ve ödeme simülatörüyle inceleyin.",
+      countBadge: (count: number) => `${count} Müsait Bölüm`,
+      allProjects: "Tüm Projeler",
+      allRegions: "Tüm Bölgeler",
+      allTypes: "Tüm Tipler",
+      resetFilters: "Filtreleri Sıfırla",
+      emptyText: "Seçili filtrelere uygun müsait bağımsız bölüm bulunamadı.",
+      availableBadge: "MÜSAİT",
+      inspectBtnTitle: "Mülkü İncele & Ödeme Planı Hesapla",
+      waBtnTitle: "WhatsApp ile Teklif İste",
+      returnToWebsite: "Web Sitesine Dön",
     },
     lifestyle: {
       eyebrow: "03. Bölgeyi & Yaşam Tarzını Deneyimleyin",
@@ -497,9 +525,9 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       appreciation: "Capital Growth",
       avgOccupancy: "Avg. Occupancy",
       availableUnitsSuffix: "Available Units",
-      watchVideo: "Watch Project Film",
-      goToUnitList: "Go to Price & Unit Matrix",
-      requestCatalog: "Get Catalog & Offer",
+      watchVideo: "Promo Video",
+      goToUnitList: "Price List",
+      requestCatalog: "Contact Us",
       locationAdvantages: "Location & Strategic Distance Highlights",
       docsAndPlansTitle: "Project Documents, Videos & Floor Plans",
       defaultCategory: "Architectural Document",
@@ -557,7 +585,6 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       privateOpenArea: "Private Open Space",
       viewAspect: "Aspect & View",
       requestOfferBtn: "Request Offer & Floorplan for This Unit",
-      printCardBtn: "Print Fact Sheet",
       selectPrompt: "Select a unit from the list above to inspect visuals and financing.",
       finEyebrow: "Financial Engineering & Transparent Cost Breakdown",
       finFileSuffix: "Financing File",
@@ -586,6 +613,21 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       totalSideCostsRow: "Total Taxes & Closing Costs:",
       turnkeyBudgetRow: "Total Turnkey Investment Budget:",
       convertOfferBtn: "Convert This Payment Plan Into an Official Offer",
+    },
+    availableShowcase: {
+      eyebrow: "PORTFOLIO-WIDE LIVE SHOWCASE",
+      heading: "Available Units Across All Projects",
+      subtitle: "Filter ready and off-plan residences currently open for sale across our entire North Cyprus portfolio.",
+      countBadge: (count: number) => `${count} Available Units`,
+      allProjects: "All Projects",
+      allRegions: "All Regions",
+      allTypes: "All Unit Types",
+      resetFilters: "Reset Filters",
+      emptyText: "No available units match the selected filters.",
+      availableBadge: "AVAILABLE",
+      inspectBtnTitle: "Inspect Unit & Payment Simulator",
+      waBtnTitle: "Request Offer via WhatsApp",
+      returnToWebsite: "Back to Website",
     },
     lifestyle: {
       eyebrow: "03. Experience the Coast & Lifestyle",
@@ -714,9 +756,9 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       appreciation: "Рост цены",
       avgOccupancy: "Загрузка",
       availableUnitsSuffix: "Свободных объектов",
-      watchVideo: "Смотреть видео проекта",
-      goToUnitList: "Перейти к прайсу и объектам",
-      requestCatalog: "Получить каталог и расчёт",
+      watchVideo: "Промо-видео",
+      goToUnitList: "Прайс-лист",
+      requestCatalog: "Связаться",
       locationAdvantages: "Расположение и ключевые расстояния",
       docsAndPlansTitle: "Документы, видео и планировки проекта",
       defaultCategory: "Архитектурный файл",
@@ -774,7 +816,6 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       privateOpenArea: "Личная открытая зона",
       viewAspect: "Вид и ориентация",
       requestOfferBtn: "Запросить планировку и расчёт по объекту",
-      printCardBtn: "Печать карточки",
       selectPrompt: "Выберите объект из таблицы выше для просмотра планировки и расчёта.",
       finEyebrow: "Финансовое моделирование и расчёт налогов",
       finFileSuffix: "Финансовый план",
@@ -803,6 +844,21 @@ export const DEVELOPER_WEBSITE_COPY_I18N: Record<
       totalSideCostsRow: "Итого налоги и сопутствующие сборы:",
       turnkeyBudgetRow: "Итого бюджет покупки «под ключ»:",
       convertOfferBtn: "Отправить расчёт для получения официального предложения",
+    },
+    availableShowcase: {
+      eyebrow: "ВИТРИНА ВСЕХ ПРОЕКТОВ",
+      heading: "Свободные объекты во всех проектах",
+      subtitle: "Фильтруйте все доступные к продаже апартаменты, лофты и виллы по всему портфелю на единой витрине.",
+      countBadge: (count: number) => `${count} Свободно`,
+      allProjects: "Все проекты",
+      allRegions: "Все регионы",
+      allTypes: "Все типы",
+      resetFilters: "Сбросить фильтры",
+      emptyText: "По выбранным фильтрам свободные объекты не найдены.",
+      availableBadge: "СВОБОДНО",
+      inspectBtnTitle: "Открыть карточку объекта и калькулятор",
+      waBtnTitle: "Запросить предложение в WhatsApp",
+      returnToWebsite: "На сайт",
     },
     lifestyle: {
       eyebrow: "03. Инфраструктура побережья и стиль жизни",

@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  CheckSquare,
   Compass,
   Copy,
   Download,
@@ -8,7 +9,10 @@ import {
   FileText,
   FolderOpen,
   Image as ImageIcon,
+  Loader2,
+  Plus,
   Share2,
+  Square,
   Trash2,
   Video,
 } from "lucide-react";
@@ -182,7 +186,7 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {pt.units.length > 0 && (
                 <button
                   type="button"
@@ -200,20 +204,22 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                       net_sqm: "",
                     })
                   }
+                  title="Bu Tipi Toplu Revize Et"
+                  aria-label="Bu Tipi Toplu Revize Et"
                   style={{ backgroundColor: "var(--panel-primary, #101926)" }}
-                  className="px-2.5 py-1 hover:opacity-90 text-white rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  className="w-8 h-8 hover:opacity-90 text-white rounded-lg flex items-center justify-center cursor-pointer transition-opacity"
                 >
-                  <Edit3 className="w-3 h-3" style={{ color: "var(--panel-accent, #D8B46A)" }} />
-                  <span>Bu Tipi Toplu Revize Et</span>
+                  <Edit3 className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => onSharePropertyTypePackage(pt, "whatsapp")}
-                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                title="WhatsApp Paylaş"
+                aria-label="WhatsApp Paylaş"
+                className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer transition-colors"
               >
-                <Share2 className="w-3 h-3" />
-                <span>WhatsApp Paylaş</span>
+                <Share2 className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -238,10 +244,11 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                             pt.unit_type
                           )
                         }
-                        className="px-2 py-0.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer transition-colors"
+                        title="Bu Tipteki Kapı Nolarını Toplu Sil"
+                        aria-label="Bu Tipteki Kapı Nolarını Toplu Sil"
+                        className="w-7 h-7 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg flex items-center justify-center cursor-pointer transition-colors"
                       >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Bu Tipteki Kapı Nolarını Toplu Sil</span>
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -345,14 +352,20 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                               <span>Görseller ({pt.matchedPhotos.length})</span>
                             </span>
 
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex items-center gap-1">
                               {pt.matchedPhotos.length > 0 && (
                                 <button
                                   type="button"
                                   onClick={toggleSelectAllPtPhotos}
-                                  className="px-2 py-0.5 rounded bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 text-[10px] font-medium cursor-pointer"
+                                  title={allSelectedInPt ? "Seçimi Kaldır" : "Tümünü Seç"}
+                                  aria-label={allSelectedInPt ? "Seçimi Kaldır" : "Tümünü Seç"}
+                                  className="w-7 h-7 rounded-md bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 flex items-center justify-center cursor-pointer transition-colors"
                                 >
-                                  {allSelectedInPt ? "Seçimi Kaldır" : "Tümünü Seç"}
+                                  {allSelectedInPt ? (
+                                    <CheckSquare className="w-3.5 h-3.5 text-indigo-600" />
+                                  ) : (
+                                    <Square className="w-3.5 h-3.5" />
+                                  )}
                                 </button>
                               )}
 
@@ -367,23 +380,29 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                                         `${activeProjectDetail.name}-${pt.unit_type}`
                                       )
                                     }
-                                    style={{ backgroundColor: "var(--panel-primary, #101926)" }}
-                                    className="px-2 py-0.5 rounded hover:opacity-90 text-white text-[10px] font-medium flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <Download className="w-3 h-3" />
-                                    <span>
-                                      {downloadingMedia
+                                    title={
+                                      downloadingMedia
                                         ? "ZIP Hazırlanıyor..."
-                                        : `Seçilenleri İndir (.zip) (${selectedInPt.length})`}
-                                    </span>
+                                        : `Seçilenleri İndir (.zip) (${selectedInPt.length})`
+                                    }
+                                    aria-label={`Seçilenleri İndir (.zip) (${selectedInPt.length})`}
+                                    style={{ backgroundColor: "var(--panel-primary, #101926)" }}
+                                    className="w-7 h-7 rounded-md hover:opacity-90 text-white flex items-center justify-center cursor-pointer transition-opacity"
+                                  >
+                                    {downloadingMedia ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Download className="w-3.5 h-3.5" />
+                                    )}
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => onBulkDeleteMediaFromProject(selectedInPt)}
-                                    className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+                                    title={`Seçilenleri Sil (${selectedInPt.length})`}
+                                    aria-label={`Seçilenleri Sil (${selectedInPt.length})`}
+                                    className="w-7 h-7 rounded-md bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center cursor-pointer transition-colors"
                                   >
-                                    <Trash2 className="w-3 h-3" />
-                                    <span>Sil ({selectedInPt.length})</span>
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </>
                               )}
@@ -391,9 +410,11 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onOpenUploadForTarget(pt.unit_type, "photo")}
-                                className="px-2 py-0.5 rounded bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border border-[#E5D5B5] text-[11px] font-medium cursor-pointer"
+                                title="Resim Ekle"
+                                aria-label="Resim Ekle"
+                                className="w-7 h-7 rounded-md bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border border-[#E5D5B5] flex items-center justify-center cursor-pointer transition-colors"
                               >
-                                + Resim Ekle
+                                <Plus className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </div>
@@ -535,9 +556,11 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenUploadForTarget(pt.unit_type, "video")}
-                          className="text-[11px] font-medium text-[#8A6829] hover:underline cursor-pointer"
+                          title="Video Ekle"
+                          aria-label="Video Ekle"
+                          className="w-7 h-7 rounded-md bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border border-[#E5D5B5] flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          + Video Ekle
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
@@ -659,9 +682,11 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenUploadForTarget(pt.unit_type, "floorplan")}
-                          className="text-[11px] font-medium text-[#8A6829] hover:underline cursor-pointer"
+                          title="Kat Çizimi Ekle"
+                          aria-label="Kat Çizimi Ekle"
+                          className="w-7 h-7 rounded-md bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border border-[#E5D5B5] flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          + Kat Çizimi Ekle
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
@@ -774,9 +799,11 @@ export const PropertyTypeWorkspace: React.FC<PropertyTypeWorkspaceProps> = ({
                               "Fiyat Listesi & Ödeme Planı"
                             )
                           }
-                          className="text-[11px] font-medium text-[#8A6829] hover:underline cursor-pointer"
+                          title="Fiyat Listesi Ekle"
+                          aria-label="Fiyat Listesi Ekle"
+                          className="w-7 h-7 rounded-md bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border border-[#E5D5B5] flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          + Fiyat Listesi Ekle
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
 

@@ -5,10 +5,12 @@ import {
   Eye,
   Image as ImageIcon,
   Layers,
+  Maximize2,
   Palette,
   RefreshCw,
   Save,
   Sparkles,
+  Star,
   Trash2,
   Wand2
 } from "lucide-react";
@@ -483,10 +485,15 @@ export const UiverseAndLoraWebStudio: React.FC<UiverseAndLoraWebStudioProps> = (
                 type="button"
                 onClick={onSaveBranding}
                 disabled={savingBranding}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title={savingBranding ? "Kaydediliyor..." : "Kaydet"}
+                aria-label="Kaydet"
+                className="w-8 h-8 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center cursor-pointer transition-colors disabled:opacity-60"
               >
-                <Save className="w-3.5 h-3.5" />
-                <span>{savingBranding ? "Kaydediliyor..." : "Kaydet"}</span>
+                {savingBranding ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
               </button>
             )}
           </div>
@@ -538,7 +545,16 @@ export const UiverseAndLoraWebStudio: React.FC<UiverseAndLoraWebStudioProps> = (
                 </div>
 
                 {/* Live Interactive Button Demo Inside Each Style Card */}
-                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/60 space-y-2">
+                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/60 flex items-center justify-between gap-2">
+                  <span
+                    className={`text-[11px] font-black ${
+                      isSelected
+                        ? "text-indigo-700 dark:text-indigo-300"
+                        : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    {isSelected ? "Aktif Web Stili" : "Stili Uygula"}
+                  </span>
                   <button
                     type="button"
                     onClick={e => {
@@ -546,27 +562,23 @@ export const UiverseAndLoraWebStudio: React.FC<UiverseAndLoraWebStudioProps> = (
                       updateDevConfig({ uiverse_preset: pItem.id }, true);
                       toast.success(`"${pItem.name}" stili seçildi ve web sitesine uygulandı.`);
                     }}
-                    className={`w-full py-2 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                    title="Stili Test Et & Uygula"
+                    aria-label="Stili Test Et & Uygula"
+                    className={`w-9 h-9 flex items-center justify-center cursor-pointer transition-all ${
                       pItem.previewBtnStyleClass
                     } ${shimmerEnabled ? "ring-1 ring-amber-400/50" : ""}`}
                   >
-                    <span>Stili Test Et & Uygula</span>
-                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1.5" />
+                    {isSelected ? (
+                      <CheckCircle2 className="w-4 h-4" />
+                    ) : (
+                      <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                    )}
                   </button>
-
-                  <div className="flex items-center justify-between text-[11px] font-black">
-                    <span
-                      className={
-                        isSelected
-                          ? "text-indigo-700 dark:text-indigo-300"
-                          : "text-slate-500 dark:text-slate-400"
-                      }
-                    >
-                      {isSelected ? "Aktif Web Stili" : "Bu Stili Seç"}
-                    </span>
-                    {isSelected && <CheckCircle2 className="w-4 h-4 text-indigo-600" />}
-                  </div>
                 </div>
+                {false && (
+                  <div>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -712,24 +724,25 @@ export const UiverseAndLoraWebStudio: React.FC<UiverseAndLoraWebStudioProps> = (
               />
             </div>
 
-            <button
-              type="button"
-              onClick={handleGenerateArchitecturalVisual}
-              disabled={isGenerating}
-              className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-all"
-            >
-              {isGenerating ? (
-                <>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                {isGenerating ? "Mimari görsel hazırlanıyor..." : "Yeni mimari görsel oluştur ve galeriye ekle"}
+              </span>
+              <button
+                type="button"
+                onClick={handleGenerateArchitecturalVisual}
+                disabled={isGenerating}
+                title="Yeni Mimari Görsel Oluştur & Galeriye Ekle"
+                aria-label="Yeni Mimari Görsel Oluştur & Galeriye Ekle"
+                className="w-9 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center cursor-pointer disabled:opacity-50 transition-all shrink-0"
+              >
+                {isGenerating ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Mimari Görsel Hazırlanıyor...</span>
-                </>
-              ) : (
-                <>
+                ) : (
                   <Wand2 className="w-4 h-4" />
-                  <span>Yeni Mimari Görsel Oluştur & Galeriye Ekle</span>
-                </>
-              )}
-            </button>
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Right 7 Cols: Architectural Assets Gallery */}
@@ -778,28 +791,33 @@ export const UiverseAndLoraWebStudio: React.FC<UiverseAndLoraWebStudioProps> = (
                       </div>
                     </div>
 
-                    <div className="px-3 pb-3 pt-1 flex items-center gap-1.5">
+                    <div className="px-3 pb-3 pt-1 flex items-center justify-end gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleApplyAsHeroBanner(resolvedImg, item.title)}
-                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-400 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                        title="Web Kapak Görseli Yap"
+                        aria-label="Web Kapak Görseli Yap"
+                        className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-400 flex items-center justify-center cursor-pointer transition-colors"
                       >
-                        Web Kapak Görseli Yap
+                        <Star className="w-3.5 h-3.5" />
                       </button>
                       <a
                         href={resolvedImg}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="py-1.5 px-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold whitespace-nowrap"
+                        title="Tam Ekran Aç"
+                        aria-label="Tam Ekran Aç"
+                        className="w-8 h-8 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center hover:bg-slate-100 transition-colors"
                       >
-                        Tam Ekran
+                        <Maximize2 className="w-3.5 h-3.5" />
                       </a>
                       {generatedResults.length > 1 && (
                         <button
                           type="button"
                           onClick={() => handleDeleteGalleryItem(item.id)}
                           title="Görseli Kaldır"
-                          className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                          aria-label="Görseli Kaldır"
+                          className="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center cursor-pointer transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

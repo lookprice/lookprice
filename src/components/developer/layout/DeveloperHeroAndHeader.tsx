@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  Building2,
+  Compass,
+  Film,
   Globe,
   Handshake,
   Layers,
   Pause,
   Pencil,
+  PhoneCall,
   Play,
   Sparkles,
 } from "lucide-react";
@@ -365,28 +370,32 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
           </div>
 
           {sectionVisibility.show_b2b_agency_link && (
-            <a
-              href={`/b2b-portal/${storeSlug || "atoll-construction"}`}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
+            <Link
+              to={`/b2b-portal/${storeSlug || "atoll-construction"}?from=${encodeURIComponent(`/s/${storeSlug || "atoll-construction"}`)}`}
+              title={N.b2bPortal}
+              aria-label={N.b2bPortal}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
               style={{
                 borderColor: `${customColors.accent_color}66`,
                 color: customColors.heading_color,
               }}
             >
-              <Handshake className="w-3.5 h-3.5" style={{ color: customColors.accent_color }} />
-              <span>{N.b2bPortal}</span>
-            </a>
+              <Handshake className="w-4 h-4 shrink-0" style={{ color: customColors.accent_color }} />
+              <span className="hidden sm:inline">{N.b2bPortal}</span>
+            </Link>
           )}
 
           <a
             href="#investor-concierge"
-            className={`px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 rounded-lg transition-opacity hover:opacity-90 ${ctaButtonClass}`}
+            title={customCopy.hero_cta_secondary || N.vipCta}
+            aria-label={customCopy.hero_cta_secondary || N.vipCta}
+            className={`w-9 h-9 flex items-center justify-center rounded-lg transition-opacity hover:opacity-90 shrink-0 ${ctaButtonClass}`}
             style={{
               backgroundColor: customColors.button_bg,
               color: customColors.button_text,
             }}
           >
-            {customCopy.hero_cta_secondary || N.vipCta}
+            <PhoneCall className="w-4 h-4" />
           </a>
         </div>
       </header>
@@ -465,10 +474,11 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                     setManualPhaseLock(true);
                     setHeroPhase((p) => (p === "sketch" ? "reality" : "sketch"));
                   }}
-                  className="px-3.5 py-1.5 rounded-full bg-white/92 hover:bg-white backdrop-blur-md text-slate-950 border border-slate-900/10 text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors"
+                  title={isSketchActive ? (isDrawingContours ? N.drawingLabel : N.sketchLabel) : N.photoLabel}
+                  aria-label={isSketchActive ? N.sketchLabel : N.photoLabel}
+                  className="w-9 h-9 rounded-full bg-white/92 hover:bg-white backdrop-blur-md text-slate-950 border border-slate-900/10 shadow-sm flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  <Pencil className="w-3 h-3 text-[#B8924A]" />
-                  <span>{isSketchActive ? (isDrawingContours ? N.drawingLabel : N.sketchLabel) : N.photoLabel}</span>
+                  <Pencil className="w-4 h-4 text-[#B8924A]" />
                 </button>
               )}
 
@@ -478,18 +488,14 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                   setManualPhaseLock(false);
                   setIsAutoPlaying((prev) => !prev);
                 }}
-                className="px-3.5 py-1.5 rounded-full bg-white/92 hover:bg-white backdrop-blur-md text-slate-950 border border-slate-900/10 text-xs font-semibold shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors"
+                title={isAutoPlaying ? N.autoLabel : N.startAutoLabel}
+                aria-label={isAutoPlaying ? N.autoLabel : N.startAutoLabel}
+                className="w-9 h-9 rounded-full bg-white/92 hover:bg-white backdrop-blur-md text-slate-950 border border-slate-900/10 shadow-sm flex items-center justify-center cursor-pointer transition-colors"
               >
                 {isAutoPlaying ? (
-                  <>
-                    <Pause className="w-3 h-3 text-slate-800" />
-                    <span>{N.autoLabel}</span>
-                  </>
+                  <Pause className="w-4 h-4 text-slate-800" />
                 ) : (
-                  <>
-                    <Play className="w-3 h-3 text-emerald-700" />
-                    <span>{N.startAutoLabel}</span>
-                  </>
+                  <Play className="w-4 h-4 text-emerald-700" />
                 )}
               </button>
             </div>
@@ -556,7 +562,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                 )}
               </div>
 
-              {/* Bottom-Right Interactive Pills (`Eskiz` | `Fotoğraf` | `Birincil CTA` | `Projeyi Keşfet ↗`) */}
+              {/* Bottom-Right Icon-Only Interactive Controls */}
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {sketchMorphEnabled && (
                   <>
@@ -566,14 +572,15 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                         setManualPhaseLock(true);
                         setHeroPhase("sketch");
                       }}
-                      className={`px-4 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm border transition-all ${
+                      title={N.sketchLabel}
+                      aria-label={N.sketchLabel}
+                      className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shadow-sm border transition-all ${
                         isSketchActive
                           ? "bg-[#101926] text-white border-[#B8924A] ring-2 ring-[#B8924A]/50"
                           : "bg-white/92 hover:bg-white text-slate-900 border-slate-900/10"
                       }`}
                     >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>{N.sketchLabel}</span>
+                      <Layers className="w-4 h-4" />
                     </button>
 
                     <button
@@ -582,14 +589,15 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                         setManualPhaseLock(true);
                         setHeroPhase("reality");
                       }}
-                      className={`px-4 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm border transition-all ${
+                      title={N.photoLabel}
+                      aria-label={N.photoLabel}
+                      className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shadow-sm border transition-all ${
                         !isSketchActive
                           ? "bg-[#101926] text-white border-[#B8924A] ring-2 ring-[#B8924A]/50"
                           : "bg-white/92 hover:bg-white text-slate-900 border-slate-900/10"
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>{N.photoLabel}</span>
+                      <Sparkles className="w-4 h-4" />
                     </button>
                   </>
                 )}
@@ -597,13 +605,15 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                 {customCopy.hero_cta_primary && (
                   <a
                     href="#masterplan-portfolio"
-                    className="px-4 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-md transition-opacity hover:opacity-90 border border-white/20"
+                    title={customCopy.hero_cta_primary}
+                    aria-label={customCopy.hero_cta_primary}
+                    className="w-10 h-10 rounded-full flex items-center justify-center shadow-md transition-opacity hover:opacity-90 border border-white/20"
                     style={{
                       backgroundColor: customColors.button_bg,
                       color: customColors.button_text,
                     }}
                   >
-                    <span>{customCopy.hero_cta_primary}</span>
+                    <Building2 className="w-4 h-4" />
                   </a>
                 )}
 
@@ -616,14 +626,15 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                       onScrollToElement("selected-project-dossier");
                     }
                   }}
-                  className={`px-5 py-2.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md transition-opacity hover:opacity-90 ${ctaButtonClass}`}
+                  title={N.exploreProjectBtn}
+                  aria-label={N.exploreProjectBtn}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shadow-md transition-opacity hover:opacity-90 ${ctaButtonClass}`}
                   style={{
                     backgroundColor: customColors.accent_color,
                     color: "#0F172A",
                   }}
                 >
-                  <span>{N.exploreProjectBtn}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <ArrowUpRight className="w-4 h-4" />
                 </button>
 
                 {heroVideoUrl && (
@@ -639,22 +650,24 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                         projectName: slideDisplayTitle,
                       })
                     }
-                    className="px-4 py-2.5 rounded-full bg-slate-950/75 hover:bg-slate-950/90 backdrop-blur-sm text-white border border-white/25 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    title={N.filmLabel}
+                    aria-label={N.filmLabel}
+                    className="w-10 h-10 rounded-full bg-slate-950/75 hover:bg-slate-950/90 backdrop-blur-sm text-white border border-white/25 flex items-center justify-center cursor-pointer transition-colors"
                   >
-                    <Play className="w-3.5 h-3.5 text-amber-300" />
-                    <span>{N.filmLabel}</span>
+                    <Film className="w-4 h-4 text-amber-300" />
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Bottom Sequential Numbered Project Strip: `[←] [01] [02] ... [08] [→]  Locations ↓` */}
+            {/* Bottom Sequential Numbered Project Strip */}
             {slides.length > 0 && (
               <div className="pt-3 border-t border-white/20 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleGoToSlide(heroIndex - 1)}
+                    title={N.prevProject}
                     aria-label={N.prevProject}
                     className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 flex items-center justify-center shadow-sm cursor-pointer transition-colors"
                   >
@@ -669,6 +682,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                         key={proj.id || idx}
                         type="button"
                         title={proj.name}
+                        aria-label={proj.name}
                         onClick={() => handleGoToSlide(idx)}
                         className={`w-9 h-9 rounded-full text-xs font-mono font-bold flex items-center justify-center cursor-pointer transition-all shadow-sm border ${
                           isCurrent
@@ -684,6 +698,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
                   <button
                     type="button"
                     onClick={() => handleGoToSlide(heroIndex + 1)}
+                    title={N.nextProject}
                     aria-label={N.nextProject}
                     className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 flex items-center justify-center shadow-sm cursor-pointer transition-colors"
                   >
@@ -692,20 +707,22 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
 
                   <a
                     href="#portfolio-location-map"
-                    className="ml-2 px-3 py-1.5 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 text-xs font-semibold flex items-center gap-1 shadow-sm transition-colors"
+                    title={N.locationsBtn}
+                    aria-label={N.locationsBtn}
+                    className="ml-1 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 flex items-center justify-center shadow-sm transition-colors"
                   >
-                    <span>{N.locationsBtn}</span>
-                    <ArrowDown className="w-3 h-3" />
+                    <Compass className="w-4 h-4" />
                   </a>
                 </div>
 
                 {showUnitMatrixSection && (
                   <a
-                    href="#unit-availability"
-                    className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 text-xs font-semibold shadow-sm transition-colors"
+                    href="#portfolio-available-units"
+                    title={N.livePriceBtn}
+                    aria-label={N.livePriceBtn}
+                    className="hidden sm:flex w-9 h-9 items-center justify-center rounded-full bg-white/90 hover:bg-white text-slate-900 border border-slate-900/10 shadow-sm transition-colors"
                   >
-                    <Layers className="w-3.5 h-3.5" style={{ color: customColors.accent_color }} />
-                    <span>{N.livePriceBtn}</span>
+                    <ArrowDown className="w-4 h-4" style={{ color: customColors.accent_color }} />
                   </a>
                 )}
               </div>

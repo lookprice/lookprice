@@ -26,6 +26,7 @@ import {
 import { SketchMorphMode } from "./developer/layout/SketchToRealityImage";
 import { DeveloperHeroAndHeader } from "./developer/layout/DeveloperHeroAndHeader";
 import { DeveloperMasterplanSection } from "./developer/layout/DeveloperMasterplanSection";
+import { DeveloperAvailableUnitsGrid } from "./developer/layout/DeveloperAvailableUnitsGrid";
 import { DeveloperInventoryAndSimulator } from "./developer/layout/DeveloperInventoryAndSimulator";
 import { DeveloperLifestyleAndConcierge } from "./developer/layout/DeveloperLifestyleAndConcierge";
 import { DeveloperMediaLightboxModal } from "./developer/layout/DeveloperMediaLightboxModal";
@@ -427,6 +428,25 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
     }
   };
 
+  const handleSelectPortfolioUnit = (proj: any, u: any) => {
+    setSelectedProjectId(proj.id);
+    setMasterplanSlideIndex(0);
+    setUnitTypeFilter("all");
+    setUnitStatusFilter("all");
+    setSelectedUnit(u);
+    setSelectedUnitVisualTab("exterior");
+    setSelectedUnitVisualIndex(0);
+    setSimulatorBudget(Number(u?.price) || Number(proj?.starting_price) || 225000);
+    setCustomDownPct(Number(proj?.payment_plan?.down_payment_percent) || 35);
+    setCustomMonths(Number(proj?.payment_plan?.installment_months) || 36);
+    setLeadForm(prev => ({
+      ...prev,
+      preferredProject: proj.name,
+      preferredUnit: `${u.unit_number} · ${u.unit_type}`
+    }));
+    setTimeout(() => scrollToElement("selected-unit-showcase"), 80);
+  };
+
   const handleLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!leadForm.fullName.trim() || !leadForm.phone.trim()) {
@@ -492,10 +512,6 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
           } hakkında detaylı bilgi, kat planları ve güncel ödeme planını talep ediyorum.`;
     const msg = customText || defaultMsg;
     window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
-  };
-
-  const handlePrintUnitCard = () => {
-    window.print();
   };
 
   const locationDistances = useMemo(
@@ -601,44 +617,59 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
       />
 
       {showUnitMatrixSection && sectionVisibility.show_unit_matrix && (
-        <DeveloperInventoryAndSimulator
-          companyName={companyName}
-          theme={theme}
-          webLang={webLang}
-          activeProject={activeProject}
-          projectUnits={projectUnits}
-          availableUnitTypes={availableUnitTypes}
-          filteredProjectUnits={filteredProjectUnits}
-          unitTypeFilter={unitTypeFilter}
-          onChangeUnitTypeFilter={setUnitTypeFilter}
-          unitStatusFilter={unitStatusFilter}
-          onChangeUnitStatusFilter={setUnitStatusFilter}
-          displayCurrency={displayCurrency}
-          onChangeDisplayCurrency={setDisplayCurrency}
-          selectedUnit={selectedUnit}
-          selectedUnitVisualTab={selectedUnitVisualTab}
-          onChangeSelectedUnitVisualTab={setSelectedUnitVisualTab}
-          selectedUnitVisualIndex={selectedUnitVisualIndex}
-          onChangeSelectedUnitVisualIndex={setSelectedUnitVisualIndex}
-          selectedUnitVisuals={selectedUnitVisuals}
-          onInspectUnit={handleInspectUnit}
-          onOpenMediaModal={handleOpenMediaModal}
-          onWhatsAppDirect={handleWhatsAppDirect}
-          onPrintUnitCard={handlePrintUnitCard}
-          simulatorTab={simulatorTab}
-          onChangeSimulatorTab={setSimulatorTab}
-          simulatorBudget={simulatorBudget}
-          onChangeSimulatorBudget={setSimulatorBudget}
-          customDownPct={customDownPct}
-          onChangeCustomDownPct={setCustomDownPct}
-          customMonths={customMonths}
-          onChangeCustomMonths={setCustomMonths}
-          buyerDeedRate={buyerDeedRate}
-          onChangeBuyerDeedRate={setBuyerDeedRate}
-          includeLegalFee={includeLegalFee}
-          onChangeIncludeLegalFee={setIncludeLegalFee}
-          financialBreakdown={financialBreakdown}
-        />
+        <>
+          <DeveloperAvailableUnitsGrid
+            companyName={companyName}
+            theme={theme}
+            customColors={customColors}
+            webLang={webLang}
+            projects={localizedProjects}
+            units={units}
+            displayCurrency={displayCurrency}
+            onChangeDisplayCurrency={setDisplayCurrency}
+            selectedUnitId={selectedUnit?.id}
+            onSelectPortfolioUnit={handleSelectPortfolioUnit}
+            onWhatsAppDirect={handleWhatsAppDirect}
+          />
+
+          <DeveloperInventoryAndSimulator
+            companyName={companyName}
+            theme={theme}
+            webLang={webLang}
+            activeProject={activeProject}
+            projectUnits={projectUnits}
+            availableUnitTypes={availableUnitTypes}
+            filteredProjectUnits={filteredProjectUnits}
+            unitTypeFilter={unitTypeFilter}
+            onChangeUnitTypeFilter={setUnitTypeFilter}
+            unitStatusFilter={unitStatusFilter}
+            onChangeUnitStatusFilter={setUnitStatusFilter}
+            displayCurrency={displayCurrency}
+            onChangeDisplayCurrency={setDisplayCurrency}
+            selectedUnit={selectedUnit}
+            selectedUnitVisualTab={selectedUnitVisualTab}
+            onChangeSelectedUnitVisualTab={setSelectedUnitVisualTab}
+            selectedUnitVisualIndex={selectedUnitVisualIndex}
+            onChangeSelectedUnitVisualIndex={setSelectedUnitVisualIndex}
+            selectedUnitVisuals={selectedUnitVisuals}
+            onInspectUnit={handleInspectUnit}
+            onOpenMediaModal={handleOpenMediaModal}
+            onWhatsAppDirect={handleWhatsAppDirect}
+            simulatorTab={simulatorTab}
+            onChangeSimulatorTab={setSimulatorTab}
+            simulatorBudget={simulatorBudget}
+            onChangeSimulatorBudget={setSimulatorBudget}
+            customDownPct={customDownPct}
+            onChangeCustomDownPct={setCustomDownPct}
+            customMonths={customMonths}
+            onChangeCustomMonths={setCustomMonths}
+            buyerDeedRate={buyerDeedRate}
+            onChangeBuyerDeedRate={setBuyerDeedRate}
+            includeLegalFee={includeLegalFee}
+            onChangeIncludeLegalFee={setIncludeLegalFee}
+            financialBreakdown={financialBreakdown}
+          />
+        </>
       )}
 
       <DeveloperLifestyleAndConcierge

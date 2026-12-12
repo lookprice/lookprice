@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  ArrowLeft,
   ArrowLeftRight,
   BarChart3,
   Calendar,
@@ -157,9 +158,11 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
             <button
               type="button"
               onClick={onBackToPortfolio}
-              className="px-2.5 py-1 rounded-lg bg-[#FAF8F4] hover:bg-stone-200 text-slate-800 text-xs font-medium border border-[#E5E0D5] cursor-pointer shrink-0 whitespace-nowrap"
+              title="Geri"
+              aria-label="Geri"
+              className="w-8 h-8 rounded-lg bg-[#FAF8F4] hover:bg-stone-200 text-slate-800 border border-[#E5E0D5] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
-              ← Geri
+              <ArrowLeft className="w-4 h-4" />
             </button>
           )}
 
@@ -302,14 +305,15 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
             href="/sunum/atoll"
             target="_blank"
             rel="noreferrer"
+            title={L.brochure}
+            aria-label={L.brochure}
             style={{ backgroundColor: "var(--panel-primary, #101926)", color: "var(--panel-accent, #D8B46A)" }}
-            className="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 whitespace-nowrap border border-transparent hover:opacity-95"
+            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-transparent hover:opacity-95 transition-opacity"
           >
-            <Presentation className="w-3.5 h-3.5" />
-            <span>{L.brochure}</span>
+            <Presentation className="w-4 h-4" />
           </a>
 
-          <div className="flex items-center gap-1 bg-[#FAF8F4] border border-[#E5E0D5] rounded-lg px-1.5 py-0.5">
+          <div className="flex items-center gap-1 bg-[#FAF8F4] border border-[#E5E0D5] rounded-lg px-1.5 py-1">
             <Globe className="w-3 h-3 text-slate-500" />
             <select
               value={panelLang}
@@ -327,25 +331,27 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           <button
             type="button"
             onClick={() => setIsDashboardOpen((prev) => !prev)}
+            title={L.dashboard}
+            aria-label={L.dashboard}
             style={isDashboardOpen ? activeStyle : undefined}
-            className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 border transition-colors ${
+            className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer shrink-0 border transition-colors ${
               isDashboardOpen
                 ? "shadow-2xs"
                 : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
             }`}
           >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>{L.dashboard}</span>
+            <BarChart3 className="w-4 h-4" />
           </button>
 
           <button
             type="button"
             onClick={onOpenCreateProject}
+            title={L.newProject}
+            aria-label={L.newProject}
             style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
-            className="px-2.5 py-1 hover:opacity-90 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-opacity"
+            className="w-8 h-8 hover:opacity-90 rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-opacity"
           >
-            <Plus className="w-3.5 h-3.5" style={{ color: "var(--panel-accent, #D8B46A)" }} />
-            <span>{L.newProject}</span>
+            <Plus className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
           </button>
         </div>
       </div>

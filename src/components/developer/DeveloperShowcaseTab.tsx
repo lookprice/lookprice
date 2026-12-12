@@ -233,14 +233,15 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => onOpenUploadForTarget("COMMON_AREAS", "photo")}
-                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0"
+                title="Medya Yükle"
+                aria-label="Medya Yükle"
+                className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer flex items-center justify-center shrink-0 transition-colors"
               >
-                <Upload className="w-3 h-3" />
-                <span>+ Medya Yükle</span>
+                <Upload className="w-4 h-4" />
               </button>
 
               <button
@@ -256,29 +257,35 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
                     onOpenEditProject(activeProjectDetail);
                   }
                 }}
+                title={
+                  isProjectFormOpen && Number(editingProjectId) === Number(activeProjectDetail.id)
+                    ? "Düzenlemeyi Kapat"
+                    : "Projeyi Düzenle"
+                }
+                aria-label="Projeyi Düzenle"
                 style={
                   isProjectFormOpen && Number(editingProjectId) === Number(activeProjectDetail.id)
                     ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF", borderColor: "var(--panel-primary, #101926)" }
                     : undefined
                 }
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 border ${
+                className={`w-8 h-8 rounded-lg cursor-pointer flex items-center justify-center shrink-0 border transition-colors ${
                   isProjectFormOpen && Number(editingProjectId) === Number(activeProjectDetail.id)
                     ? "shadow-2xs"
                     : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-900 border-[#E5E0D5]"
                 }`}
               >
-                <Edit3 className="w-3 h-3" />
-                <span>Düzenle</span>
+                <Edit3 className="w-4 h-4" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onPrintProjectSheet(activeProjectDetail)}
+                title="Proje Bilgi Formu (PDF)"
+                aria-label="Proje Bilgi Formu (PDF)"
                 style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
-                className="px-2.5 py-1 hover:opacity-90 rounded-lg text-[11px] font-medium cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 transition-opacity"
+                className="w-8 h-8 hover:opacity-90 rounded-lg cursor-pointer flex items-center justify-center shrink-0 transition-opacity"
               >
-                <Printer className="w-3 h-3" style={{ color: "var(--panel-accent, #D8B46A)" }} />
-                <span>Bilgi Formu</span>
+                <Printer className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
               </button>
             </div>
           </div>
