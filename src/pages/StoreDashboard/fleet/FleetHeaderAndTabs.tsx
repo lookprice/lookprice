@@ -10,7 +10,8 @@ import {
   Plus,
   Download,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  TrendingDown
 } from 'lucide-react';
 import { Vehicle } from '../../../types';
 
@@ -30,6 +31,8 @@ interface FleetHeaderBannerProps {
   t: any;
   onAddVehicle: () => void;
   onExportExcel: () => void;
+  pendingAlertsCount?: number;
+  onOpenAllPriceAlerts?: () => void;
 }
 
 export const FleetHeaderBanner: React.FC<FleetHeaderBannerProps> = ({
@@ -38,7 +41,9 @@ export const FleetHeaderBanner: React.FC<FleetHeaderBannerProps> = ({
   isViewer,
   t,
   onAddVehicle,
-  onExportExcel
+  onExportExcel,
+  pendingAlertsCount = 0,
+  onOpenAllPriceAlerts
 }) => {
   const isDeveloperProject =
     branding?.store_type === 'project_developer' ||
@@ -112,6 +117,27 @@ export const FleetHeaderBanner: React.FC<FleetHeaderBannerProps> = ({
             {vehicles.filter(v => v.status === 'for_sale' || v.status === 'active').length} {activeCountLabel}
           </span>
         </div>
+
+        {isAutomotive && onOpenAllPriceAlerts && (
+          <button
+            type="button"
+            onClick={onOpenAllPriceAlerts}
+            title="Fiyatı düşerse WhatsApp'tan haber verilmesini bekleyen müşteriler"
+            className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-all border cursor-pointer shadow-2xs ${
+              pendingAlertsCount > 0
+                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
+                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+            }`}
+          >
+            <TrendingDown className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="hidden sm:inline">Fiyat Alarmı</span>
+            {pendingAlertsCount > 0 && (
+              <span className="px-1.5 py-0.2 bg-emerald-600 text-white rounded text-[10px] font-black tabular-nums">
+                {pendingAlertsCount}
+              </span>
+            )}
+          </button>
+        )}
 
         {!isViewer && (
           <button

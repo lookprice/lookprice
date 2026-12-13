@@ -11,6 +11,7 @@ import {
   Plus,
   Presentation,
   ShieldCheck,
+  UserCheck,
 } from "lucide-react";
 import { SuiteTab, formatGbp } from "../developerProjectUtils";
 import { useLanguage } from "../../../contexts/LanguageContext";
@@ -24,6 +25,7 @@ const PANEL_LABELS: Record<
     allProjects: string;
     portfolio: string;
     b2bAgencies: string;
+    vipLeads: string;
     dataRoom: string;
     compare: string;
     events: string;
@@ -37,6 +39,7 @@ const PANEL_LABELS: Record<
     allProjects: "Tüm Projeler",
     portfolio: "Portföy",
     b2bAgencies: "Acenteler & Sözleşme",
+    vipLeads: "VIP Web CRM",
     dataRoom: "B2B Veri Odası",
     compare: "Karşılaştır",
     events: "Etkinlikler",
@@ -49,6 +52,7 @@ const PANEL_LABELS: Record<
     allProjects: "All Projects",
     portfolio: "Portfolio",
     b2bAgencies: "Agencies & Contracts",
+    vipLeads: "VIP Web CRM",
     dataRoom: "B2B Data Room",
     compare: "Compare",
     events: "Events",
@@ -61,6 +65,7 @@ const PANEL_LABELS: Record<
     allProjects: "Все проекты",
     portfolio: "Портфель",
     b2bAgencies: "Агентства и договоры",
+    vipLeads: "VIP Web CRM",
     dataRoom: "B2B База данных",
     compare: "Сравнение",
     events: "События",
@@ -73,6 +78,7 @@ const PANEL_LABELS: Record<
     allProjects: "Alle Projekte",
     portfolio: "Portfolio",
     b2bAgencies: "Agenturen & Verträge",
+    vipLeads: "VIP Web CRM",
     dataRoom: "B2B Datenraum",
     compare: "Vergleich",
     events: "Events",
@@ -93,6 +99,7 @@ interface DeveloperSuiteHeaderProps {
   setProjectViewMode: React.Dispatch<React.SetStateAction<"grid" | "single">>;
   eventsCount: number;
   agenciesCount?: number;
+  pendingLeadsCount?: number;
   isDashboardOpen: boolean;
   setIsDashboardOpen: React.Dispatch<React.SetStateAction<boolean>>;
   selectedProjectUnits: any[];
@@ -115,6 +122,7 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
   setProjectViewMode,
   eventsCount,
   agenciesCount = 0,
+  pendingLeadsCount = 0,
   isDashboardOpen,
   setIsDashboardOpen,
   selectedProjectUnits,
@@ -271,6 +279,9 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
               {L.allProjects} ({projects.length})
             </option>
             <option value="portfolio">{L.portfolio}</option>
+            <option value="vip_leads">
+              {L.vipLeads} {pendingLeadsCount > 0 ? `(${pendingLeadsCount})` : ""}
+            </option>
             <option value="leads_contracts">
               {L.b2bAgencies} {agenciesCount > 0 ? `(${agenciesCount})` : ""}
             </option>
@@ -367,6 +378,29 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           >
             <FolderOpen className="w-3.5 h-3.5" />
             <span>{L.portfolio}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("vip_leads")}
+            style={
+              activeTab === "vip_leads"
+                ? activeStyle
+                : undefined
+            }
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+              activeTab === "vip_leads"
+                ? "shadow-2xs"
+                : "bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border-[#E5D5B5]"
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" />
+            <span>{L.vipLeads}</span>
+            {pendingLeadsCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.2 rounded bg-amber-600 text-white text-[10px] font-mono tabular-nums font-bold">
+                {pendingLeadsCount}
+              </span>
+            )}
           </button>
 
           <button

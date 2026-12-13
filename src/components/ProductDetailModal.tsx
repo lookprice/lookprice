@@ -794,74 +794,86 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 description={product.description}
               />
 
-              {((store?.store_type === "real_estate" || store?.store_type === "motor_vehicle" || store?.sector === "real_estate" || store?.sector === "automotive" || sector === "real_estate" || sector === "automotive" || product?.type === "real_estate" || product?.type === "vehicle")) && (() => {
-                const isRent = product.sector_data?.listing_intent === 'rent' || product.category?.toLowerCase().includes('kira') || product.category?.toLowerCase().includes('rent');
-                if (isRent) return null;
+              {(() => {
+                const storeTypeNorm = String(store?.store_type || "").toLowerCase();
+                const sectorNorm = String(
+                  sector || (store as any)?.sector || store?.branding?.store_type || store?.branding?.page_layout_settings?.sector || ""
+                ).toLowerCase();
+                const isPortfolioUnified =
+                  ["real_estate", "motor_vehicle", "automotive", "auto", "autolp", "auto_gallery", "portfolio"].includes(storeTypeNorm) ||
+                  ["real_estate", "motor_vehicle", "automotive", "auto", "autolp", "auto_gallery", "portfolio"].includes(sectorNorm) ||
+                  product?.type === "real_estate" ||
+                  product?.type === "vehicle" ||
+                  String(product?.id || "").startsWith("re_") ||
+                  String(product?.id || "").startsWith("v_");
+                const isHorecaUnified =
+                  ["horeca", "cafe_restaurant"].includes(storeTypeNorm) ||
+                  ["horeca", "cafe_restaurant"].includes(sectorNorm);
+                const isRent =
+                  product.sector_data?.listing_intent === "rent" ||
+                  product.category?.toLowerCase().includes("kira") ||
+                  product.category?.toLowerCase().includes("rent");
+
                 return (
-                  <ListingFinancingCalculator
-                    price={convertedPrice}
-                    currency={store?.currency || product?.currency || 'TRY'}
-                    lang={lang}
-                    store={store}
-                  />
+                  <>
+                    {isPortfolioUnified && !isRent && (
+                      <ListingFinancingCalculator
+                        price={convertedPrice}
+                        currency={store?.currency || product?.currency || "TRY"}
+                        lang={lang}
+                        store={store}
+                      />
+                    )}
+
+                    <DigitalSignature storeName={store?.name || ""} lang={lang} isPortfolio={isPortfolioUnified} />
+
+                    {hasVariants && (
+                      <ProductDetailVariantSelector
+                        product={product}
+                        store={store}
+                        lang={lang}
+                        sector={sector}
+                        convertedPrice={convertedPrice}
+                        productVariants={productVariants}
+                        productImages={productImages}
+                        selectedVariant={selectedVariant}
+                        setSelectedVariant={setSelectedVariant}
+                        setActiveImageIdx={setActiveImageIdx}
+                        variantViewMode={variantViewMode}
+                        setVariantViewMode={setVariantViewMode}
+                        dynamicAttributeGroups={dynamicAttributeGroups}
+                        hasStructuredAttrs={hasStructuredAttrs}
+                        selectedAttributes={selectedAttributes}
+                        handleSelectAttribute={handleSelectAttribute}
+                      />
+                    )}
+
+                    <ProductConversionExtras
+                      product={product}
+                      store={store}
+                      lang={lang}
+                      isOutOfStock={
+                        !isPortfolioUnified &&
+                        ((product.stock_quantity !== undefined &&
+                          product.stock_quantity !== null &&
+                          Number(product.stock_quantity) <= 0) ||
+                          (branchStocks.length > 0 && branchStocks[selectedBranchIdx]?.stock <= 0) ||
+                          Boolean(
+                            selectedVariant &&
+                              selectedVariant.stock_quantity !== undefined &&
+                              Number(selectedVariant.stock_quantity) <= 0
+                          ))
+                      }
+                      isPortfolio={isPortfolioUnified}
+                      isHoreca={isHorecaUnified}
+                      effectivePrice={convertedPrice}
+                      sourceCurrency={store?.currency || product.currency || "TRY"}
+                      allProducts={allProducts}
+                      onNavigateProduct={(target) => handleNavigate(target)}
+                    />
+                  </>
                 );
               })()}
-
-              <DigitalSignature storeName={store?.name || ""} lang={lang} isPortfolio={store?.store_type === 'real_estate' || store?.store_type === 'motor_vehicle'} />
-
-              {hasVariants && (
-                <ProductDetailVariantSelector
-                  product={product}
-                  store={store}
-                  lang={lang}
-                  sector={sector}
-                  convertedPrice={convertedPrice}
-                  productVariants={productVariants}
-                  productImages={productImages}
-                  selectedVariant={selectedVariant}
-                  setSelectedVariant={setSelectedVariant}
-                  setActiveImageIdx={setActiveImageIdx}
-                  variantViewMode={variantViewMode}
-                  setVariantViewMode={setVariantViewMode}
-                  dynamicAttributeGroups={dynamicAttributeGroups}
-                  hasStructuredAttrs={hasStructuredAttrs}
-                  selectedAttributes={selectedAttributes}
-                  handleSelectAttribute={handleSelectAttribute}
-                />
-              )}
-
-              <ProductConversionExtras
-                product={product}
-                store={store}
-                lang={lang}
-                isOutOfStock={
-                  (product.stock_quantity !== undefined &&
-                    product.stock_quantity !== null &&
-                    Number(product.stock_quantity) <= 0) ||
-                  (branchStocks.length > 0 && branchStocks[selectedBranchIdx]?.stock <= 0) ||
-                  Boolean(
-                    selectedVariant &&
-                      selectedVariant.stock_quantity !== undefined &&
-                      Number(selectedVariant.stock_quantity) <= 0
-                  )
-                }
-                isPortfolio={
-                  store?.store_type === "real_estate" ||
-                  store?.store_type === "motor_vehicle" ||
-                  product.type === "real_estate" ||
-                  product.type === "vehicle"
-                }
-                isHoreca={
-                  (store?.store_type as string) === "horeca" ||
-                  (store?.store_type as string) === "cafe_restaurant" ||
-                  sector === "horeca" ||
-                  sector === "cafe_restaurant"
-                }
-                effectivePrice={convertedPrice}
-                sourceCurrency={store?.currency || product.currency || "TRY"}
-                allProducts={allProducts}
-                onNavigateProduct={(target) => handleNavigate(target)}
-              />
             </div>
 
             {/* Sticky Bottom Action Bar */}

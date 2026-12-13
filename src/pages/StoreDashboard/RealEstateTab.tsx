@@ -15,6 +15,7 @@ import { handlePrintProperty } from "./realestate/RealEstatePrintPoster";
 import { DealCommissionModal } from "@/components/DealCommissionModal";
 import { ExternalPartnerPortalModal } from "@/components/ExternalPartnerPortalModal";
 import { RealEstateB2BProjectHub } from "./realestate/RealEstateB2BProjectHub";
+import { PortfolioPriceDropAlertsModal, PortfolioAlertListingContext } from "@/components/dashboard/PortfolioPriceDropAlertsModal";
 
 export const RealEstateTab: React.FC<RealEstateTabProps> = ({
   properties,
@@ -47,12 +48,36 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
     }
   };
 
+  const [priceAlerts, setPriceAlerts] = useState<any[]>([]);
+  const [priceAlertCounts, setPriceAlertCounts] = useState<Record<string, { pending: number; notified: number; total: number }>>({});
+  const [pendingPriceAlertsTotal, setPendingPriceAlertsTotal] = useState(0);
+  const [priceAlertModalState, setPriceAlertModalState] = useState<{ open: boolean; listing: PortfolioAlertListingContext | null }>({
+    open: false,
+    listing: null
+  });
+
+  const fetchPriceAlerts = async () => {
+    const sid = storeId || user?.store_id;
+    if (!sid) return;
+    try {
+      const res = await api.getStoreProductAlerts(Number(sid));
+      if (Array.isArray(res?.alerts)) {
+        setPriceAlerts(res.alerts);
+        setPriceAlertCounts(res.countsByProduct || {});
+        setPendingPriceAlertsTotal(Number(res.pendingTotal || 0));
+      }
+    } catch (err) {
+      console.error("Error fetching price alerts in RealEstateTab:", err);
+    }
+  };
+
   useEffect(() => {
     api.getGoogleDriveSettings().then(res => {
       setDriveConnected(!!res?.connected);
     }).catch(err => console.error("Error fetching drive connected status in RealEstateTab", err));
 
     fetchTasks();
+    fetchPriceAlerts();
     const handleTourEvent = () => fetchTasks();
     window.addEventListener('real-estate-tour-scheduled', handleTourEvent);
     window.addEventListener('real-estate-tour-completed', handleTourEvent);
@@ -184,6 +209,8 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
         optionedCount={optionedCount}
         soldCount={soldCount}
         rentedCount={rentedCount}
+        pendingAlertsCount={pendingPriceAlertsTotal}
+        onOpenAllPriceAlerts={() => setPriceAlertModalState({ open: true, listing: null })}
         onOpenPartnerPortal={() => setIsPartnerPortalOpen(true)}
         onOpenPrePortfolioAuth={(tplId) => {
           setContractInitialTemplateId(tplId);
@@ -270,12 +297,32 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
         </div>
       ) : (
         <div className={viewMode === 'grid' ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" : "space-y-1.5"}>
-          {displayedProperties.map(property => (
+          {displayedProperties.map(property => {
+            const coreId = String(property.id).replace(/^re_/, "");
+            const pendingAlertCount =
+              priceAlertCounts[`re_${coreId}`]?.pending ??
+              priceAlertCounts[coreId]?.pending ??
+              0;
+
+            return (
             <RealEstateCard
               key={property.id}
               property={property}
               viewMode={viewMode}
               storeSlug={storeSlug}
+              priceAlertCount={pendingAlertCount}
+              onOpenPriceAlerts={(p) =>
+                setPriceAlertModalState({
+                  open: true,
+                  listing: {
+                    id: `re_${String(p.id).replace(/^re_/, "")}`,
+                    title: p.title || "Gayrimenkul",
+                    referenceNo: p.reference_no,
+                    currentPrice: Number(p.price) || 0,
+                    currency: p.currency || "TRY"
+                  }
+                })
+              }
               onOpenContract={(p) => {
                 setContractInitialTemplateId(undefined);
                 setContractProperty(p);
@@ -310,7 +357,8 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
                 setIsCommissionModalOpen(true);
               }}
             />
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -396,6 +444,16 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
           }}
         />
       )}
+
+      <PortfolioPriceDropAlertsModal
+        isOpen={priceAlertModalState.open}
+        onClose={() => setPriceAlertModalState({ open: false, listing: null })}
+        storeId={storeId || user?.store_id}
+        listing={priceAlertModalState.listing}
+        alerts={priceAlerts}
+        onRefreshAlerts={fetchPriceAlerts}
+        sector="real_estate"
+      />
     </div>
   );
 };

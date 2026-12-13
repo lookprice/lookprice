@@ -62,56 +62,115 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
     setRecentlyViewed(getRecentlyViewedProducts(storeId, product.id));
   }, [storeId, product?.id]);
 
+  const isPortfolioListing = Boolean(
+    isPortfolio ||
+    product?.type === "real_estate" ||
+    product?.type === "vehicle" ||
+    String(product?.id || "").startsWith("re_") ||
+    String(product?.id || "").startsWith("v_")
+  );
+  const effectiveOutOfStock = isPortfolioListing ? false : isOutOfStock;
+
   // 2. Stock & Price Drop Alert State
   const [showAlertForm, setShowAlertForm] = useState(false);
   const [alertType, setAlertType] = useState<"back_in_stock" | "price_drop">(
-    isOutOfStock ? "back_in_stock" : "price_drop"
+    effectiveOutOfStock ? "back_in_stock" : "price_drop"
   );
   const [alertName, setAlertName] = useState("");
   const [alertEmail, setAlertEmail] = useState("");
   const [alertPhone, setAlertPhone] = useState("");
   const [alertSubmitting, setAlertSubmitting] = useState(false);
   const [alertSuccessMsg, setAlertSuccessMsg] = useState<string | null>(null);
+  const [alertErrorMsg, setAlertErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setAlertType(isOutOfStock ? "back_in_stock" : "price_drop");
-    setShowAlertForm(isOutOfStock);
+    setAlertType(effectiveOutOfStock ? "back_in_stock" : "price_drop");
+    setShowAlertForm(effectiveOutOfStock);
     setAlertSuccessMsg(null);
-    try {
-      const savedCust = localStorage.getItem("customer");
-      if (savedCust) {
-        const parsed = JSON.parse(savedCust);
-        setAlertName(parsed.name || parsed.full_name || "");
-        setAlertEmail(parsed.email || "");
-        setAlertPhone(parsed.phone || "");
-      }
-    } catch {}
-  }, [product?.id, isOutOfStock]);
+    setAlertErrorMsg(null);
+    if (!isPortfolioListing) {
+      try {
+        const savedCust = localStorage.getItem("customer");
+        if (savedCust) {
+          const parsed = JSON.parse(savedCust);
+          setAlertName(parsed.name || parsed.full_name || "");
+          setAlertEmail(parsed.email || "");
+          setAlertPhone(parsed.phone || "");
+        }
+      } catch {}
+    } else {
+      // For real estate & automotive, never depend on customer login/registration; prefill only if guest previously entered WA details
+      try {
+        const savedGuestWa = localStorage.getItem("lp_guest_wa_alert");
+        if (savedGuestWa) {
+          const parsed = JSON.parse(savedGuestWa);
+          setAlertName(parsed.name || "");
+          setAlertPhone(parsed.phone || "");
+        }
+      } catch {}
+    }
+  }, [product?.id, effectiveOutOfStock, isPortfolioListing]);
 
   const handleAlertSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!storeId || !product?.id || (!alertEmail.trim() && !alertPhone.trim())) return;
+    setAlertErrorMsg(null);
+    if (!storeId || !product?.id) return;
+
+    const cleanName = alertName.trim();
+    const cleanPhone = alertPhone.trim();
+    const cleanEmail = alertEmail.trim();
+    const phoneDigits = cleanPhone.replace(/\D/g, "");
+
+    if (isPortfolioListing) {
+      if (cleanName.length < 2) {
+        setAlertErrorMsg(isTr ? "Lütfen adınızı ve soyadınızı giriniz." : "Please enter your full name.");
+        return;
+      }
+      if (phoneDigits.length < 7) {
+        setAlertErrorMsg(isTr ? "Lütfen geçerli bir WhatsApp / telefon numarası giriniz." : "Please enter a valid WhatsApp / phone number.");
+        return;
+      }
+    } else if (!cleanEmail && phoneDigits.length < 7) {
+      setAlertErrorMsg(isTr ? "Lütfen e-posta veya telefon numaranızı giriniz." : "Please enter email or phone number.");
+      return;
+    }
+
     setAlertSubmitting(true);
     try {
       const res = await api.createPublicStockAlert({
         storeId: Number(storeId),
         productId: product.id,
         productName: product.name,
-        alertType,
-        customerName: alertName.trim(),
-        customerEmail: alertEmail.trim(),
-        customerPhone: alertPhone.trim(),
+        referenceNo: (product as any).reference_no || (product.sector_data as any)?.reference_no || "",
+        alertType: isPortfolioListing ? "price_drop" : alertType,
+        channel: isPortfolioListing ? "whatsapp" : undefined,
+        customerName: cleanName,
+        customerEmail: isPortfolioListing ? undefined : cleanEmail,
+        customerPhone: cleanPhone,
         currentPrice: Number(effectivePrice) || 0,
         currency: sourceCurrency || "TRY",
       });
-      if (!res.error) {
+      if (!res?.error) {
+        if (isPortfolioListing) {
+          try {
+            localStorage.setItem("lp_guest_wa_alert", JSON.stringify({ name: cleanName, phone: cleanPhone }));
+          } catch {}
+        }
         setAlertSuccessMsg(
           res.message ||
-            (isTr
+            (isPortfolioListing
+              ? isTr
+                ? "WhatsApp fiyat düşüş alarmınız kaydedildi! Bu portföyün fiyatı düştüğünde WhatsApp üzerinden bilgi verilecektir."
+                : "WhatsApp price drop alert saved! We will notify you on WhatsApp if the price drops."
+              : isTr
               ? "Bildirim talebiniz başarıyla kaydedildi!"
               : "Your alert request has been saved!")
         );
+      } else {
+        setAlertErrorMsg(res.error);
       }
+    } catch (err: any) {
+      setAlertErrorMsg(err?.message || (isTr ? "Kayıt sırasında hata oluştu." : "Failed to save alert."));
     } finally {
       setAlertSubmitting(false);
     }
@@ -168,7 +227,7 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
       ? Math.max(...installmentOptions.map((o: any) => o.count))
       : 0;
 
-  // 4. Persistent Product Reviews State
+  // 4. Persistent Product Reviews State (Strictly Retail / shopLP only — NEVER RestateLP / AutoLP / Horeca)
   const [reviews, setReviews] = useState<any[]>([]);
   const [showReviewForm, setShowReviewForm] = useState(false);
   const [reviewName, setReviewName] = useState("");
@@ -177,6 +236,7 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
   useEffect(() => {
+    if (isPortfolioListing || isHoreca) return;
     try {
       const savedCust = localStorage.getItem("customer");
       if (savedCust) {
@@ -184,10 +244,13 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
         setReviewName(parsed.name || parsed.full_name || "");
       }
     } catch {}
-  }, []);
+  }, [isPortfolioListing, isHoreca]);
 
   useEffect(() => {
-    if (!storeId || !product?.id) return;
+    if (!storeId || !product?.id || isPortfolioListing || isHoreca) {
+      setReviews([]);
+      return;
+    }
     let active = true;
     api
       .getPublicProductReviews(Number(storeId), product.id)
@@ -201,10 +264,11 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
     return () => {
       active = false;
     };
-  }, [storeId, product?.id]);
+  }, [storeId, product?.id, isPortfolioListing, isHoreca]);
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPortfolioListing || isHoreca) return;
     if (!storeId || !product?.id || !reviewName.trim() || !reviewComment.trim()) return;
     setReviewSubmitting(true);
     try {
@@ -235,18 +299,20 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
 
   return (
     <div className="space-y-3 pt-2 border-t border-slate-100">
-      {/* A. Back-in-Stock & Price Drop Alert Section (Item 5) */}
+      {/* A. Back-in-Stock & Price Drop Alert Section */}
       <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div
               className={`p-1.5 rounded-lg shrink-0 ${
-                isOutOfStock
+                effectiveOutOfStock
                   ? "bg-rose-100 text-rose-600"
+                  : isPortfolioListing
+                  ? "bg-emerald-100 text-emerald-700"
                   : "bg-amber-100 text-amber-700"
               }`}
             >
-              {isOutOfStock ? (
+              {effectiveOutOfStock ? (
                 <Bell className="w-3.5 h-3.5" />
               ) : (
                 <TrendingDown className="w-3.5 h-3.5" />
@@ -254,21 +320,29 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
             </div>
             <div className="min-w-0">
               <h4 className="text-xs font-extrabold text-slate-900 truncate">
-                {isOutOfStock
+                {effectiveOutOfStock
                   ? isTr
                     ? "Stok Gelince Haber Ver"
                     : "Notify When Back in Stock"
+                  : isPortfolioListing
+                  ? isTr
+                    ? "Fiyatı Düşünce WhatsApp'tan Haber Ver"
+                    : "WhatsApp Price Drop Alert"
                   : isTr
                   ? "Fiyat Düşünce Haber Ver"
                   : "Price Drop Alert"}
               </h4>
               <p className="text-[10px] text-slate-500 truncate">
-                {isOutOfStock
+                {effectiveOutOfStock
                   ? isTr
                     ? "Ürün stoğa girdiğinde ilk size bildirelim"
                     : "Get notified as soon as this item is back"
+                  : isPortfolioListing
+                  ? isTr
+                    ? "Üyelik gerekmez — indirimde WhatsApp'tan anında bildirilir"
+                    : "No signup needed — instant WhatsApp notification on price drop"
                   : isTr
-                  ? "Bu ürün veya ilanda indirim olduğunda bildirim alın"
+                  ? "Bu üründe indirim olduğunda bildirim alın"
                   : "Receive an alert when the price drops"}
               </p>
             </div>
@@ -278,8 +352,10 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
             type="button"
             onClick={() => setShowAlertForm((prev) => !prev)}
             className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider shrink-0 transition-colors cursor-pointer ${
-              isOutOfStock
+              effectiveOutOfStock
                 ? "bg-rose-600 hover:bg-rose-700 text-white"
+                : isPortfolioListing
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
                 : "bg-white hover:bg-slate-100 text-slate-800 border border-slate-200"
             }`}
           >
@@ -287,7 +363,7 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
               ? isTr
                 ? "Kapat"
                 : "Close"
-              : isOutOfStock
+              : effectiveOutOfStock
               ? isTr
                 ? "Bana Haber Ver"
                 : "Notify Me"
@@ -306,33 +382,68 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
               </div>
             ) : (
               <form onSubmit={handleAlertSubmit} className="space-y-2">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={alertName}
-                    onChange={(e) => setAlertName(e.target.value)}
-                    placeholder={isTr ? "Adınız Soyadınız" : "Your Name"}
-                    className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
-                  />
-                  <input
-                    type="email"
-                    value={alertEmail}
-                    onChange={(e) => setAlertEmail(e.target.value)}
-                    placeholder={isTr ? "E-Posta Adresiniz" : "Email Address"}
-                    className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
-                  />
-                  <input
-                    type="tel"
-                    value={alertPhone}
-                    onChange={(e) => setAlertPhone(e.target.value)}
-                    placeholder={isTr ? "WhatsApp / Telefon" : "Phone / WhatsApp"}
-                    className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
-                  />
-                </div>
+                {alertErrorMsg && (
+                  <p className="text-[11px] font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                    {alertErrorMsg}
+                  </p>
+                )}
+                {isPortfolioListing ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={alertName}
+                      onChange={(e) => setAlertName(e.target.value)}
+                      placeholder={isTr ? "Adınız Soyadınız *" : "Full Name *"}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-emerald-600"
+                    />
+                    <input
+                      type="tel"
+                      required
+                      value={alertPhone}
+                      onChange={(e) => setAlertPhone(e.target.value)}
+                      placeholder={isTr ? "WhatsApp / Telefon No *" : "WhatsApp / Phone Number *"}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={alertName}
+                      onChange={(e) => setAlertName(e.target.value)}
+                      placeholder={isTr ? "Adınız Soyadınız" : "Your Name"}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                    />
+                    <input
+                      type="email"
+                      value={alertEmail}
+                      onChange={(e) => setAlertEmail(e.target.value)}
+                      placeholder={isTr ? "E-Posta Adresiniz" : "Email Address"}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                    />
+                    <input
+                      type="tel"
+                      value={alertPhone}
+                      onChange={(e) => setAlertPhone(e.target.value)}
+                      placeholder={isTr ? "WhatsApp / Telefon" : "Phone / WhatsApp"}
+                      className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                )}
                 <button
                   type="submit"
-                  disabled={alertSubmitting || (!alertEmail.trim() && !alertPhone.trim())}
-                  className="w-full py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  disabled={
+                    alertSubmitting ||
+                    (isPortfolioListing
+                      ? alertName.trim().length < 2 || alertPhone.replace(/\D/g, "").length < 7
+                      : !alertEmail.trim() && !alertPhone.trim())
+                  }
+                  className={`w-full py-1.5 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    isPortfolioListing
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-slate-900 hover:bg-slate-800"
+                  }`}
                 >
                   <Bell className="w-3.5 h-3.5" />
                   <span>
@@ -340,10 +451,14 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
                       ? isTr
                         ? "Kaydediliyor..."
                         : "Saving..."
-                      : isOutOfStock
+                      : effectiveOutOfStock
                       ? isTr
                         ? "Stok Bildirimi Oluştur"
                         : "Subscribe to Stock Alert"
+                      : isPortfolioListing
+                      ? isTr
+                        ? "WhatsApp ile Fiyat Düşünce Haber Ver"
+                        : "Notify Me on WhatsApp"
                       : isTr
                       ? "Fiyat Düşüş Alarmını Başlat"
                       : "Activate Price Drop Alert"}
@@ -355,8 +470,8 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
         )}
       </div>
 
-      {/* B. Installment Options Table (Strictly shown only when Card/Virtual POS + Installments are active) */}
-      {!isPortfolio &&
+      {/* B. Installment Options Table (Strictly shown only when Card/Virtual POS + Installments are active for Retail) */}
+      {!isPortfolioListing &&
         !isHoreca &&
         isInstallmentsEnabled &&
         installmentOptions.length > 0 &&
@@ -420,7 +535,8 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
         </div>
       )}
 
-      {/* C. Persistent Product Reviews & Q/A Section (Item 6) */}
+      {/* C. Persistent Product Reviews & Q/A Section (Strictly Retail / shopLP ONLY) */}
+      {!isPortfolioListing && !isHoreca && (
       <div className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -561,6 +677,7 @@ export const ProductConversionExtras: React.FC<ProductConversionExtrasProps> = (
           </div>
         )}
       </div>
+      )}
 
       {/* D. Recently Viewed Products Strip (Item 7) */}
       {recentlyViewed.length > 0 && (

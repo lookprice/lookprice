@@ -312,6 +312,13 @@ export async function initDeveloperProjectsSchema() {
         ADD COLUMN IF NOT EXISTS position_tag TEXT DEFAULT 'Panoramik Aks',
         ADD COLUMN IF NOT EXISTS closing_stage TEXT DEFAULT '';
 
+      ALTER TABLE developer_b2b_requests
+        ADD COLUMN IF NOT EXISTS pipeline_stage TEXT DEFAULT 'new',
+        ADD COLUMN IF NOT EXISTS assigned_advisor TEXT DEFAULT '',
+        ADD COLUMN IF NOT EXISTS follow_up_date TEXT DEFAULT '',
+        ADD COLUMN IF NOT EXISTS presentation_mode TEXT DEFAULT '',
+        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
       ALTER TABLE developer_launch_events
         ADD COLUMN IF NOT EXISTS cover_image TEXT,
         ADD COLUMN IF NOT EXISTS video_url TEXT,
@@ -3289,16 +3296,103 @@ router.delete('/events/:id', authenticate, async (req: any, res) => {
   }
 });
 
-// PATCH /api/developer-projects/requests/:id (Approve/Reject Lead Protection or Unit Option)
+// PATCH /api/developer-projects/requests/:id (Approve/Reject & Update VIP Investor / B2B Lead Process Tracking)
 router.patch('/requests/:id', authenticate, async (req: any, res) => {
-  const storeId = Number(getAuthorizedStoreId(req, req.body.store_id || req.query.store_id) || req.user?.store_id || 1);
-  const { id } = req.params;
-  const { status } = req.body;
+  const storeId = Number(getAuthorizedStoreId(req, req.body?.store_id || req.query?.store_id) || req.user?.store_id || 0);
+  if (!storeId) {
+    return res.status(403).json({ error: 'Yetkisiz mağaza erişimi.' });
+  }
+  const requestId = Number(req.params.id);
+  if (!Number.isFinite(requestId) || requestId <= 0) {
+    return res.status(400).json({ error: 'Geçersiz talep ID.' });
+  }
+
+  const ALLOWED_STATUS = new Set(['pending', 'approved', 'rejected', 'converted_to_sale']);
+  const ALLOWED_STAGES = new Set([
+    'new',
+    'contacted',
+    'presentation_scheduled',
+    'site_tour',
+    'offer_sent',
+    'closed_won',
+    'archived'
+  ]);
+
+  const { status, pipeline_stage, assigned_advisor, follow_up_date, notes, reviewed_by } = req.body || {};
+
+  if (status !== undefined && !ALLOWED_STATUS.has(String(status))) {
+    return res.status(400).json({ error: 'Geçersiz talep durumu.' });
+  }
+  if (pipeline_stage !== undefined && !ALLOWED_STAGES.has(String(pipeline_stage))) {
+    return res.status(400).json({ error: 'Geçersiz süreç aşaması.' });
+  }
+
   try {
+    if (!schemaReadyPromise) {
+      schemaReadyPromise = initDeveloperProjectsSchema();
+    }
+    await schemaReadyPromise;
+
+    const updates: string[] = [];
+    const values: any[] = [];
+    let paramIdx = 1;
+
+    if (status !== undefined) {
+      updates.push(`status = $${paramIdx++}`);
+      values.push(String(status));
+    }
+    if (pipeline_stage !== undefined) {
+      updates.push(`pipeline_stage = $${paramIdx++}`);
+      values.push(String(pipeline_stage));
+      // Sync status automatically if terminal or progressed stages are explicitly selected without status override
+      if (status === undefined) {
+        if (pipeline_stage === 'closed_won') {
+          updates.push(`status = $${paramIdx++}`);
+          values.push('converted_to_sale');
+        } else if (pipeline_stage === 'archived') {
+          updates.push(`status = $${paramIdx++}`);
+          values.push('rejected');
+        } else if (['contacted', 'presentation_scheduled', 'site_tour', 'offer_sent'].includes(String(pipeline_stage))) {
+          updates.push(`status = $${paramIdx++}`);
+          values.push('approved');
+        }
+      }
+    }
+    if (assigned_advisor !== undefined) {
+      updates.push(`assigned_advisor = $${paramIdx++}`);
+      values.push(String(assigned_advisor).trim().slice(0, 120));
+    }
+    if (follow_up_date !== undefined) {
+      updates.push(`follow_up_date = $${paramIdx++}`);
+      values.push(String(follow_up_date).trim().slice(0, 40));
+    }
+    if (notes !== undefined) {
+      updates.push(`notes = $${paramIdx++}`);
+      values.push(String(notes).trim().slice(0, 2000));
+    }
+    if (reviewed_by !== undefined) {
+      updates.push(`reviewed_by = $${paramIdx++}`);
+      values.push(String(reviewed_by).trim().slice(0, 120));
+    }
+
+    if (updates.length === 0) {
+      return res.status(400).json({ error: 'Güncellenecek alan belirtilmedi.' });
+    }
+
+    updates.push(`updated_at = CURRENT_TIMESTAMP`);
+    values.push(requestId, storeId);
+
     const result = await pool.query(
-      `UPDATE developer_b2b_requests SET status = $1 WHERE id = $2 AND store_id = $3 RETURNING *`,
-      [status, id, storeId]
+      `UPDATE developer_b2b_requests
+       SET ${updates.join(', ')}
+       WHERE id = $${paramIdx++} AND store_id = $${paramIdx++}
+       RETURNING *`,
+      values
     );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Talep bulunamadı.' });
+    }
     res.json(result.rows[0]);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -4417,11 +4511,28 @@ router.post('/b2b-portal/log-action', async (req, res) => {
 
 // POST /api/developer-projects/public-lead (Live Public Website VIP Investor Lead -> Panel Requests)
 router.post('/public-lead', async (req, res) => {
-  const { store_id, store_slug, full_name, phone, email, preferred_project, preferred_unit, presentation_type, notes } = req.body || {};
+  const {
+    store_id,
+    store_slug,
+    full_name,
+    phone,
+    email,
+    preferred_project,
+    preferred_unit,
+    presentation_type,
+    budget_gbp,
+    lead_source,
+    notes
+  } = req.body || {};
   try {
     if (!full_name || !phone) {
       return res.status(400).json({ error: 'Ad Soyad ve Telefon alanları zorunludur.' });
     }
+    if (!schemaReadyPromise) {
+      schemaReadyPromise = initDeveloperProjectsSchema();
+    }
+    await schemaReadyPromise;
+
     let resolvedStoreId = Number(store_id || 0);
     if (!resolvedStoreId && store_slug) {
       const sRes = await pool.query(`SELECT id FROM stores WHERE LOWER(slug) = LOWER($1) LIMIT 1`, [String(store_slug).trim()]);
@@ -4429,21 +4540,42 @@ router.post('/public-lead', async (req, res) => {
     }
     if (!resolvedStoreId) resolvedStoreId = 1;
 
+    const cleanPresentation = String(presentation_type || 'Online Sunum').trim().slice(0, 140);
+    const cleanPhone = String(phone).trim().slice(0, 60);
+    const cleanEmail = email ? String(email).trim().slice(0, 120) : '';
+    const contactLine = `${cleanPhone}${cleanEmail ? ` · ${cleanEmail}` : ''}`;
+    const parsedBudget = Number(budget_gbp);
+    const safeBudgetGbp =
+      Number.isFinite(parsedBudget) && parsedBudget > 0
+        ? Math.min(Math.round(parsedBudget), 500000000)
+        : 0;
+    const isUnitInlineLead = lead_source === 'unit_detail_modal';
+    const sourceLabel = isUnitInlineLead
+      ? 'Doğrudan Web Sitesi (Mülk İlanı)'
+      : 'Doğrudan Web Sitesi (VIP Form)';
+    const defaultNote = isUnitInlineLead
+      ? 'Mülk detay penceresi içinden Teklif & Randevu formu ile gönderildi.'
+      : 'Web sitesi 06. VIP Yatırımcı İlişkileri formundan gönderildi.';
+
     const ins = await pool.query(
       `INSERT INTO developer_b2b_requests (
         store_id, agency_id, agency_name, agency_country, request_type,
         project_name, unit_code, investor_name, investor_nationality,
-        investor_phone_masked, budget_gbp, notes, status, protection_expires_at
-      ) VALUES ($1, NULL, 'Doğrudan Web Sitesi (VIP Form)', 'Web Ziyaretçisi', 'website_vip_lead', $2, $3, $4, $5, $6, 0, $7, 'pending', CURRENT_TIMESTAMP + INTERVAL '30 days')
+        investor_phone_masked, presentation_mode, pipeline_stage,
+        budget_gbp, notes, status, protection_expires_at
+      ) VALUES ($1, NULL, $2, 'Web Ziyaretçisi', 'website_vip_lead', $3, $4, $5, $6, $7, $8, 'new', $9, $10, 'pending', CURRENT_TIMESTAMP + INTERVAL '30 days')
       RETURNING *`,
       [
         resolvedStoreId,
-        preferred_project || 'Genel Portföy',
-        preferred_unit || 'Proje İlgisi',
-        String(full_name).trim(),
-        String(presentation_type || 'Online Sunum'),
-        `${String(phone).trim()}${email ? ` · ${String(email).trim()}` : ''}`,
-        String(notes || 'Web sitesi VIP yatırım formundan gönderildi.').trim()
+        sourceLabel,
+        String(preferred_project || 'Genel Portföy').trim().slice(0, 180),
+        String(preferred_unit || 'Proje İlgisi').trim().slice(0, 180),
+        String(full_name).trim().slice(0, 150),
+        cleanPresentation,
+        contactLine,
+        cleanPresentation,
+        safeBudgetGbp,
+        String(notes || defaultNote).trim().slice(0, 2000)
       ]
     );
     res.json({ success: true, lead: ins.rows[0] });

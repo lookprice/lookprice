@@ -26,7 +26,8 @@ import {
   ExternalLink,
   Globe,
   X,
-  Maximize2
+  Maximize2,
+  TrendingDown
 } from "lucide-react";
 import { toast } from "sonner";
 import { RealEstateViewMode } from "./types";
@@ -47,6 +48,8 @@ interface RealEstateCardProps {
   onViewDocs: (p: any) => void;
   onOpenFixtureVault?: (p: any) => void;
   onOpenCommission?: (p: any) => void;
+  priceAlertCount?: number;
+  onOpenPriceAlerts?: (p: any) => void;
 }
 
 /**
@@ -74,7 +77,9 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
   onDelete,
   onViewDocs,
   onOpenFixtureVault,
-  onOpenCommission
+  onOpenCommission,
+  priceAlertCount = 0,
+  onOpenPriceAlerts
 }) => {
   const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
@@ -420,6 +425,23 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
               type="button"
               onClick={() => {
                 setIsActionsMenuOpen(false);
+                if (onOpenPriceAlerts) onOpenPriceAlerts(property);
+              }}
+              className="w-full px-3 py-1.5 hover:bg-emerald-50 flex items-center justify-between text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-emerald-800">
+                <TrendingDown className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Fiyat Alarmı (WhatsApp)</span>
+              </span>
+              <span className={`px-1.5 py-0.2 rounded text-[10px] font-black tabular-nums ${priceAlertCount > 0 ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-500"}`}>
+                {priceAlertCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsActionsMenuOpen(false);
                 if (docCount > 0) {
                   onViewDocs(property);
                 } else {
@@ -625,6 +647,20 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
                 B2B Markasız · {b2bSource.developer_name} (%{b2bSource.commission_rate || 8})
               </span>
             )}
+            {priceAlertCount > 0 && onOpenPriceAlerts && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenPriceAlerts(property);
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-0.2 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[9px] font-bold shrink-0 cursor-pointer tabular-nums"
+                title="Fiyat düşüşü bekleyen müşterileri gör & WhatsApp'tan bildir"
+              >
+                <TrendingDown className="w-2.5 h-2.5" />
+                <span>{priceAlertCount} Fiyat Alarmı</span>
+              </button>
+            )}
             {docCount > 0 && (
               <button
                 type="button"
@@ -784,6 +820,21 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
               >
                 <Handshake className="w-2.5 h-2.5 text-amber-700" />
                 <span>Paydaş: {externalPartner.name} (%{externalPartner.percentage})</span>
+              </button>
+            )}
+
+            {priceAlertCount > 0 && onOpenPriceAlerts && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenPriceAlerts(property);
+                }}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.2 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[9px] font-bold cursor-pointer tabular-nums"
+                title="Fiyat düşüşü bekleyen müşterileri gör & WhatsApp'tan bildir"
+              >
+                <TrendingDown className="w-2.5 h-2.5" />
+                <span>{priceAlertCount} Fiyat Alarmı</span>
               </button>
             )}
 

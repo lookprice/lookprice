@@ -517,13 +517,12 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
           : "VIP Yatırımcı talebiniz doğrudan ProjeLP paneline iletildi!"
       );
     } catch {
-      setLeadSubmitted(true);
-      toast.success(
+      toast.error(
         webLang === "en"
-          ? "Your VIP Investor request has been received."
+          ? "Could not submit your request. Please try again or reach us via WhatsApp."
           : webLang === "ru"
-          ? "Ваш VIP-запрос получен."
-          : "VIP Yatırımcı talebiniz alındı."
+          ? "Не удалось отправить заявку. Пожалуйста, попробуйте еще раз или свяжитесь через WhatsApp."
+          : "Talebiniz gönderilemedi. Lütfen tekrar deneyin veya WhatsApp üzerinden ulaşın."
       );
     }
   };
@@ -733,6 +732,8 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         project={unitDetailModalTarget?.project || null}
         unit={unitDetailModalTarget?.unit || null}
         projectIndex={unitDetailModalTarget?.projectIndex ?? 0}
+        storeId={store?.id || store?.store_id}
+        storeSlug={storeSlug}
         companyName={companyName}
         theme={theme}
         customColors={customColors}
@@ -741,14 +742,6 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         onChangeDisplayCurrency={setDisplayCurrency}
         onClose={() => setUnitDetailModalTarget(null)}
         onWhatsAppDirect={handleWhatsAppDirect}
-        onRequestOfferForm={(proj, u) => {
-          setLeadForm(prev => ({
-            ...prev,
-            preferredProject: proj.name,
-            preferredUnit: `${u.unit_number} · ${u.unit_type}`
-          }));
-          setTimeout(() => scrollToElement("investor-concierge"), 80);
-        }}
       />
 
       <DeveloperMediaLightboxModal

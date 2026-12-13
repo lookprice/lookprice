@@ -50,6 +50,7 @@ interface DeveloperB2BAgenciesTabProps {
   activityLogs: any[];
   onRefresh: () => Promise<void> | void;
   onOpenPortalPreview?: () => void;
+  onOpenVipLeads?: () => void;
 }
 
 const ACTION_LABELS: Record<string, { label: string; tone: string }> = {
@@ -73,6 +74,7 @@ export const DeveloperB2BAgenciesTab: React.FC<DeveloperB2BAgenciesTabProps> = (
   activityLogs,
   onRefresh,
   onOpenPortalPreview,
+  onOpenVipLeads,
 }) => {
   const [subView, setSubView] = useState<"agencies" | "audit_logs" | "requests">("agencies");
   const [searchQuery, setSearchQuery] = useState("");
@@ -844,8 +846,19 @@ export const DeveloperB2BAgenciesTab: React.FC<DeveloperB2BAgenciesTabProps> = (
       {/* VIEW 3: LEAD PROTECTION, OPTIONS & PUBLIC WEB VIP LEADS */}
       {subView === "requests" && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-          <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-900">
-            B2B Acente Müşteri Zimmetleme, 72 Saatlik Opsiyon & Web Sitesinden Gelen VIP Yatırımcı Talepleri
+          <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-900">
+            <span>
+              B2B Acente Müşteri Zimmetleme, 72 Saatlik Opsiyon & Web Sitesinden Gelen VIP Yatırımcı Talepleri
+            </span>
+            {onOpenVipLeads && (
+              <button
+                type="button"
+                onClick={onOpenVipLeads}
+                className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+              >
+                VIP Süreç Takibi & CRM Ekranını Aç
+              </button>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">

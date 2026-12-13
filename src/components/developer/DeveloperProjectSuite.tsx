@@ -20,6 +20,7 @@ import { DeveloperEventsTab } from "./DeveloperEventsTab";
 import { DeveloperStaffTab } from "./DeveloperStaffTab";
 import { DeveloperMediaLightboxModal } from "./DeveloperMediaLightboxModal";
 import { DeveloperB2BAgenciesTab } from "./b2b/DeveloperB2BAgenciesTab";
+import { DeveloperVipLeadsTab } from "./b2b/DeveloperVipLeadsTab";
 import DeveloperB2BDataRoomPage from "./b2b/DeveloperB2BDataRoomPage";
 import {
   computeAvailableBlocks,
@@ -436,6 +437,14 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           setProjectViewMode={setProjectViewMode}
           eventsCount={events.length}
           agenciesCount={agencies.length}
+          pendingLeadsCount={
+            requests.filter(
+              (r) =>
+                r.status === "pending" ||
+                !r.pipeline_stage ||
+                r.pipeline_stage === "new"
+            ).length
+          }
           isDashboardOpen={isDashboardOpen}
           setIsDashboardOpen={setIsDashboardOpen}
           selectedProjectUnits={selectedProjectUnits}
@@ -649,6 +658,17 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           activityLogs={activityLogs}
           onRefresh={fetchOverview}
           onOpenPortalPreview={() => setActiveTab("b2b_portal_preview")}
+          onOpenVipLeads={() => setActiveTab("vip_leads")}
+        />
+      )}
+
+      {activeTab === "vip_leads" && (
+        <DeveloperVipLeadsTab
+          storeId={Number(storeId || user?.store_id || storeMeta?.id || 1)}
+          requests={requests}
+          internalStaff={internalStaff}
+          onRefresh={fetchOverview}
+          onOpenAgencies={() => setActiveTab("leads_contracts")}
         />
       )}
 

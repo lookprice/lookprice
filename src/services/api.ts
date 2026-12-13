@@ -1092,7 +1092,9 @@ export const api = {
     storeId: number;
     productId: string | number;
     productName: string;
+    referenceNo?: string;
     alertType: "back_in_stock" | "price_drop";
+    channel?: "web" | "whatsapp";
     customerName?: string;
     customerEmail?: string;
     customerPhone?: string;
@@ -1118,8 +1120,15 @@ export const api = {
     api.put(`/api/store/reviews/${id}${storeId ? `?storeId=${storeId}` : ""}`, data),
   deleteStoreReview: (id: number, storeId?: number) =>
     api.delete(`/api/store/reviews/${id}${storeId ? `?storeId=${storeId}` : ""}`),
-  getStoreProductAlerts: (storeId?: number) =>
-    api.get(`/api/store/product-alerts${storeId ? `?storeId=${storeId}` : ""}`),
+  getStoreProductAlerts: (storeId?: number, productId?: string | number) => {
+    const params = new URLSearchParams();
+    if (storeId) params.set("storeId", String(storeId));
+    if (productId !== undefined && productId !== null && String(productId).trim() !== "") {
+      params.set("productId", String(productId));
+    }
+    const qs = params.toString();
+    return api.get(`/api/store/product-alerts${qs ? `?${qs}` : ""}`);
+  },
   updateStoreProductAlert: (id: number, status: string, storeId?: number) =>
     api.put(`/api/store/product-alerts/${id}${storeId ? `?storeId=${storeId}` : ""}`, { status }),
   deleteStoreProductAlert: (id: number, storeId?: number) =>

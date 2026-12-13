@@ -1472,7 +1472,9 @@ router.post("/stock-alerts", async (req: any, res) => {
       storeId,
       productId,
       productName,
+      referenceNo,
       alertType,
+      channel,
       customerName,
       customerEmail,
       customerPhone,
@@ -1481,33 +1483,118 @@ router.post("/stock-alerts", async (req: any, res) => {
       currency
     } = req.body || {};
 
-    if (!storeId || !productId || (!customerEmail && !customerPhone)) {
+    const numericStoreId = Number(storeId);
+    const cleanProductId = String(productId || "").trim().slice(0, 120);
+    if (!Number.isInteger(numericStoreId) || numericStoreId <= 0 || !cleanProductId) {
+      return res.status(400).json({ error: "Geçersiz mağaza veya ilan bilgisi." });
+    }
+
+    // Determine store sector server-side for strict isolation
+    const storeRes = await pool.query(
+      "SELECT store_type, branding FROM stores WHERE id = $1 LIMIT 1",
+      [numericStoreId]
+    );
+    const storeRow = storeRes.rows[0];
+    if (!storeRow) {
+      return res.status(404).json({ error: "Mağaza bulunamadı." });
+    }
+    const rawSector = String(
+      storeRow.store_type ||
+      storeRow.branding?.store_type ||
+      storeRow.branding?.page_layout_settings?.sector ||
+      ""
+    ).toLowerCase();
+    const isPortfolio =
+      ["real_estate", "motor_vehicle", "automotive", "auto", "autolp", "auto_gallery", "portfolio"].includes(rawSector) ||
+      cleanProductId.startsWith("re_") ||
+      cleanProductId.startsWith("v_");
+
+    const cleanName = String(customerName || "").trim().slice(0, 200);
+    const cleanPhone = String(customerPhone || "").trim().slice(0, 60);
+    const cleanEmail = String(customerEmail || "").trim().slice(0, 200);
+    const phoneDigits = cleanPhone.replace(/\D/g, "");
+    const resolvedAlertType = isPortfolio || alertType === "price_drop" ? "price_drop" : "back_in_stock";
+    const resolvedChannel = isPortfolio || channel === "whatsapp" ? "whatsapp" : (cleanPhone && !cleanEmail ? "whatsapp" : "web");
+
+    if (isPortfolio || resolvedChannel === "whatsapp") {
+      if (cleanName.length < 2) {
+        return res.status(400).json({ error: "Lütfen adınızı ve soyadınızı giriniz." });
+      }
+      if (phoneDigits.length < 7) {
+        return res.status(400).json({ error: "Lütfen geçerli bir WhatsApp / telefon numarası giriniz." });
+      }
+    } else if (!cleanEmail && phoneDigits.length < 7) {
       return res.status(400).json({ error: "Lütfen e-posta veya telefon numaranızı giriniz." });
+    }
+
+    // Prevent duplicate pending alerts for the same listing & phone
+    if (phoneDigits.length >= 7) {
+      const existingRes = await pool.query(
+        `SELECT * FROM store_product_alerts
+         WHERE store_id = $1
+           AND product_id = $2
+           AND alert_type = $3
+           AND status = 'pending'
+           AND regexp_replace(COALESCE(customer_phone, ''), '\\D', '', 'g') = $4
+         LIMIT 1`,
+        [numericStoreId, cleanProductId, resolvedAlertType, phoneDigits]
+      );
+      if (existingRes.rows[0]) {
+        const updated = await pool.query(
+          `UPDATE store_product_alerts
+           SET customer_name = COALESCE(NULLIF($1, ''), customer_name),
+               current_price = CASE WHEN $2 > 0 THEN $2 ELSE current_price END,
+               currency = COALESCE(NULLIF($3, ''), currency),
+               reference_no = COALESCE(NULLIF($4, ''), reference_no),
+               channel = $5
+           WHERE id = $6
+           RETURNING *`,
+          [
+            cleanName,
+            Number(currentPrice) || 0,
+            String(currency || "TRY").slice(0, 16),
+            String(referenceNo || "").trim().slice(0, 80),
+            resolvedChannel,
+            existingRes.rows[0].id
+          ]
+        );
+        return res.json({
+          success: true,
+          alert: updated.rows[0],
+          message: isPortfolio || resolvedChannel === "whatsapp"
+            ? "WhatsApp fiyat düşüş alarmınız zaten aktiftir; bilgileriniz güncellendi."
+            : "Fiyat alarmınız güncellendi."
+        });
+      }
     }
 
     const insertRes = await pool.query(
       `INSERT INTO store_product_alerts
-        (store_id, product_id, product_name, alert_type, customer_name, customer_email, customer_phone, current_price, target_price, currency, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending')
+        (store_id, product_id, product_name, reference_no, alert_type, channel, customer_name, customer_email, customer_phone, current_price, target_price, currency, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending')
        RETURNING *`,
       [
-        Number(storeId),
-        String(productId),
-        String(productName || ""),
-        alertType === "price_drop" ? "price_drop" : "back_in_stock",
-        String(customerName || ""),
-        String(customerEmail || ""),
-        String(customerPhone || ""),
+        numericStoreId,
+        cleanProductId,
+        String(productName || "").trim().slice(0, 300),
+        String(referenceNo || "").trim().slice(0, 80),
+        resolvedAlertType,
+        resolvedChannel,
+        cleanName,
+        isPortfolio ? "" : cleanEmail,
+        cleanPhone,
         Number(currentPrice) || 0,
         Number(targetPrice) || 0,
-        String(currency || "TRY")
+        String(currency || "TRY").slice(0, 16)
       ]
     );
 
     return res.json({
       success: true,
       alert: insertRes.rows[0],
-      message: alertType === "price_drop"
+      message: isPortfolio || resolvedChannel === "whatsapp"
+        ? "Talebiniz alındı! Bu portföyün fiyatı düştüğünde WhatsApp üzerinden size bilgi vereceğiz."
+        : resolvedAlertType === "price_drop"
         ? "Fiyat alarmınız kaydedildi! Fiyat düştüğünde size haber vereceğiz."
         : "Stok bildirim talebiniz alındı! Ürün stoğa girdiğinde size haber vereceğiz."
     });

@@ -7,6 +7,7 @@ export type SuiteTab =
   | "compare"
   | "agencies"
   | "leads_contracts"
+  | "vip_leads"
   | "events"
   | "b2b_portal_preview";
 

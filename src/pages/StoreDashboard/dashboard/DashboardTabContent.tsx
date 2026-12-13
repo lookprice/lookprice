@@ -370,7 +370,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
           />
         )}
 
-        {["dev_showcase", "dev_inventory", "dev_compare", "dev_agencies", "dev_leads", "dev_events", "dev_portal"].includes(activeTab) && permittedTabIds.has(activeTab) && (
+        {["dev_showcase", "dev_inventory", "dev_compare", "dev_agencies", "dev_leads", "dev_vip_leads", "dev_events", "dev_portal"].includes(activeTab) && permittedTabIds.has(activeTab) && (
           <DeveloperProjectSuite
             storeId={currentStoreId!}
             branding={branding}
@@ -381,6 +381,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
               activeTab === "dev_compare" ? "compare" :
               activeTab === "dev_agencies" ? "agencies" :
               activeTab === "dev_leads" ? "leads_contracts" :
+              activeTab === "dev_vip_leads" ? "vip_leads" :
               activeTab === "dev_events" ? "events" :
               activeTab === "dev_portal" ? "b2b_portal_preview" :
               "showcase"

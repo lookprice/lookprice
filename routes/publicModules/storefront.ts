@@ -2366,13 +2366,27 @@ router.get("/references-partners", async (req: any, res) => {
   }
 });
 
-// Public GET: Persistent Product Reviews for a Store / Product
+// Public GET: Persistent Product Reviews for a Store / Product (Strictly Retail / shopLP only)
 router.get("/stores/:storeId/reviews", async (req: any, res) => {
   try {
     await ensureStorefrontGlobalTables();
     const storeId = Number(req.params.storeId);
     const productId = req.query.productId ? String(req.query.productId) : null;
     if (!storeId || isNaN(storeId)) {
+      return res.json({ reviews: [] });
+    }
+
+    const storeCheck = await pool.query(
+      "SELECT store_type, branding FROM stores WHERE id = $1 LIMIT 1",
+      [storeId]
+    );
+    const sRow = storeCheck.rows[0];
+    const sType = String(
+      sRow?.store_type || sRow?.branding?.store_type || sRow?.branding?.page_layout_settings?.sector || ""
+    ).toLowerCase();
+    if (
+      ["real_estate", "motor_vehicle", "automotive", "auto", "autolp", "auto_gallery", "portfolio", "horeca", "cafe_restaurant", "project_developer"].includes(sType)
+    ) {
       return res.json({ reviews: [] });
     }
 
@@ -2389,7 +2403,7 @@ router.get("/stores/:storeId/reviews", async (req: any, res) => {
   }
 });
 
-// Public POST: Submit a Product Review
+// Public POST: Submit a Product Review (Strictly Retail / shopLP only)
 router.post("/stores/:storeId/reviews", async (req: any, res) => {
   try {
     await ensureStorefrontGlobalTables();
@@ -2398,6 +2412,20 @@ router.post("/stores/:storeId/reviews", async (req: any, res) => {
 
     if (!storeId || !productId || !customerName || !comment) {
       return res.status(400).json({ error: "Lütfen adınızı ve yorumunuzu eksiksiz giriniz." });
+    }
+
+    const storeCheck = await pool.query(
+      "SELECT store_type, branding FROM stores WHERE id = $1 LIMIT 1",
+      [storeId]
+    );
+    const sRow = storeCheck.rows[0];
+    const sType = String(
+      sRow?.store_type || sRow?.branding?.store_type || sRow?.branding?.page_layout_settings?.sector || ""
+    ).toLowerCase();
+    if (
+      ["real_estate", "motor_vehicle", "automotive", "auto", "autolp", "auto_gallery", "portfolio", "horeca", "cafe_restaurant", "project_developer"].includes(sType)
+    ) {
+      return res.status(403).json({ error: "Bu sektör için müşteri yorumu özelliği kapalıdır." });
     }
 
     const cleanRating = Math.min(5, Math.max(1, Number(rating) || 5));

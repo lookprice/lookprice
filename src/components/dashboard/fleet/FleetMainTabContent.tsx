@@ -60,6 +60,8 @@ interface FleetMainTabContentProps {
   setShowAddMileageModal: (val: boolean) => void;
   setShowAddIncidentModal: (val: boolean) => void;
   setShowAddDocumentModal: (val: boolean) => void;
+  priceAlertCounts?: Record<string, { pending: number; notified: number; total: number }>;
+  onOpenPriceAlerts?: (vehicle: Vehicle) => void;
 }
 
 export const FleetMainTabContent: React.FC<FleetMainTabContentProps> = ({
@@ -109,7 +111,9 @@ export const FleetMainTabContent: React.FC<FleetMainTabContentProps> = ({
   setShowAddAssignmentModal,
   setShowAddMileageModal,
   setShowAddIncidentModal,
-  setShowAddDocumentModal
+  setShowAddDocumentModal,
+  priceAlertCounts,
+  onOpenPriceAlerts
 }) => {
   switch (activeTab) {
     case 'vehicles':
@@ -137,6 +141,8 @@ export const FleetMainTabContent: React.FC<FleetMainTabContentProps> = ({
           handleDeleteVehicle={handleDeleteVehicle}
           setAutoContractVehicle={setAutoContractVehicle}
           setIsAutoContractOpen={setIsAutoContractOpen}
+          priceAlertCounts={priceAlertCounts}
+          onOpenPriceAlerts={onOpenPriceAlerts}
         />
       );
     case 'drivers':

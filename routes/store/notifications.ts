@@ -289,6 +289,19 @@ router.get("/", async (req: any, res) => {
       operatorTasksUrgent = parseInt(tasksCountRes.rows[0]?.count || "0");
     } catch (e) {}
 
+    let developerVipLeadsCount = 0;
+    try {
+      if (sector === "DEVELOPER_PROJECT") {
+        const devLeadsRes = await pool.query(
+          `SELECT COUNT(*) FROM developer_b2b_requests
+           WHERE store_id = $1
+             AND (status = 'pending' OR COALESCE(pipeline_stage, 'new') = 'new')`,
+          [storeId]
+        );
+        developerVipLeadsCount = parseInt(devLeadsRes.rows[0]?.count || "0");
+      }
+    } catch (e) {}
+
     res.json({
       transfers,
       service,
@@ -304,6 +317,7 @@ router.get("/", async (req: any, res) => {
       purchase_invoices: purchaseInvoicesPendingCount,
       critical_stock: criticalStock,
       crm_leads: crmLeadsCount,
+      developer_vip_leads: developerVipLeadsCount,
       reconciliations_disputed: reconDisputedCount,
       reconciliations_confirmed: reconConfirmedCount,
       reconciliations_total: reconDisputedCount + reconConfirmedCount,

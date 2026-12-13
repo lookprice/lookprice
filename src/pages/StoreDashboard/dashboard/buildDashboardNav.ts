@@ -25,6 +25,7 @@ import {
   Sparkles,
   Store,
   Truck,
+  UserCheck,
   Users,
   Wallet,
   Warehouse,
@@ -162,6 +163,7 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
       key: "b2b_agency_network",
       title: txt('Emlakçı & Portal', 'Agency Network', 'Δίκτυο Μεσιτών'),
       items: [
+        { id: "dev_vip_leads", label: txt('VIP Yatırımcı & Web CRM', 'VIP Investor & Web CRM', 'VIP Επενδυτές & Web CRM'), icon: UserCheck, badge: Number(notifications?.developer_vip_leads || 0) > 0 ? Number(notifications.developer_vip_leads) : undefined },
         { id: "dev_leads", label: txt('Acenteler & Sözleşme', 'Agencies & Contracts', 'Γραφεία & Συμβόλαια'), icon: FileCheck },
         { id: "dev_portal", label: txt('B2B Portalı', 'B2B Portal', 'Πύλη B2B'), icon: Globe },
       ],

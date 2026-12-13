@@ -396,7 +396,9 @@ export async function ensureStorefrontGlobalTables() {
         store_id INTEGER NOT NULL,
         product_id VARCHAR(120) NOT NULL,
         product_name TEXT,
+        reference_no VARCHAR(80),
         alert_type VARCHAR(40) DEFAULT 'back_in_stock',
+        channel VARCHAR(32) DEFAULT 'web',
         customer_name VARCHAR(255),
         customer_email VARCHAR(255),
         customer_phone VARCHAR(80),
@@ -404,8 +406,12 @@ export async function ensureStorefrontGlobalTables() {
         target_price NUMERIC(15,2) DEFAULT 0,
         currency VARCHAR(16) DEFAULT 'TRY',
         status VARCHAR(32) DEFAULT 'pending',
+        notified_at TIMESTAMP,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE store_product_alerts ADD COLUMN IF NOT EXISTS reference_no VARCHAR(80);
+      ALTER TABLE store_product_alerts ADD COLUMN IF NOT EXISTS channel VARCHAR(32) DEFAULT 'web';
+      ALTER TABLE store_product_alerts ADD COLUMN IF NOT EXISTS notified_at TIMESTAMP;
       CREATE INDEX IF NOT EXISTS idx_store_product_alerts_store ON store_product_alerts(store_id);
 
       CREATE TABLE IF NOT EXISTS store_product_reviews (

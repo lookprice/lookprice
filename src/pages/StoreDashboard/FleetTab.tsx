@@ -28,6 +28,10 @@ import {
   type FleetMainTabId
 } from './fleet/FleetHeaderAndTabs';
 import { FleetModalsContainer } from './fleet/FleetModalsContainer';
+import {
+  PortfolioPriceDropAlertsModal,
+  PortfolioAlertListingContext
+} from '../../components/dashboard/PortfolioPriceDropAlertsModal';
 
 interface FleetTabProps {
   storeId: number;
@@ -139,11 +143,40 @@ const FleetTab: React.FC<FleetTabProps> = ({ storeId, isViewer, branding }) => {
     }
   };
 
+  const [priceAlerts, setPriceAlerts] = useState<any[]>([]);
+  const [priceAlertCounts, setPriceAlertCounts] = useState<Record<string, { pending: number; notified: number; total: number }>>({});
+  const [pendingPriceAlertsTotal, setPendingPriceAlertsTotal] = useState(0);
+  const [priceAlertModalState, setPriceAlertModalState] = useState<{ open: boolean; listing: PortfolioAlertListingContext | null }>({
+    open: false,
+    listing: null
+  });
+
+  const isAutomotiveStore =
+    branding?.store_type !== 'project_developer' &&
+    branding?.page_layout_settings?.sector !== 'project_developer' &&
+    (['automotive', 'auto_gallery', 'motor_vehicle', 'auto', 'autolp'].includes(String(branding?.store_type || '').toLowerCase()) ||
+      ['automotive', 'auto_gallery', 'motor_vehicle', 'auto', 'autolp'].includes(String(branding?.page_layout_settings?.sector || '').toLowerCase()));
+
+  const fetchPriceAlerts = async () => {
+    if (!storeId || !isAutomotiveStore) return;
+    try {
+      const res = await api.getStoreProductAlerts(Number(storeId));
+      if (Array.isArray(res?.alerts)) {
+        setPriceAlerts(res.alerts);
+        setPriceAlertCounts(res.countsByProduct || {});
+        setPendingPriceAlertsTotal(Number(res.pendingTotal || 0));
+      }
+    } catch (err) {
+      console.error('Error fetching automotive price alerts:', err);
+    }
+  };
+
   useEffect(() => {
     fetchVehicles();
     fetchAllFleetData();
     fetchDrivers();
-  }, [storeId]);
+    fetchPriceAlerts();
+  }, [storeId, isAutomotiveStore]);
 
   const fetchVehicles = async () => {
     try {
@@ -520,6 +553,8 @@ const FleetTab: React.FC<FleetTabProps> = ({ storeId, isViewer, branding }) => {
         branding={branding}
         isViewer={isViewer}
         t={t}
+        pendingAlertsCount={pendingPriceAlertsTotal}
+        onOpenAllPriceAlerts={() => setPriceAlertModalState({ open: true, listing: null })}
         onAddVehicle={() => {
           setSelectedVehicle(null);
           setFormData(createInitialVehicleFormData(Boolean(branding?.is_demo)));
@@ -605,6 +640,22 @@ const FleetTab: React.FC<FleetTabProps> = ({ storeId, isViewer, branding }) => {
         setShowAddMileageModal={setShowAddMileageModal}
         setShowAddIncidentModal={setShowAddIncidentModal}
         setShowAddDocumentModal={setShowAddDocumentModal}
+        priceAlertCounts={priceAlertCounts}
+        onOpenPriceAlerts={
+          isAutomotiveStore
+            ? (vehicle) =>
+                setPriceAlertModalState({
+                  open: true,
+                  listing: {
+                    id: `v_${vehicle.id}`,
+                    title: generateVehicleTitle(vehicle) || vehicle.plate,
+                    referenceNo: vehicle.plate,
+                    currentPrice: Number(vehicle.selling_price) || 0,
+                    currency: vehicle.currency || 'TRY'
+                  }
+                })
+            : undefined
+        }
       />
 
       {activeMainTab === 'vehicles' && (
@@ -712,6 +763,18 @@ const FleetTab: React.FC<FleetTabProps> = ({ storeId, isViewer, branding }) => {
         setDocumentFormData={setDocumentFormData}
         handleCreateDocument={handleCreateDocument}
       />
+
+      {isAutomotiveStore && (
+        <PortfolioPriceDropAlertsModal
+          isOpen={priceAlertModalState.open}
+          onClose={() => setPriceAlertModalState({ open: false, listing: null })}
+          storeId={storeId}
+          listing={priceAlertModalState.listing}
+          alerts={priceAlerts}
+          onRefreshAlerts={fetchPriceAlerts}
+          sector="automotive"
+        />
+      )}
     </div>
   );
 };

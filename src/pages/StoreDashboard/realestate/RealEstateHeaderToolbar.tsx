@@ -21,6 +21,7 @@ import {
   Handshake,
   FileSignature,
   FileCheck,
+  TrendingDown,
   X
 } from "lucide-react";
 import { toast } from "sonner";
@@ -55,6 +56,8 @@ interface RealEstateHeaderToolbarProps {
   optionedCount: number;
   soldCount: number;
   rentedCount: number;
+  pendingAlertsCount?: number;
+  onOpenAllPriceAlerts?: () => void;
   onOpenPartnerPortal?: () => void;
   onOpenPrePortfolioAuth?: (templateId: 'exclusivity_agreement' | 'rental_authorization' | 'sales_authorization') => void;
 }
@@ -85,6 +88,8 @@ export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = (
   optionedCount,
   soldCount,
   rentedCount,
+  pendingAlertsCount = 0,
+  onOpenAllPriceAlerts,
   onOpenPartnerPortal,
   onOpenPrePortfolioAuth
 }) => {
@@ -327,6 +332,27 @@ export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = (
                 >
                   <Cloud className="w-3 h-3 text-emerald-600" />
                   <span className="hidden sm:inline">Drive</span>
+                </button>
+              )}
+
+              {onOpenAllPriceAlerts && (
+                <button
+                  type="button"
+                  onClick={onOpenAllPriceAlerts}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-medium transition-all flex items-center gap-1 cursor-pointer border ${
+                    pendingAlertsCount > 0
+                      ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300"
+                      : "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
+                  }`}
+                  title="Fiyatı düşerse WhatsApp'tan haber verilmesini bekleyen müşteriler"
+                >
+                  <TrendingDown className="w-3 h-3 text-emerald-600" />
+                  <span className="hidden sm:inline">Fiyat Alarmı</span>
+                  {pendingAlertsCount > 0 && (
+                    <span className="px-1.5 py-0.2 bg-emerald-600 text-white rounded text-[9px] font-black tabular-nums">
+                      {pendingAlertsCount}
+                    </span>
+                  )}
                 </button>
               )}
 

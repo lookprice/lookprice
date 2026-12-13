@@ -306,7 +306,14 @@ export const SettingsWebTab = ({
     { id: 'legal', label: txt('Hakkımızda & Politikalar', 'About & Policies', 'Σχετικά & Πολιτικές'), icon: FileText, show: !isPortfolio && !isCafeRestaurant && !isCorporateWebsite },
     { id: 'contact', label: txt('İletişim & Sosyal Giriş', 'Contact & Social Auth', 'Επικοινωνία'), icon: Share2, show: true },
     { id: 'analytics', label: txt('SEO, Dil, Döviz & Analitik', 'SEO, Language & Analytics', 'SEO, Γλώσσα & Αναλυτικά'), icon: BarChart3, show: true },
-    { id: 'reviews_alerts', label: txt('Yorumlar & Stok/Fiyat Talepleri', 'Reviews & Stock/Price Alerts', 'Κριτικές & Ειδοποιήσεις'), icon: MessageCircle, show: !isCorporateWebsite },
+    {
+      id: 'reviews_alerts',
+      label: isPortfolio
+        ? txt('Fiyat Düşüş Talepleri', 'Price Drop Alerts', 'Ειδοποιήσεις Τιμής')
+        : txt('Yorumlar & Stok/Fiyat Talepleri', 'Reviews & Stock/Price Alerts', 'Κριτικές & Ειδοποιήσεις'),
+      icon: MessageCircle,
+      show: !isCorporateWebsite && !isCafeRestaurant
+    },
   ].filter(item => item.show);
 
   return (
@@ -467,6 +474,7 @@ export const SettingsWebTab = ({
         <WebReviewsAndAlertsPanel
           storeId={branding?.id ? Number(branding.id) : undefined}
           lang={lang}
+          isPortfolio={Boolean(isPortfolio)}
         />
       )}
     </motion.div>

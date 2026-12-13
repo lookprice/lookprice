@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import {
   MessageSquare,
+  MessageCircle,
   Bell,
   Star,
   Trash2,
@@ -14,11 +15,22 @@ import { api } from "../../services/api";
 interface WebReviewsAndAlertsPanelProps {
   storeId?: number;
   lang: string;
+  isPortfolio?: boolean;
 }
+
+const normalizeWaPhone = (raw?: string) => {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("00")) return digits.slice(2);
+  if (digits.startsWith("0") && digits.length === 11) return `90${digits.slice(1)}`;
+  if (digits.length === 10 && digits.startsWith("5")) return `90${digits}`;
+  return digits;
+};
 
 export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> = ({
   storeId,
   lang,
+  isPortfolio = false,
 }) => {
   const isTr = lang === "tr";
   const [reviews, setReviews] = useState<any[]>([]);
@@ -31,16 +43,18 @@ export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> =
     setLoading(true);
     try {
       const [revRes, alertRes] = await Promise.all([
-        api.getStoreReviews(storeId),
+        isPortfolio ? Promise.resolve({ reviews: [] }) : api.getStoreReviews(storeId),
         api.getStoreProductAlerts(storeId),
       ]);
-      if (Array.isArray(revRes?.reviews)) {
+      if (!isPortfolio && Array.isArray(revRes?.reviews)) {
         setReviews(revRes.reviews);
         const drafts: Record<number, string> = {};
         revRes.reviews.forEach((r: any) => {
           drafts[r.id] = r.operator_reply || "";
         });
         setReplyDrafts(drafts);
+      } else {
+        setReviews([]);
       }
       if (Array.isArray(alertRes?.alerts)) {
         setAlerts(alertRes.alerts);
@@ -48,7 +62,7 @@ export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> =
     } finally {
       setLoading(false);
     }
-  }, [storeId]);
+  }, [storeId, isPortfolio]);
 
   useEffect(() => {
     loadData();
@@ -106,8 +120,9 @@ export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> =
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      {/* LEFT: Customer Product Reviews & Operator Replies */}
+    <div className={isPortfolio ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 lg:grid-cols-2 gap-4"}>
+      {/* LEFT: Customer Product Reviews & Operator Replies (Strictly Retail / shopLP only) */}
+      {!isPortfolio && (
       <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
           <div>
@@ -233,6 +248,7 @@ export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> =
           </div>
         )}
       </div>
+      )}
 
       {/* RIGHT: Back-in-Stock & Price Drop Customer Subscriptions */}
       <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3">
@@ -241,20 +257,38 @@ export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> =
             <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
               <Bell className="w-4 h-4 text-rose-500" />
               <span>
-                {isTr
+                {isPortfolio
+                  ? isTr
+                    ? "Fiyat Düşüşü WhatsApp Bildirim Talepleri"
+                    : "WhatsApp Price Drop Requests"
+                  : isTr
                   ? '"Stok Gelince / Fiyat Düşünce Haber Ver" Talepleri'
                   : "Back-in-Stock & Price Drop Requests"}
               </span>
-              <span className="px-2 py-0.5 text-[10px] rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-black">
+              <span className="px-2 py-0.5 text-[10px] rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-black tabular-nums">
                 {alerts.length}
               </span>
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {isTr
+              {isPortfolio
+                ? isTr
+                  ? "Portföy ilanlarında fiyat indirimi bekleyen ziyaretçilerin WhatsApp iletişim listesi."
+                  : "Visitors waiting for price drops via WhatsApp."
+                : isTr
                 ? "Stokta biten ürünler veya fiyat indirimi bekleyen müşterilerin iletişim listesi."
                 : "Customers waiting for restock or price drop notifications."}
             </p>
           </div>
+          {isPortfolio && (
+            <button
+              type="button"
+              onClick={loadData}
+              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600 cursor-pointer"
+              title={isTr ? "Yenile" : "Refresh"}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
+          )}
         </div>
 
         {alerts.length === 0 ? (
@@ -265,7 +299,14 @@ export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> =
           </div>
         ) : (
           <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
-            {alerts.map((al) => (
+            {alerts.map((al) => {
+              const waDigits = normalizeWaPhone(al.customer_phone);
+              const waText = `Merhaba ${al.customer_name || ""}, takip ettiğiniz "${al.product_name || `#${al.product_id}`}"${al.reference_no ? ` (${al.reference_no})` : ""} için fiyat güncellemesi yapılmıştır.`;
+              const waHref = waDigits
+                ? `https://wa.me/${waDigits}?text=${encodeURIComponent(waText)}`
+                : "";
+
+              return (
               <div
                 key={al.id}
                 className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3 text-xs"
@@ -302,6 +343,18 @@ export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> =
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {waHref && (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold inline-flex items-center gap-1"
+                      title={isTr ? "WhatsApp üzerinden bilgi ver" : "Notify on WhatsApp"}
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
                   {al.status !== "notified" ? (
                     <button
                       type="button"
@@ -325,7 +378,8 @@ export const WebReviewsAndAlertsPanel: React.FC<WebReviewsAndAlertsPanelProps> =
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

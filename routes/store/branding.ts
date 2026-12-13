@@ -929,18 +929,57 @@ router.delete("/reviews/:id", async (req: any, res) => {
   }
 });
 
-// GET /api/store/product-alerts - Operator Stock & Price Drop Alerts List
+// GET /api/store/product-alerts - Operator Stock & Price Drop Alerts List + Per-Listing Waiting Counts
 router.get("/product-alerts", async (req: any, res) => {
   try {
     const { ensureStorefrontGlobalTables } = await import("../public.js");
     await ensureStorefrontGlobalTables();
     const reqStoreId = req.query.storeId ? parseInt(req.query.storeId as string) : undefined;
     const targetStoreId = await getAuthorizedStoreId(req, reqStoreId);
-    const result = await pool.query(
-      "SELECT * FROM store_product_alerts WHERE store_id = $1 ORDER BY created_at DESC LIMIT 200",
-      [targetStoreId]
-    );
-    return res.json({ alerts: result.rows });
+    const productIdFilter = req.query.productId ? String(req.query.productId).trim() : null;
+
+    const result = productIdFilter
+      ? await pool.query(
+          `SELECT * FROM store_product_alerts
+           WHERE store_id = $1
+             AND (product_id = $2 OR regexp_replace(product_id, '^(re_|v_)', '') = regexp_replace($2, '^(re_|v_)', ''))
+           ORDER BY created_at DESC LIMIT 200`,
+          [targetStoreId, productIdFilter]
+        )
+      : await pool.query(
+          "SELECT * FROM store_product_alerts WHERE store_id = $1 ORDER BY created_at DESC LIMIT 500",
+          [targetStoreId]
+        );
+
+    const countsByProduct: Record<string, { pending: number; notified: number; total: number }> = {};
+    let pendingTotal = 0;
+
+    for (const row of result.rows) {
+      const rawId = String(row.product_id || "").trim();
+      if (!rawId) continue;
+      const strippedId = rawId.replace(/^(re_|v_)/, "");
+      const keys = rawId === strippedId ? [rawId] : [rawId, strippedId];
+      const isPending = row.status !== "notified" && row.status !== "cancelled";
+      if (isPending) pendingTotal += 1;
+
+      for (const key of keys) {
+        if (!countsByProduct[key]) {
+          countsByProduct[key] = { pending: 0, notified: 0, total: 0 };
+        }
+        countsByProduct[key].total += 1;
+        if (isPending) {
+          countsByProduct[key].pending += 1;
+        } else if (row.status === "notified") {
+          countsByProduct[key].notified += 1;
+        }
+      }
+    }
+
+    return res.json({
+      alerts: result.rows,
+      countsByProduct,
+      pendingTotal
+    });
   } catch (error: any) {
     console.error("Error in GET /api/store/product-alerts:", error);
     return res.status(500).json({ error: error.message });
@@ -953,11 +992,25 @@ router.put("/product-alerts/:id", async (req: any, res) => {
     const reqStoreId = req.query.storeId ? parseInt(req.query.storeId as string) : undefined;
     const targetStoreId = await getAuthorizedStoreId(req, reqStoreId);
     const alertId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(alertId) || alertId <= 0) {
+      return res.status(400).json({ error: "Geçersiz alarm kaydı." });
+    }
     const { status } = req.body || {};
+    const nextStatus = String(status || "notified").trim().toLowerCase();
+    if (!["pending", "notified", "cancelled"].includes(nextStatus)) {
+      return res.status(400).json({ error: "Geçersiz alarm durumu." });
+    }
     const result = await pool.query(
-      "UPDATE store_product_alerts SET status = $1 WHERE id = $2 AND store_id = $3 RETURNING *",
-      [String(status || "notified"), alertId, targetStoreId]
+      `UPDATE store_product_alerts
+       SET status = $1,
+           notified_at = CASE WHEN $1 = 'notified' THEN CURRENT_TIMESTAMP ELSE notified_at END
+       WHERE id = $2 AND store_id = $3
+       RETURNING *`,
+      [nextStatus, alertId, targetStoreId]
     );
+    if (!result.rows[0]) {
+      return res.status(404).json({ error: "Bildirim talebi bulunamadı." });
+    }
     return res.json({ success: true, alert: result.rows[0] });
   } catch (error: any) {
     console.error("Error in PUT /api/store/product-alerts/:id:", error);

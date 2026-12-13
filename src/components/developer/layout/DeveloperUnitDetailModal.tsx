@@ -1,21 +1,26 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
   Building2,
   Calendar,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
   Image as ImageIcon,
   Layers,
+  Loader2,
   MapPin,
   MessageCircle,
   PhoneCall,
   Ruler,
+  Send,
   ShieldCheck,
   Sparkles,
   Waves,
   X
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   DeveloperCustomColors,
   DeveloperThemeMeta,
@@ -40,6 +45,8 @@ interface DeveloperUnitDetailModalProps {
   project: any | null;
   unit: any | null;
   projectIndex?: number;
+  storeId?: number | string;
+  storeSlug?: string;
   companyName: string;
   theme: DeveloperThemeMeta;
   customColors?: DeveloperCustomColors;
@@ -48,7 +55,7 @@ interface DeveloperUnitDetailModalProps {
   onChangeDisplayCurrency: (val: DisplayCurrency) => void;
   onClose: () => void;
   onWhatsAppDirect: (customText?: string) => void;
-  onRequestOfferForm: (proj: any, unit: any) => void;
+  onRequestOfferForm?: (proj: any, unit: any) => void;
 }
 
 type GalleryCategory = "all" | "unit" | "floorplan" | "site";
@@ -64,6 +71,8 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
   project,
   unit,
   projectIndex = 0,
+  storeId,
+  storeSlug,
   companyName,
   theme,
   customColors,
@@ -71,11 +80,15 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
   displayCurrency,
   onChangeDisplayCurrency,
   onClose,
-  onWhatsAppDirect,
-  onRequestOfferForm
+  onWhatsAppDirect
 }) => {
   const [activeCategory, setActiveCategory] = useState<GalleryCategory>("all");
   const [slideIdx, setSlideIdx] = useState<number>(0);
+  const [showOfferForm, setShowOfferForm] = useState<boolean>(false);
+  const [offerSubmitting, setOfferSubmitting] = useState<boolean>(false);
+  const [offerSubmitted, setOfferSubmitted] = useState<boolean>(false);
+  const [offerError, setOfferError] = useState<string>("");
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
   const labels = useMemo(() => {
     if (webLang === "en") {
@@ -101,9 +114,37 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
         facilitiesTitle: "Site Lifestyle & Amenities",
         waBtn: "WhatsApp",
         offerBtn: "Request Offer",
+        backToUnitBtn: "Back to Details",
         closeBtn: "Close",
         months: "months",
-        noTerrace: "Included"
+        noTerrace: "Included",
+        inlineOfferEyebrow: "Direct Portfolio Registration",
+        inlineOfferTitle: "Offer & Viewing Appointment for This Unit",
+        inlineOfferSubtitle:
+          "Your request is tagged directly to this unit and routed immediately to our sales team — no need to leave this listing.",
+        selectedPortfolioLabel: "Selected Property",
+        fullNameLabel: "Full Name *",
+        fullNamePh: "Your full name",
+        phoneLabel: "Phone / WhatsApp *",
+        phonePh: "+90 5XX XXX XX XX",
+        emailLabel: "Email (Optional)",
+        emailPh: "name@example.com",
+        requestTypeLabel: "Appointment / Request Preference",
+        prefOnline: "Live 3D Presentation & Official Offer",
+        prefSite: "On-Site Property Viewing Appointment",
+        prefPayment: "Official Price List & Custom Payment Plan",
+        prefOption: "72-Hour Unit Option / Reservation Request",
+        noteLabel: "Preferred Date / Time or Note (Optional)",
+        notePh: "E.g. Tomorrow at 14:00 viewing or installment plan details...",
+        submitOfferBtn: "Submit Offer & Appointment Request",
+        submittingBtn: "Sending...",
+        requiredError: "Please enter your full name and phone number.",
+        submitFailError: "Could not submit your request. Please try again or reach us via WhatsApp.",
+        submitToastOk: "Your offer & appointment request for this unit has been recorded!",
+        successTitle: "Request Recorded for This Property",
+        successBody: (name: string, unitNo: string, projName: string, pref: string) =>
+          `Thank you, ${name}. Your "${pref}" request for unit ${unitNo} in ${projName} has been sent directly to the ${companyName} team.`,
+        waFollowUpBtn: "Speed Up on WhatsApp"
       };
     }
     if (webLang === "ru") {
@@ -129,9 +170,37 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
         facilitiesTitle: "Инфраструктура комплекса",
         waBtn: "WhatsApp",
         offerBtn: "Получить расчёт",
+        backToUnitBtn: "Назад к объекту",
         closeBtn: "Закрыть",
         months: "мес.",
-        noTerrace: "По проекту"
+        noTerrace: "По проекту",
+        inlineOfferEyebrow: "Прямая заявка по объекту",
+        inlineOfferTitle: "Расчёт и запись на просмотр этого объекта",
+        inlineOfferSubtitle:
+          "Заявка автоматически привязывается к выбранному лоту и передаётся напрямую отделу продаж — без перехода в подвал сайта.",
+        selectedPortfolioLabel: "Выбранный объект",
+        fullNameLabel: "Имя и фамилия *",
+        fullNamePh: "Ваше имя",
+        phoneLabel: "Телефон / WhatsApp *",
+        phonePh: "+90 5XX XXX XX XX",
+        emailLabel: "E-mail (необязательно)",
+        emailPh: "name@example.com",
+        requestTypeLabel: "Формат консультации / заявки",
+        prefOnline: "Онлайн 3D-презентация и расчёт",
+        prefSite: "Запись на просмотр на объекте",
+        prefPayment: "Прайс-лист и индивидуальная рассрочка",
+        prefOption: "Запрос на бронь / опцион на 72 часа",
+        noteLabel: "Удобное время или комментарий (необязательно)",
+        notePh: "Например: просмотр завтра в 14:00 или расчёт взносов...",
+        submitOfferBtn: "Отправить заявку по этому объекту",
+        submittingBtn: "Отправка...",
+        requiredError: "Пожалуйста, укажите имя и номер телефона.",
+        submitFailError: "Не удалось отправить заявку. Попробуйте ещё раз или напишите в WhatsApp.",
+        submitToastOk: "Ваша заявка по данному объекту успешно зарегистрирована!",
+        successTitle: "Заявка по объекту зарегистрирована",
+        successBody: (name: string, unitNo: string, projName: string, pref: string) =>
+          `Спасибо, ${name}. Заявка (${pref}) по объекту ${unitNo} в проекте ${projName} передана команде ${companyName}.`,
+        waFollowUpBtn: "Ускорить в WhatsApp"
       };
     }
     return {
@@ -156,11 +225,47 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
       facilitiesTitle: "Site İçi Sosyal Olanaklar",
       waBtn: "WhatsApp",
       offerBtn: "Teklif & Randevu",
+      backToUnitBtn: "Mülk Detayına Dön",
       closeBtn: "Kapat",
       months: "Ay",
-      noTerrace: "Projeye Dahil"
+      noTerrace: "Projeye Dahil",
+      inlineOfferEyebrow: "Mülk İçi Doğrudan Talep",
+      inlineOfferTitle: "Bu Mülk İçin Teklif & Randevu Oluştur",
+      inlineOfferSubtitle:
+        "Talebiniz incelediğiniz portföy bilgileriyle eşleştirilerek doğrudan satış ekibimize iletilir.",
+      selectedPortfolioLabel: "Seçili Portföy",
+      fullNameLabel: "Ad Soyad *",
+      fullNamePh: "Adınız ve soyadınız",
+      phoneLabel: "Telefon / WhatsApp *",
+      phonePh: "+90 5XX XXX XX XX",
+      emailLabel: "E-Posta (Opsiyonel)",
+      emailPh: "adiniz@ornek.com",
+      requestTypeLabel: "Görüşme & Talep Tercihi",
+      prefOnline: "Canlı 3D Mimari Sunum & Resmi Teklif",
+      prefSite: "Yerinde Mülk Ziyareti & Gösterim Randevusu",
+      prefPayment: "Ödeme Planı & Resmi Fiyat Teklifi",
+      prefOption: "72 Saatlik Opsiyon / Rezervasyon Talebi",
+      noteLabel: "Tercih Edilen Tarih / Saat veya Notunuz (Opsiyonel)",
+      notePh: "Örn: Yarın 14:00 yerinde gösterim veya özel taksit planı talebi...",
+      submitOfferBtn: "Bu Mülk İçin Kayıt Oluştur",
+      submittingBtn: "Gönderiliyor...",
+      requiredError: "Lütfen ad soyad ve telefon numaranızı girin.",
+      submitFailError: "Talebiniz gönderilemedi. Lütfen tekrar deneyin veya WhatsApp üzerinden ulaşın.",
+      submitToastOk: "Bu mülk için teklif ve randevu kaydınız oluşturuldu!",
+      successTitle: "Mülk İçin Kaydınız Oluşturuldu",
+      successBody: (name: string, unitNo: string, projName: string, pref: string) =>
+        `Teşekkürler ${name}. ${projName} · ${unitNo} portföyü için "${pref}" talebiniz doğrudan ${companyName} ekibine iletildi.`,
+      waFollowUpBtn: "WhatsApp ile Hızlandır"
     };
-  }, [webLang]);
+  }, [webLang, companyName]);
+
+  const [offerForm, setOfferForm] = useState({
+    fullName: "",
+    phone: "",
+    email: "",
+    presentationType: labels.prefOnline,
+    preferredDateOrNote: ""
+  });
 
   // Build unified listing gallery combining unit-own visuals + floorplans + site/general visuals
   const allGalleryItems = useMemo<UnifiedGalleryItem[]>(() => {
@@ -270,11 +375,20 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
     return sub.length > 0 ? sub : allGalleryItems;
   }, [allGalleryItems, activeCategory]);
 
-  // Reset gallery state whenever opened unit changes
+  // Reset gallery & inline offer state whenever opened unit changes
   useEffect(() => {
     setActiveCategory("all");
     setSlideIdx(0);
-  }, [unit?.id, project?.id]);
+    setShowOfferForm(false);
+    setOfferSubmitted(false);
+    setOfferSubmitting(false);
+    setOfferError("");
+    setOfferForm((prev) => ({
+      ...prev,
+      presentationType: labels.prefOnline,
+      preferredDateOrNote: ""
+    }));
+  }, [unit?.id, project?.id, labels.prefOnline]);
 
   // Clamp slide index on category switch
   useEffect(() => {
@@ -353,6 +467,56 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
     onWhatsAppDirect(msg);
   };
 
+  const handleOpenInlineOffer = () => {
+    setOfferError("");
+    setShowOfferForm(true);
+    setTimeout(() => {
+      bodyScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    }, 30);
+  };
+
+  const handleSubmitInlineOffer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offerForm.fullName.trim() || !offerForm.phone.trim()) {
+      setOfferError(labels.requiredError);
+      return;
+    }
+    setOfferError("");
+    setOfferSubmitting(true);
+    try {
+      const unitSummary = `${unit.unit_number} · ${locType} (${unit.gross_sqm || "-"} m² · ${formatGbp(unitPriceGbp)})`;
+      const formattedNote = offerForm.preferredDateOrNote.trim()
+        ? `${offerForm.preferredDateOrNote.trim()} | Portföy: ${project.name} — ${unitSummary}`
+        : `Mülk İçi Doğrudan Talep: ${project.name} — ${unitSummary}`;
+
+      const res = await fetch("/api/developer-projects/public-lead", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          store_id: storeId,
+          store_slug: storeSlug,
+          full_name: offerForm.fullName.trim(),
+          phone: offerForm.phone.trim(),
+          email: offerForm.email.trim(),
+          preferred_project: project.name || companyName,
+          preferred_unit: unitSummary,
+          presentation_type: offerForm.presentationType || labels.prefOnline,
+          budget_gbp: unitPriceGbp,
+          lead_source: "unit_detail_modal",
+          notes: formattedNote
+        })
+      });
+      if (!res.ok) throw new Error("Inline offer submit failed");
+      setOfferSubmitted(true);
+      toast.success(labels.submitToastOk);
+    } catch {
+      setOfferError(labels.submitFailError);
+      toast.error(labels.submitFailError);
+    } finally {
+      setOfferSubmitting(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
@@ -411,7 +575,211 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
         </div>
 
         {/* Scrollable Listing Body */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 sm:space-y-5">
+        <div
+          ref={bodyScrollRef}
+          className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 sm:space-y-5"
+        >
+          {showOfferForm ? (
+            <div className="space-y-4">
+              {/* Top inline return strip + headline */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-[#B8924A]">
+                    {labels.inlineOfferEyebrow}
+                  </div>
+                  <h4 className={`text-base sm:text-lg font-bold text-slate-950 ${theme.headingFontClass}`}>
+                    {labels.inlineOfferTitle}
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    {labels.inlineOfferSubtitle}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowOfferForm(false)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{labels.backToUnitBtn}</span>
+                </button>
+              </div>
+
+              {/* Locked Portfolio Summary Card — Shows Exact Unit Being Registered */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-16 h-12 rounded-lg overflow-hidden bg-slate-200 border border-slate-300 shrink-0">
+                    <img
+                      src={allGalleryItems[0]?.url || fallbackUrl}
+                      alt={`${project.name} ${unit.unit_number}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      {labels.selectedPortfolioLabel}
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold text-slate-950 truncate">
+                      {project.name} · {unit.unit_number} ({locType})
+                    </div>
+                    <div className="text-[11px] text-slate-600 truncate">
+                      {locBlock} · {locFloor} · {unit.gross_sqm || "-"} m²
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-mono text-sm sm:text-base font-black text-slate-950 tabular-nums">
+                    {displayCurrency === "GBP"
+                      ? formatGbp(unitPriceGbp)
+                      : formatInSelectedCurrency(unitPriceGbp, displayCurrency)}
+                  </div>
+                  <div className="text-[10px] font-mono font-semibold text-emerald-700">
+                    %{downPct} / %0 · {installmentMonths} {labels.months}
+                  </div>
+                </div>
+              </div>
+
+              {offerSubmitted ? (
+                <div className="p-6 sm:p-8 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
+                  <CheckCircle2 className="w-11 h-11 text-emerald-600 mx-auto" />
+                  <h5 className="text-lg font-bold text-slate-950">
+                    {labels.successTitle}
+                  </h5>
+                  <p className="text-xs sm:text-sm text-slate-700 max-w-lg mx-auto leading-relaxed">
+                    {labels.successBody(
+                      offerForm.fullName,
+                      unit.unit_number,
+                      project.name,
+                      offerForm.presentationType
+                    )}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowOfferForm(false)}
+                      className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>{labels.backToUnitBtn}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleWaClick}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>{labels.waFollowUpBtn}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitInlineOffer} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {labels.fullNameLabel}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={offerForm.fullName}
+                      onChange={(e) => setOfferForm((prev) => ({ ...prev, fullName: e.target.value }))}
+                      placeholder={labels.fullNamePh}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 focus:border-[#C5A059] text-sm text-slate-900 outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {labels.phoneLabel}
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      maxLength={50}
+                      value={offerForm.phone}
+                      onChange={(e) => setOfferForm((prev) => ({ ...prev, phone: e.target.value }))}
+                      placeholder={labels.phonePh}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 focus:border-[#C5A059] text-sm text-slate-900 outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {labels.emailLabel}
+                    </label>
+                    <input
+                      type="email"
+                      maxLength={120}
+                      value={offerForm.email}
+                      onChange={(e) => setOfferForm((prev) => ({ ...prev, email: e.target.value }))}
+                      placeholder={labels.emailPh}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 focus:border-[#C5A059] text-sm text-slate-900 outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {labels.requestTypeLabel}
+                    </label>
+                    <select
+                      value={offerForm.presentationType}
+                      onChange={(e) => setOfferForm((prev) => ({ ...prev, presentationType: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 focus:border-[#C5A059] text-sm font-medium text-slate-900 outline-none cursor-pointer"
+                    >
+                      <option value={labels.prefOnline}>{labels.prefOnline}</option>
+                      <option value={labels.prefSite}>{labels.prefSite}</option>
+                      <option value={labels.prefPayment}>{labels.prefPayment}</option>
+                      <option value={labels.prefOption}>{labels.prefOption}</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {labels.noteLabel}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={400}
+                      value={offerForm.preferredDateOrNote}
+                      onChange={(e) =>
+                        setOfferForm((prev) => ({ ...prev, preferredDateOrNote: e.target.value }))
+                      }
+                      placeholder={labels.notePh}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 focus:border-[#C5A059] text-sm text-slate-900 outline-none"
+                    />
+                  </div>
+
+                  {offerError && (
+                    <div className="sm:col-span-2 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                      {offerError}
+                    </div>
+                  )}
+
+                  <div className="sm:col-span-2 flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={offerSubmitting}
+                      className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-60"
+                      style={{
+                        backgroundColor: customColors?.button_bg || "#101926",
+                        color: customColors?.button_text || "#FFFFFF"
+                      }}
+                    >
+                      {offerSubmitting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>{offerSubmitting ? labels.submittingBtn : labels.submitOfferBtn}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : (
+            <>
           {/* 1. UNIFIED FULL PHOTO GALLERY (Unit's Own Photos + Floorplan + Site Common Area Photos) */}
           <div className="space-y-2.5">
             {/* Gallery Category Filter Bar (Collapsible select on xs, compact pills on sm+) */}
@@ -660,6 +1028,8 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
 
         {/* Sticky Modal Footer — Always Reachable on Mobile & Desktop */}
@@ -683,19 +1053,31 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
             <button
               type="button"
               onClick={() => {
-                onClose();
-                onRequestOfferForm(project, unit);
+                if (showOfferForm) {
+                  setShowOfferForm(false);
+                } else {
+                  handleOpenInlineOffer();
+                }
               }}
-              title={labels.offerBtn}
-              aria-label={labels.offerBtn}
+              title={showOfferForm ? labels.backToUnitBtn : labels.offerBtn}
+              aria-label={showOfferForm ? labels.backToUnitBtn : labels.offerBtn}
               className="flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
               style={{
-                backgroundColor: customColors?.button_bg || "#101926",
-                color: customColors?.button_text || "#FFFFFF"
+                backgroundColor: showOfferForm ? "#E2E8F0" : customColors?.button_bg || "#101926",
+                color: showOfferForm ? "#0F172A" : customColors?.button_text || "#FFFFFF"
               }}
             >
-              <PhoneCall className="w-4 h-4" />
-              <span>{labels.offerBtn}</span>
+              {showOfferForm ? (
+                <>
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{labels.backToUnitBtn}</span>
+                </>
+              ) : (
+                <>
+                  <PhoneCall className="w-4 h-4" />
+                  <span>{labels.offerBtn}</span>
+                </>
+              )}
             </button>
 
             <button

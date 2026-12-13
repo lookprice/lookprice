@@ -16,7 +16,8 @@ import {
   Globe,
   Sparkles,
   RefreshCw,
-  Calendar
+  Calendar,
+  TrendingDown
 } from 'lucide-react';
 import { Vehicle, Driver, VehicleDocument, VehicleAssignment, VehicleMaintenance } from '../../../types';
 import { VehicleAppointmentModal } from '../../VehicleAppointmentModal';
@@ -44,6 +45,8 @@ interface VehicleTableProps {
   handleDeleteVehicle: (id: number) => void;
   setAutoContractVehicle: (vehicle: Vehicle) => void;
   setIsAutoContractOpen: (val: boolean) => void;
+  priceAlertCounts?: Record<string, { pending: number; notified: number; total: number }>;
+  onOpenPriceAlerts?: (vehicle: Vehicle) => void;
 }
 
 export const VehicleTable: React.FC<VehicleTableProps> = ({
@@ -69,6 +72,8 @@ export const VehicleTable: React.FC<VehicleTableProps> = ({
   handleDeleteVehicle,
   setAutoContractVehicle,
   setIsAutoContractOpen,
+  priceAlertCounts,
+  onOpenPriceAlerts,
 }) => {
   const [activePreviewImages, setActivePreviewImages] = useState<string[]>([]);
   const [activePreviewIndex, setActivePreviewIndex] = useState<number>(0);
@@ -173,6 +178,22 @@ export const VehicleTable: React.FC<VehicleTableProps> = ({
                 {(vehicle.maintenance_due || 0) > 0 && (vehicle.current_mileage || 0) >= (vehicle.maintenance_due || 0) && (
                   <div className="px-1.5 py-0.5 bg-red-50 text-red-600 rounded text-[8px] font-medium border border-red-100 uppercase">{t.service}</div>
                 )}
+                {(() => {
+                  const key = String(vehicle.id);
+                  const pendingCount = priceAlertCounts?.[`v_${key}`]?.pending ?? priceAlertCounts?.[key]?.pending ?? 0;
+                  if (!pendingCount || !onOpenPriceAlerts) return null;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPriceAlerts(vehicle)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[8px] font-bold cursor-pointer tabular-nums"
+                      title="Fiyat düşüşü bekleyen müşteriler"
+                    >
+                      <TrendingDown className="w-2.5 h-2.5" />
+                      <span>{pendingCount} Alarm</span>
+                    </button>
+                  );
+                })()}
               </div>
             </div>
 
@@ -262,6 +283,22 @@ export const VehicleTable: React.FC<VehicleTableProps> = ({
                     <div className="flex flex-wrap items-center gap-1">
                       <span className={`px-1 rounded-sm text-[7px] font-medium border uppercase tracking-tighter ${vehicle.is_on_website !== false ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>Web</span>
                       <span className={`px-1 rounded-sm text-[7px] font-medium border uppercase tracking-tighter ${vehicle.is_on_enrakipsiz ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>EnR</span>
+                      {(() => {
+                        const key = String(vehicle.id);
+                        const pendingCount = priceAlertCounts?.[`v_${key}`]?.pending ?? priceAlertCounts?.[key]?.pending ?? 0;
+                        if (!pendingCount || !onOpenPriceAlerts) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onOpenPriceAlerts(vehicle)}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.2 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[8px] font-bold cursor-pointer tabular-nums"
+                            title="Fiyat düşüşü bekleyen müşterileri gör & WhatsApp'tan bildir"
+                          >
+                            <TrendingDown className="w-2.5 h-2.5" />
+                            <span>{pendingCount} Fiyat Alarmı</span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   </td>
                   <td className="p-2 text-center">
