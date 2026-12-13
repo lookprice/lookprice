@@ -149,12 +149,24 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
     "hero_image_url" | "hero_sketch_url" | null
   >(null);
 
+  const resolvedSlugLower = String(
+    branding?.slug ||
+      branding?.parent_slug ||
+      (typeof window !== "undefined"
+        ? window.location.pathname.match(/\/dashboard\/([^/?#]+)/)?.[1] || ""
+        : "")
+  ).toLowerCase();
+  const isAtollSketchTemplate =
+    resolvedSlugLower === "atoll-construction" || devConfig.website_template === "atoll_sketch";
+
   const heroImageUrl: string =
     devConfig.hero_image_url || branding?.hero_image_url || "/assets/images/atoll_hero_render.jpg";
   const heroSketchUrl: string =
     devConfig.hero_sketch_url || "/assets/images/atoll_hero_sketch.jpg";
-  const sketchMorphEnabled: boolean = devConfig.sketch_morph_enabled !== false;
-  const sketchCardMorphEnabled: boolean = devConfig.sketch_card_morph_enabled === true;
+  const sketchMorphEnabled: boolean =
+    isAtollSketchTemplate && devConfig.sketch_morph_enabled !== false;
+  const sketchCardMorphEnabled: boolean =
+    isAtollSketchTemplate && devConfig.sketch_card_morph_enabled === true;
   const heroAutoPlayEnabled: boolean = devConfig.hero_autoplay_enabled !== false;
   const sketchMorphMode: SketchMorphMode =
     devConfig.sketch_morph_mode === "dual_image"
@@ -430,36 +442,58 @@ export const SettingsDeveloperWebTab: React.FC<SettingsDeveloperWebTabProps> = (
         </div>
       </div>
 
-      {/* Section Navigation */}
-      <div className="flex flex-wrap items-center gap-1.5 bg-white p-2 rounded-xl border border-slate-200">
-        {(
+      {/* Section Navigation (Mobile Collapsible Select + Desktop Tabs) */}
+      {(() => {
+        const navTabs = (
           [
             { id: "colors", label: "Tema & Tüm Renk Paleti", icon: Palette },
-            { id: "sketch", label: "Eskizden Gerçeğe Animasyon", icon: Layers },
+            ...(isAtollSketchTemplate
+              ? [{ id: "sketch", label: "Eskizden Gerçeğe Animasyon", icon: Layers }]
+              : []),
             { id: "copy", label: "Tüm Web Metinleri & KPI", icon: Type },
             { id: "identity", label: "Logo, Favicon, İletişim & Dil", icon: ImageIcon },
             { id: "sections", label: "Bölüm Aç / Kapat", icon: LayoutGrid },
           ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeEditorTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveEditorTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                active
-                  ? "bg-slate-900 text-white border-slate-900"
-                  : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+        );
+        return (
+          <div className="bg-white p-2 rounded-xl border border-slate-200">
+            <div className="md:hidden">
+              <select
+                value={activeEditorTab}
+                onChange={(e) => setActiveEditorTab(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold text-slate-900 outline-none"
+              >
+                {navTabs.map((tab) => (
+                  <option key={tab.id} value={tab.id}>
+                    {tab.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="hidden md:flex flex-wrap items-center gap-1.5">
+              {navTabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeEditorTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveEditorTab(tab.id as any)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                      active
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TAB 1: THEME PRESETS & GRANULAR PER-ELEMENT COLOR PICKERS */}
       {activeEditorTab === "colors" && (

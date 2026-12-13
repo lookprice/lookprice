@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Car,
   CheckCircle2,
   Compass,
   Download,
@@ -12,6 +13,7 @@ import {
   FolderLock,
   Globe,
   KeyRound,
+  Landmark,
   Layers,
   LayoutDashboard,
   Lock,
@@ -19,11 +21,13 @@ import {
   Minimize2,
   Palette,
   Printer,
+  Receipt,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Users,
+  Wallet,
   XCircle
 } from "lucide-react";
 
@@ -186,8 +190,9 @@ const SLIDES: SlideMeta[] = [
   { id: "agency_control", shortTitle: "Global Acente & Denetim", section: "05" },
   { id: "web_control", shortTitle: "Gelecek & Web Senaryoları", section: "06" },
   { id: "portfolio", shortTitle: "Atoll 8 Proje Vitrini", section: "07" },
-  { id: "executive_panel", shortTitle: "Çok Dilli Yönetim & Güvenlik", section: "08" },
-  { id: "live_demo", shortTitle: "Canlı Demo Komuta Merkezi", section: "09" }
+  { id: "corporate_erp", shortTitle: "Finans, Kasa, İK & Filo", section: "08" },
+  { id: "executive_panel", shortTitle: "Çok Dilli Yönetim & Güvenlik", section: "09" },
+  { id: "live_demo", shortTitle: "Canlı Demo Komuta Merkezi", section: "10" }
 ];
 
 export const ProjeLPExecutiveBrochure: React.FC = () => {
@@ -392,15 +397,15 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
     </div>
     <div class="grid2" style="align-items:center; flex:1; margin: 4mm 0;">
       <div>
-        <span class="badge">KUZEY KIBRIS · MİMARİ SATIŞ KOMUTA MERKEZİ</span>
-        <h1>Mimari Eskizden <span class="accent">Küresel Satışa</span> Tek Dijital Komuta Merkezi.</h1>
+        <span class="badge">TEK PLATFORM · TÜM ŞİRKET YÖNETİMİNE TEK BAŞINA YETER</span>
+        <h1>Satıştan <span class="accent">Finans, İK ve Filoya</span> Tek Kurumsal Komuta Merkezi.</h1>
         <p style="opacity:0.88; margin-top:3mm;">
-          Atoll Development projeleri, uluslararası emlak ofisi ağı, çift dilli uzaktan dijital sözleşmeler, canlı kapı numarası stok yönetimi ve %100 panelden yönetilen web sitesi tek bir kurumsal platformda.
+          Atoll Development için proje portföyü, uluslararası acente ağı ve çift dilli sözleşmelerin yanı sıra; gelir-gider, çoklu döviz kasa/banka/kambiyo hesapları, personel/İK ve şirket filo yönetimi — tüm kurumsal ihtiyaçlar tek başına LookPrice ProjeLP sisteminde birleşir.
         </p>
         <div class="grid3" style="margin-top:6mm;">
-          <div class="card card-dark"><div class="kpi">8</div><p style="font-size:8.5pt;">Atoll Projesi Hazır</p></div>
-          <div class="card card-dark"><div class="kpi">5 Dil</div><p style="font-size:8.5pt;">Çift Dilli Sözleşme</p></div>
-          <div class="card card-dark"><div class="kpi">%100</div><p style="font-size:8.5pt;">Canlı Stok & Panel Kontrolü</p></div>
+          <div class="card card-dark"><div class="kpi">8 Proje</div><p style="font-size:8.5pt;">Canlı Stok & B2B Portal</p></div>
+          <div class="card card-dark"><div class="kpi">360° ERP</div><p style="font-size:8.5pt;">Finans, Kasa, İK & Filo</p></div>
+          <div class="card card-dark"><div class="kpi">Tek Sistem</div><p style="font-size:8.5pt;">Harici Yazılım İhtiyacı Yok</p></div>
         </div>
       </div>
       <div>
@@ -408,8 +413,8 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
       </div>
     </div>
     <div class="footer">
-      <span>Girne · Alsancak · Lapta · Karaoğlanoğlu</span>
-      <span>01 / 06</span>
+      <span>LookPrice ProjeLP · Tüm Şirket Operasyonlarına Tek Başına Yeter</span>
+      <span>01 / 07</span>
     </div>
   </section>
 
@@ -444,8 +449,8 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
       </div>
     </div>
     <div class="footer">
-      <span>Atoll Development × ProjeLP</span>
-      <span>02 / 06</span>
+      <span>Atoll Development × LookPrice ProjeLP</span>
+      <span>02 / 07</span>
     </div>
   </section>
 
@@ -473,7 +478,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
     </div>
     <div class="footer">
       <span>60 Gün Lead Koruma · 72 Saat Ünite Opsiyonu · Tam IP Denetimi</span>
-      <span>03 / 06</span>
+      <span>03 / 07</span>
     </div>
   </section>
 
@@ -517,7 +522,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
     </div>
     <div class="footer">
       <span>Web VIP Yatırımcı Talepleri Doğrudan ProjeLP Paneline Düşer</span>
-      <span>04 / 06</span>
+      <span>04 / 07</span>
     </div>
   </section>
 
@@ -544,7 +549,46 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
     </div>
     <div class="footer">
       <span>Girne · Alsancak · Lapta · Karaoğlanoğlu</span>
-      <span>05 / 06</span>
+      <span>05 / 07</span>
+    </div>
+  </section>
+
+  <section class="page light">
+    <div class="topbar">
+      <span class="accent" style="font-weight:700;">TEK PLATFORM · TÜM ŞİRKET YÖNETİM MODÜLLERİ</span>
+      <span>FİNANS, KASA, BANKA, KAMBİYO, PERSONEL &amp; FİLO YÖNETİMİ</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+      <h2>Tüm Şirket İhtiyaçlarına <span class="accent">Tek Başına LookPrice ProjeLP Yeter</span></h2>
+      <p style="opacity:0.85; margin-bottom:4mm;">
+        İnşaat ve geliştirme şirketleri satış, muhasebe, İK ve araç filosu için 4 farklı yazılım kullanmak zorunda kalmaz. Tüm idari ve finansal operasyonlar tek veritabanında entegre çalışır.
+      </p>
+      <div class="grid2" style="gap:4.5mm;">
+        <div class="card card-light">
+          <div class="mono accent" style="font-size:8.5pt; font-weight:700;">01 · GELİR – GİDER &amp; MALİYET</div>
+          <h3 style="margin-top:1mm;">Gelir–Gider &amp; Proje Bütçe Kontrolü</h3>
+          <p style="font-size:9pt;">Satış tahsilatları, peşinat/taksit akışları, şantiye harcamaları, taşeron hakedişleri ve operasyonel giderler kategori bazlı işlenir; anlık kârlılık ve nakit akışı tek ekrandan izlenir.</p>
+        </div>
+        <div class="card card-light">
+          <div class="mono accent" style="font-size:8.5pt; font-weight:700;">02 · HAZİNE &amp; DÖVİZ</div>
+          <h3 style="margin-top:1mm;">Kasalar, Bankalar &amp; Kambiyo Hesapları</h3>
+          <p style="font-size:9pt;">GBP, EUR, USD ve TRY çoklu döviz kasaları, şirket banka hesapları, çek/senet &amp; kambiyo vadeleri ve TCMB canlı döviz alış kurlarıyla çapraz kur mutabakatı sıfır hatayla yönetilir.</p>
+        </div>
+        <div class="card card-light">
+          <div class="mono accent" style="font-size:8.5pt; font-weight:700;">03 · İNSAN KAYNAKLARI</div>
+          <h3 style="margin-top:1mm;">Personel, İK &amp; Rol Yetki Modülü</h3>
+          <p style="font-size:9pt;">Merkez ofis, satış ekibi ve şantiye personelinin özlük dosyaları, departman/şube atamaları, maaş, avans, izin takibi ve rol bazlı panel erişim yetkileri eksiksiz yönetilir.</p>
+        </div>
+        <div class="card card-light" style="border-color:${activeTheme.accent};">
+          <div class="mono accent" style="font-size:8.5pt; font-weight:700;">04 · ARAÇ &amp; ŞANTİYE FİLOSU</div>
+          <h3 style="margin-top:1mm;">Filo, Araç &amp; Şantiye Ekipmanı Yönetimi</h3>
+          <p style="font-size:9pt;">Şirket araçları ve saha ekipmanlarının sürücü zimmetleri, periyodik bakım/servis takvimleri, kasko/sigorta/muayene tarihleri, kilometre ve hasar maliyetleri merkezi olarak takip edilir.</p>
+        </div>
+      </div>
+    </div>
+    <div class="footer">
+      <span>LookPrice ProjeLP · Satış + B2B + Finans + Kasa/Banka/Kambiyo + İK + Filo Tek Çatı Altında</span>
+      <span>06 / 07</span>
     </div>
   </section>
 
@@ -574,13 +618,13 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
         <div class="card card-dark">
           <h3 class="accent">4. ProjeLP Yönetici Kontrol Paneli</h3>
           <p class="mono" style="font-size:10pt; margin-top:2mm;">${origin}${demoInfo.dashboardUrl}</p>
-          <p style="font-size:9pt; opacity:0.85; margin-top:2mm;">E-posta: <strong class="mono">${demoInfo.panelEmail}</strong> · Şifre: <strong class="mono">${demoInfo.panelPassword}</strong></p>
+          <p style="font-size:9pt; opacity:0.85; margin-top:2mm;">E-posta: <strong class="mono">${demoInfo.panelEmail}</strong> · Şifre: <strong class="mono">${demoInfo.panelPassword}</strong> · Projeler, Finans/Kasa, Personel ve Filo aktif.</p>
         </div>
       </div>
     </div>
     <div class="footer">
       <span>Atoll Development Yönetim Kurulu İçin Özel Hazırlanmıştır</span>
-      <span>06 / 06</span>
+      <span>07 / 07</span>
     </div>
   </section>
 </body>
@@ -632,7 +676,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                 ATOLL DEVELOPMENT × PROJELP
               </span>
               <span className="hidden md:inline text-[11px] font-mono text-white/60">
-                · {currentSlideMeta.section} / 0{SLIDES.length}
+                · {currentSlideMeta.section} / {String(SLIDES.length).padStart(2, "0")}
               </span>
             </div>
             <p className="text-[11px] text-white/60 hidden sm:block">
@@ -708,33 +752,36 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
             <div className="lg:col-span-6 space-y-6">
               <div className="inline-flex items-center gap-2 text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
                 <Compass className="w-4 h-4" />
-                <span>KUZEY KIBRIS · MİMARİ SATIŞ KOMUTA MERKEZİ</span>
+                <span>TEK PLATFORM · TÜM ŞİRKET YÖNETİMİNE TEK BAŞINA YETER</span>
               </div>
 
               <h1 className="text-3xl sm:text-5xl font-serif font-bold leading-[1.12] text-white">
-                Mimari Eskizden{" "}
-                <span style={{ color: activeTheme.accent }}>Küresel Satışa</span>{" "}
-                Tek Dijital Komuta Merkezi.
+                Mimari Satıştan{" "}
+                <span style={{ color: activeTheme.accent }}>Finans, İK ve Filoya</span>{" "}
+                Tek Kurumsal Komuta Merkezi.
               </h1>
 
               <p className="text-sm sm:text-base text-white/80 leading-relaxed max-w-xl">
-                <strong className="text-white">Atoll Development</strong> projelerinin uluslararası emlak ofisi ağı,
-                çift dilli uzaktan dijital sözleşmeleri, canlı kapı numarası stok yönetimi ve %100 panelden
-                yönetilen web sitesi — tek bir kurumsal platformda.
+                <strong className="text-white">LookPrice ProjeLP</strong>; projeler, canlı kapı no stoğu,
+                uluslararası B2B acente sözleşmeleri ve dinamik web sitesinin yanında{" "}
+                <strong className="text-white">
+                  gelir-gider, kasalar, bankalar, kambiyo hesapları, personel/İK ve şirket filo yönetimini
+                </strong>{" "}
+                tek bir kurumsal sistemde toplar.
               </p>
 
               <div className="grid grid-cols-3 gap-3 pt-2">
                 <div className="p-4 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>8</div>
-                  <div className="text-xs text-white/70 mt-1">Atoll Projesi Canlı Yüklü</div>
+                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>8 Proje</div>
+                  <div className="text-xs text-white/70 mt-1">Canlı Stok & B2B Portal</div>
                 </div>
                 <div className="p-4 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>5 Dil</div>
-                  <div className="text-xs text-white/70 mt-1">Çift Sütunlu Sözleşme</div>
+                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>360° ERP</div>
+                  <div className="text-xs text-white/70 mt-1">Finans, Kasa, İK & Filo</div>
                 </div>
                 <div className="p-4 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>%100</div>
-                  <div className="text-xs text-white/70 mt-1">Panel & Acente Hakimiyeti</div>
+                  <div className="text-2xl font-mono font-bold" style={{ color: activeTheme.accent }}>Tek Sistem</div>
+                  <div className="text-xs text-white/70 mt-1">Tüm Şirkete Tek Başına Yeter</div>
                 </div>
               </div>
 
@@ -1303,15 +1350,150 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
           </div>
         )}
 
-        {/* SLIDE 8: MULTILINGUAL EXECUTIVE PANEL & GOVERNANCE */}
+        {/* SLIDE 8: ALL-IN-ONE CORPORATE MANAGEMENT SUITE (FINANCE, CASH/BANK/FX, HR & FLEET) */}
         {activeSlide === 7 && (
+          <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
+            <div className="max-w-4xl">
+              <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
+                08 · TÜM ŞİRKET YÖNETİMİNE TEK BAŞINA YETER — ENTEGRE KURUMSAL MODÜLLER
+              </p>
+              <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
+                Sadece Satış Değil: Gelir–Gider, Kasa/Banka/Kambiyo, Personel ve Filo Yönetimi Tek Sistemde
+              </h2>
+              <p className="text-sm text-white/75 mt-2">
+                İnşaat ve proje geliştirme firmalarının ayrı muhasebe, İK ve araç takip yazılımlarına olan bağımlılığını bitirir. Tüm şirket operasyonları tek bir LookPrice ProjeLP panelinde canlı olarak yönetilir.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-5 rounded-2xl bg-white/5 border border-white/15 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${activeTheme.accent}25`, color: activeTheme.accent }}
+                    >
+                      <Receipt className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-white/60">FİNANSAL KONTROL</div>
+                      <h3 className="text-base font-bold text-white">Gelir–Gider &amp; Proje Bütçe Takibi</h3>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">AKTİF</span>
+                </div>
+                <p className="text-xs sm:text-sm text-white/75 leading-relaxed">
+                  Konut satış tahsilatları, peşinat/taksit planları, acente komisyon ödemeleri, şantiye harcamaları ve genel şirket giderleri tek merkezde işlenir; dönemlik gelir-gider dengesi ve kârlılık anlık raporlanır.
+                </p>
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-mono text-white/80">
+                  <span className="px-2 py-0.5 rounded bg-white/10">Gelir–Gider Analizi</span>
+                  <span className="px-2 py-0.5 rounded bg-white/10">Komisyon &amp; Hakediş</span>
+                  <span className="px-2 py-0.5 rounded bg-white/10">Nakit Akışı</span>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-white/5 border border-white/15 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${activeTheme.accent}25`, color: activeTheme.accent }}
+                    >
+                      <Landmark className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-white/60">HAZİNE &amp; ÇOKLU DÖVİZ</div>
+                      <h3 className="text-base font-bold text-white">Kasalar, Bankalar &amp; Kambiyo Hesapları</h3>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">GBP/EUR/USD/TRY</span>
+                </div>
+                <p className="text-xs sm:text-sm text-white/75 leading-relaxed">
+                  Farklı döviz cinslerindeki nakit kasalar, tüm banka hesapları, kambiyo / çek-senet portföyü ve virman işlemleri TCMB canlı döviz alış kurlarıyla senkronize edilir; konsolide şirket nakit pozisyonu tek bakışta görülür.
+                </p>
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-mono text-white/80">
+                  <span className="px-2 py-0.5 rounded bg-white/10">Çoklu Döviz Kasa</span>
+                  <span className="px-2 py-0.5 rounded bg-white/10">Banka &amp; Kambiyo</span>
+                  <span className="px-2 py-0.5 rounded bg-white/10">TCMB Canlı Kur</span>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-white/5 border border-white/15 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${activeTheme.accent}25`, color: activeTheme.accent }}
+                    >
+                      <Users className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-white/60">İNSAN KAYNAKLARI</div>
+                      <h3 className="text-base font-bold text-white">Personel, İK &amp; Rol Yetki Modülü</h3>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">TAM ENTEGRE</span>
+                </div>
+                <p className="text-xs sm:text-sm text-white/75 leading-relaxed">
+                  Satış ofisi, muhasebe ve şantiye personelinin özlük kayıtları, maaş/avans/izin hareketleri, departman dağılımı ve rol bazlı modül yetkileri doğrudan yönetim panelinden kontrol edilir.
+                </p>
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-mono text-white/80">
+                  <span className="px-2 py-0.5 rounded bg-white/10">Özlük &amp; İzin</span>
+                  <span className="px-2 py-0.5 rounded bg-white/10">Maaş &amp; Avans</span>
+                  <span className="px-2 py-0.5 rounded bg-white/10">Rol Bazlı Yetki</span>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-white/5 border border-white/20 space-y-3" style={{ borderColor: `${activeTheme.accent}60` }}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: `${activeTheme.accent}25`, color: activeTheme.accent }}
+                    >
+                      <Car className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-white/60">SAHA &amp; VARLIK TAKİBİ</div>
+                      <h3 className="text-base font-bold text-white">Filo, Araç &amp; Şantiye Ekipmanı Yönetimi</h3>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/30">YENİ KOZ</span>
+                </div>
+                <p className="text-xs sm:text-sm text-white/75 leading-relaxed">
+                  Şirket araçları, VIP transfer filosu ve şantiye ekipmanlarının sürücü zimmetleri, periyodik bakım/servis takvimleri, sigorta/muayene tarihleri, kilometre/saat kayıtları ve hasar masrafları eksiksiz izlenir.
+                </p>
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-mono text-white/80">
+                  <span className="px-2 py-0.5 rounded bg-white/10">Araç &amp; Ekipman</span>
+                  <span className="px-2 py-0.5 rounded bg-white/10">Bakım &amp; Sigorta</span>
+                  <span className="px-2 py-0.5 rounded bg-white/10">Sürücü Zimmeti</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl px-4 py-3 bg-white/5 border border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-white">
+                <Wallet className="w-4 h-4 shrink-0" style={{ color: activeTheme.accent }} />
+                <span>
+                  <strong>Tek Çatı Avantajı:</strong> Web + B2B Satış + Gelir/Gider + Kasa/Banka/Kambiyo + Personel + Filo Yönetimi tek abonelik ve tek yönetim panelinde.
+                </span>
+              </div>
+              <span className="font-mono font-bold" style={{ color: activeTheme.accent }}>
+                LOOKPRICE PROJELP ALL-IN-ONE
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* SLIDE 9: MULTILINGUAL EXECUTIVE PANEL & GOVERNANCE */}
+        {activeSlide === 8 && (
           <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
             <div className="max-w-3xl">
               <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
-                08 · KURUMSAL YÖNETİŞİM & ÇOK DİLLİ OPERASYON
+                09 · KURUMSAL YÖNETİŞİM & ÇOK DİLLİ OPERASYON
               </p>
               <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-2">
-                Uluslararası Satış Ekipleri İçin Çok Dilli Panel & Kurumsal Güvenlik
+                Uluslararası Satış &amp; İdari Ekipler İçin Çok Dilli Panel &amp; Kurumsal Güvenlik
               </h2>
             </div>
 
@@ -1320,12 +1502,12 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                 {
                   icon: Globe,
                   title: "Panel İçi Çoklu Dil (TR / EN / RU / DE)",
-                  desc: "Farklı dillerdeki satış direktörleri ve ofis çalışanları yönetim panelinin dilini üst menüden anında değiştirebilir."
+                  desc: "Farklı dillerdeki satış direktörleri, finans uzmanları ve ofis çalışanları yönetim panelinin dilini üst menüden anında değiştirebilir."
                 },
                 {
                   icon: Lock,
                   title: "Rol Bazlı Yetkilendirme",
-                  desc: "Yönetim Kurulu, Satış Müdürü, B2B Koordinatörü ve Saha Temsilcisi için ayrı görünüm ve işlem yetkileri."
+                  desc: "Yönetim Kurulu, Finans, İK, Filo Sorumlusu, Satış Müdürü ve B2B Koordinatörü için ayrı görünüm ve işlem yetkileri."
                 },
                 {
                   icon: Building2,
@@ -1334,8 +1516,8 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                 },
                 {
                   icon: LayoutDashboard,
-                  title: "Tek Tıkla Yönetim Raporu",
-                  desc: "Proje doluluk oranı, opsiyon bekleyen üniteler, en aktif emlak ofisleri ve web VIP dönüşümleri tek ekranda."
+                  title: "Tek Tıkla 360° Yönetim Raporu",
+                  desc: "Proje doluluk oranı, kasa/banka/kambiyo bakiyeleri, gelir-gider dengesi, personel ve filo giderleri tek yönetim ekranında."
                 }
               ].map((card, i) => {
                 const Icon = card.icon;
@@ -1356,13 +1538,13 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
           </div>
         )}
 
-        {/* SLIDE 9: LIVE DEMO LAUNCHPAD */}
-        {activeSlide === 8 && (
+        {/* SLIDE 10: LIVE DEMO LAUNCHPAD */}
+        {activeSlide === 9 && (
           <div className="space-y-6 min-h-[70vh] flex flex-col justify-center">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold tracking-[0.2em] uppercase" style={{ color: activeTheme.accent }}>
-                  09 · CANLI DEMO KOMUTA MERKEZİ
+                  10 · CANLI DEMO KOMUTA MERKEZİ
                 </p>
                 <h2 className="text-2xl sm:text-4xl font-serif font-bold text-white mt-1">
                   Atoll Development Canlı Sistemini Şimdi Deneyimleyin
@@ -1462,9 +1644,9 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
               <div className="p-6 rounded-2xl bg-white/5 border border-white/15 flex flex-col justify-between gap-4">
                 <div>
                   <div className="text-xs font-mono font-bold" style={{ color: activeTheme.accent }}>04 · %100 ARKA PANEL HAKİMİYETİ</div>
-                  <h3 className="text-xl font-bold text-white mt-1">ProjeLP Yönetim & Web Kontrol Paneli</h3>
+                  <h3 className="text-xl font-bold text-white mt-1">ProjeLP Tüm Şirket Yönetim Paneli</h3>
                   <p className="text-sm text-white/75 mt-2">
-                    Web renklerini, metinlerini, dinamik vitrin senaryolarını, global emlakçı havuzunu, sözleşmeleri ve acente loglarını yönetin.
+                    Projeler, web stüdyosu ve global emlakçı ağına ek olarak; Finans (Gelir-Gider, Kasa/Banka/Kambiyo), Personel/İK ve Filo &amp; Ekipman modüllerini canlı test edin.
                   </p>
                   <div className="mt-2 inline-flex flex-wrap items-center gap-3 px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 text-xs font-mono text-white/85">
                     <span>E-posta: <strong className="text-white">{demoInfo.panelEmail}</strong></span>
@@ -1504,8 +1686,24 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          {/* Slide Index Dots / Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 max-w-[65vw]">
+          {/* Mobile Collapsible Slide Selector */}
+          <div className="md:hidden flex-1 min-w-0">
+            <select
+              value={activeSlide}
+              onChange={(e) => setActiveSlide(Number(e.target.value))}
+              aria-label="Slayt Seçin"
+              className="w-full px-3 py-2 rounded-lg text-xs font-semibold bg-white/10 text-white border border-white/20 outline-none cursor-pointer"
+            >
+              {SLIDES.map((s, idx) => (
+                <option key={s.id} value={idx} className="bg-slate-900 text-white">
+                  {s.section} · {s.shortTitle}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Desktop Slide Index Tabs */}
+          <div className="hidden md:flex items-center gap-1.5 overflow-x-auto py-0.5 max-w-[70vw]">
             {SLIDES.map((s, idx) => {
               const isActive = idx === activeSlide;
               return (
@@ -1521,7 +1719,7 @@ export const ProjeLPExecutiveBrochure: React.FC = () => {
                   style={isActive ? { backgroundColor: activeTheme.accent } : undefined}
                 >
                   <span className="font-mono mr-1">{s.section}</span>
-                  <span className="hidden md:inline">{s.shortTitle}</span>
+                  <span>{s.shortTitle}</span>
                 </button>
               );
             })}

@@ -798,8 +798,30 @@ export default function DeveloperB2BDataRoomPage({
       </div>
 
       <div className={`${embeddedMode ? "" : "max-w-7xl mx-auto px-4 pt-4"} space-y-4`}>
-        {/* Project Selector Strip */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {/* Mobile Collapsible Project Selector */}
+        <div className="md:hidden">
+          <label className="sr-only" htmlFor="b2b-portal-project-select">
+            Proje Seçin
+          </label>
+          <select
+            id="b2b-portal-project-select"
+            value={activeProject?.id || ""}
+            onChange={(e) => {
+              setSelectedProjectId(Number(e.target.value));
+              setSelectedUnitId(null);
+            }}
+            className="w-full px-3 py-2.5 rounded-xl bg-[#101926] text-white border border-slate-700 text-xs font-semibold outline-none cursor-pointer"
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id} className="bg-white text-slate-900">
+                {p.name} — {p.sub_region || p.region} ({p.available_units} Müsait)
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Desktop Project Selector Strip */}
+        <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-1">
           {projects.map((p) => {
             const active = activeProject && Number(p.id) === Number(activeProject.id);
             return (
@@ -858,28 +880,45 @@ export default function DeveloperB2BDataRoomPage({
                 </div>
               </div>
 
-              <div className="px-4 py-2 border-b border-stone-100 flex items-center gap-1.5 text-xs flex-wrap">
-                {(
-                  [
-                    { id: "available", label: "Sadece Müsaitler" },
-                    { id: "all", label: "Tüm Üniteler" },
-                    { id: "optioned", label: "Opsiyonlular" },
-                    { id: "sold", label: "Satılanlar" },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setUnitStatusFilter(f.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer border ${
-                      unitStatusFilter === f.id
-                        ? "bg-slate-900 text-white border-slate-900"
-                        : "bg-white text-slate-700 border-stone-200"
-                    }`}
+              <div className="px-4 py-2 border-b border-stone-100">
+                <div className="md:hidden">
+                  <select
+                    value={unitStatusFilter}
+                    onChange={(e) =>
+                      setUnitStatusFilter(e.target.value as "available" | "all" | "optioned" | "sold")
+                    }
+                    aria-label="Ünite Durum Filtresi"
+                    className="w-full px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 border border-stone-300 outline-none cursor-pointer"
                   >
-                    {f.label}
-                  </button>
-                ))}
+                    <option value="available">Durum: Sadece Müsaitler</option>
+                    <option value="all">Durum: Tüm Üniteler</option>
+                    <option value="optioned">Durum: Opsiyonlular</option>
+                    <option value="sold">Durum: Satılanlar</option>
+                  </select>
+                </div>
+                <div className="hidden md:flex items-center gap-1.5 text-xs flex-wrap">
+                  {(
+                    [
+                      { id: "available", label: "Sadece Müsaitler" },
+                      { id: "all", label: "Tüm Üniteler" },
+                      { id: "optioned", label: "Opsiyonlular" },
+                      { id: "sold", label: "Satılanlar" },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setUnitStatusFilter(f.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer border ${
+                        unitStatusFilter === f.id
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-700 border-stone-200"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="overflow-x-auto">

@@ -20,7 +20,6 @@ import {
 import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsEmbedUrl,
-  computeAdaptivePortfolioPinPositions,
   resolveProjectCoordinates
 } from "./developerMapHelpers";
 import {
@@ -45,6 +44,8 @@ import {
 import { SketchMorphMode } from "./SketchToRealityImage";
 import {
   DEVELOPER_WEBSITE_COPY_I18N,
+  getCommonAreaLabel,
+  isCommonAreaMatch,
   translateMediaLabel,
   translateUnitType,
   WebLang
@@ -137,29 +138,29 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
   const docFilterOptions = useMemo(() => {
     const docs: any[] = Array.isArray(activeProject?.media_vault) ? activeProject.media_vault : [];
     const seen = new Set<string>();
-    let hasGeneral = false;
+    let hasCommonArea = false;
     docs.forEach((d) => {
       const m = String(d?.unit_type_match || "").trim();
-      if (!m || m === "__common_area__") {
-        hasGeneral = true;
+      if (isCommonAreaMatch(m)) {
+        hasCommonArea = true;
       } else {
         seen.add(m);
       }
     });
     const out: Array<{ value: string; label: string }> = [{ value: "all", label: P.allDocUnits }];
-    if (hasGeneral) {
-      out.push({ value: "__common_area__", label: P.generalProjectDoc });
+    if (hasCommonArea) {
+      out.push({ value: "__common_area__", label: getCommonAreaLabel(webLang) });
     }
     Array.from(seen).forEach((ut) => {
       out.push({ value: ut, label: translateUnitType(ut, webLang) });
     });
     return out;
-  }, [activeProject?.media_vault, P.allDocUnits, P.generalProjectDoc, webLang]);
+  }, [activeProject?.media_vault, P.allDocUnits, webLang]);
 
   const triggerDocPdfDossier = (doc: any) => {
     if (!activeProject) return;
     const unitMatch = String(doc?.unit_type_match || "").trim();
-    const isSpecific = Boolean(unitMatch && unitMatch !== "__common_area__");
+    const isSpecific = !isCommonAreaMatch(unitMatch);
     const matchingUnits = isSpecific
       ? projectUnits.filter(
           (u: any) =>
@@ -180,11 +181,6 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
       webLang
     });
   };
-  const adaptivePinsByProjectId = useMemo(
-    () => computeAdaptivePortfolioPinPositions(filteredProjects),
-    [filteredProjects]
-  );
-
   const activeCoords = activeProject ? resolveProjectCoordinates(activeProject) : null;
   const activeMapEmbedUrl = activeCoords
     ? buildGoogleMapsEmbedUrl(
@@ -402,115 +398,40 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
 
           {showPortfolioMap && (
             <div className="grid grid-cols-1 lg:grid-cols-12">
-              {/* Left 5 cols: Spacious Adaptive North Cyprus Coastal Pin Locator & Selector */}
+              {/* Left 4 cols: Clean Project Selector (Mobile Collapsible Dropdown + Desktop List) */}
               <div
-                className={`lg:col-span-5 p-4 sm:p-5 border-b lg:border-b-0 lg:border-r space-y-4 ${theme.surfaceBg} ${theme.borderClass}`}
+                className={`lg:col-span-4 p-4 sm:p-5 border-b lg:border-b-0 lg:border-r space-y-3 ${theme.surfaceBg} ${theme.borderClass}`}
                 style={customColors ? { borderColor: `${customColors.muted_color}25` } : undefined}
               >
-                {/* Coastal Pin Locator Plot — Spacious & Collision-Free */}
-                <div className="relative h-64 sm:h-72 rounded-xl overflow-hidden border border-slate-700/70 bg-gradient-to-b from-[#0D2235] via-[#122D46] to-[#0A1826] text-white p-3.5">
-                  <div
-                    className="pointer-events-none absolute inset-0 opacity-20"
-                    style={{
-                      backgroundImage:
-                        "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.35) 1px, transparent 0)",
-                      backgroundSize: "20px 20px"
+                {/* Mobile Collapsible Project Picker */}
+                <div className="lg:hidden">
+                  <select
+                    value={String(activeProject.id)}
+                    onChange={(e) => {
+                      const found = filteredProjects.find((p) => String(p.id) === e.target.value);
+                      if (found) onSelectProject(found, false);
                     }}
-                  />
-                  {/* Stylized North Cyprus Coastline + Besparmak Ridge SVG */}
-                  <svg
-                    viewBox="0 0 400 220"
-                    className="pointer-events-none absolute inset-0 w-full h-full opacity-35"
-                    preserveAspectRatio="none"
+                    aria-label={P.mapSectionTitle}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${theme.cardBg} ${theme.borderClass} ${theme.textPrimary}`}
                   >
-                    <path
-                      d="M0,78 Q62,56 125,68 T248,58 T340,66 L400,52 L400,220 L0,220 Z"
-                      fill="#B8924A"
-                      fillOpacity="0.16"
-                      stroke="#E3C17A"
-                      strokeWidth="1.2"
-                    />
-                    <path
-                      d="M0,128 Q90,110 190,122 T400,115"
-                      fill="none"
-                      stroke="#E3C17A"
-                      strokeOpacity="0.28"
-                      strokeDasharray="4 4"
-                      strokeWidth="1"
-                    />
-                  </svg>
-
-                  {/* Top HUD */}
-                  <div className="relative z-10 flex items-center justify-between text-[10px] font-mono text-white/80">
-                    <span>{P.selectPinHint}</span>
-                    <span className="text-[#E3C17A] font-semibold tracking-wider">KKTC · GIRNE COAST</span>
-                  </div>
-
-                  {/* Clean Circular Numbered Pins (No Overlapping Pills) */}
-                  {filteredProjects.map((proj, pIdx) => {
-                    const pos = adaptivePinsByProjectId[String(proj.id)] || { xPct: 50, yPct: 45 };
-                    const isSelected = Number(proj.id) === Number(activeProject.id);
-                    const pinNo = String(pIdx + 1).padStart(2, "0");
-                    return (
-                      <button
-                        key={proj.id}
-                        type="button"
-                        onClick={() => onSelectProject(proj, false)}
-                        style={{ left: `${pos.xPct}%`, top: `${pos.yPct}%` }}
-                        title={`${pinNo}. ${proj.name} (${proj.sub_region}) · ${formatGbp(proj.starting_price)}+`}
-                        aria-label={`${pinNo}. ${proj.name}`}
-                        className={`absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-all duration-200 flex items-center justify-center rounded-full font-mono text-xs font-bold shadow-lg border ${
-                          isSelected
-                            ? "w-9 h-9 bg-[#C5A059] text-slate-950 border-white ring-4 ring-[#C5A059]/40 scale-115 z-30"
-                            : "w-7 h-7 bg-white/95 text-slate-900 border-slate-900/20 hover:bg-[#E3C17A] hover:text-slate-950 hover:scale-110 z-20"
-                        }`}
-                      >
-                        {pinNo}
-                      </button>
-                    );
-                  })}
-
-                  {/* Non-Blocking Docked Active Pin Info Bar */}
-                  <div className="absolute bottom-2.5 left-2.5 right-2.5 z-30 rounded-lg bg-slate-950/85 backdrop-blur-md border border-white/15 px-3 py-2 flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-[#C5A059] text-slate-950 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                        {String(
-                          Math.max(0, filteredProjects.findIndex((p) => Number(p.id) === Number(activeProject.id))) + 1
-                        ).padStart(2, "0")}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-white truncate">
-                          {activeProject.name}
-                        </div>
-                        <div className="text-[10px] text-slate-300 truncate">
-                          {activeProject.sub_region} · {formatGbp(activeProject.starting_price)}+
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onSelectProject(activeProject, true)}
-                      title={P.inspectShort}
-                      aria-label={P.inspectShort}
-                      className="w-7 h-7 rounded-md bg-white/15 hover:bg-[#C5A059] text-white hover:text-slate-950 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-                    >
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                    {filteredProjects.map((proj) => (
+                      <option key={proj.id} value={String(proj.id)}>
+                        {proj.name} — {proj.sub_region} ({formatGbp(proj.starting_price)}+)
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                {/* Clickable Project Coordinates List */}
-                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                  {filteredProjects.map((proj, pIdx) => {
-                    const pCoords = resolveProjectCoordinates(proj);
+                {/* Desktop Direct Project List (No Numbered Circles) */}
+                <div className="hidden lg:block space-y-1.5 max-h-[420px] overflow-y-auto pr-1">
+                  {filteredProjects.map((proj) => {
                     const isSelected = Number(proj.id) === Number(activeProject.id);
-                    const pinNo = String(pIdx + 1).padStart(2, "0");
                     return (
                       <button
                         key={proj.id}
                         type="button"
                         onClick={() => onSelectProject(proj, false)}
-                        className={`w-full px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                        className={`w-full px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
                           isSelected
                             ? "bg-[#101926] text-white border-[#C5A059] shadow-xs"
                             : `${theme.cardBg} ${theme.borderClass} hover:border-[#C5A059]/60`
@@ -518,11 +439,11 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span
-                            className={`w-6 h-6 rounded-full text-[11px] font-mono font-semibold flex items-center justify-center shrink-0 ${
-                              isSelected ? "bg-[#C5A059] text-slate-950" : "bg-stone-200 text-slate-800"
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                              isSelected ? "bg-[#C5A059] text-slate-950" : "bg-stone-100 text-slate-700"
                             }`}
                           >
-                            {pinNo}
+                            <MapPin className="w-3.5 h-3.5" />
                           </span>
                           <div className="min-w-0">
                             <div className="text-xs font-semibold truncate">{proj.name}</div>
@@ -535,21 +456,19 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                             </div>
                           </div>
                         </div>
-                        <span
-                          className={`text-[10px] font-mono shrink-0 px-2 py-0.5 rounded tabular-nums ${
-                            isSelected ? "bg-white/10 text-amber-200" : "bg-stone-100 text-slate-600"
+                        <ArrowUpRight
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isSelected ? "text-[#E3C17A]" : "text-slate-400"
                           }`}
-                        >
-                          {pCoords.lat.toFixed(3)}, {pCoords.lng.toFixed(3)}
-                        </span>
+                        />
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Right 7 cols: Live Embedded Google Map for Selected Project */}
-              <div className="lg:col-span-7 flex flex-col justify-between bg-stone-100 min-h-[380px]">
+              {/* Right 8 cols: Live Embedded Google Map for Selected Project */}
+              <div className="lg:col-span-8 flex flex-col justify-between bg-stone-100 min-h-[360px] lg:min-h-[420px]">
                 <div className="relative flex-1 min-h-[320px]">
                   <iframe
                     key={`${activeProject.id}_${activeCoords.lat}_${activeCoords.lng}`}
@@ -889,25 +808,43 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                     {P.docsAndPlansTitle} ({(activeProject.media_vault || []).length})
                   </div>
                   {docFilterOptions.length > 2 && (
-                    <div className="flex flex-wrap items-center gap-1">
-                      {docFilterOptions.map((opt) => {
-                        const isActiveFilter = docUnitFilter === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setDocUnitFilter(opt.value)}
-                            className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
-                              isActiveFilter
-                                ? "bg-[#101926] text-white border-[#101926]"
-                                : `${theme.surfaceBg} ${theme.borderClass} ${theme.textSecondary} hover:border-[#C5A059]`
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <>
+                      {/* Mobile collapsible selector */}
+                      <div className="md:hidden w-full">
+                        <select
+                          value={docUnitFilter}
+                          onChange={(e) => setDocUnitFilter(e.target.value)}
+                          aria-label={P.docsAndPlansTitle}
+                          className={`w-full px-3 py-2 rounded-lg text-xs font-medium border outline-none cursor-pointer ${theme.cardBg} ${theme.borderClass} ${theme.textPrimary}`}
+                        >
+                          {docFilterOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {/* Desktop wrapped options */}
+                      <div className="hidden md:flex flex-wrap items-center gap-1">
+                        {docFilterOptions.map((opt) => {
+                          const isActiveFilter = docUnitFilter === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setDocUnitFilter(opt.value)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                                isActiveFilter
+                                  ? "bg-[#101926] text-white border-[#101926]"
+                                  : `${theme.surfaceBg} ${theme.borderClass} ${theme.textSecondary} hover:border-[#C5A059]`
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
                   )}
                 </div>
 
@@ -920,9 +857,9 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                       if (docUnitFilter === "all") return true;
                       const matchVal = String(d?.unit_type_match || "").trim();
                       if (docUnitFilter === "__common_area__") {
-                        return !matchVal || matchVal === "__common_area__";
+                        return isCommonAreaMatch(matchVal);
                       }
-                      return matchVal === docUnitFilter;
+                      return matchVal.toLowerCase() === docUnitFilter.toLowerCase();
                     });
                     const videoDocs = filteredDocs.filter(
                       (d) => d?.type === "video" || d?.media_role === "video" || isYouTubeUrl(d?.url)
@@ -944,7 +881,7 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                     const localizedDocName = translateMediaLabel(doc.name, webLang);
                     const localizedDocCat = translateMediaLabel(doc.category, webLang) || P.defaultCategory;
                     const unitMatchRaw = String(doc?.unit_type_match || "").trim();
-                    const isSpecificUnitDoc = Boolean(unitMatchRaw && unitMatchRaw !== "__common_area__");
+                    const isSpecificUnitDoc = !isCommonAreaMatch(unitMatchRaw);
                     const isPdfOrDossier =
                       !isVideo &&
                       (doc.media_role === "floorplan" ||
@@ -959,7 +896,7 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                       : 0;
                     const unitLabelLocalized = isSpecificUnitDoc
                       ? translateUnitType(unitMatchRaw, webLang)
-                      : P.generalProjectDoc;
+                      : getCommonAreaLabel(webLang);
                     const metaParts: string[] = [isSpecificUnitDoc ? unitLabelLocalized : localizedDocCat];
                     if (doc.gross_sqm) {
                       metaParts.push(`${doc.gross_sqm} m² ${I18N.inventory.grossShort}`);

@@ -14,7 +14,7 @@ import { RealEstateModalsContainer } from "./realestate/RealEstateModalsContaine
 import { handlePrintProperty } from "./realestate/RealEstatePrintPoster";
 import { DealCommissionModal } from "@/components/DealCommissionModal";
 import { ExternalPartnerPortalModal } from "@/components/ExternalPartnerPortalModal";
-import { DeveloperProjectSuite } from "@/components/developer/DeveloperProjectSuite";
+import { RealEstateB2BProjectHub } from "./realestate/RealEstateB2BProjectHub";
 
 export const RealEstateTab: React.FC<RealEstateTabProps> = ({
   properties,
@@ -220,13 +220,22 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
           onRefreshProperties={fetchTasks}
         />
       ) : viewMode === 'developer_projects' ? (
-        <DeveloperProjectSuite
+        <RealEstateB2BProjectHub
           storeId={storeId || user?.store_id}
+          storeSlug={storeSlug}
           branding={branding}
           user={user}
+          safeProperties={safeProperties}
           onBackToPortfolio={() => setViewMode('grid')}
-          onConvertUnitToProperty={(unitPayload) => {
+          onOpenInEditor={(unitPayload) => {
             setSelectedProperty(unitPayload);
+            setIsModalOpen(true);
+          }}
+          onDirectImportAndPublish={async (unitPayload) => {
+            return await onSave(unitPayload);
+          }}
+          onEditExisting={(existingProp) => {
+            setSelectedProperty(existingProp);
             setIsModalOpen(true);
           }}
         />

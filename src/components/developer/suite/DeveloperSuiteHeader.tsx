@@ -150,9 +150,141 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
     borderColor: "var(--panel-primary, #101926)",
   };
 
+  const mobileSuiteValue =
+    activeTab === "showcase" && projectViewMode === "grid"
+      ? "all_projects"
+      : activeTab === "showcase" || activeTab === "inventory"
+      ? "portfolio"
+      : activeTab;
+
+  const handleMobileSuiteSelect = (val: string) => {
+    if (val === "all_projects") {
+      setActiveTab("showcase");
+      setProjectViewMode("grid");
+    } else if (val === "portfolio") {
+      setActiveTab("showcase");
+      setProjectViewMode("single");
+    } else {
+      setActiveTab(val as SuiteTab);
+    }
+  };
+
   return (
-    <div className="bg-white text-slate-900 rounded-xl p-2.5 border border-[#E5E0D5] shadow-2xs space-y-2">
-      <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+    <div className="bg-white text-slate-900 rounded-xl p-2.5 border border-[#E5E0D5] shadow-2xs space-y-2 min-w-0 max-w-full overflow-hidden">
+      {/* Mobile Header Layout (< md): Clean Collapsible Dropdowns, Zero Overflow */}
+      <div className="md:hidden space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {onBackToPortfolio && (
+              <button
+                type="button"
+                onClick={onBackToPortfolio}
+                title="Geri"
+                aria-label="Geri"
+                className="w-8 h-8 rounded-lg bg-[#FAF8F4] hover:bg-stone-200 text-slate-800 border border-[#E5E0D5] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            <h2 className="text-sm font-semibold tracking-tight text-slate-950 truncate">
+              {companyDisplayName}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <a
+              href="/sunum/atoll"
+              target="_blank"
+              rel="noreferrer"
+              title={L.brochure}
+              aria-label={L.brochure}
+              style={{ backgroundColor: "var(--panel-primary, #101926)", color: "var(--panel-accent, #D8B46A)" }}
+              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+            >
+              <Presentation className="w-4 h-4" />
+            </a>
+            <select
+              value={panelLang}
+              onChange={(e) => handlePanelLangChange(e.target.value as PanelLang)}
+              aria-label="Panel Dili"
+              className="px-2 py-1.5 bg-[#FAF8F4] border border-[#E5E0D5] rounded-lg text-[11px] font-bold text-slate-800 outline-none cursor-pointer"
+            >
+              <option value="tr">TR</option>
+              <option value="en">EN</option>
+              <option value="ru">RU</option>
+              <option value="de">DE</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setIsDashboardOpen((prev) => !prev)}
+              title={L.dashboard}
+              aria-label={L.dashboard}
+              style={isDashboardOpen ? activeStyle : undefined}
+              className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer shrink-0 border transition-colors ${
+                isDashboardOpen
+                  ? "shadow-2xs"
+                  : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCreateProject}
+              title={L.newProject}
+              aria-label={L.newProject}
+              style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+              className="w-8 h-8 hover:opacity-90 rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-opacity"
+            >
+              <Plus className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <select
+            value={activeProjectDetail?.id || ""}
+            onChange={(e) => {
+              const target = projects.find((p) => Number(p.id) === Number(e.target.value));
+              if (target) {
+                onSelectProject(target);
+              }
+            }}
+            aria-label={L.project}
+            style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+            className="w-full px-2.5 py-2 rounded-lg text-xs font-medium outline-none cursor-pointer"
+          >
+            {projects.map((p, idx) => (
+              <option key={p.id} value={p.id} className="bg-white text-slate-900">
+                {idx + 1}. {p.name} ({p.available_units} Müsait)
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={mobileSuiteValue}
+            onChange={(e) => handleMobileSuiteSelect(e.target.value)}
+            aria-label="Modül Bölümü Seçin"
+            className="w-full px-2.5 py-2 rounded-lg text-xs font-semibold bg-[#FAF8F4] text-slate-900 border border-[#E5E0D5] outline-none cursor-pointer"
+          >
+            <option value="all_projects">
+              {L.allProjects} ({projects.length})
+            </option>
+            <option value="portfolio">{L.portfolio}</option>
+            <option value="leads_contracts">
+              {L.b2bAgencies} {agenciesCount > 0 ? `(${agenciesCount})` : ""}
+            </option>
+            <option value="b2b_portal_preview">{L.dataRoom}</option>
+            <option value="compare">{L.compare}</option>
+            <option value="events">
+              {L.events} ({eventsCount})
+            </option>
+          </select>
+        </div>
+      </div>
+
+      {/* Desktop Header Layout (md+) */}
+      <div className="hidden md:flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-2 shrink-0">
           {onBackToPortfolio && (
             <button

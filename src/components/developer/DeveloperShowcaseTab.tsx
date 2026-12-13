@@ -327,85 +327,130 @@ export const DeveloperShowcaseTab: React.FC<DeveloperShowcaseTabProps> = ({
           )}
 
           {/* ADIM 1: BÖLÜM SEÇİMİ */}
-          <div className="flex items-center justify-between gap-2 bg-[#FAF8F4] p-1 rounded-xl border border-[#E5E0D5] overflow-x-auto no-scrollbar">
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setProjectSubTab("property_types")}
-                style={
-                  projectSubTab === "property_types"
-                    ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
-                    : undefined
-                }
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
-                  projectSubTab === "property_types"
-                    ? "shadow-2xs"
-                    : "text-slate-700 hover:text-slate-950 hover:bg-white"
-                }`}
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                <span>1. Mülk Tipleri ({projectPropertyTypes.length})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedProjectId(activeProjectDetail.id);
-                  if (activePropertyTypeKey) {
-                    setUnitTypeFilter(activePropertyTypeKey);
+          <div className="bg-[#FAF8F4] p-1.5 rounded-xl border border-[#E5E0D5]">
+            {/* Mobile Collapsible Sub-Tab Selector */}
+            <div className="md:hidden">
+              <select
+                value={projectSubTab}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "units_inventory") {
+                    setSelectedProjectId(activeProjectDetail.id);
+                    if (activePropertyTypeKey) {
+                      setUnitTypeFilter(activePropertyTypeKey);
+                    }
+                    const scopedUnits = activePropertyType?.units || selectedProjectUnits;
+                    if (unitStatusFilter === "all") {
+                      const hasAvail = scopedUnits.some((u: any) => u.status === "available");
+                      if (hasAvail) setUnitStatusFilter("available");
+                    }
+                    setInventoryViewMode("grouped_types");
+                    setActiveTab("inventory");
+                    return;
                   }
-                  const scopedUnits = activePropertyType?.units || selectedProjectUnits;
-                  if (unitStatusFilter === "all") {
-                    const hasAvail = scopedUnits.some((u: any) => u.status === "available");
-                    if (hasAvail) setUnitStatusFilter("available");
-                  }
-                  setInventoryViewMode("grouped_types");
-                  setActiveTab("inventory");
+                  setProjectSubTab(val as any);
                 }}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap text-slate-700 hover:text-slate-950 hover:bg-white transition-all"
+                aria-label="Proje Bölümü Seçin"
+                style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+                className="w-full px-3 py-2 rounded-lg text-xs font-semibold outline-none cursor-pointer"
               >
-                <Layers className="w-3.5 h-3.5" />
-                <span>
+                <option value="property_types" className="bg-white text-slate-900">
+                  1. Mülk Tipleri ({projectPropertyTypes.length})
+                </option>
+                <option value="units_inventory" className="bg-white text-slate-900">
                   2. Bağımsız Bölümler / Kapı No (
                   {activePropertyType ? activePropertyType.units.length : selectedProjectUnits.length})
-                </span>
-              </button>
+                </option>
+                <option value="common_areas" className="bg-white text-slate-900">
+                  3. Ortak Alanlar ({selectedProjectCommonAreaMedia.length})
+                </option>
+                <option value="folders" className="bg-white text-slate-900">
+                  4. Klasör Arşivi ({(activeProjectDetail.media_vault || []).length})
+                </option>
+              </select>
+            </div>
 
-              <button
-                type="button"
-                onClick={() => setProjectSubTab("common_areas")}
-                style={
-                  projectSubTab === "common_areas"
-                    ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
-                    : undefined
-                }
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
-                  projectSubTab === "common_areas"
-                    ? "shadow-2xs"
-                    : "text-slate-700 hover:text-slate-950 hover:bg-white"
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>3. Ortak Alanlar ({selectedProjectCommonAreaMedia.length})</span>
-              </button>
+            {/* Desktop Sub-Tab Strip */}
+            <div className="hidden md:flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setProjectSubTab("property_types")}
+                  style={
+                    projectSubTab === "property_types"
+                      ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
+                      : undefined
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
+                    projectSubTab === "property_types"
+                      ? "shadow-2xs"
+                      : "text-slate-700 hover:text-slate-950 hover:bg-white"
+                  }`}
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>1. Mülk Tipleri ({projectPropertyTypes.length})</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setProjectSubTab("folders")}
-                style={
-                  projectSubTab === "folders"
-                    ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
-                    : undefined
-                }
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
-                  projectSubTab === "folders"
-                    ? "shadow-2xs"
-                    : "text-slate-700 hover:text-slate-950 hover:bg-white"
-                }`}
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-                <span>4. Klasör Arşivi ({(activeProjectDetail.media_vault || []).length})</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedProjectId(activeProjectDetail.id);
+                    if (activePropertyTypeKey) {
+                      setUnitTypeFilter(activePropertyTypeKey);
+                    }
+                    const scopedUnits = activePropertyType?.units || selectedProjectUnits;
+                    if (unitStatusFilter === "all") {
+                      const hasAvail = scopedUnits.some((u: any) => u.status === "available");
+                      if (hasAvail) setUnitStatusFilter("available");
+                    }
+                    setInventoryViewMode("grouped_types");
+                    setActiveTab("inventory");
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap text-slate-700 hover:text-slate-950 hover:bg-white transition-all"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>
+                    2. Bağımsız Bölümler / Kapı No (
+                    {activePropertyType ? activePropertyType.units.length : selectedProjectUnits.length})
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setProjectSubTab("common_areas")}
+                  style={
+                    projectSubTab === "common_areas"
+                      ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
+                      : undefined
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
+                    projectSubTab === "common_areas"
+                      ? "shadow-2xs"
+                      : "text-slate-700 hover:text-slate-950 hover:bg-white"
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>3. Ortak Alanlar ({selectedProjectCommonAreaMedia.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setProjectSubTab("folders")}
+                  style={
+                    projectSubTab === "folders"
+                      ? { backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }
+                      : undefined
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-all ${
+                    projectSubTab === "folders"
+                      ? "shadow-2xs"
+                      : "text-slate-700 hover:text-slate-950 hover:bg-white"
+                  }`}
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>4. Klasör Arşivi ({(activeProjectDetail.media_vault || []).length})</span>
+                </button>
+              </div>
             </div>
           </div>
 

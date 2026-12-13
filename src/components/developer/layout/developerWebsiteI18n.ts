@@ -1318,9 +1318,25 @@ export function translateProjectForDisplay(proj: any, webLang: WebLang) {
   };
 }
 
+export function isCommonAreaMatch(raw?: string): boolean {
+  const lower = String(raw || "").trim().toLowerCase();
+  return !lower || lower === "__common_area__" || lower === "common_areas" || lower === "all";
+}
+
+export function getCommonAreaLabel(webLang: WebLang = "tr"): string {
+  if (webLang === "en") return "Common Areas";
+  if (webLang === "ru") return "Общие зоны";
+  return "Ortak Alanlar";
+}
+
 export function translateUnitType(raw?: string, webLang: WebLang = "tr"): string {
   const s = String(raw || "").trim();
-  if (!s || webLang === "tr") return s;
+  if (!s) return s;
+  const lower = s.toLowerCase();
+  if (lower === "__common_area__" || lower === "common_areas") {
+    return getCommonAreaLabel(webLang);
+  }
+  if (webLang === "tr") return s;
   const exact: Record<string, { en: string; ru: string }> = {
     "1+1 Bahçe Katı": { en: "1+1 Garden Apartment", ru: "1+1 Садовые апартаменты" },
     "2+1 Deniz Manzaralı": { en: "2+1 Sea View Apartment", ru: "2+1 С видом на море" },
@@ -1420,8 +1436,16 @@ export function translateOfficeAddress(raw?: string, webLang: WebLang = "tr"): s
 
 export function translateMediaLabel(raw?: string, webLang: WebLang = "tr"): string {
   const s = String(raw || "").trim();
-  if (!s || webLang === "tr") return s;
-  let out = s;
+  if (!s) return s;
+  const lower = s.toLowerCase();
+  if (lower === "__common_area__" || lower === "common_areas") {
+    return getCommonAreaLabel(webLang);
+  }
+  const cleaned = s
+    .replace(/__COMMON_AREA__/gi, getCommonAreaLabel(webLang))
+    .replace(/\bcommon_areas\b/gi, getCommonAreaLabel(webLang));
+  if (webLang === "tr") return cleaned;
+  let out = cleaned;
   const knownUnitTypes = [
     "2+1 Penthouse + Çatı Terası",
     "1+1 Bahçe Katı",

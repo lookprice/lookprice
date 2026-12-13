@@ -30,6 +30,7 @@ import { DeveloperAvailableUnitsGrid } from "./developer/layout/DeveloperAvailab
 import { DeveloperInventoryAndSimulator } from "./developer/layout/DeveloperInventoryAndSimulator";
 import { DeveloperLifestyleAndConcierge } from "./developer/layout/DeveloperLifestyleAndConcierge";
 import { DeveloperMediaLightboxModal } from "./developer/layout/DeveloperMediaLightboxModal";
+import { DeveloperUnitDetailModal } from "./developer/layout/DeveloperUnitDetailModal";
 import {
   DEVELOPER_WEBSITE_COPY_I18N,
   resolveLocalizedCustomCopy,
@@ -119,10 +120,29 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
     return d === "en" || d === "ru" ? d : "tr";
   });
 
-  const localizedCustomCopy = useMemo(
-    () => resolveLocalizedCustomCopy(customCopy, webLang),
-    [customCopy, webLang]
-  );
+  const storeSlug = store?.slug || store?.branding?.slug || "cyprus-constructions";
+  const isAtollStore = String(storeSlug).toLowerCase() === "atoll-construction";
+  // Strict per-company website template isolation:
+  // Atoll's bespoke sketch experience runs ONLY on Atoll (or explicit website_template === "atoll_sketch").
+  // All other ProjeLP developers run the clean corporate standard chassis with crisp architectural photography.
+  const isAtollSketchTemplate =
+    isAtollStore || savedDevConfig?.website_template === "atoll_sketch";
+
+  const localizedCustomCopy = useMemo(() => {
+    const base = resolveLocalizedCustomCopy(customCopy, webLang);
+    if (!isAtollSketchTemplate && /eskiz|sketch|эскиз/i.test(String(base.portfolio_heading || ""))) {
+      return {
+        ...base,
+        portfolio_heading:
+          webLang === "en"
+            ? "Signature Projects & Investment Portfolio"
+            : webLang === "ru"
+            ? "Избранные проекты и инвестиционный портфель"
+            : "Seçkin Projelerimiz & Yatırım Portföyü"
+      };
+    }
+    return base;
+  }, [customCopy, webLang, isAtollSketchTemplate]);
 
   const handleChangeWebLang = (nextLang: WebLang) => {
     setWebLang(nextLang);
@@ -133,8 +153,10 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
     }));
   };
 
-  const sketchMorphEnabled = savedDevConfig?.sketch_morph_enabled !== false;
-  const sketchCardMorphEnabled = savedDevConfig?.sketch_card_morph_enabled === true;
+  const sketchMorphEnabled =
+    isAtollSketchTemplate && savedDevConfig?.sketch_morph_enabled !== false;
+  const sketchCardMorphEnabled =
+    isAtollSketchTemplate && savedDevConfig?.sketch_card_morph_enabled === true;
   const sketchMorphMode: SketchMorphMode =
     savedDevConfig?.sketch_morph_mode === "dual_image"
       ? "dual_image"
@@ -144,8 +166,9 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   const sketchMorphDuration = Number(savedDevConfig?.sketch_morph_duration) || 4.0;
   const heroSlideDuration = Number(savedDevConfig?.hero_slide_duration) || 4.5;
   const heroAutoPlayEnabled = savedDevConfig?.hero_autoplay_enabled !== false;
-  const resolvedHeroSketchImage = savedDevConfig?.hero_sketch_url || atollHeroSketchAsset;
-  const storeSlug = store?.slug || store?.branding?.slug || "atoll-construction";
+  const resolvedHeroSketchImage = isAtollSketchTemplate
+    ? savedDevConfig?.hero_sketch_url || atollHeroSketchAsset
+    : "";
   const resolvedLogoUrl = store?.branding?.logo_url || "";
 
   const shimmerEnabled = savedDevConfig?.uiverse_cta_shimmer !== false;
@@ -184,6 +207,11 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   const [includeLegalFee, setIncludeLegalFee] = useState<boolean>(true);
 
   const [activeMediaModal, setActiveMediaModal] = useState<any>(null);
+  const [unitDetailModalTarget, setUnitDetailModalTarget] = useState<{
+    project: any;
+    unit: any;
+    projectIndex: number;
+  } | null>(null);
 
   const [leadForm, setLeadForm] = useState<LeadFormState>({
     fullName: "",
@@ -429,13 +457,12 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
   };
 
   const handleSelectPortfolioUnit = (proj: any, u: any) => {
+    const pIdx = Math.max(
+      0,
+      localizedProjects.findIndex((p) => Number(p.id) === Number(proj.id))
+    );
     setSelectedProjectId(proj.id);
-    setMasterplanSlideIndex(0);
-    setUnitTypeFilter("all");
-    setUnitStatusFilter("all");
     setSelectedUnit(u);
-    setSelectedUnitVisualTab("exterior");
-    setSelectedUnitVisualIndex(0);
     setSimulatorBudget(Number(u?.price) || Number(proj?.starting_price) || 225000);
     setCustomDownPct(Number(proj?.payment_plan?.down_payment_percent) || 35);
     setCustomMonths(Number(proj?.payment_plan?.installment_months) || 36);
@@ -444,7 +471,12 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
       preferredProject: proj.name,
       preferredUnit: `${u.unit_number} · ${u.unit_type}`
     }));
-    setTimeout(() => scrollToElement("selected-unit-showcase"), 80);
+    // Open listing-site detail modal directly in place (do NOT scroll visitor down the page)
+    setUnitDetailModalTarget({
+      project: proj,
+      unit: u,
+      projectIndex: pIdx
+    });
   };
 
   const handleLeadSubmit = async (e: React.FormEvent) => {
@@ -694,6 +726,28 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
         onLeadSubmit={handleLeadSubmit}
         onSelectProject={handleSelectProject}
         onOpenMediaModal={handleOpenMediaModal}
+      />
+
+      <DeveloperUnitDetailModal
+        project={unitDetailModalTarget?.project || null}
+        unit={unitDetailModalTarget?.unit || null}
+        projectIndex={unitDetailModalTarget?.projectIndex ?? 0}
+        companyName={companyName}
+        theme={theme}
+        customColors={customColors}
+        webLang={webLang}
+        displayCurrency={displayCurrency}
+        onChangeDisplayCurrency={setDisplayCurrency}
+        onClose={() => setUnitDetailModalTarget(null)}
+        onWhatsAppDirect={handleWhatsAppDirect}
+        onRequestOfferForm={(proj, u) => {
+          setLeadForm(prev => ({
+            ...prev,
+            preferredProject: proj.name,
+            preferredUnit: `${u.unit_number} · ${u.unit_type}`
+          }));
+          setTimeout(() => scrollToElement("investor-concierge"), 80);
+        }}
       />
 
       <DeveloperMediaLightboxModal

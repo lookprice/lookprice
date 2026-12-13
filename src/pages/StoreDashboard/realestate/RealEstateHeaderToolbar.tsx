@@ -346,7 +346,7 @@ export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = (
                 type="button"
                 onClick={() => setViewMode('developer_projects')}
                 className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-800 rounded-lg text-[10px] font-medium transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
-                title="İnşaat / Proje Üreticisi Vitrini, Google Drive Veri Odası & Global B2B Emlakçı Portalı"
+                title="Sözleşmeli ProjeLP Firmaları (Atoll Development, Cyprus Constructions) — Markasız Portföy Çekim Merkezi"
               >
                 <Building2 className="w-3 h-3 text-amber-400" />
                 <span>Proje & B2B Acente Merkezi</span>

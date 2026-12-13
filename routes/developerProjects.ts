@@ -4452,4 +4452,361 @@ router.post('/public-lead', async (req, res) => {
   }
 });
 
+// ============================================================================
+// REALESTATELP AGENCY B2B HUB — CONTRACTED PROJELP DEVELOPERS & WHITE-LABEL PULL
+// ============================================================================
+
+function isSafeMediaUrl(url: any): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+// GET /api/developer-projects/agency-hub
+// Authenticated endpoint for RealEstateLP agencies to view all contracted ProjeLP developers
+// (Atoll Development, Cyprus Constructions, etc.), live unit inventories, and white-label media.
+router.get('/agency-hub', authenticate, async (req: any, res) => {
+  try {
+    const requestedStoreId = Number(req.query.store_id || req.query.storeId || 0);
+    const agencyStoreId = Number(getAuthorizedStoreId(req, requestedStoreId || undefined) || req.user?.store_id || 0);
+    if (!agencyStoreId) {
+      return res.status(403).json({ error: 'Yetkisiz mağaza erişimi.' });
+    }
+
+    if (!schemaReadyPromise) {
+      schemaReadyPromise = initDeveloperProjectsSchema();
+    }
+    await schemaReadyPromise;
+
+    // 1. Load calling RealEstateLP agency store metadata
+    const agencyStoreRes = await pool.query(
+      `SELECT id, name, slug, contact_person, phone, email, address, branding
+       FROM stores WHERE id = $1 LIMIT 1`,
+      [agencyStoreId]
+    );
+    const agencyStore = agencyStoreRes.rows[0];
+    let agencyBranding: any = agencyStore?.branding || {};
+    if (typeof agencyBranding === 'string') {
+      try { agencyBranding = JSON.parse(agencyBranding); } catch { agencyBranding = {}; }
+    }
+    const rawAgencyName = String(
+      agencyBranding?.store_name || agencyBranding?.name || agencyStore?.name || 'Seçkin Emlak'
+    ).trim();
+    const resolvedAgencyName = /lookprice/i.test(rawAgencyName) ? 'Seçkin Emlak' : rawAgencyName;
+    const agencySlug = String(agencyBranding?.slug || agencyStore?.slug || '').trim();
+    const agencyBroker = String(agencyStore?.contact_person || req.user?.name || 'Broker Yetkilisi').trim();
+    const agencyEmail = String(agencyStore?.email || req.user?.email || `b2b@${agencySlug || 'agency'}.com`).trim();
+    const agencyPhone = String(agencyBranding?.phone || agencyStore?.phone || '+90 548 860 00 10').trim();
+    const agencyAddress = String(agencyBranding?.address || agencyStore?.address || 'Girne, KKTC').trim();
+
+    // 2. Ensure Atoll Development and Cyprus Constructions developer stores exist & have seeded portfolios
+    try {
+      const atollId = await ensureAtollStoreRecord();
+      if (atollId) {
+        await ensureAtollStoreData(atollId, syncGlobalPoolToStore);
+      }
+    } catch (atollErr) {
+      console.warn('Notice ensuring Atoll store in agency-hub:', atollErr);
+    }
+
+    const devStoresRes = await pool.query(`
+      SELECT id, name, slug, address, contact_person, phone, email, default_currency, branding
+      FROM stores
+      WHERE store_type = 'developer_project'
+      ORDER BY
+        CASE
+          WHEN LOWER(slug) = 'atoll-construction' THEN 0
+          WHEN LOWER(slug) = 'cyprus-constructions' THEN 1
+          ELSE 2
+        END,
+        id ASC
+    `);
+
+    // Ensure Cyprus Constructions is seeded as well so both primary demo developers always have rich live inventory
+    for (const ds of devStoresRes.rows) {
+      const slugLower = String(ds.slug || '').toLowerCase();
+      if (slugLower === 'cyprus-constructions' || slugLower === 'atoll-construction') {
+        await ensureSeedDataForStore(Number(ds.id));
+      }
+    }
+
+    const developersPayload: any[] = [];
+
+    for (const ds of devStoresRes.rows) {
+      const devStoreId = Number(ds.id);
+      const slugLower = String(ds.slug || '').toLowerCase();
+      const isPrimaryPartner = slugLower === 'atoll-construction' || slugLower === 'cyprus-constructions';
+
+      // Check existing B2B agency contract between this developer and the calling agency
+      let contractRes = await pool.query(
+        `SELECT * FROM developer_b2b_agencies
+         WHERE store_id = $1
+           AND (
+             LOWER(email) = LOWER($2)
+             OR LOWER(company_name) = LOWER($3)
+             OR agency_code = $4
+           )
+         ORDER BY id ASC
+         LIMIT 1`,
+        [devStoreId, agencyEmail, resolvedAgencyName, `RELP-${agencyStoreId}`]
+      );
+
+      let contractRow = contractRes.rows[0] || null;
+
+      // For primary demo contracted ProjeLP partners (Atoll Development & Cyprus Constructions),
+      // auto-provision a signed active B2B agency agreement for the RealEstateLP agency so the
+      // complete end-to-end agency workflow works seamlessly out of the box.
+      if (!contractRow && isPrimaryPartner) {
+        const prefix = slugLower === 'atoll-construction' ? 'ATOLL' : 'CC';
+        const contractNumber = `B2B-${prefix}-2026-${String(agencyStoreId).padStart(3, '0')}`;
+        const agencyCode = `RELP-${agencyStoreId}`;
+        const portalToken = `b2b_${prefix.toLowerCase()}_relp_${agencyStoreId}_${Date.now().toString(36)}`;
+        const insContract = await pool.query(
+          `INSERT INTO developer_b2b_agencies (
+            store_id, agency_code, access_pin, portal_token, company_name, broker_name,
+            email, phone, country, city_region, tier, commission_rate, bonus_commission_rate,
+            contract_status, contract_signed_at, contract_mode, contract_language_pair,
+            contract_number, contract_valid_until, contract_signer_name, contract_signer_title,
+            access_enabled, status, crm_stage, source_origin
+          ) VALUES (
+            $1, $2, '2026', $3, $4, $5,
+            $6, $7, 'KKTC', $8, 'VIP', 8, 2,
+            'signed', CURRENT_TIMESTAMP, 'online_bilingual', 'TR-EN',
+            $9, '2027-12-31', $5, 'Yetkili Emlak Brokerı',
+            true, 'active', 'active_partner', 'restatelp_network'
+          ) RETURNING *`,
+          [
+            devStoreId,
+            agencyCode,
+            portalToken,
+            resolvedAgencyName,
+            agencyBroker,
+            agencyEmail,
+            agencyPhone,
+            agencyAddress,
+            contractNumber
+          ]
+        );
+        contractRow = insContract.rows[0];
+      }
+
+      // Skip non-primary developer stores that have neither a contract nor projects
+      const [compRes, projRes, unitRes] = await Promise.all([
+        pool.query('SELECT * FROM developer_companies WHERE store_id = $1 ORDER BY id ASC LIMIT 1', [devStoreId]),
+        pool.query(
+          `SELECT * FROM developer_projects
+           WHERE store_id = $1
+           ORDER BY NULLIF(regexp_replace(project_code, '[^0-9]', '', 'g'), '')::INT ASC NULLS LAST, id ASC`,
+          [devStoreId]
+        ),
+        pool.query(
+          `SELECT u.*, p.name AS project_name, p.project_code
+           FROM developer_project_units u
+           LEFT JOIN developer_projects p ON u.project_id = p.id
+           WHERE u.store_id = $1
+           ORDER BY u.project_id ASC, u.unit_number ASC`,
+          [devStoreId]
+        )
+      ]);
+
+      if (projRes.rows.length === 0) continue;
+      if (!isPrimaryPartner && !contractRow) continue;
+
+      let devBranding: any = ds.branding || {};
+      if (typeof devBranding === 'string') {
+        try { devBranding = JSON.parse(devBranding); } catch { devBranding = {}; }
+      }
+      const companyRow = compRes.rows[0];
+      const cleanDevName = String(
+        companyRow?.company_name || devBranding?.store_name || ds.name || 'Proje Geliştirici'
+      ).replace(/\s*\(projectLP\)\s*/gi, '').trim();
+
+      const sanitizedProjects = projRes.rows.map((p: any) => {
+        const rawVault = Array.isArray(p.media_vault) ? p.media_vault : [];
+        const safeVault = rawVault
+          .filter((m: any) => m && isSafeMediaUrl(m.url))
+          .map((m: any) => ({
+            ...m,
+            url: sanitizeArchitecturalImageUrl(m.url)
+          }));
+        return {
+          id: p.id,
+          project_code: p.project_code,
+          name: p.name,
+          region: p.region,
+          sub_region: p.sub_region,
+          concept_tagline: p.concept_tagline,
+          status: p.status,
+          completion_date: p.completion_date,
+          construction_progress: Number(p.construction_progress || 0),
+          total_units: Number(p.total_units || 0),
+          available_units: Number(p.available_units || 0),
+          optioned_units: Number(p.optioned_units || 0),
+          sold_units: Number(p.sold_units || 0),
+          starting_price: Number(p.starting_price || 0),
+          currency: p.currency || 'GBP',
+          default_commission_rate: Number(p.default_commission_rate || 8),
+          cover_image: isSafeMediaUrl(p.cover_image) ? sanitizeArchitecturalImageUrl(p.cover_image) : '',
+          architectural_specs: Array.isArray(p.architectural_specs) ? p.architectural_specs : [],
+          lifestyle_facilities: p.lifestyle_facilities && typeof p.lifestyle_facilities === 'object' ? p.lifestyle_facilities : {},
+          payment_plan: p.payment_plan && typeof p.payment_plan === 'object' ? p.payment_plan : {},
+          investment_metrics: p.investment_metrics && typeof p.investment_metrics === 'object' ? p.investment_metrics : {},
+          media_vault: safeVault,
+          technical_specs_sections: Array.isArray(p.technical_specs_sections) ? p.technical_specs_sections : []
+        };
+      });
+
+      const sanitizedUnits = unitRes.rows.map((u: any) => ({
+        id: u.id,
+        project_id: u.project_id,
+        project_name: u.project_name || '',
+        project_code: u.project_code || '',
+        block_name: u.block_name,
+        floor_level: u.floor_level,
+        unit_number: u.unit_number,
+        unit_type: u.unit_type,
+        gross_sqm: Number(u.gross_sqm || 0),
+        net_sqm: Number(u.net_sqm || 0),
+        terrace_sqm: Number(u.terrace_sqm || 0),
+        pool_access: u.pool_access || 'Ortak Havuz',
+        view_direction: u.view_direction || 'Deniz & Doğa',
+        facade_orientation: u.facade_orientation || 'Kuzey Deniz Cephesi',
+        position_tag: u.position_tag || '',
+        price: Number(u.price || 0),
+        currency: u.currency || 'GBP',
+        status: u.status || 'available',
+        floor_plan_url: isSafeMediaUrl(u.floor_plan_url) ? sanitizeArchitecturalImageUrl(u.floor_plan_url) : '',
+        updated_at: u.updated_at
+      }));
+
+      const availableCount = sanitizedUnits.filter((u: any) => u.status === 'available').length;
+
+      developersPayload.push({
+        store_id: devStoreId,
+        slug: ds.slug,
+        company_name: cleanDevName,
+        headquarters: companyRow?.headquarters_region || ds.address || 'Girne, KKTC',
+        license_grade: companyRow?.license_grade || '1. Sınıf Konut & Proje Geliştiricisi',
+        contact_director: companyRow?.contact_director || ds.contact_person || 'B2B Satış Direktörlüğü',
+        phone: companyRow?.phone || ds.phone || '',
+        email: companyRow?.email || ds.email || '',
+        logo_url: isSafeMediaUrl(devBranding?.logo_url) ? devBranding.logo_url : '',
+        accent_color: slugLower === 'atoll-construction' ? '#173A2C' : '#0F172A',
+        default_commission_rate: Number(contractRow?.commission_rate ?? companyRow?.default_commission_rate ?? 8),
+        bonus_commission_rate: Number(contractRow?.bonus_commission_rate ?? 2),
+        lead_protection_days: Number(companyRow?.lead_protection_days || 60),
+        option_hold_hours: Number(companyRow?.option_hold_hours || 72),
+        contract: contractRow
+          ? {
+              id: contractRow.id,
+              agency_code: contractRow.agency_code,
+              contract_number: contractRow.contract_number || `B2B-${devStoreId}-${agencyStoreId}`,
+              contract_status: contractRow.contract_status || 'signed',
+              contract_language_pair: contractRow.contract_language_pair || 'TR-EN',
+              contract_valid_until: contractRow.contract_valid_until || '2027-12-31',
+              commission_rate: Number(contractRow.commission_rate ?? 8),
+              bonus_commission_rate: Number(contractRow.bonus_commission_rate ?? 2),
+              tier: contractRow.tier || 'VIP',
+              access_enabled: contractRow.access_enabled !== false,
+              signed_at: contractRow.contract_signed_at || contractRow.created_at,
+              permissions: contractRow.permissions || {
+                can_download_unbranded_media: true,
+                can_view_live_pricelist: true,
+                can_request_unit_option: true,
+                can_register_lead: true
+              }
+            }
+          : null,
+        stats: {
+          projects_count: sanitizedProjects.length,
+          total_units: sanitizedUnits.length,
+          available_units: availableCount
+        },
+        projects: sanitizedProjects,
+        units: sanitizedUnits
+      });
+    }
+
+    res.json({
+      agency: {
+        id: agencyStoreId,
+        name: resolvedAgencyName,
+        slug: agencySlug,
+        broker_name: agencyBroker,
+        phone: agencyPhone,
+        email: agencyEmail,
+        address: agencyAddress
+      },
+      developers: developersPayload
+    });
+  } catch (err: any) {
+    console.error('Error in GET /api/developer-projects/agency-hub:', err);
+    res.status(500).json({ error: 'Sözleşmeli proje ağı yüklenirken bir hata oluştu.' });
+  }
+});
+
+// POST /api/developer-projects/agency-hub/log-import
+// Records a white-label portfolio pull from a RealEstateLP agency into the developer's audit log.
+router.post('/agency-hub/log-import', authenticate, async (req: any, res) => {
+  try {
+    const requestedAgencyStoreId = Number(req.body?.agency_store_id || 0);
+    const agencyStoreId = Number(getAuthorizedStoreId(req, requestedAgencyStoreId || undefined) || req.user?.store_id || 0);
+    const developerStoreId = Number(req.body?.developer_store_id || 0);
+
+    if (!agencyStoreId || !developerStoreId) {
+      return res.status(400).json({ error: 'Geçersiz mağaza veya geliştirici bilgisi.' });
+    }
+
+    // Verify target developer store is a valid developer_project store
+    const devCheck = await pool.query(
+      `SELECT id FROM stores WHERE id = $1 AND store_type = 'developer_project' LIMIT 1`,
+      [developerStoreId]
+    );
+    if (devCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Geliştirici hesabı bulunamadı.' });
+    }
+
+    const agencyId = req.body?.agency_id ? Number(req.body.agency_id) : null;
+    const agencyName = String(req.body?.agency_name || 'RealEstateLP Acente').trim().slice(0, 140);
+    const projectName = String(req.body?.project_name || '').trim().slice(0, 140);
+    const unitLabel = String(req.body?.unit_label || '').trim().slice(0, 80);
+    const referenceNo = String(req.body?.reference_no || '').trim().slice(0, 60);
+    const publishedToWeb = Boolean(req.body?.published_to_web);
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+
+    const detail = publishedToWeb
+      ? `Markasız (White-Label) olarak RealEstateLP portföyüne çekildi ve acente web sitesinde yayına alındı (Ref: ${referenceNo || 'Oto'}).`
+      : `Markasız (White-Label) taslak olarak RealEstateLP portföyüne aktarıldı (Ref: ${referenceNo || 'Oto'}).`;
+
+    await pool.query(
+      `INSERT INTO developer_agency_activity_logs (
+        store_id, agency_id, agency_name, action_type, project_name, unit_label, detail, ip_address
+      ) VALUES ($1, $2, $3, 'portfolio_import', $4, $5, $6, $7)`,
+      [developerStoreId, agencyId, agencyName, projectName, unitLabel, detail, clientIp]
+    );
+
+    if (agencyId) {
+      await pool.query(
+        `UPDATE developer_b2b_agencies
+         SET total_downloads = COALESCE(total_downloads, 0) + 1,
+             last_active_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND store_id = $2`,
+        [agencyId, developerStoreId]
+      );
+    }
+
+    res.json({ success: true });
+  } catch (err: any) {
+    console.error('Error in POST /api/developer-projects/agency-hub/log-import:', err);
+    res.status(500).json({ error: 'Aktarım kaydı oluşturulamadı.' });
+  }
+});
+
 export default router;

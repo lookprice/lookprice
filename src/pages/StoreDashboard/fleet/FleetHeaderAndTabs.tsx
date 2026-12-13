@@ -40,27 +40,65 @@ export const FleetHeaderBanner: React.FC<FleetHeaderBannerProps> = ({
   onAddVehicle,
   onExportExcel
 }) => {
+  const isDeveloperProject =
+    branding?.store_type === 'project_developer' ||
+    branding?.page_layout_settings?.sector === 'project_developer';
+
+  const isAutomotive =
+    !isDeveloperProject &&
+    (branding?.store_type === 'automotive' ||
+      branding?.page_layout_settings?.sector === 'automotive' ||
+      branding?.store_type === 'auto_gallery');
+
+  const badgeText = isDeveloperProject
+    ? 'PROJELP • FİLO & EKİPMAN'
+    : isAutomotive
+    ? 'AUTOLP • OTO GALERİ'
+    : 'KURUMSAL FİLO YÖNETİMİ';
+
+  const headingText = isDeveloperProject
+    ? 'Şirket Filosu, Araç & Şantiye Ekipmanı Yönetimi'
+    : isAutomotive
+    ? 'Oto Galeri & Araç Portföy Yönetimi'
+    : 'Filo, Araç & Bakım Takip Merkezi';
+
+  const activeCountLabel = isAutomotive ? 'Satışta' : 'Aktif Görevde';
+
   return (
     <div className="bg-white border border-slate-200/90 rounded-2xl p-3 md:p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-700 text-white flex items-center justify-center font-medium shadow-xs shrink-0">
-          <Car className="w-5 h-5" />
+      <div className="flex items-center gap-3 min-w-0">
+        <div
+          className={`w-9 h-9 rounded-xl text-white flex items-center justify-center font-medium shadow-xs shrink-0 ${
+            isDeveloperProject
+              ? 'bg-[#101926] border border-[#C5A059]/40'
+              : 'bg-gradient-to-br from-indigo-600 to-blue-700'
+          }`}
+        >
+          <Car className={`w-5 h-5 ${isDeveloperProject ? 'text-[#D8B46A]' : ''}`} />
         </div>
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-medium uppercase tracking-widest px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md border border-indigo-200/60">
-              AUTOLP &bull; OTO GALERİ
+            <span
+              className={`text-[10px] font-medium uppercase tracking-widest px-2 py-0.5 rounded-md border ${
+                isDeveloperProject
+                  ? 'bg-[#FAF8F4] text-[#7A5B22] border-[#E5D5B5]'
+                  : 'bg-indigo-50 text-indigo-700 border-indigo-200/60'
+              }`}
+            >
+              {badgeText}
             </span>
-            <span className="text-[11px] font-medium text-slate-400">/ araçlar</span>
-            {Boolean(branding?.is_demo) && (
+            <span className="text-[11px] font-medium text-slate-400">
+              {isDeveloperProject ? '/ araçlar & ekipman' : '/ araçlar'}
+            </span>
+            {Boolean(branding?.is_demo) && !isDeveloperProject && (
               <span className="text-[9px] font-medium uppercase tracking-wider px-2 py-0.5 bg-amber-50 text-amber-800 rounded-md border border-amber-200/80 flex items-center gap-1 shadow-2xs">
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
                 <span>Demo Korumalı (enrakipsiz.com İzolasyonu)</span>
               </span>
             )}
           </div>
-          <h1 className="text-base sm:text-lg font-medium text-slate-900 tracking-tight leading-tight mt-0.5">
-            Oto Galeri & Araç Portföy Yönetimi
+          <h1 className="text-base sm:text-lg font-medium text-slate-900 tracking-tight leading-tight mt-0.5 truncate">
+            {headingText}
           </h1>
         </div>
       </div>
@@ -70,22 +108,30 @@ export const FleetHeaderBanner: React.FC<FleetHeaderBannerProps> = ({
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           <span>{vehicles.length} Toplam Araç</span>
           <span className="text-slate-300">|</span>
-          <span className="text-indigo-600">{vehicles.filter(v => v.status === 'for_sale' || v.status === 'active').length} Satışta</span>
+          <span className={isDeveloperProject ? 'text-slate-900 font-semibold' : 'text-indigo-600'}>
+            {vehicles.filter(v => v.status === 'for_sale' || v.status === 'active').length} {activeCountLabel}
+          </span>
         </div>
 
         {!isViewer && (
           <button
             onClick={onAddVehicle}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-medium transition-all shadow-xs active:scale-95 cursor-pointer"
+            title={t.addVehicle || 'Araç / Ekipman Ekle'}
+            className={`flex items-center justify-center gap-1.5 px-3.5 py-2 text-white rounded-xl text-xs font-medium transition-all shadow-xs active:scale-95 cursor-pointer ${
+              isDeveloperProject
+                ? 'bg-[#101926] hover:bg-slate-800'
+                : 'bg-indigo-600 hover:bg-indigo-700'
+            }`}
           >
             <Plus className="w-4 h-4 stroke-[3]" />
-            <span>{t.addVehicle || '+ Araç Ekle'}</span>
+            <span>{isDeveloperProject ? 'Araç / Ekipman Ekle' : (t.addVehicle || '+ Araç Ekle')}</span>
           </button>
         )}
 
         <button
           onClick={onExportExcel}
           title="Excel İndir"
+          aria-label="Excel İndir"
           className="p-2 text-slate-700 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all border border-slate-200 bg-white cursor-pointer shadow-2xs"
         >
           <Download className="w-4 h-4" />
@@ -106,30 +152,51 @@ export const FleetTabsBar: React.FC<FleetTabsBarProps> = ({
   setActiveMainTab,
   t
 }) => {
+  const tabs: Array<{ id: FleetMainTabId; icon: any; label: string }> = [
+    { id: 'vehicles', icon: Car, label: t.vehicles || 'Araçlar & Ekipman' },
+    { id: 'drivers', icon: UserCheck, label: t.drivers || 'Sürücüler / Operatörler' },
+    { id: 'maintenance', icon: Wrench, label: t.maintenance || 'Bakım & Servis' },
+    { id: 'assignments', icon: ClipboardList, label: t.assignments || 'Zimmetler' },
+    { id: 'mileage', icon: History, label: t.mileage || 'Kilometre / Çalışma Saati' },
+    { id: 'incidents', icon: AlertTriangle, label: t.incidents || 'Hasar & Olaylar' },
+    { id: 'obligations', icon: ShieldCheck, label: t.obligations || 'Sigorta, Muayene & Belgeler' },
+  ];
+
   return (
-    <div className="flex items-center gap-1 bg-gray-100/70 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar whitespace-nowrap scroll-smooth shrink-0">
-      {[
-        { id: 'vehicles', icon: Car, label: t.vehicles },
-        { id: 'drivers', icon: UserCheck, label: t.drivers },
-        { id: 'maintenance', icon: Wrench, label: t.maintenance },
-        { id: 'assignments', icon: ClipboardList, label: t.assignments },
-        { id: 'mileage', icon: History, label: t.mileage },
-        { id: 'incidents', icon: AlertTriangle, label: t.incidents },
-        { id: 'obligations', icon: ShieldCheck, label: t.obligations },
-      ].map((tab) => (
-        <button
-          key={tab.id}
-          onClick={() => setActiveMainTab(tab.id as FleetMainTabId)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-normal transition-all ${
-            activeMainTab === tab.id
-              ? 'bg-white text-blue-600 shadow-2xs'
-              : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/50'
-          }`}
+    <div className="w-full min-w-0">
+      {/* Mobile Collapsible Selector */}
+      <div className="md:hidden w-full">
+        <select
+          value={activeMainTab}
+          onChange={(e) => setActiveMainTab(e.target.value as FleetMainTabId)}
+          aria-label="Filo Bölümü Seçin"
+          className="w-full px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white border border-slate-900 outline-none cursor-pointer"
         >
-          <tab.icon className="w-3.5 h-3.5" />
-          {tab.label}
-        </button>
-      ))}
+          {tabs.map((tab) => (
+            <option key={tab.id} value={tab.id} className="bg-white text-slate-900">
+              {tab.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Desktop Tab Strip */}
+      <div className="hidden md:flex items-center gap-1 bg-gray-100/70 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar whitespace-nowrap scroll-smooth shrink-0">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveMainTab(tab.id)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-normal transition-all cursor-pointer ${
+              activeMainTab === tab.id
+                ? 'bg-white text-blue-600 shadow-2xs font-medium'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/50'
+            }`}
+          >
+            <tab.icon className="w-3.5 h-3.5" />
+            {tab.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 };

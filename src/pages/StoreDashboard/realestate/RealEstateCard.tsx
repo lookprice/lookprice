@@ -225,6 +225,7 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
   const externalPartner = property.sector_data?.commission_pool?.stakeholders?.find(
     (s: any) => s.is_external && s.payout_status !== "cancelled"
   );
+  const b2bSource = property.sector_data?.b2b_source || null;
 
   const handleToggleActionsMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -616,6 +617,14 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
                 Paydaş: {externalPartner.name} (%{externalPartner.percentage})
               </button>
             )}
+            {b2bSource?.developer_name && (
+              <span
+                className="px-1.5 py-0.2 bg-slate-900 text-emerald-300 border border-slate-700 rounded text-[9px] font-bold shrink-0"
+                title={`Sadece ofis içi kaynak: ${b2bSource.developer_name} · ${b2bSource.project_name || ''} (${b2bSource.unit_number || ''}) — Müşteri web sitesinde gizlidir`}
+              >
+                B2B Markasız · {b2bSource.developer_name} (%{b2bSource.commission_rate || 8})
+              </span>
+            )}
             {docCount > 0 && (
               <button
                 type="button"
@@ -753,6 +762,15 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
               <ExternalLink className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
               <span>Web'de Gör</span>
             </a>
+
+            {b2bSource?.developer_name && (
+              <span
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.2 bg-slate-900 text-emerald-300 border border-slate-700 rounded text-[9px] font-bold shrink-0"
+                title={`Sadece ofis içi kaynak: ${b2bSource.developer_name} · ${b2bSource.project_name || ''} (${b2bSource.unit_number || ''}) — Web sitesinde görünmez`}
+              >
+                B2B Markasız · {b2bSource.developer_name} (%{b2bSource.commission_rate || 8})
+              </span>
+            )}
 
             {externalPartner && (
               <button

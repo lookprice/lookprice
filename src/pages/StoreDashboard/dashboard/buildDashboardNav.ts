@@ -174,6 +174,7 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
         { id: "dev_agencies", label: txt('Ekip & Yetki', 'Team', 'Ομάδα'), icon: Users },
         { id: "hr_personnel", label: txt('Personel', 'HR', 'Προσωπικό'), icon: Users },
         { id: "portfolio_finances", label: txt('Finans & Kasa', 'Finance', 'Ταμείο'), icon: Wallet },
+        { id: "fleet", label: txt('Filo & Ekipman', 'Fleet & Equipment', 'Στόλος & Εξοπλισμός'), icon: Car, badge: notifications.fleet },
         { id: "dev_web", label: txt('Web & Renk Stüdyosu', 'Web & Color Studio', 'Στούντιο Web'), icon: Globe },
         { id: "audit-logs", label: t.auditLogs, icon: History },
       ],

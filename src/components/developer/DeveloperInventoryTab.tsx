@@ -121,11 +121,11 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
   onUnitPriceSave
 }) => {
   return (
-    <div className="bg-white border border-[#E5E0D5] rounded-xl p-2.5 shadow-2xs space-y-2.5">
+    <div className="bg-white border border-[#E5E0D5] rounded-xl p-2.5 shadow-2xs space-y-2.5 min-w-0 max-w-full overflow-hidden">
       {/* STEP-BY-STEP INVENTORY FILTER & VIEW BAR */}
       <div className="space-y-2 pb-2 border-b border-[#E5E0D5]">
-        <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={onReturnToPortfolio}
@@ -136,7 +136,27 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
               <ArrowLeft className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-1 bg-[#FAF8F4] p-0.5 rounded-lg border border-[#E5E0D5] shrink-0">
+            {/* Mobile Collapsible View Mode Select */}
+            <select
+              value={inventoryViewMode}
+              onChange={(e) => setInventoryViewMode(e.target.value as InventoryViewMode)}
+              aria-label="Görünüm Modu"
+              style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+              className="md:hidden flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-medium outline-none cursor-pointer"
+            >
+              <option value="grouped_types" className="bg-white text-slate-900">
+                Görünüm: Tip & Grup
+              </option>
+              <option value="block_matrix" className="bg-white text-slate-900">
+                Görünüm: Blok & Kat Şeması
+              </option>
+              <option value="table_list" className="bg-white text-slate-900">
+                Görünüm: Kapı No Listesi ({filteredUnits.length})
+              </option>
+            </select>
+
+            {/* Desktop View Mode Tabs */}
+            <div className="hidden md:flex items-center gap-1 bg-[#FAF8F4] p-0.5 rounded-lg border border-[#E5E0D5] shrink-0">
               {[
                 { id: "grouped_types", label: "Tip & Grup", icon: ListFilter },
                 { id: "block_matrix", label: "Blok & Kat Şeması", icon: Grid },
@@ -164,11 +184,11 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <select
               value={unitBlockFilter}
               onChange={(e) => setUnitBlockFilter(e.target.value)}
-              className="w-28 px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-900 outline-none shrink-0 cursor-pointer"
+              className="flex-1 sm:flex-initial sm:w-28 px-2 py-1.5 md:py-1 bg-slate-50 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-900 outline-none shrink-0 cursor-pointer"
             >
               <option value="all">Tüm Bloklar</option>
               {availableBlocks.map((b) => (
@@ -178,14 +198,14 @@ export const DeveloperInventoryTab: React.FC<DeveloperInventoryTabProps> = ({
               ))}
             </select>
 
-            <div className="relative shrink-0">
-              <Search className="w-3 h-3 text-slate-400 absolute left-2 top-2" />
+            <div className="relative flex-1 sm:flex-initial min-w-[120px]">
+              <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={unitSearch}
                 onChange={(e) => setUnitSearch(e.target.value)}
                 placeholder="Kapı no, tip, cephe..."
-                className="pl-6 pr-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-[11px] font-normal text-slate-900 outline-none w-32"
+                className="pl-6 pr-2 py-1.5 md:py-1 bg-slate-50 border border-slate-300 rounded-lg text-[11px] font-normal text-slate-900 outline-none w-full sm:w-32"
               />
             </div>
 
