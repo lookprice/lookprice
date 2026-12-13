@@ -1,6 +1,6 @@
 import React from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Plus, X, Sparkles, ShieldCheck } from "lucide-react";
+import { Plus, X, Sparkles, ShieldCheck, AlertTriangle } from "lucide-react";
 import { translateText } from "../../utils/translator";
 import { StaffWaiter, getStoreWaiters } from "../../utils/staffHelpers";
 import { DigitalMenuLang, TranslateFn } from "./digitalMenuHelpers";
@@ -279,8 +279,9 @@ export const DigitalMenuWaiterPinModal: React.FC<DigitalMenuWaiterPinModalProps>
                     })}
                   </div>
                   {waiterPinError && (
-                    <p className="text-[10px] font-black text-rose-400 uppercase tracking-widest animate-pulse">
-                      ⚠️ {t("Hatalı PIN Kodu!", "Invalid PIN!", "Λανθασμένο PIN!")}
+                    <p className="text-[10px] font-semibold text-rose-400 uppercase tracking-wider flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>{t("Hatalı PIN Kodu!", "Invalid PIN!", "Λανθασμένο PIN!")}</span>
                     </p>
                   )}
                 </div>

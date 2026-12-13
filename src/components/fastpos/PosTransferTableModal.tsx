@@ -53,23 +53,32 @@ export const PosTransferTableModal: React.FC<PosTransferTableModalProps> = ({
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 xl:grid-cols-8 gap-2">
-            {allTables.map((table) => (
-              <button
-                key={table.id}
-                disabled={table.status === 'occupied' || table.table_number === selectedTable || transferLoading}
-                onClick={() => onTableTransfer(table.table_number)}
-                className={`p-2.5 rounded-xl border-2 transition-all flex flex-col items-center justify-center gap-1 group relative cursor-pointer ${
-                  table.table_number === selectedTable ? 'border-indigo-600 bg-indigo-50 opacity-50' :
-                  table.status === 'occupied' ? 'border-rose-100 bg-rose-50 opacity-50 cursor-not-allowed' :
-                  'border-slate-200 bg-white hover:border-indigo-500 hover:bg-indigo-50/40'
-                }`}
-              >
-                <span className={`text-xs font-black truncate w-full text-center ${table.status === 'occupied' ? 'text-rose-600' : 'text-slate-900'}`}>{table.table_number}</span>
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter truncate">
-                  {table.status === 'occupied' ? (lang === 'tr' ? 'DOLU' : 'FULL') : (lang === 'tr' ? 'BOŞ' : 'EMPTY')}
-                </span>
-              </button>
-            ))}
+            {allTables.map((table) => {
+              const norm = (val: any) =>
+                String(val || '')
+                  .replace(/^Masa\s+/i, '')
+                  .trim()
+                  .toLowerCase()
+                  .replace(/\s+/g, '');
+              const isCurrentTable = Boolean(selectedTable && norm(table.table_number) === norm(selectedTable));
+              return (
+                <button
+                  key={table.id}
+                  disabled={table.status === 'occupied' || isCurrentTable || transferLoading}
+                  onClick={() => onTableTransfer(table.table_number)}
+                  className={`p-2.5 rounded-xl border-2 transition-all flex flex-col items-center justify-center gap-1 group relative cursor-pointer ${
+                    isCurrentTable ? 'border-indigo-600 bg-indigo-50 opacity-50' :
+                    table.status === 'occupied' ? 'border-rose-100 bg-rose-50 opacity-50 cursor-not-allowed' :
+                    'border-slate-200 bg-white hover:border-indigo-500 hover:bg-indigo-50/40'
+                  }`}
+                >
+                  <span className={`text-xs font-black truncate w-full text-center ${table.status === 'occupied' ? 'text-rose-600' : 'text-slate-900'}`}>{table.table_number}</span>
+                  <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter truncate">
+                    {table.status === 'occupied' ? (lang === 'tr' ? 'DOLU' : 'FULL') : (lang === 'tr' ? 'BOŞ' : 'EMPTY')}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

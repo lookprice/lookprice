@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400..700;1,400..700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400..700;1,400..700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -19,6 +19,8 @@
   --font-display: "Manrope", "Inter", sans-serif;
   /* Tablo ve POS veri hücreleri için IBM Plex Sans & Inter */
   --font-data: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  /* Dijital Menü için şık, kompakt ve okunabilir Plus Jakarta Sans */
+  --font-menu: "Plus Jakarta Sans", "Manrope", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Playfair Display", ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
@@ -446,6 +448,17 @@ body:has(.operator-compact-layout) a.font-bold,
 
 .digital-menu-compact {
   --menu-density: 1;
+  font-family: var(--font-menu);
+  letter-spacing: -0.01em;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.digital-menu-compact h1,
+.digital-menu-compact h2,
+.digital-menu-compact h3,
+.digital-menu-compact h4 {
+  font-family: var(--font-menu);
+  letter-spacing: -0.015em;
 }
 
 /* Utility classes for bounded-character fields (Rule 13) */

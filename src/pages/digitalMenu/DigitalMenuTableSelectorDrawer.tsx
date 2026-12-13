@@ -1,6 +1,16 @@
 import React from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { X, Check, Search, Keyboard, UserCheck } from "lucide-react";
+import {
+  X,
+  Check,
+  Search,
+  Keyboard,
+  UserCheck,
+  UtensilsCrossed,
+  Umbrella,
+  Crown,
+  MapPin,
+} from "lucide-react";
 import { toast } from "sonner";
 import { TranslateFn } from "./digitalMenuHelpers";
 
@@ -64,71 +74,80 @@ export const DigitalMenuTableSelectorDrawer: React.FC<DigitalMenuTableSelectorDr
             transition={{ type: "spring", damping: 25, stiffness: 200 }}
             className="fixed bottom-2 sm:bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-1rem)] max-w-xl bg-white rounded-[2.5rem] shadow-2xl border border-slate-100/80 z-50 max-h-[85vh] flex flex-col overflow-hidden"
           >
-            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-extrabold text-slate-800">
-                  {t("Masa Seçimi / Girişi", "Table Selection / Entry", "Επιλογή / Εισαγωγή Τραπεζιού")}
-                </h2>
-                <p className="text-xs text-slate-400 font-medium mt-0.5">
-                  {t(
-                    "Siparişinizin hangi masaya ait olduğunu belirleyin",
-                    "Determine which table your order belongs to",
-                    "Καθορίστε σε ποιο τραπέζι ανήκει η παραγγελία σας"
-                  )}
-                </p>
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl shrink-0">
+                  <MapPin className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900 leading-tight">
+                    {t("Masa Seçimi / Girişi", "Table Selection / Entry", "Επιλογή / Εισαγωγή Τραπεζιού")}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 font-normal mt-0.5">
+                    {t(
+                      "Siparişinizin hangi masaya ait olduğunu belirleyin",
+                      "Determine which table your order belongs to",
+                      "Καθορίστε σε ποιο τραπέζι ανήκει η παραγγελία σας"
+                    )}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowTableSelector(false)}
                 className="p-2 bg-slate-50 hover:bg-slate-100 rounded-full text-slate-500 transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
               {/* Zone Category Tabs for Waiters & Staff */}
-              <div className="flex gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-x-auto text-[11px] font-bold">
+              <div className="flex gap-1.5 p-1 bg-slate-100 rounded-xl overflow-x-auto text-[11.5px] font-semibold">
                 <button
                   type="button"
                   onClick={() => setWaiterZoneCategory("tables")}
-                  className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer ${
                     waiterZoneCategory === "tables"
                       ? "bg-indigo-600 text-white shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  🪑 {t("Masalar", "Tables", "Τραπέζια")}
+                  <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t("Masalar", "Tables", "Τραπέζια")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setWaiterZoneCategory("sunbeds")}
-                  className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer ${
                     waiterZoneCategory === "sunbeds"
                       ? "bg-indigo-600 text-white shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  🏖️ {t("Şezlong & Havuz", "Sunbeds & Pool", "Ξαπλώστρες & Πισίνα")}
+                  <Umbrella className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t("Şezlong & Havuz", "Sunbeds & Pool", "Ξαπλώστρες & Πισίνα")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setWaiterZoneCategory("vip")}
-                  className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer ${
                     waiterZoneCategory === "vip"
                       ? "bg-indigo-600 text-white shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  👑 {t("Loca & Teras", "Lounge & VIP", "VIP & Βεράντα")}
+                  <Crown className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t("Loca & Teras", "Lounge & VIP", "VIP & Βεράντα")}</span>
                 </button>
               </div>
 
               {/* Sunbeds & Pool Quick Select */}
               {waiterZoneCategory === "sunbeds" && (
-                <div className="space-y-3 p-3 bg-cyan-50/70 dark:bg-cyan-950/30 rounded-2xl border border-cyan-200/80">
-                  <div className="text-[11px] font-black text-cyan-900 dark:text-cyan-200 uppercase tracking-wider">
-                    🏖️ {t("Havuz Kenarı & Şezlong Hızlı Seçim", "Poolside & Sunbed Quick Pick", "Επιλογή Ξαπλώστρας")}
+                <div className="space-y-2.5 p-3 bg-cyan-50/70 rounded-2xl border border-cyan-200/80">
+                  <div className="text-[11px] font-semibold text-cyan-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <Umbrella className="w-3.5 h-3.5 text-cyan-700 shrink-0" />
+                    <span>{t("Havuz Kenarı & Şezlong Hızlı Seçim", "Poolside & Sunbed Quick Pick", "Επιλογή Ξαπλώστρας")}</span>
                   </div>
                   <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
                     {SUNBED_NUMBERS.map((num) => {
@@ -139,9 +158,9 @@ export const DigitalMenuTableSelectorDrawer: React.FC<DigitalMenuTableSelectorDr
                           key={tag}
                           type="button"
                           onClick={() => selectZone(tag)}
-                          className={`p-2 rounded-xl border text-xs font-bold transition-all text-center ${
+                          className={`p-2 rounded-xl border text-xs font-semibold transition-all text-center tabular-nums cursor-pointer ${
                             isSelected
-                              ? "bg-cyan-600 text-white border-cyan-600 shadow-md"
+                              ? "bg-cyan-600 text-white border-cyan-600 shadow-sm"
                               : "bg-white text-slate-700 border-cyan-200 hover:bg-cyan-100/60"
                           }`}
                         >
@@ -156,10 +175,10 @@ export const DigitalMenuTableSelectorDrawer: React.FC<DigitalMenuTableSelectorDr
                         key={tag}
                         type="button"
                         onClick={() => selectZone(tag)}
-                        className={`p-2 rounded-xl border text-xs font-bold text-center transition-all ${
+                        className={`p-2 rounded-xl border text-xs font-semibold text-center transition-all cursor-pointer ${
                           activeTableId === tag
                             ? "bg-cyan-600 text-white border-cyan-600"
-                            : "bg-white text-slate-700 border-cyan-200"
+                            : "bg-white text-slate-700 border-cyan-200 hover:bg-cyan-50"
                         }`}
                       >
                         {tag}
@@ -171,9 +190,10 @@ export const DigitalMenuTableSelectorDrawer: React.FC<DigitalMenuTableSelectorDr
 
               {/* VIP & Lounge Quick Select */}
               {waiterZoneCategory === "vip" && (
-                <div className="space-y-3 p-3 bg-amber-50/70 dark:bg-amber-950/30 rounded-2xl border border-amber-200/80">
-                  <div className="text-[11px] font-black text-amber-900 dark:text-amber-200 uppercase tracking-wider">
-                    👑 {t("Özel Loca & Teras Alanları", "VIP Lounge & Terrace Areas", "VIP Χώροι")}
+                <div className="space-y-2.5 p-3 bg-amber-50/70 rounded-2xl border border-amber-200/80">
+                  <div className="text-[11px] font-semibold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <Crown className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    <span>{t("Özel Loca & Teras Alanları", "VIP Lounge & Terrace Areas", "VIP Χώροι")}</span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {VIP_TAGS.map((tag) => {
@@ -183,9 +203,9 @@ export const DigitalMenuTableSelectorDrawer: React.FC<DigitalMenuTableSelectorDr
                           key={tag}
                           type="button"
                           onClick={() => selectZone(tag)}
-                          className={`p-2.5 rounded-xl border text-xs font-bold text-center transition-all ${
+                          className={`p-2.5 rounded-xl border text-xs font-semibold text-center transition-all cursor-pointer ${
                             isSelected
-                              ? "bg-amber-600 text-white border-amber-600 shadow-md"
+                              ? "bg-amber-600 text-white border-amber-600 shadow-sm"
                               : "bg-white text-slate-700 border-amber-200 hover:bg-amber-100/60"
                           }`}
                         >
@@ -198,16 +218,16 @@ export const DigitalMenuTableSelectorDrawer: React.FC<DigitalMenuTableSelectorDr
               )}
 
               {/* Garson / Ayakta Sipariş Option */}
-              <div className="bg-amber-50/90 p-3.5 rounded-2xl border border-amber-200/90 flex items-center justify-between gap-3 shadow-xs">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-amber-100 text-amber-800 rounded-xl">
+              <div className="bg-amber-50/90 p-3 rounded-2xl border border-amber-200/90 flex items-center justify-between gap-3 shadow-2xs">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-amber-100 text-amber-800 rounded-xl shrink-0">
                     <UserCheck className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-xs text-amber-950 uppercase tracking-wider">
+                    <h3 className="font-semibold text-xs text-amber-950 tracking-tight">
                       {t("Garson Masası (Serbest Sipariş)", "Waiter Floating Order", "Τραπέζι Σερβιτόρου")}
                     </h3>
-                    <p className="text-[10.5px] text-amber-800 font-medium">
+                    <p className="text-[10.5px] text-amber-800 font-normal">
                       {t("Masa dışı veya hareketli siparişler için", "For free floating orders", "Για παραγγελίες εκτός τραπεζιού")}
                     </p>
                   </div>
@@ -215,14 +235,14 @@ export const DigitalMenuTableSelectorDrawer: React.FC<DigitalMenuTableSelectorDr
                 <button
                   type="button"
                   onClick={() => selectZone("Garson Masası")}
-                  className={`px-3.5 py-2 rounded-xl font-black text-xs transition-all shrink-0 cursor-pointer ${
+                  className={`px-3.5 py-2 rounded-xl font-semibold text-xs transition-all shrink-0 cursor-pointer ${
                     activeTableId === "Garson Masası"
                       ? "bg-amber-600 text-white shadow-sm"
                       : "bg-white text-amber-800 border border-amber-300 hover:bg-amber-100/50"
                   }`}
                 >
                   {activeTableId === "Garson Masası"
-                    ? t("SEÇİLİ", "SELECTED", "ΕΠΙΛΕΓΜΕΝΟ")
+                    ? t("Seçili", "Selected", "Επιλεγμένο")
                     : t("Seç", "Select", "Επιλογή")}
                 </button>
               </div>

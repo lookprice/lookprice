@@ -89,13 +89,23 @@ router.post("/categories/sync-master-taxonomy", async (req: any, res) => {
 
 // GET /products/categories
 router.get("/categories", async (req: any, res) => {
-  const currentStoreId = req.user.store_id;
-  const requestedStoreId = req.query.storeId || currentStoreId;
-  if (!requestedStoreId) return res.status(400).json({ error: "Store ID required" });
+  const rawQueryStoreId =
+    req.query.storeId !== undefined && req.query.storeId !== null
+      ? String(req.query.storeId).trim()
+      : "";
+  const cleanQueryStoreId =
+    rawQueryStoreId &&
+    rawQueryStoreId.toLowerCase() !== "undefined" &&
+    rawQueryStoreId.toLowerCase() !== "null"
+      ? rawQueryStoreId
+      : undefined;
+
+  const storeIdNum = await getAuthorizedStoreId(req, cleanQueryStoreId);
+  if (!storeIdNum || Number(storeIdNum) <= 0) {
+    return res.status(400).json({ error: "Store ID required" });
+  }
 
   try {
-    const storeIdNum = Number(requestedStoreId);
-    if (isNaN(storeIdNum)) return res.status(400).json({ error: "Invalid Store ID" });
 
     const query = `
       SELECT DISTINCT 

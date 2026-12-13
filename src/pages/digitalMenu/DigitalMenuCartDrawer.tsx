@@ -8,6 +8,8 @@ import {
   Trash2,
   X,
   MessageSquare,
+  Banknote,
+  CreditCard,
 } from "lucide-react";
 import { translateText } from "../../utils/translator";
 import { DigitalMenuLang, TranslateFn } from "./digitalMenuHelpers";
@@ -207,16 +209,16 @@ export const DigitalMenuCartDrawer: React.FC<DigitalMenuCartDrawerProps> = ({
                     <div className="grid grid-cols-2 gap-2 pt-0.5">
                       <button
                         onClick={() => placeOrder("cash")}
-                        className="py-2.5 px-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-[11px] flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                        className="py-2.5 px-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer"
                       >
-                        <span>💵</span>
+                        <Banknote className="w-3.5 h-3.5 shrink-0" />
                         <span>{t("Şezlongda Nakit Alındı", "Paid Cash on Spot", "Πληρωμή Μετρητά")}</span>
                       </button>
                       <button
                         onClick={() => placeOrder("credit_card")}
-                        className="py-2.5 px-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-[11px] flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                        className="py-2.5 px-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer"
                       >
-                        <span>💳</span>
+                        <CreditCard className="w-3.5 h-3.5 shrink-0" />
                         <span>{t("Mobil POS ile Alındı", "Paid by Mobile POS", "Πληρωμή POS")}</span>
                       </button>
                     </div>

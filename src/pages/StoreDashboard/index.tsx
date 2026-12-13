@@ -159,13 +159,25 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
   const normalizedRouteSlug = slug ? slug.trim().toLowerCase() : '';
   const normalizedBrandingSlug = String(branding?.slug || '').trim().toLowerCase();
   const normalizedResolvedRouteSlug = String(branding?.__resolvedRouteSlug || '').trim().toLowerCase();
+  const effectiveStoreId: number | undefined =
+    currentStoreId ||
+    (branding?.id &&
+    !branding?.__isHydrating &&
+    (!normalizedRouteSlug ||
+      normalizedBrandingSlug === normalizedRouteSlug ||
+      normalizedResolvedRouteSlug === normalizedRouteSlug)
+      ? Number(branding.id)
+      : undefined) ||
+    (!normalizedRouteSlug && user?.store_id ? Number(user.store_id) : undefined);
+
   const isStoreIdentityReady = !normalizedRouteSlug
-    ? Boolean(currentStoreId && branding?.id && !branding?.__isHydrating)
+    ? Boolean(effectiveStoreId && branding?.id && !branding?.__isHydrating)
     : Boolean(
-        branding?.id &&
-        !branding?.__isHydrating &&
-        (normalizedBrandingSlug === normalizedRouteSlug || normalizedResolvedRouteSlug === normalizedRouteSlug) &&
-        Number(currentStoreId || branding.id) === Number(branding.id)
+        effectiveStoreId &&
+          branding?.id &&
+          !branding?.__isHydrating &&
+          (normalizedBrandingSlug === normalizedRouteSlug || normalizedResolvedRouteSlug === normalizedRouteSlug) &&
+          Number(effectiveStoreId) === Number(branding.id)
       );
 
   const {
@@ -854,7 +866,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
         isDeveloperProject,
         isCafeRestaurant,
         isCorporateWebsite,
-        currentStoreId,
+        currentStoreId: effectiveStoreId,
         onLogout,
         setShowQrModal,
         activeStaffRole: staffTerminal.activeStaffRole,
@@ -943,7 +955,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
               handleSaveBranding={handleSaveBranding}
               savingBranding={savingBranding}
               handleFileUpload={handleFileUpload}
-              currentStoreId={currentStoreId}
+              currentStoreId={effectiveStoreId}
               domainId={domainId}
               isPortfolio={isPortfolio}
               isRealEstate={isRealEstate}

@@ -1,5 +1,5 @@
-import React from "react";
-import { motion } from "motion/react";
+import React, { useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   Plus,
   Minus,
@@ -21,6 +21,27 @@ import {
   getProductPriceLabel,
   parseProductVariants,
 } from "./digitalMenuHelpers";
+
+const ProductThumbnail: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <div className="w-full h-[88px] rounded-xl bg-gradient-to-br from-slate-100 to-slate-50 border border-slate-100 flex items-center justify-center text-slate-300">
+        <Utensils className="w-6 h-6" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      className="w-full h-[88px] object-cover rounded-xl shadow-2xs filter contrast-105 saturate-105"
+    />
+  );
+};
 
 interface DigitalMenuProductGridProps {
   filteredProducts: any[];
@@ -45,8 +66,10 @@ export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
   updateQuantity,
   removeFromCart,
 }) => {
+  const prefersReducedMotion = useReducedMotion();
+
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 gap-2.5">
       {filteredProducts.map((product, idx) => {
         const isBestsellerProduct = product.is_bestseller;
         const { hasVars: pHasVars } = parseProductVariants(product);
@@ -66,23 +89,23 @@ export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
         return (
           <div
             key={`menu-prod-${product.id || idx}-${idx}`}
-            className="w-full relative h-[225px]"
+            className="w-full relative h-[212px]"
             style={{ perspective: "1000px" }}
           >
             <motion.div
               animate={
                 isFlipped
                   ? { rotateY: 180 }
-                  : hasDetailsToFlip
-                    ? { rotateY: [0, -10, 0, 6, 0] }
+                  : hasDetailsToFlip && !prefersReducedMotion
+                    ? { rotateY: [0, -8, 0, 5, 0] }
                     : { rotateY: 0 }
               }
               transition={
                 isFlipped
-                  ? { duration: 0.5, ease: [0.4, 0, 0.2, 1] }
-                  : hasDetailsToFlip
-                    ? { duration: 2.5, repeat: Infinity, repeatDelay: 4, ease: "easeInOut" }
-                    : { duration: 0.3 }
+                  ? { duration: 0.45, ease: [0.4, 0, 0.2, 1] }
+                  : hasDetailsToFlip && !prefersReducedMotion
+                    ? { duration: 2.5, repeat: Infinity, repeatDelay: 4.5, ease: "easeInOut" }
+                    : { duration: 0.25 }
               }
               style={{ transformStyle: "preserve-3d" }}
               className="w-full h-full relative"
@@ -92,73 +115,69 @@ export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
                 onClick={() => {
                   if (pHasVars) handleProductClick(product);
                 }}
-                className={`absolute inset-0 w-full h-full bg-white p-2.5 rounded-2xl shadow-2xs border border-slate-100 flex flex-col hover:shadow-sm transition-all ${
+                className={`absolute inset-0 w-full h-full bg-white p-2 rounded-2xl shadow-2xs border border-slate-200/70 flex flex-col hover:shadow-sm transition-all ${
                   pHasVars ? "cursor-pointer" : ""
                 }`}
                 style={{ backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden" }}
               >
                 {/* Bestseller Badge */}
                 {isBestsellerProduct && (
-                  <span className="absolute top-1.5 left-1.5 z-10 bg-orange-500 text-white text-[8.5px] font-black px-1.5 py-0.2 rounded-full flex items-center gap-0.5 shadow-2xs">
+                  <span className="absolute top-1.5 left-1.5 z-10 bg-orange-500 text-white text-[8.5px] font-semibold px-1.5 py-0.5 rounded-full flex items-center gap-0.5 shadow-2xs">
                     <Flame className="w-2.5 h-2.5 text-white" />
                     {t("POPÜLER", "POPULAR", "ΔΗΜΟΦΙΛΗ")}
                   </span>
                 )}
 
-                {/* Animated Recipe / Nutrition Flip Hint Badge */}
+                {/* Recipe / Nutrition Flip Hint Button */}
                 {hasDetailsToFlip && (
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       setFlippedProductId(product.id);
                     }}
-                    className="absolute top-1.5 right-1.5 z-20 h-5 px-1.5 bg-gradient-to-r from-amber-500 via-rose-500 to-indigo-600 text-white font-black text-[8.5px] rounded-full flex items-center gap-1 shadow-xs border border-white/40 animate-pulse cursor-pointer hover:scale-105 active:scale-90 transition-transform"
+                    className="absolute top-1.5 right-1.5 z-20 h-5 px-1.5 bg-slate-900/85 hover:bg-indigo-600 text-white font-semibold text-[8.5px] rounded-full flex items-center gap-1 shadow-xs border border-white/25 cursor-pointer hover:scale-105 active:scale-95 transition-all"
                     title={t(
                       "İçerik, Kalori ve Alerjen Bilgileri (Çevir)",
                       "Recipe & Nutrition (Flip)",
                       "Συστατικά (Περιστροφή)"
                     )}
                   >
-                    <Sparkles className="h-2.5 w-2.5 text-amber-200" />
-                    <span>{t("Detay 🔄", "Details 🔄", "Detay 🔄")}</span>
+                    <RotateCcw className="h-2.5 w-2.5 text-amber-300" />
+                    <span>{t("Detay", "Details", "Λεπτομ.")}</span>
                   </button>
                 )}
 
                 <div className="relative mb-1.5">
-                  <img
+                  <ProductThumbnail
                     src={getProductImage(product)}
-                    alt={product.name}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=600&q=80";
-                    }}
-                    className="w-full h-[90px] object-cover rounded-xl shadow-2xs filter contrast-105 saturate-105"
+                    alt={translateText(product.name, lang)}
                   />
 
                   {Number(product.calories) > 0 && (
-                    <span className="absolute bottom-1 right-1 bg-black/75 backdrop-blur-xs text-amber-300 font-black text-[8.5px] px-1 py-0.2 rounded-md flex items-center gap-0.5">
-                      <Zap className="w-2 h-2 text-amber-400" />
+                    <span className="absolute bottom-1 right-1 bg-black/75 backdrop-blur-xs text-amber-300 font-semibold text-[8.5px] px-1.5 py-0.5 rounded-md flex items-center gap-0.5 tabular-nums">
+                      <Zap className="w-2.5 h-2.5 text-amber-400" />
                       {product.calories} kcal
                     </span>
                   )}
                 </div>
 
-                <h3 className="font-extrabold text-slate-800 text-xs line-clamp-1 leading-tight">
+                <h3 className="font-semibold text-slate-900 text-[12px] line-clamp-1 leading-snug">
                   {translateText(product.name, lang)}
                 </h3>
 
                 {product.description ? (
-                  <p className="text-[9.5px] text-slate-400 font-medium line-clamp-1 mt-0.5 leading-tight">
+                  <p className="text-[10px] text-slate-500 font-normal line-clamp-1 mt-0.5 leading-snug">
                     {translateText(product.description, lang)}
                   </p>
                 ) : (
-                  <div className="h-3 mt-0.5">
+                  <div className="h-3.5 mt-0.5">
                     {formattedAllergens.length > 0 && (
                       <div className="flex gap-1 overflow-hidden">
                         {formattedAllergens.slice(0, 3).map((alg) => (
                           <span
                             key={alg.id + alg.label}
-                            className="text-[8.5px] text-slate-500 font-bold bg-slate-100 px-1 py-0.2 rounded"
+                            className="text-[8.5px] text-slate-600 font-medium bg-slate-100 px-1 py-0.2 rounded"
                             title={alg.label}
                           >
                             {alg.icon} {alg.label}
@@ -171,11 +190,11 @@ export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
 
                 <div className="flex justify-between items-center mt-auto pt-1 border-t border-slate-100">
                   <div>
-                    <p className="text-indigo-600 font-black text-xs leading-tight">
+                    <p className="text-indigo-600 font-bold text-[12px] leading-tight tabular-nums">
                       {getProductPriceLabel(product)}
                     </p>
                     {product.portion_size && (
-                      <p className="text-[8.5px] text-slate-400 font-bold leading-none mt-0.5 truncate">
+                      <p className="text-[8.5px] text-slate-400 font-medium leading-none mt-0.5 truncate">
                         {product.portion_size}
                       </p>
                     )}
@@ -202,7 +221,7 @@ export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
                       >
                         <Minus className="h-2.5 w-2.5" />
                       </button>
-                      <span className="px-1 text-center text-[11px] font-black text-indigo-700 min-w-[1rem]">
+                      <span className="px-1 text-center text-[11px] font-semibold text-indigo-700 min-w-[1rem] tabular-nums">
                         {cartItem.quantity}
                       </span>
                       <button
@@ -223,7 +242,7 @@ export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
                         e.stopPropagation();
                         handleProductClick(product);
                       }}
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white font-black px-2.5 py-1 rounded-lg text-[10.5px] flex items-center gap-0.5 transition-colors shadow-2xs cursor-pointer"
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-2.5 py-1 rounded-lg text-[10.5px] flex items-center gap-0.5 transition-colors shadow-2xs cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />{" "}
                       {pHasVars ? t("Seç", "Select", "Επιλογή") : t("Ekle", "Add", "Προσθήκη")}

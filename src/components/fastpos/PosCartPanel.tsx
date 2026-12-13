@@ -227,7 +227,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
       : `Card (${paymentCurrency})`;
 
   return (
-    <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
+    <div className="flex-1 min-w-0 w-full bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
       {/* Header */}
       <div className="px-2.5 py-1.5 border-b border-slate-100 flex items-center justify-between gap-1.5 bg-slate-50/80 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -322,7 +322,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
       </div>
 
       {quickKeysSlot && (
-        <div className="px-1.5 py-1 border-b border-slate-100 bg-slate-50/40 shrink-0">
+        <div className="w-full max-w-full min-w-0 px-1.5 py-1 border-b border-slate-100 bg-slate-50/40 shrink-0 overflow-hidden">
           {quickKeysSlot}
         </div>
       )}

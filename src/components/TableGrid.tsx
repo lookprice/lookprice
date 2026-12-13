@@ -101,6 +101,7 @@ export const TableGrid = ({ storeId, onTableSelect, refreshTrigger, pendingSales
 
   // Load nicknames
   useEffect(() => {
+    if (!storeId || Number(storeId) <= 0) return;
     const loadNicks = () => {
       setNicknames(getStoredTableNicknames(storeId));
     };
@@ -113,6 +114,10 @@ export const TableGrid = ({ storeId, onTableSelect, refreshTrigger, pendingSales
   }, [storeId]);
 
   useEffect(() => {
+    if (!storeId || Number(storeId) <= 0) {
+      setLoading(false);
+      return;
+    }
     const fetchTables = async () => {
       try {
         const res = await api.getRestaurantTables(storeId);

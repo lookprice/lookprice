@@ -352,6 +352,7 @@ const FastPosTab = ({
   const [variantModalProduct, setVariantModalProduct] = useState<any | null>(null);
 
   useEffect(() => {
+    if (!storeId || Number(storeId) <= 0) return;
     const fetchCategories = async () => {
       try {
         const res = await api.getProductCategories(storeId);
@@ -388,7 +389,7 @@ const FastPosTab = ({
   );
 
   const fetchPendingSales = async (_isPoll: boolean = false) => {
-    if (!isCafeRestaurant) return;
+    if (!isCafeRestaurant || !storeId || Number(storeId) <= 0) return;
     try {
       const res = await api.getSales("pending", "", "", storeId);
       if (Array.isArray(res)) {
@@ -452,7 +453,7 @@ const FastPosTab = ({
   };
 
   useEffect(() => {
-    if (!isCafeRestaurant) return;
+    if (!isCafeRestaurant || !storeId || Number(storeId) <= 0) return;
     knownPendingSalesRef.current = null;
     fetchPendingSales();
     const interval = setInterval(() => {
@@ -795,6 +796,7 @@ const FastPosTab = ({
   }, []);
 
   useEffect(() => {
+    if (!storeId || Number(storeId) <= 0) return;
     const fetchAllProducts = async () => {
       try {
         const res = await api.getProducts("", storeId, includeBranchCatalog, true, 150);
@@ -811,6 +813,7 @@ const FastPosTab = ({
   const executeImmediateSearch = async (rawTerm: string): Promise<any[]> => {
     const trimmed = rawTerm.trim();
     if (!trimmed) return filteredProducts;
+    if (!storeId || Number(storeId) <= 0) return [];
 
     const seq = ++searchSeqRef.current;
     setIsSearchingProducts(true);
@@ -832,6 +835,7 @@ const FastPosTab = ({
   };
 
   useEffect(() => {
+    if (!storeId || Number(storeId) <= 0) return;
     const trimmed = searchTerm.trim();
     const seq = ++searchSeqRef.current;
 
@@ -869,31 +873,26 @@ const FastPosTab = ({
         }
       } else {
         setIsSearchingProducts(false);
-        if (selectedCategory === "all" && selectedSubCategory === "all") {
-          if (allProducts.length > 0) {
-            setSearchResults(allProducts);
-          } else {
-            try {
-              const res = await api.getProducts("", storeId, includeBranchCatalog, true, 150);
-              if (seq !== searchSeqRef.current) return;
-              const products = Array.isArray(res) ? res : [];
-              setSearchResults(products);
-              setAllProducts(products);
-            } catch (error) {
-              console.error("Fetch products reset error:", error);
-            }
-          }
+        if (selectedCategory === "all" && selectedSubCategory === "all" && allProducts.length > 0) {
+          setSearchResults(allProducts);
         }
       }
     };
 
     const delayDebounceFn = setTimeout(fetchProducts, 300);
     return () => clearTimeout(delayDebounceFn);
-  }, [searchTerm, storeId, includeBranchCatalog, selectedCategory, selectedSubCategory]);
+  }, [searchTerm, storeId, includeBranchCatalog, selectedCategory, selectedSubCategory, allProducts]);
 
   useEffect(() => {
+    if (!storeId || Number(storeId) <= 0) return;
+    if (searchTerm.trim().length > 0) return;
+    if (selectedCategory === "all" && selectedSubCategory === "all") {
+      if (allProducts.length > 0) {
+        setSearchResults(allProducts);
+      }
+      return;
+    }
     const fetchCategoryProducts = async () => {
-      if (searchTerm.trim().length > 0) return;
       try {
         const catFilter = selectedCategory === "all" ? undefined : selectedCategory;
         const subCatFilter = selectedSubCategory === "all" ? undefined : selectedSubCategory;
@@ -1589,57 +1588,77 @@ const FastPosTab = ({
   };
 
   // Table transfer & save to table
+  const normalizeTableKey = (val: string | null | undefined) =>
+    String(val || "")
+      .replace(/^Masa\s+/i, "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "");
+
   const handleTableTransfer = async (targetTableNumber: string) => {
-    if (!selectedTable || !targetTableNumber) return;
-    if (selectedTable === targetTableNumber) {
+    if (!selectedTable || !targetTableNumber || !storeId) return;
+    if (normalizeTableKey(selectedTable) === normalizeTableKey(targetTableNumber)) {
       setIsChangingTable(false);
       return;
     }
 
     try {
       setTransferLoading(true);
-      const toTable = allTables.find((t) => t.table_number === targetTableNumber);
+      const toTable = allTables.find(
+        (t) => normalizeTableKey(t.table_number) === normalizeTableKey(targetTableNumber)
+      );
 
       if (!toTable) {
         toast.error(lang === "tr" ? "Hedef masa bulunamadı." : "Target table not found.");
         return;
       }
 
-      const fromTable = allTables.find((t) => t.table_number === selectedTable);
+      const fromTable = allTables.find(
+        (t) => normalizeTableKey(t.table_number) === normalizeTableKey(selectedTable)
+      );
 
       const res = await api.post("/api/store/restaurant/tables/transfer", {
+        storeId,
         fromTableId: fromTable ? fromTable.id : null,
+        fromTableNumber: selectedTable,
         toTableId: toTable.id,
+        toTableNumber: toTable.table_number,
         saleId: activeSaleId,
       });
 
       if (res && res.success) {
-        if (storeId) {
-          transferStoredTableNickname(storeId, selectedTable, targetTableNumber);
-        }
+        transferStoredTableNickname(storeId, selectedTable, toTable.table_number);
+        const targetDisplay = toTable.table_number;
         toast.success(
           lang === "tr"
-            ? `Adisyon ${targetTableNumber} masasına başarıyla taşındı.`
-            : `Order transferred to table ${targetTableNumber} successfully.`
+            ? `Adisyon Masa ${String(targetDisplay).replace(/^Masa\s+/i, "")} masasına başarıyla taşındı.`
+            : `Order transferred to table ${targetDisplay} successfully.`
         );
         setIsChangingTable(false);
         setSelectedTable(null);
         setActiveSaleId(null);
         setCart([]);
-        fetchPendingSales();
+        await fetchPendingSales();
+        api.getRestaurantTables(storeId).then((tbls) => {
+          if (Array.isArray(tbls)) setAllTables(tbls);
+        }).catch(console.error);
+        setTablesRefreshTrigger((prev) => prev + 1);
       } else {
-        toast.error(res?.error || "Transfer failed");
+        toast.error(res?.error || (lang === "tr" ? "Masa taşıma başarısız." : "Transfer failed"));
       }
     } catch (error: any) {
-      toast.error(error.message || "Error");
+      toast.error(error?.message || "Error");
     } finally {
       setTransferLoading(false);
     }
   };
 
   useEffect(() => {
+    if (!storeId || Number(storeId) <= 0) return;
     if (isChangingTable || showQrModal) {
-      api.getRestaurantTables(storeId!).then(setAllTables).catch(console.error);
+      api.getRestaurantTables(storeId).then((tbls) => {
+        if (Array.isArray(tbls)) setAllTables(tbls);
+      }).catch(console.error);
     }
   }, [isChangingTable, showQrModal, storeId]);
 

@@ -582,7 +582,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
           <FastPosTab
             branding={branding}
             onSaleComplete={handleSaleSuccess}
-            storeId={currentStoreId!}
+            storeId={currentStoreId || branding?.id || user?.store_id}
             activeStaffRole={activeStaffRole}
             setShowQuickProductModal={setShowQuickProductModal}
             setQuickProductForm={setQuickProductForm}
