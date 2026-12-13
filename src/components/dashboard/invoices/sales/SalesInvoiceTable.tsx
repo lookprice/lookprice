@@ -51,6 +51,7 @@ interface SalesInvoiceTableProps {
   onEditProduct?: (item: any) => void;
   companies?: any[];
   onViewTransactions?: (company: any) => void;
+  isViewer?: boolean;
 }
 
 export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
@@ -76,7 +77,8 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
   products = [],
   onEditProduct,
   companies = [],
-  onViewTransactions
+  onViewTransactions,
+  isViewer = false,
 }) => {
   const [expandedRowIds, setExpandedRowIds] = useState<number[]>([]);
   const [itemsCache, setItemsCache] = useState<Record<number, any[]>>({});
@@ -902,7 +904,8 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
           {/* GİB & Entegratör İşlemleri */}
           {(!isPortfolio && branding?.einvoice_settings?.is_active) && (
             <div className="py-1 border-t border-slate-100 bg-slate-50/50">
-              {!['draft', 'taslak', 'cancelled', 'iptal', 'iptal edildi'].includes((activeInvoiceForMenu.status || '').toLowerCase().trim()) &&
+              {!isViewer &&
+               !['draft', 'taslak', 'cancelled', 'iptal', 'iptal edildi'].includes((activeInvoiceForMenu.status || '').toLowerCase().trim()) &&
                activeInvoiceForMenu.sale_status !== 'cancelled' &&
                !['CANCELLED', 'İPTAL', 'İPTAL EDİLDİ'].includes((activeInvoiceForMenu.integration_status || '').toUpperCase()) &&
                !['APPROVED', 'ONAYLANDI', 'BAŞARILI', '1300', 'SUCCESS'].includes((activeInvoiceForMenu.integration_status || '').toUpperCase()) &&
@@ -941,7 +944,7 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
                 </>
               )}
 
-              {(['APPROVED', 'ONAYLANDI', 'BAŞARILI', '1300', 'SUCCESS'].includes((activeInvoiceForMenu.integration_status || '').toUpperCase()) ||
+              {!isViewer && (['APPROVED', 'ONAYLANDI', 'BAŞARILI', '1300', 'SUCCESS'].includes((activeInvoiceForMenu.integration_status || '').toUpperCase()) ||
                 ['QUEUED', 'KUYRUKTA', 'İŞLENİYOR'].includes((activeInvoiceForMenu.integration_status || '').toUpperCase())) && (
                 <button
                   type="button"
@@ -979,7 +982,7 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
           )}
 
           {/* Marketplace Ship */}
-          {activeInvoiceForMenu.invoice_type === 'marketplace' && handleMarketplaceShip && (
+          {!isViewer && activeInvoiceForMenu.invoice_type === 'marketplace' && handleMarketplaceShip && (
             <div className="py-1 border-t border-slate-100">
               <button
                 type="button"
@@ -999,37 +1002,39 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
           )}
 
           {/* Edit & Delete */}
-          <div className="py-1 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => {
-                const id = activeInvoiceForMenu.id;
-                setOpenActionMenuId(null);
-                setActiveInvoiceForMenu(null);
-                setMenuPos(null);
-                handleEdit(id);
-              }}
-              className="w-full px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 flex items-center gap-2.5 transition-colors cursor-pointer"
-            >
-              <Edit className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span>{isTr ? "Faturayı Düzenle" : "Edit Invoice"}</span>
-            </button>
+          {!isViewer && (
+            <div className="py-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  const id = activeInvoiceForMenu.id;
+                  setOpenActionMenuId(null);
+                  setActiveInvoiceForMenu(null);
+                  setMenuPos(null);
+                  handleEdit(id);
+                }}
+                className="w-full px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Edit className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>{isTr ? "Faturayı Düzenle" : "Edit Invoice"}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                const id = activeInvoiceForMenu.id;
-                setOpenActionMenuId(null);
-                setActiveInvoiceForMenu(null);
-                setMenuPos(null);
-                handleDelete(id);
-              }}
-              className="w-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-              <span>{isTr ? "Faturayı Sil" : "Delete Invoice"}</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = activeInvoiceForMenu.id;
+                  setOpenActionMenuId(null);
+                  setActiveInvoiceForMenu(null);
+                  setMenuPos(null);
+                  handleDelete(id);
+                }}
+                className="w-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <span>{isTr ? "Faturayı Sil" : "Delete Invoice"}</span>
+              </button>
+            </div>
+          )}
         </div>,
         document.body
       )}

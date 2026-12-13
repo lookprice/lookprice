@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Archive,
   ArrowLeft,
   BookmarkPlus,
   Building2,
+  Check,
   CheckSquare,
+  ChevronDown,
   Download,
   ExternalLink,
   Eye,
@@ -20,6 +22,7 @@ import {
   Lock,
   LogOut,
   Play,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -112,7 +115,10 @@ export default function DeveloperB2BDataRoomPage({
       : null
   );
 
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
+  const [selectedProjectIds, setSelectedProjectIds] = useState<number[]>([]);
+  const [isProjectPickerOpen, setIsProjectPickerOpen] = useState(false);
+  const [projectPickerSearch, setProjectPickerSearch] = useState("");
+  const projectPickerRef = useRef<HTMLDivElement | null>(null);
   const [selectedUnitId, setSelectedUnitId] = useState<number | null>(null);
   const [selectedMediaKeys, setSelectedMediaKeys] = useState<string[]>([]);
   const [downloadingZip, setDownloadingZip] = useState(false);
@@ -186,7 +192,7 @@ export default function DeveloperB2BDataRoomPage({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Giriş başarısız.");
       setSession(data);
-      if (data.projects?.[0]) setSelectedProjectId(Number(data.projects[0].id));
+      if (data.projects?.[0]) setSelectedProjectIds([Number(data.projects[0].id)]);
       toast.success(`Hoş geldiniz, ${data.agency?.company_name}! Canlı Veri Odası açıldı.`);
     } catch (err: any) {
       setLoginError(err.message);
@@ -210,19 +216,51 @@ export default function DeveloperB2BDataRoomPage({
   };
 
   const projects: any[] = session?.projects || [];
-  const activeProject = useMemo(() => {
-    if (!projects.length) return null;
-    return projects.find((p) => Number(p.id) === Number(selectedProjectId)) || projects[0];
-  }, [projects, selectedProjectId]);
+  const projectByIdMap = useMemo(() => {
+    const map = new Map<number, any>();
+    projects.forEach((p) => map.set(Number(p.id), p));
+    return map;
+  }, [projects]);
+
+  useEffect(() => {
+    if (!projects.length) return;
+    setSelectedProjectIds((prev) => {
+      const valid = prev.filter((id) => projectByIdMap.has(Number(id)));
+      return valid.length > 0 ? valid : [Number(projects[0].id)];
+    });
+  }, [projects, projectByIdMap]);
+
+  useEffect(() => {
+    if (!isProjectPickerOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (projectPickerRef.current && !projectPickerRef.current.contains(e.target as Node)) {
+        setIsProjectPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsProjectPickerOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isProjectPickerOpen]);
+
+  const selectedProjects = useMemo(() => {
+    if (!projects.length) return [];
+    const matched = projects.filter((p) => selectedProjectIds.includes(Number(p.id)));
+    return matched.length > 0 ? matched : [projects[0]];
+  }, [projects, selectedProjectIds]);
 
   const projectUnits = useMemo(() => {
-    if (!activeProject) return [];
-    const list = (session?.units || []).filter(
-      (u: any) => Number(u.project_id) === Number(activeProject.id)
-    );
+    if (!selectedProjects.length) return [];
+    const allowedIds = new Set(selectedProjects.map((p) => Number(p.id)));
+    const list = (session?.units || []).filter((u: any) => allowedIds.has(Number(u.project_id)));
     if (unitStatusFilter === "all") return list;
     return list.filter((u: any) => u.status === unitStatusFilter);
-  }, [session?.units, activeProject, unitStatusFilter]);
+  }, [session?.units, selectedProjects, unitStatusFilter]);
 
   const selectedUnit = useMemo(() => {
     if (!projectUnits.length) return null;
@@ -230,6 +268,37 @@ export default function DeveloperB2BDataRoomPage({
       projectUnits.find((u: any) => Number(u.id) === Number(selectedUnitId)) || projectUnits[0]
     );
   }, [projectUnits, selectedUnitId]);
+
+  const activeProject = useMemo(() => {
+    if (!projects.length) return null;
+    if (selectedUnit && projectByIdMap.has(Number(selectedUnit.project_id))) {
+      return projectByIdMap.get(Number(selectedUnit.project_id));
+    }
+    return selectedProjects[0] || projects[0];
+  }, [projects, selectedProjects, selectedUnit, projectByIdMap]);
+
+  const toggleProjectSelection = (projId: number) => {
+    setSelectedProjectIds((prev) => {
+      const exists = prev.includes(projId);
+      if (exists) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((id) => id !== projId);
+      }
+      return [...prev, projId];
+    });
+    setSelectedUnitId(null);
+  };
+
+  const selectOnlyProject = (projId: number) => {
+    setSelectedProjectIds([projId]);
+    setSelectedUnitId(null);
+    setIsProjectPickerOpen(false);
+  };
+
+  const selectAllProjects = () => {
+    setSelectedProjectIds(projects.map((p) => Number(p.id)));
+    setSelectedUnitId(null);
+  };
 
   // Reset media selection cleanly when switching projects or units
   useEffect(() => {
@@ -422,24 +491,31 @@ export default function DeveloperB2BDataRoomPage({
 
   const handleDownloadLivePricelist = async () => {
     if (!activeProject) return;
+    const scopeLabel =
+      selectedProjects.length > 1
+        ? `${selectedProjects.length} Seçili Proje`
+        : activeProject.name;
     await logAgencyAction(
       "pricelist_download",
-      activeProject.name,
+      scopeLabel,
       `${projectUnits.length} Ünite`,
-      `${activeProject.name} güncel ${currency} canlı fiyat ve müsaitlik tablosunu indirdi.`
+      `${scopeLabel} güncel ${currency} canlı fiyat ve müsaitlik tablosunu indirdi.`
     );
     const rows = [
       ["Proje", "Blok", "Kat", "Kapı No", "Tip", "Brüt m2", "Fiyat (" + currency + ")", "Durum"],
-      ...projectUnits.map((u: any) => [
-        activeProject.name,
-        u.block_name,
-        u.floor_level,
-        u.unit_number,
-        u.unit_type,
-        u.gross_sqm,
-        formatInSelectedCurrency(u.price, currency),
-        u.status === "available" ? "Müsait" : u.status === "optioned" ? "Opsiyonlu" : "Satıldı",
-      ]),
+      ...projectUnits.map((u: any) => {
+        const unitProj = projectByIdMap.get(Number(u.project_id)) || activeProject;
+        return [
+          unitProj.name,
+          u.block_name,
+          u.floor_level,
+          u.unit_number,
+          u.unit_type,
+          u.gross_sqm,
+          formatInSelectedCurrency(u.price, currency),
+          u.status === "available" ? "Müsait" : u.status === "optioned" ? "Opsiyonlu" : "Satıldı",
+        ];
+      }),
     ];
     const csv =
       "\uFEFF" +
@@ -450,7 +526,11 @@ export default function DeveloperB2BDataRoomPage({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${activeProject.name.replace(/\s+/g, "_")}_Canli_Fiyat_Listesi.csv`;
+    const filePrefix =
+      selectedProjects.length > 1
+        ? `Secili_${selectedProjects.length}_Proje`
+        : activeProject.name.replace(/\s+/g, "_");
+    a.download = `${filePrefix}_Canli_Fiyat_Listesi.csv`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Güncel fiyat listesi indirildi.");
@@ -798,60 +878,173 @@ export default function DeveloperB2BDataRoomPage({
       </div>
 
       <div className={`${embeddedMode ? "" : "max-w-7xl mx-auto px-4 pt-4"} space-y-4`}>
-        {/* Mobile Collapsible Project Selector */}
-        <div className="md:hidden">
-          <label className="sr-only" htmlFor="b2b-portal-project-select">
-            Proje Seçin
-          </label>
-          <select
-            id="b2b-portal-project-select"
-            value={activeProject?.id || ""}
-            onChange={(e) => {
-              setSelectedProjectId(Number(e.target.value));
-              setSelectedUnitId(null);
-            }}
-            className="w-full px-3 py-2.5 rounded-xl bg-[#101926] text-white border border-slate-700 text-xs font-semibold outline-none cursor-pointer"
-          >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id} className="bg-white text-slate-900">
-                {p.name} — {p.sub_region || p.region} ({p.available_units} Müsait)
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Desktop Project Selector Strip */}
-        <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-1">
-          {projects.map((p) => {
-            const active = activeProject && Number(p.id) === Number(activeProject.id);
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setSelectedProjectId(Number(p.id));
-                  setSelectedUnitId(null);
-                }}
-                className={`px-3 py-2 rounded-xl border text-left shrink-0 cursor-pointer transition-colors ${
-                  active
-                    ? "bg-[#101926] text-white border-[#101926]"
-                    : "bg-white hover:bg-stone-50 text-slate-900 border-stone-200"
+        {/* Collapsible Multi-Select Project Selector (Mobile & Desktop) */}
+        <div ref={projectPickerRef} className="relative">
+          <div className="bg-white border border-stone-200 rounded-xl p-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setIsProjectPickerOpen((prev) => !prev)}
+              className="flex-1 min-w-0 flex items-center justify-between gap-2.5 px-2 py-1 rounded-lg hover:bg-stone-50 transition-colors cursor-pointer text-left"
+              aria-expanded={isProjectPickerOpen}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-[#101926] text-[#D8B46A] flex items-center justify-center shrink-0">
+                  <Building2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Proje Seçimi
+                    </span>
+                    <span className="px-1.5 py-0.2 rounded bg-stone-100 border border-stone-200 text-[10px] font-mono font-semibold text-slate-700">
+                      {selectedProjects.length}/{projects.length} Seçili
+                    </span>
+                    <span className="px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-mono font-semibold text-emerald-800">
+                      {selectedProjects.reduce((sum, p) => sum + Number(p.available_units || 0), 0)} Müsait
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-slate-950 truncate mt-0.5">
+                    {selectedProjects.length === projects.length && projects.length > 1
+                      ? `Tüm Projeler (${projects.map((p) => p.name).join(", ")})`
+                      : selectedProjects.length === 1
+                      ? `${selectedProjects[0].name} · ${selectedProjects[0].sub_region || selectedProjects[0].region || ""}`
+                      : selectedProjects.map((p) => p.name).join(", ")}
+                  </div>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-slate-600 shrink-0 transition-transform duration-200 ${
+                  isProjectPickerOpen ? "rotate-180" : ""
                 }`}
-              >
-                <div className="text-xs font-bold flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-[#C49B5F]" />
-                  <span>{p.name}</span>
-                </div>
-                <div
-                  className={`text-[10px] font-mono tabular-nums mt-0.5 ${
-                    active ? "text-slate-300" : "text-slate-500"
-                  }`}
+              />
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {projects.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedProjects.length === projects.length) {
+                      selectOnlyProject(Number(projects[0].id));
+                    } else {
+                      selectAllProjects();
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border border-stone-200 text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors"
                 >
-                  {p.sub_region || p.region} · {p.available_units} Müsait
+                  {selectedProjects.length === projects.length
+                    ? "Tek Projeye Dön"
+                    : `Tümünü Seç (${projects.length})`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isProjectPickerOpen && (
+            <div className="absolute left-0 right-0 mt-1.5 z-30 bg-white border border-stone-200 rounded-xl shadow-xl overflow-hidden">
+              <div className="px-3 py-2 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={projectPickerSearch}
+                    onChange={(e) => setProjectPickerSearch(e.target.value)}
+                    placeholder="Proje adı veya bölge filtrele..."
+                    className="w-full pl-8 pr-2.5 py-1 bg-white border border-stone-300 rounded-lg text-xs text-slate-900 outline-none focus:border-indigo-500"
+                  />
                 </div>
-              </button>
-            );
-          })}
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={selectAllProjects}
+                    className="px-2 py-1 rounded-md bg-white hover:bg-stone-100 text-slate-800 border border-stone-300 font-semibold cursor-pointer"
+                  >
+                    Tümünü İşaretle
+                  </button>
+                  {projects[0] && (
+                    <button
+                      type="button"
+                      onClick={() => selectOnlyProject(Number(projects[0].id))}
+                      className="px-2 py-1 rounded-md bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 font-semibold cursor-pointer"
+                    >
+                      Sadece İlki
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsProjectPickerOpen(false)}
+                    className="px-2.5 py-1 rounded-md bg-[#101926] hover:bg-slate-800 text-white font-semibold cursor-pointer"
+                  >
+                    Uygula
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-72 overflow-y-auto">
+                {projects
+                  .filter((p) => {
+                    const q = projectPickerSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      String(p.name || "").toLowerCase().includes(q) ||
+                      String(p.sub_region || p.region || "").toLowerCase().includes(q)
+                    );
+                  })
+                  .map((p) => {
+                    const pid = Number(p.id);
+                    const checked = selectedProjectIds.includes(pid);
+                    return (
+                      <div
+                        key={p.id}
+                        onClick={() => toggleProjectSelection(pid)}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border cursor-pointer transition-colors ${
+                          checked
+                            ? "bg-[#101926] text-white border-[#101926]"
+                            : "bg-white hover:bg-stone-50 text-slate-900 border-stone-200"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                              checked
+                                ? "bg-[#D8B46A] border-[#D8B46A] text-[#101926]"
+                                : "bg-white border-stone-300 text-transparent"
+                            }`}
+                          >
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold truncate">{p.name}</div>
+                            <div
+                              className={`text-[10px] font-mono tabular-nums truncate ${
+                                checked ? "text-slate-300" : "text-slate-500"
+                              }`}
+                            >
+                              {p.sub_region || p.region} · {p.available_units} Müsait
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectOnlyProject(pid);
+                          }}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 cursor-pointer border ${
+                            checked
+                              ? "bg-white/10 hover:bg-white/20 text-[#D8B46A] border-white/15"
+                              : "bg-stone-100 hover:bg-stone-200 text-slate-700 border-stone-200"
+                          }`}
+                          title="Yalnızca bu projeyi aç"
+                        >
+                          Tek
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
         </div>
 
         {activeProject && (
@@ -861,7 +1054,9 @@ export default function DeveloperB2BDataRoomPage({
               <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-slate-950">
-                    {activeProject.name} — Anlık Kapı No & Fiyat Matrisi
+                    {selectedProjects.length > 1
+                      ? `${selectedProjects.length} Seçili Proje — Anlık Kapı No & Fiyat Matrisi`
+                      : `${activeProject.name} — Anlık Kapı No & Fiyat Matrisi`}
                   </h3>
                   <div className="text-[11px] text-slate-600">
                     Sağdaki pazarlama paketini ve özel fotoğrafları görmek için bir kapı numarasına tıklayın.
@@ -958,6 +1153,9 @@ export default function DeveloperB2BDataRoomPage({
                               )}
                             </div>
                             <div className="text-[10px] text-slate-500">
+                              {selectedProjects.length > 1 && projectByIdMap.get(Number(u.project_id))?.name
+                                ? `${projectByIdMap.get(Number(u.project_id)).name} · `
+                                : ""}
                               {u.block_name} · {u.floor_level}
                             </div>
                           </td>

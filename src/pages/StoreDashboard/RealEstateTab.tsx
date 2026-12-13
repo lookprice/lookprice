@@ -26,7 +26,8 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
   branding,
   initialStatusFilter,
   onResetStatusFilter,
-  storeId
+  storeId,
+  isViewer = false,
 }) => {
   const safeProperties = useMemo(() => Array.isArray(properties) ? properties : [], [properties]);
 
@@ -179,6 +180,7 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
         isBackupLoading={isBackupLoading}
         setIsBackupLoading={setIsBackupLoading}
         onAddNewProperty={(intent, customRef) => {
+          if (isViewer) return;
           if (intent || customRef) {
             setSelectedProperty({
               listing_intent: intent || 'sale',
@@ -212,7 +214,7 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
         pendingAlertsCount={pendingPriceAlertsTotal}
         onOpenAllPriceAlerts={() => setPriceAlertModalState({ open: true, listing: null })}
         onOpenPartnerPortal={() => setIsPartnerPortalOpen(true)}
-        onOpenPrePortfolioAuth={(tplId) => {
+        onOpenPrePortfolioAuth={isViewer ? undefined : (tplId) => {
           setContractInitialTemplateId(tplId);
           setContractProperty({
             id: `pre_portfolio_${Date.now()}`,
@@ -227,6 +229,7 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
           });
           setIsContractModalOpen(true);
         }}
+        isViewer={isViewer}
       />
       
       {viewMode === 'calendar' ? (
@@ -310,6 +313,7 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
               property={property}
               viewMode={viewMode}
               storeSlug={storeSlug}
+              isViewer={isViewer}
               priceAlertCount={pendingAlertCount}
               onOpenPriceAlerts={(p) =>
                 setPriceAlertModalState({
@@ -324,11 +328,13 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
                 })
               }
               onOpenContract={(p) => {
+                if (isViewer) return;
                 setContractInitialTemplateId(undefined);
                 setContractProperty(p);
                 setIsContractModalOpen(true);
               }}
               onOpenTapu={(p) => {
+                if (isViewer) return;
                 setTapuProperty(p);
                 setIsTapuModalOpen(true);
               }}
@@ -338,15 +344,20 @@ export const RealEstateTab: React.FC<RealEstateTabProps> = ({
               }}
               onPrint={(p) => handlePrintProperty(p, branding)}
               onOpenTour={(p) => {
+                if (isViewer) return;
                 setActiveTourProperty(p);
                 setIsTourModalOpen(true);
               }}
               onGoToPipeline={() => setViewMode('pipeline')}
               onEdit={(p) => {
+                if (isViewer) return;
                 setSelectedProperty(p);
                 setIsModalOpen(true);
               }}
-              onDelete={onDelete}
+              onDelete={(id) => {
+                if (isViewer) return;
+                onDelete(id);
+              }}
               onViewDocs={(p) => setViewDocsProperty(p)}
               onOpenFixtureVault={(p) => {
                 setFixtureVaultProperty(p);

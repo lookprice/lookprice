@@ -1,5 +1,5 @@
-import React from "react";
-import { Search, Barcode, Package, ShoppingCart, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Search, Barcode, Package, ShoppingCart, X, ChevronUp, ChevronDown } from "lucide-react";
 
 export interface PosProductGridViewProps {
   lang: string;
@@ -46,20 +46,50 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
   isSearching = false,
   onSearchSubmit
 }) => {
+  const gridScrollRef = useRef<HTMLDivElement | null>(null);
+  const [scrollState, setScrollState] = useState({ canUp: false, canDown: false });
+
+  const syncScrollState = useCallback(() => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const canUp = el.scrollTop > 6;
+    const canDown = el.scrollTop + el.clientHeight < el.scrollHeight - 6;
+    setScrollState((prev) =>
+      prev.canUp === canUp && prev.canDown === canDown ? prev : { canUp, canDown }
+    );
+  }, []);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(syncScrollState);
+    window.addEventListener("resize", syncScrollState);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", syncScrollState);
+    };
+  }, [filteredProducts.length, selectedCategory, selectedSubCategory, syncScrollState]);
+
+  const scrollGridBy = (direction: -1 | 1) => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const step = Math.max(200, Math.round(el.clientHeight * 0.72));
+    el.scrollBy({ top: direction * step, behavior: "smooth" });
+  };
+
   return (
     <>
-      <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs shrink-0">
-        <div className="relative">
-          <Barcode className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-indigo-500" />
-          <input 
+      {/* Compact Barcode Search + Touch Page Up/Down Scroll Controls */}
+      <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs shrink-0 flex items-center gap-1.5">
+        <div className="relative flex-1 min-w-0">
+          <Barcode className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-indigo-500" />
+          <input
             ref={searchInputRef}
-            type="text" 
+            type="text"
             placeholder={
               isBookstore
                 ? (lang === 'tr' ? "ISBN okutun, kitap veya yazar adı yazın..." : "Scan ISBN, type book or author name...")
                 : (lang === 'tr' ? "Barkod okutun veya ürün adı yazın..." : "Scan barcode or type product name...")
             }
-            className="w-full pl-10 pr-9 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 outline-none transition-all"
+            className="w-full pl-9 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm font-medium focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 outline-none transition-all"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyDown={async (e) => {
@@ -148,19 +178,45 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                 setSearchTerm("");
                 if (searchInputRef.current) searchInputRef.current.focus();
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-md transition-colors cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-md transition-colors cursor-pointer"
               title={lang === 'tr' ? "Aramayı Temizle" : "Clear Search"}
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
+
+        {/* Dedicated Touch-Screen Page Up / Down Buttons (always easy to tap with a thumb) */}
+        {(scrollState.canUp || scrollState.canDown) && (
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollGridBy(-1)}
+              disabled={!scrollState.canUp}
+              title={lang === 'tr' ? "Ürün Listesini Yukarı Kaydır" : "Scroll Products Up"}
+              aria-label={lang === 'tr' ? "Yukarı Kaydır" : "Scroll Up"}
+              className="h-9 w-10 rounded-lg border border-slate-300 bg-slate-100 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-slate-800 flex items-center justify-center transition-colors active:scale-95 disabled:opacity-35 disabled:pointer-events-none cursor-pointer touch-manipulation"
+            >
+              <ChevronUp className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollGridBy(1)}
+              disabled={!scrollState.canDown}
+              title={lang === 'tr' ? "Ürün Listesini Aşağı Kaydır" : "Scroll Products Down"}
+              aria-label={lang === 'tr' ? "Aşağı Kaydır" : "Scroll Down"}
+              className="h-9 w-10 rounded-lg border border-slate-300 bg-slate-100 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-slate-800 flex items-center justify-center transition-colors active:scale-95 disabled:opacity-35 disabled:pointer-events-none cursor-pointer touch-manipulation"
+            >
+              <ChevronDown className="h-5 w-5" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Category Filter Pills */}
+      {/* Category Filter Buttons */}
       {categories.length > 0 && (
-        <div className="flex flex-col gap-1.5 shrink-0">
-          <div className="flex gap-1.5 overflow-x-auto pb-0.5 scrollbar-none px-0.5">
+        <div className="flex flex-col gap-1 shrink-0">
+          <div className="flex gap-1 overflow-x-auto pb-0.5 scrollbar-none touch-pan-x px-0.5">
             {categories.map((category) => (
               <button
                 key={category}
@@ -168,10 +224,10 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                   setSelectedCategory(selectedCategory === category ? "all" : category);
                   setSelectedSubCategory("all");
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap active:scale-95 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap active:scale-95 cursor-pointer touch-manipulation ${
                   selectedCategory === category
                     ? "bg-indigo-600 text-white shadow-xs font-semibold"
-                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900"
+                    : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
                 {category}
@@ -180,12 +236,12 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
           </div>
 
           {subCategories.length > 0 && (
-            <div className="flex gap-1.5 overflow-x-auto pb-0.5 scrollbar-none px-0.5">
+            <div className="flex gap-1 overflow-x-auto pb-0.5 scrollbar-none touch-pan-x px-0.5">
               {subCategories.map((subCategory) => (
                 <button
                   key={subCategory}
                   onClick={() => setSelectedSubCategory(selectedSubCategory === subCategory ? "all" : subCategory)}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap active:scale-95 cursor-pointer ${
+                  className={`px-2.5 py-0.5 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap active:scale-95 cursor-pointer touch-manipulation ${
                     selectedSubCategory === subCategory
                       ? "bg-indigo-600 text-white font-semibold"
                       : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900"
@@ -199,148 +255,146 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
         </div>
       )}
 
-      <div className="flex-1 min-h-0 bg-white rounded-xl border border-slate-200 shadow-xs overflow-y-auto p-2.5 sm:p-3">
+      <div
+        ref={gridScrollRef}
+        onScroll={syncScrollState}
+        className="flex-1 min-h-0 bg-white rounded-xl border border-slate-200 shadow-xs overflow-y-auto pos-touch-scrollbar p-1.5 sm:p-2"
+      >
         {filteredProducts.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5">
-            {filteredProducts.map((product) => (
-              <button
-                key={product.id}
-                onClick={() => handleProductClick(product)}
-                title={product.name}
-                className="relative flex flex-col h-38 sm:h-42 w-full bg-slate-50 border border-slate-200 rounded-xl hover:border-indigo-500 hover:bg-indigo-50/40 hover:z-10 transition-all text-center group active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-indigo-500 touch-manipulation cursor-pointer shadow-xs"
-              >
-                {/* Top Half: Image */}
-                <div className="w-full h-18 sm:h-20 bg-white flex items-center justify-center p-2 border-b border-slate-100 rounded-t-xl overflow-hidden">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-1.5">
+            {filteredProducts.map((product) => {
+              let vars: any[] = [];
+              if (product.variants) {
+                if (typeof product.variants === "string") {
+                  try { vars = JSON.parse(product.variants); } catch { vars = []; }
+                } else if (Array.isArray(product.variants)) {
+                  vars = product.variants;
+                }
+              }
+              const varPrices = vars
+                .map((v: any) => parseFloat(String(v.price || '').replace(',', '.')))
+                .filter((pr: number) => !isNaN(pr) && pr > 0);
+              const displayPrice = varPrices.length > 0
+                ? (Math.min(...varPrices) === Math.max(...varPrices) ? `${Math.min(...varPrices)}` : `${Math.min(...varPrices)}-${Math.max(...varPrices)}`)
+                : product.price;
+              const isHappyPrice = Boolean(isHappyHourActive && product.price_2 && parseFloat(product.price_2.toString()) > 0);
+              const bookAuthor = isBookstore
+                ? (() => {
+                    let sec = product.sector_data;
+                    if (typeof sec === "string") {
+                      try { sec = JSON.parse(sec); } catch { sec = {}; }
+                    }
+                    return String(product.author || sec?.author || sec?.writer || "").trim();
+                  })()
+                : "";
+
+              return (
+                <button
+                  key={product.id}
+                  onClick={() => handleProductClick(product)}
+                  title={product.name}
+                  className="relative flex flex-col h-[92px] sm:h-[100px] w-full bg-slate-50/90 border border-slate-200 rounded-xl hover:border-indigo-500 hover:bg-indigo-50/50 active:bg-indigo-100 transition-all text-center group active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 touch-manipulation cursor-pointer shadow-2xs overflow-hidden"
+                >
                   {product.image_url ? (
-                    <img 
-                      src={product.image_url.includes('shopdelta.eu') || product.image_url.includes('extrememobiles.com.cy') ? `/api/proxy-image?url=${encodeURIComponent(product.image_url)}` : product.image_url} 
-                      alt="" 
-                      className="h-full w-full object-contain group-hover:scale-105 transition-transform duration-200" 
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        const target = e.currentTarget;
-                        if (!target.dataset.fallback && product.image_url?.startsWith('http') && !product.image_url.includes('/api/proxy-image')) {
-                          target.dataset.fallback = '1';
-                          target.src = `/api/proxy-image?url=${encodeURIComponent(product.image_url)}`;
-                        }
-                      }}
-                    />
-                  ) : (
-                    <Package className="h-7 w-7 sm:h-8 sm:w-8 text-slate-300 group-hover:scale-105 transition-transform duration-200" />
-                  )}
-                </div>
+                    <>
+                      {/* Compact Top Thumbnail */}
+                      <div className="w-full h-10 sm:h-11 bg-white flex items-center justify-center p-1 border-b border-slate-100 shrink-0 overflow-hidden">
+                        <img
+                          src={product.image_url.includes('shopdelta.eu') || product.image_url.includes('extrememobiles.com.cy') ? `/api/proxy-image?url=${encodeURIComponent(product.image_url)}` : product.image_url}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-contain group-hover:scale-105 transition-transform duration-200"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (!target.dataset.fallback && product.image_url?.startsWith('http') && !product.image_url.includes('/api/proxy-image')) {
+                              target.dataset.fallback = '1';
+                              target.src = `/api/proxy-image?url=${encodeURIComponent(product.image_url)}`;
+                            }
+                          }}
+                        />
+                      </div>
 
-                {/* Bottom Half: Name & Price */}
-                <div className="w-full flex-1 p-2 flex flex-col justify-between items-center bg-slate-50 group-hover:bg-indigo-50/40 rounded-b-xl relative">
-                  <div className="w-full flex-1 flex flex-col items-center justify-center overflow-hidden">
-                    <span className="text-xs font-bold text-slate-800 line-clamp-2 px-0.5 text-center leading-tight">
-                      {product.name}
-                    </span>
-                    {isBookstore && (() => {
-                      let sec = product.sector_data;
-                      if (typeof sec === "string") {
-                        try { sec = JSON.parse(sec); } catch { sec = {}; }
-                      }
-                      const bookAuthor = String(product.author || sec?.author || sec?.writer || "").trim();
-                      if (!bookAuthor) return null;
-                      return (
-                        <span className="text-[10px] font-medium text-indigo-600 line-clamp-1 leading-tight mt-0.5 block">
-                          {bookAuthor}
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  {isHappyHourActive && product.price_2 && parseFloat(product.price_2.toString()) > 0 ? (
-                    <div className="flex flex-col items-center">
-                      <span className="text-[10px] text-slate-400 line-through leading-none">
-                        {product.price} {product.currency || 'TRY'}
-                      </span>
-                      <span className="text-xs font-extrabold text-rose-600 leading-tight">
-                        {product.price_2} {product.currency || 'TRY'}
-                      </span>
-                    </div>
-                  ) : (
-                    (() => {
-                      let vars: any[] = [];
-                      if (product.variants) {
-                        if (typeof product.variants === "string") {
-                          try { vars = JSON.parse(product.variants); } catch (e) { vars = []; }
-                        } else if (Array.isArray(product.variants)) {
-                          vars = product.variants;
-                        }
-                      }
-                      const varPrices = vars
-                        .map((v: any) => parseFloat(String(v.price || '').replace(',', '.')))
-                        .filter((pr: number) => !isNaN(pr) && pr > 0);
-
-                      if (varPrices.length > 0) {
-                        const minP = Math.min(...varPrices);
-                        const maxP = Math.max(...varPrices);
-                        return (
-                          <span className="text-[11px] font-bold text-indigo-700 font-mono mt-1 whitespace-nowrap tabular-nums">
-                            {minP === maxP ? `${minP}` : `${minP} - ${maxP}`} {product.currency || 'TRY'}
+                      {/* Bottom Name & Price */}
+                      <div className="w-full flex-1 px-1.5 py-1 flex flex-col justify-between items-center min-h-0">
+                        <div className="w-full flex-1 flex flex-col items-center justify-center overflow-hidden">
+                          <span className="text-[11px] font-semibold text-slate-900 line-clamp-2 leading-tight">
+                            {product.name}
                           </span>
-                        );
-                      }
-                      return (
-                        <span className="text-xs font-bold text-indigo-700 font-mono mt-1 whitespace-nowrap tabular-nums">
-                          {product.price} {product.currency || 'TRY'}
-                        </span>
-                      );
-                    })()
-                  )}
-                </div>
-
-                {/* Full-card Elegant Overlay on Hover/Focus */}
-                <div className="absolute inset-0 bg-slate-900/95 backdrop-blur-xs text-white flex flex-col items-center justify-center p-2.5 rounded-xl opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-all duration-200 pointer-events-none z-10 text-center">
-                  <ShoppingCart className="h-4 w-4 text-indigo-400 mb-1 animate-bounce" />
-                  <p className="text-xs font-extrabold line-clamp-2 px-1 leading-snug">{product.name}</p>
-                  {isHappyHourActive && product.price_2 && parseFloat(product.price_2.toString()) > 0 ? (
-                    <div className="text-center mt-1">
-                      <span className="text-[10px] text-slate-300 line-through block leading-none">
-                        {product.price} {product.currency || 'TRY'}
-                      </span>
-                      <span className="text-xs text-rose-400 font-extrabold leading-tight">
-                        {product.price_2} {product.currency || 'TRY'}
-                      </span>
-                    </div>
+                          {bookAuthor && (
+                            <span className="text-[9.5px] font-medium text-indigo-600 line-clamp-1 leading-tight">
+                              {bookAuthor}
+                            </span>
+                          )}
+                        </div>
+                        {isHappyPrice ? (
+                          <div className="flex items-center gap-1 leading-none">
+                            <span className="text-[9px] text-slate-400 line-through">
+                              {product.price}
+                            </span>
+                            <span className="text-[11px] font-bold text-rose-600 font-mono tabular-nums">
+                              {product.price_2} {product.currency || 'TRY'}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-bold text-indigo-700 font-mono whitespace-nowrap tabular-nums leading-none">
+                            {displayPrice} {product.currency || 'TRY'}
+                          </span>
+                        )}
+                      </div>
+                    </>
                   ) : (
-                    (() => {
-                      let vars: any[] = [];
-                      if (product.variants) {
-                        if (typeof product.variants === "string") {
-                          try { vars = JSON.parse(product.variants); } catch (e) { vars = []; }
-                        } else if (Array.isArray(product.variants)) {
-                          vars = product.variants;
-                        }
-                      }
-                      const varPrices = vars
-                        .map((v: any) => parseFloat(String(v.price || '').replace(',', '.')))
-                        .filter((pr: number) => !isNaN(pr) && pr > 0);
-
-                      const displayPrice = varPrices.length > 0
-                        ? (Math.min(...varPrices) === Math.max(...varPrices) ? `${Math.min(...varPrices)}` : `${Math.min(...varPrices)} - ${Math.max(...varPrices)}`)
-                        : product.price;
-
-                      return (
-                        <p className="text-xs text-indigo-300 mt-1 font-black">{displayPrice} {product.currency || 'TRY'}</p>
-                      );
-                    })()
+                    /* High-Density Clean Typographic Tile (No Oversized Empty Grey Icon Box) */
+                    <div className="w-full h-full px-1.5 py-1.5 flex flex-col justify-between items-center">
+                      <div className="w-full flex items-center justify-center">
+                        <Package className="h-3 w-3 text-slate-300 shrink-0" />
+                      </div>
+                      <div className="w-full flex-1 flex flex-col items-center justify-center overflow-hidden px-0.5">
+                        <span className="text-[11px] sm:text-xs font-semibold text-slate-900 line-clamp-2 text-center leading-tight">
+                          {product.name}
+                        </span>
+                        {bookAuthor && (
+                          <span className="text-[9.5px] font-medium text-indigo-600 line-clamp-1 leading-tight mt-0.5">
+                            {bookAuthor}
+                          </span>
+                        )}
+                      </div>
+                      {isHappyPrice ? (
+                        <div className="flex items-center gap-1 leading-none">
+                          <span className="text-[9.5px] text-slate-400 line-through">
+                            {product.price}
+                          </span>
+                          <span className="text-[11px] font-bold text-rose-600 font-mono tabular-nums">
+                            {product.price_2} {product.currency || 'TRY'}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-bold text-indigo-700 font-mono whitespace-nowrap tabular-nums leading-none">
+                          {displayPrice} {product.currency || 'TRY'}
+                        </span>
+                      )}
+                    </div>
                   )}
-                  <span className="text-[9px] bg-indigo-600 text-white font-bold px-2 py-0.5 rounded mt-1 tracking-wider">
-                    {lang === 'tr' ? 'SEPETE EKLE' : 'ADD TO CART'}
-                  </span>
-                </div>
-              </button>
-            ))}
+
+                  {/* Hover Tooltip strictly for non-touch pointer devices so touch focus never locks an overlay */}
+                  <div className="hidden [@media(hover:hover)]:group-hover:flex absolute inset-0 bg-slate-900/92 text-white flex-col items-center justify-center p-1.5 rounded-xl pointer-events-none z-10 text-center">
+                    <ShoppingCart className="h-3.5 w-3.5 text-indigo-400 mb-0.5" />
+                    <p className="text-[11px] font-semibold line-clamp-2 leading-tight">{product.name}</p>
+                    <p className="text-[11px] text-indigo-300 mt-0.5 font-mono font-bold tabular-nums">
+                      {isHappyPrice ? product.price_2 : displayPrice} {product.currency || 'TRY'}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         ) : searchTerm.length > 0 ? (
-          <div className="flex flex-col items-center justify-center h-full min-h-[200px] text-slate-400">
+          <div className="flex flex-col items-center justify-center h-full min-h-[180px] text-slate-400">
             <Search className="h-10 w-10 mb-2 opacity-20" />
             <p className="text-xs font-medium">{lang === 'tr' ? 'Ürün bulunamadı' : 'No products found'}</p>
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center h-full min-h-[200px] text-slate-400">
+          <div className="flex flex-col items-center justify-center h-full min-h-[180px] text-slate-400">
             <Barcode className="h-12 w-12 mb-3 opacity-10" />
             <p className="text-xs font-medium">{lang === 'tr' ? 'Satış yapmak için ürün seçin veya barkod okutun' : 'Select products or scan barcode to start sale'}</p>
           </div>
@@ -349,3 +403,4 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
     </>
   );
 };
+

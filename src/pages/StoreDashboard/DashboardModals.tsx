@@ -95,8 +95,8 @@ export interface DashboardModalsProps {
   setNewTransactionCurrency: (c: string) => void;
   newTransactionExchangeRate: string;
   setNewTransactionExchangeRate: (r: string) => void;
-  newTransactionPaymentMethod: 'cash' | 'credit_card' | 'bank' | 'term';
-  setNewTransactionPaymentMethod: (m: 'cash' | 'credit_card' | 'bank' | 'term') => void;
+  newTransactionPaymentMethod: 'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory' | 'devir';
+  setNewTransactionPaymentMethod: (m: 'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory' | 'devir') => void;
   newTransactionDescription: string;
   setNewTransactionDescription: (d: string) => void;
   newTransactionDate: string;

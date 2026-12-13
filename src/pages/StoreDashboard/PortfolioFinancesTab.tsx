@@ -56,7 +56,8 @@ export default function PortfolioFinancesTab({
   isAutomotive = false,
   isRealEstate = false,
   domainId,
-  branding
+  branding,
+  isViewer = false,
 }: PortfolioFinancesTabProps) {
   const { lang } = useLanguage();
   const isTr = lang === "tr";
@@ -561,6 +562,10 @@ export default function PortfolioFinancesTab({
   const isMarketplaceAccount = useCallback(isMarketplaceAccountHelper, []);
 
   const handleOpenCreateModal = (preselectedPropertyId?: string | number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     setEditingTx(null);
     setPortfolioSearch("");
     const defaultCur = currencyFilter !== "all"
@@ -590,6 +595,10 @@ export default function PortfolioFinancesTab({
   };
 
   const handleOpenEditModal = (tx: PortfolioTransaction) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     setEditingTx(tx);
     setPortfolioSearch("");
     setAddingExpenseCenterInModal(false);
@@ -644,6 +653,10 @@ export default function PortfolioFinancesTab({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     const numericAmount = Number(String(formData.amount).replace(/,/g, "."));
     if (!formData.title.trim() || !numericAmount || numericAmount <= 0) {
       toast.error(isTr ? "Lütfen geçerli bir işlem başlığı ve tutar girin." : "Please enter a valid title and positive amount.");
@@ -803,6 +816,10 @@ export default function PortfolioFinancesTab({
   };
 
   const handleDelete = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     try {
       await deleteTransaction(id);
       setConfirmDeleteId(null);
@@ -1298,6 +1315,10 @@ export default function PortfolioFinancesTab({
   }, [filteredTransactions, selectedAccountIds, selectedCashCurrencies, methodFilter]);
 
   const handleOpenTransferModal = (opts?: FinancialAccount | { account?: FinancialAccount; cashCurrency?: string; preferMarketplace?: boolean }) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     const isAccountObj = opts && "id" in opts;
     const sourceAcc = isAccountObj ? (opts as FinancialAccount) : (opts as any)?.account;
     const sourceCashCurr = !isAccountObj ? (opts as any)?.cashCurrency : undefined;
@@ -1361,6 +1382,10 @@ export default function PortfolioFinancesTab({
 
   const handleTransferSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     const amt = Number(String(transferForm.amount).replace(/,/g, "."));
     if (!Number.isFinite(amt) || amt <= 0) {
       toast.error(isTr ? "Lütfen geçerli bir aktarım tutarı girin." : "Please enter a valid transfer amount.");
@@ -1502,6 +1527,10 @@ export default function PortfolioFinancesTab({
   }, [checksNotes, storeDefaultCurrency]);
 
   const handleOpenCreateCheck = () => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     setEditingCheck(null);
     setCheckFormData({
       direction: "received",
@@ -1526,6 +1555,10 @@ export default function PortfolioFinancesTab({
   };
 
   const handleOpenEditCheck = (cn: any) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     setEditingCheck(cn);
     setCheckFormData({
       direction: cn.direction === "issued" ? "issued" : "received",
@@ -1551,6 +1584,10 @@ export default function PortfolioFinancesTab({
 
   const handleSaveCheck = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     const amt = Number(String(checkFormData.amount).replace(/,/g, "."));
     if (!checkFormData.document_no.trim() || !amt || amt <= 0 || !checkFormData.due_date) {
       toast.error(isTr ? "Evrak numarası, geçerli tutar ve vade tarihi zorunludur." : "Document no, positive amount and due date are required.");
@@ -1581,6 +1618,10 @@ export default function PortfolioFinancesTab({
 
   const handleSettleCheckSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     if (!settlingCheck) return;
     setSettlingSubmitting(true);
     try {
@@ -1612,6 +1653,10 @@ export default function PortfolioFinancesTab({
   };
 
   const handleDeleteCheck = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     try {
       await api.deleteCheckNote(id, storeId);
       setConfirmDeleteCheckId(null);
@@ -1685,35 +1730,39 @@ export default function PortfolioFinancesTab({
                 <FileSpreadsheet className="w-3.5 h-3.5" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleOpenTransferModal()}
-                className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
-                title={isTr ? "Kasa / Banka / Pazaryeri Virman Yap" : "Transfer / Virman"}
-              >
-                <ArrowLeftRight className="w-3 h-3" />
-                <span>{isTr ? "Virman" : "Transfer"}</span>
-              </button>
+              {!isViewer && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenTransferModal()}
+                    className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                    title={isTr ? "Kasa / Banka / Pazaryeri Virman Yap" : "Transfer / Virman"}
+                  >
+                    <ArrowLeftRight className="w-3 h-3" />
+                    <span>{isTr ? "Virman" : "Transfer"}</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setShowAccountsModal(true)}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
-                title={isTr ? "Banka Hesapları & Kredi Kartlarını Yönet" : "Manage Accounts"}
-              >
-                <Landmark className="w-3 h-3 text-slate-600" />
-                <span>{isTr ? "Hesaplar" : "Accounts"}</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAccountsModal(true)}
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
+                    title={isTr ? "Banka Hesapları & Kredi Kartlarını Yönet" : "Manage Accounts"}
+                  >
+                    <Landmark className="w-3 h-3 text-slate-600" />
+                    <span>{isTr ? "Hesaplar" : "Accounts"}</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => handleOpenCreateModal()}
-                className="flex items-center gap-0.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-1 px-2 rounded-lg shadow-2xs transition-colors text-[11px] cursor-pointer"
-                title={isTr ? "Yeni Gelir veya Gider Kaydet" : "Record Entry"}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isTr ? "Yeni" : "New"}</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCreateModal()}
+                    className="flex items-center gap-0.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-1 px-2 rounded-lg shadow-2xs transition-colors text-[11px] cursor-pointer"
+                    title={isTr ? "Yeni Gelir veya Gider Kaydet" : "Record Entry"}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{isTr ? "Yeni" : "New"}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -1805,41 +1854,46 @@ export default function PortfolioFinancesTab({
             <FileSpreadsheet className="w-3.5 h-3.5" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleOpenTransferModal()}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
-            title={isTr ? "Nakit Kasa ↔ Banka / Hesaplar Arası Virman Yap" : "Internal Transfer / Virman"}
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{isTr ? "Virman" : "Transfer"}</span>
-          </button>
+          {!isViewer && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleOpenTransferModal()}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                title={isTr ? "Nakit Kasa ↔ Banka / Hesaplar Arası Virman Yap" : "Internal Transfer / Virman"}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-600" />
+                <span>{isTr ? "Virman" : "Transfer"}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setShowAccountsModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
-            title={isTr ? "Banka Hesapları & Kredi Kartlarını Yönet" : "Manage Accounts"}
-          >
-            <Landmark className="w-3.5 h-3.5 text-slate-600" />
-            <span>{isTr ? "Hesaplar" : "Accounts"}</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setShowAccountsModal(true)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
+                title={isTr ? "Banka Hesapları & Kredi Kartlarını Yönet" : "Manage Accounts"}
+              >
+                <Landmark className="w-3.5 h-3.5 text-slate-600" />
+                <span>{isTr ? "Hesaplar" : "Accounts"}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => handleOpenCreateModal()}
-            className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-1 px-2.5 rounded-lg shadow-2xs transition-colors text-xs cursor-pointer"
-            title={isTr ? "Yeni Gelir veya Gider Kaydet" : "Record Entry"}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{isTr ? "Yeni" : "New"}</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => handleOpenCreateModal()}
+                className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-1 px-2.5 rounded-lg shadow-2xs transition-colors text-xs cursor-pointer"
+                title={isTr ? "Yeni Gelir veya Gider Kaydet" : "Record Entry"}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isTr ? "Yeni" : "New"}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       {/* VIEW TAB 1: KASA & HESAP EKSTRESİ */}
       {viewTab === "statement" && (
         <StatementTabView
+          isViewer={isViewer}
           isTr={isTr}
           isPortfolioSector={isPortfolioSector}
           isShopLPSector={isShopLPSector}
@@ -1922,7 +1976,10 @@ export default function PortfolioFinancesTab({
           }}
           handleOpenTransferModal={handleOpenTransferModal}
           handleOpenAccountStatement={handleOpenAccountStatement}
-          setShowAccountsModal={setShowAccountsModal}
+          setShowAccountsModal={(v) => {
+            if (isViewer) return;
+            setShowAccountsModal(v);
+          }}
           handleOpenCreateModal={handleOpenCreateModal}
           handleOpenEditModal={handleOpenEditModal}
           handleDelete={handleDelete}
@@ -1933,6 +1990,7 @@ export default function PortfolioFinancesTab({
       {/* VIEW TAB 2: KAMBİYO SENETLERİ & ÇEK PORTFÖYÜ */}
       {viewTab === "checks_notes" && (
         <ChecksNotesTabView
+          isViewer={isViewer}
           isTr={isTr}
           loadingChecks={loadingChecks}
           checksKpis={checksKpis}
@@ -1957,6 +2015,10 @@ export default function PortfolioFinancesTab({
           handleOpenEditCheck={handleOpenEditCheck}
           handleDeleteCheck={handleDeleteCheck}
           onStartSettleCheck={(cn) => {
+            if (isViewer) {
+              toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+              return;
+            }
             setSettlingCheck(cn);
             setSettleAccountId("");
             setSettleAccountName(`${(cn.currency || "TRY").toUpperCase()} Nakit Kasa`);

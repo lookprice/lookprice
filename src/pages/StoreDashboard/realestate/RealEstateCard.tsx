@@ -50,6 +50,7 @@ interface RealEstateCardProps {
   onOpenCommission?: (p: any) => void;
   priceAlertCount?: number;
   onOpenPriceAlerts?: (p: any) => void;
+  isViewer?: boolean;
 }
 
 /**
@@ -79,7 +80,8 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
   onOpenFixtureVault,
   onOpenCommission,
   priceAlertCount = 0,
-  onOpenPriceAlerts
+  onOpenPriceAlerts,
+  isViewer = false,
 }) => {
   const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
@@ -251,17 +253,19 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
   const renderActionControls = () => (
     <div className="flex items-center gap-1 shrink-0" ref={menuRef}>
       {/* ONLY Kalem (Edit) Icon */}
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onEdit(property);
-        }}
-        className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-200 rounded-lg transition-all cursor-pointer shrink-0"
-        title="Portföyü Düzenle"
-      >
-        <Edit2 className="w-3.5 h-3.5" />
-      </button>
+      {!isViewer && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(property);
+          }}
+          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-200 rounded-lg transition-all cursor-pointer shrink-0"
+          title="Portföyü Düzenle"
+        >
+          <Edit2 className="w-3.5 h-3.5" />
+        </button>
+      )}
 
       {/* Collapsible Operations Menu (Açılır-Kapanır İşlemler Listesi) */}
       <div className="relative">
@@ -305,97 +309,101 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
               <ExternalLink className="w-3 h-3 text-indigo-600 shrink-0" />
             </a>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsActionsMenuOpen(false);
-                onOpenContract(property);
-              }}
-              className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-left cursor-pointer"
-            >
-              <FileSignature className="w-3.5 h-3.5 text-slate-900 shrink-0" />
-              <span>Sözleşme Oluştur</span>
-            </button>
+            {!isViewer && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsActionsMenuOpen(false);
+                    onOpenContract(property);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-left cursor-pointer"
+                >
+                  <FileSignature className="w-3.5 h-3.5 text-slate-900 shrink-0" />
+                  <span>Sözleşme Oluştur</span>
+                </button>
 
-            {onOpenCommission && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsActionsMenuOpen(false);
-                  onOpenCommission(property);
-                }}
-                className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center justify-between text-left cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <Handshake className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span>Paydaş & Hakediş</span>
-                </span>
-                {externalPartner && (
-                  <span className="px-1.5 py-0.2 bg-amber-100 text-amber-900 rounded text-[9px] font-black">
-                    %{externalPartner.percentage}
-                  </span>
+                {onOpenCommission && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      onOpenCommission(property);
+                    }}
+                    className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Handshake className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>Paydaş & Hakediş</span>
+                    </span>
+                    {externalPartner && (
+                      <span className="px-1.5 py-0.2 bg-amber-100 text-amber-900 rounded text-[9px] font-black">
+                        %{externalPartner.percentage}
+                      </span>
+                    )}
+                  </button>
                 )}
-              </button>
-            )}
 
-            {property.listing_intent === "rent" && isFurnished && onOpenFixtureVault && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsActionsMenuOpen(false);
-                  onOpenFixtureVault(property);
-                }}
-                className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center justify-between text-left cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  <ShieldAlert className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                  <span>Eşyalar (Demirbaş)</span>
-                </span>
-                {fixturePhotoCount > 0 && (
-                  <span className="px-1.5 py-0.2 bg-sky-100 text-sky-800 rounded text-[10px] font-black">
-                    {fixturePhotoCount}
-                  </span>
+                {property.listing_intent === "rent" && isFurnished && onOpenFixtureVault && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      onOpenFixtureVault(property);
+                    }}
+                    className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ShieldAlert className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      <span>Eşyalar (Demirbaş)</span>
+                    </span>
+                    {fixturePhotoCount > 0 && (
+                      <span className="px-1.5 py-0.2 bg-sky-100 text-sky-800 rounded text-[10px] font-black">
+                        {fixturePhotoCount}
+                      </span>
+                    )}
+                  </button>
                 )}
-              </button>
+
+                {property.listing_intent !== "rent" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionsMenuOpen(false);
+                      onOpenTapu(property);
+                    }}
+                    className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-left cursor-pointer"
+                  >
+                    <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>Tapu Süreç Takibi</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsActionsMenuOpen(false);
+                    onOpenTour(property);
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-left cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  <span>Yer Gösterme / Tur Planla</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsActionsMenuOpen(false);
+                    onGoToPipeline();
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-left cursor-pointer"
+                >
+                  <Layout className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  <span>CRM Pipeline'a Git</span>
+                </button>
+              </>
             )}
-
-            {property.listing_intent !== "rent" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsActionsMenuOpen(false);
-                  onOpenTapu(property);
-                }}
-                className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-left cursor-pointer"
-              >
-                <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>Tapu Süreç Takibi</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsActionsMenuOpen(false);
-                onOpenTour(property);
-              }}
-              className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-left cursor-pointer"
-            >
-              <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span>Yer Gösterme / Tur Planla</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsActionsMenuOpen(false);
-                onGoToPipeline();
-              }}
-              className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-left cursor-pointer"
-            >
-              <Layout className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span>CRM Pipeline'a Git</span>
-            </button>
 
             <button
               type="button"
@@ -468,21 +476,25 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
               <span>Mülk Sahibi Canlı Takip</span>
             </a>
 
-            <div className="my-1 border-t border-slate-100" />
+            {!isViewer && (
+              <>
+                <div className="my-1 border-t border-slate-100" />
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsActionsMenuOpen(false);
-                if (window.confirm("Bu gayrimenkulü silmek istediğinize emin misiniz?")) {
-                  onDelete(property.id);
-                }
-              }}
-              className="w-full px-3 py-1.5 hover:bg-rose-50 text-rose-600 flex items-center gap-2 text-left cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Portföyü Sil</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsActionsMenuOpen(false);
+                    if (window.confirm("Bu gayrimenkulü silmek istediğinize emin misiniz?")) {
+                      onDelete(property.id);
+                    }
+                  }}
+                  className="w-full px-3 py-1.5 hover:bg-rose-50 text-rose-600 flex items-center gap-2 text-left cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Portföyü Sil</span>
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -594,8 +606,12 @@ export const RealEstateCard: React.FC<RealEstateCardProps> = ({
 
           <div className="p-2.5 space-y-1.5">
             <h4
-              onClick={() => onEdit(property)}
-              className="font-medium text-xs text-slate-900 hover:text-indigo-600 transition-colors line-clamp-2 leading-snug cursor-pointer font-display"
+              onClick={() => {
+                if (!isViewer) onEdit(property);
+              }}
+              className={`font-medium text-xs text-slate-900 line-clamp-2 leading-snug font-display ${
+                isViewer ? "" : "hover:text-indigo-600 transition-colors cursor-pointer"
+              }`}
               title={cleanTitle}
             >
               {cleanTitle}

@@ -2,12 +2,14 @@ export interface User {
   id: number;
   username: string;
   email: string;
-  role: 'superadmin' | 'storeadmin' | 'editor' | 'viewer' | 'customer';
+  role: 'superadmin' | 'storeadmin' | 'admin' | 'editor' | 'viewer' | 'customer' | 'manager' | 'consultant' | 'staff' | 'custom' | string;
   store_id?: number;
   store_slug?: string;
   name?: string;
+  full_name?: string;
   phone?: string;
   address?: string;
+  permissions?: any;
   password_needs_update?: boolean;
 }
 

@@ -8,6 +8,7 @@ export interface RealEstateTabProps {
   initialStatusFilter: string;
   onResetStatusFilter: () => void;
   storeId?: number;
+  isViewer?: boolean;
 }
 
 export type RealEstateViewMode = 'grid' | 'list' | 'calendar' | 'pipeline' | 'developer_projects';

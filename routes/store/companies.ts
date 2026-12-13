@@ -383,9 +383,46 @@ const PLACEHOLDER_VKNS = new Set([
   '9999999999', '99999999999'
 ]);
 
+const ALLOWED_CARI_CURRENCIES = new Set(['TRY', 'USD', 'EUR', 'GBP']);
+
+function normalizeCariCurrency(val: any, fallback = 'TRY'): string {
+  const code = String(val || fallback || 'TRY').trim().toUpperCase();
+  return ALLOWED_CARI_CURRENCIES.has(code) ? code : 'TRY';
+}
+
+function parseCariMoney(val: any): number {
+  if (val === undefined || val === null || val === '') return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const s = String(val).trim().replace(/\s/g, '');
+  if (!s) return 0;
+  if (s.includes(',') && s.includes('.')) {
+    const n = s.lastIndexOf(',') > s.lastIndexOf('.')
+      ? parseFloat(s.replace(/\./g, '').replace(',', '.'))
+      : parseFloat(s.replace(/,/g, ''));
+    return Number.isFinite(n) ? n : 0;
+  }
+  if (s.includes(',')) {
+    const n = parseFloat(s.replace(',', '.'));
+    return Number.isFinite(n) ? n : 0;
+  }
+  if (/^-?\d{1,3}(\.\d{3})+$/.test(s) || (s.match(/\./g) || []).length > 1) {
+    const n = parseFloat(s.replace(/\./g, ''));
+    return Number.isFinite(n) ? n : 0;
+  }
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
 // Create Company
 router.post("/", async (req: any, res) => {
-  const { tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes } = req.body;
+  const {
+    tax_office, tax_number, address, delivery_address, phone, email,
+    contact_person, representative, is_expense, expense_category, expense_center,
+    due_days, late_interest_rate, notes, currency,
+    opening_credit_amount, opening_credit_currency,
+    opening_debit_amount, opening_debit_currency,
+    opening_balance, opening_balance_currency
+  } = req.body;
   const title = String(req.body.title || "").trim();
   const storeId = await getAuthorizedStoreId(req, req.query.storeId || req.body.storeId);
   try {
@@ -399,10 +436,12 @@ router.post("/", async (req: any, res) => {
     }
 
     await ensureCompaniesSchema();
+    await ensureTreasurySchema(pool);
 
     // Check limit (treat legacy 50/null default as 5000 so e-invoice auto-created suppliers don't block manual caris)
-    const limitRes = await pool.query("SELECT max_customers FROM stores WHERE id = $1", [storeId]);
-    const maxVal = limitRes.rows[0]?.max_customers;
+    const limitRes = await pool.query("SELECT max_customers, default_currency, currency_rates, branding FROM stores WHERE id = $1", [storeId]);
+    const storeRow = limitRes.rows[0] || {};
+    const maxVal = storeRow.max_customers;
     const rawMax = (maxVal !== null && maxVal !== undefined) ? Number(maxVal) : 5000;
     const maxCustomers = rawMax > 50 ? rawMax : 5000;
     const currentCountRes = await pool.query("SELECT COUNT(*)::INT as count FROM companies WHERE store_id = $1", [storeId]);
@@ -434,14 +473,102 @@ router.post("/", async (req: any, res) => {
       return res.status(400).json({ error: "Bu isimde bir cari hesap zaten mevcut." });
     }
 
+    const storeDefaultCurr = normalizeCariCurrency(
+      storeRow.default_currency || storeRow.branding?.default_currency || storeRow.branding?.currency || 'TRY'
+    );
+    const companyCurrency = normalizeCariCurrency(currency, storeDefaultCurr);
+    const storeRates: Record<string, number> = { USD: 34.50, EUR: 37.80, GBP: 45.20, TRY: 1 };
+    const rawRates = { ...(storeRow.branding?.currency_rates || {}), ...(storeRow.currency_rates || {}) };
+    if (rawRates && typeof rawRates === 'object') {
+      for (const k of Object.keys(rawRates)) {
+        const ku = k.toUpperCase();
+        const rv = parseFloat(rawRates[k]);
+        if (ku !== 'TRY' && Number.isFinite(rv) && rv > 0 && Math.abs(rv - 1) > 0.00001) {
+          storeRates[ku] = rv;
+        }
+      }
+    }
+
+    // Parse opening carry-over balances (Alacaklı = credit, Borçlu = debt)
+    // Strictly Cari-only ('devir'): NEVER posts any cashbox or bank movement!
+    const openingEntries: Array<{ type: 'credit' | 'debt'; amount: number; currency: string; description: string }> = [];
+    const parsedCredit = Math.max(0, Math.round(parseCariMoney(opening_credit_amount) * 100) / 100);
+    const parsedDebit = Math.max(0, Math.round(parseCariMoney(opening_debit_amount) * 100) / 100);
+
+    if (parsedCredit > 0) {
+      openingEntries.push({
+        type: 'credit',
+        amount: parsedCredit,
+        currency: normalizeCariCurrency(opening_credit_currency, companyCurrency),
+        description: 'Açılış Devir Bakiyesi (Alacaklı)'
+      });
+    }
+    if (parsedDebit > 0) {
+      openingEntries.push({
+        type: 'debt',
+        amount: parsedDebit,
+        currency: normalizeCariCurrency(opening_debit_currency, companyCurrency),
+        description: 'Açılış Devir Bakiyesi (Borçlu)'
+      });
+    }
+
+    // Legacy single-field fallback when explicit dual fields were not supplied
+    if (openingEntries.length === 0 && opening_balance !== undefined && opening_balance !== null && opening_balance !== '') {
+      const legacyVal = Math.round(parseCariMoney(opening_balance) * 100) / 100;
+      if (Math.abs(legacyVal) > 0) {
+        const legacyCurr = normalizeCariCurrency(opening_balance_currency, companyCurrency);
+        if (legacyVal < 0) {
+          openingEntries.push({
+            type: 'debt',
+            amount: Math.abs(legacyVal),
+            currency: legacyCurr,
+            description: 'Açılış Devir Bakiyesi (Borçlu)'
+          });
+        } else {
+          openingEntries.push({
+            type: 'credit',
+            amount: legacyVal,
+            currency: legacyCurr,
+            description: 'Açılış Devir Bakiyesi (Alacaklı)'
+          });
+        }
+      }
+    }
+
     const finalIsExpense = is_expense === true || is_expense === 'true';
     const parsedDueDays = Math.max(0, parseInt(due_days, 10) || 0);
     const parsedLateRate = Math.max(0, parseFloat(late_interest_rate) || 0);
-    const result = await pool.query(
-      "INSERT INTO companies (store_id, title, tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *",
-      [storeId, title, tax_office || null, cleanVkn || tax_number || null, address || null, delivery_address || null, phone || null, email || null, contact_person || null, representative || null, finalIsExpense, expense_category || null, expense_center || null, parsedDueDays, parsedLateRate, notes || null]
-    );
-    res.json(result.rows[0]);
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        "INSERT INTO companies (store_id, title, tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes, currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *",
+        [storeId, title, tax_office || null, cleanVkn || tax_number || null, address || null, delivery_address || null, phone || null, email || null, contact_person || null, representative || null, finalIsExpense, expense_category || null, expense_center || null, parsedDueDays, parsedLateRate, notes || null, companyCurrency]
+      );
+      const createdCompany = result.rows[0];
+      const balances: Record<string, number> = {};
+
+      for (const entry of openingEntries) {
+        const exRate = entry.currency === 'TRY' ? 1 : (storeRates[entry.currency] || 1);
+        await client.query(
+          `INSERT INTO current_account_transactions (
+            store_id, company_id, type, amount, description, transaction_date,
+            payment_method, currency, exchange_rate, is_manual
+          ) VALUES ($1, $2, $3, $4, $5, NOW(), 'devir', $6, $7, TRUE)`,
+          [storeId, createdCompany.id, entry.type, entry.amount, entry.description, entry.currency, exRate]
+        );
+        balances[entry.currency] = Number(((balances[entry.currency] || 0) + (entry.type === 'debt' ? entry.amount : -entry.amount)).toFixed(2));
+      }
+
+      await client.query("COMMIT");
+      res.json({ ...createdCompany, balances });
+    } catch (txErr) {
+      await client.query("ROLLBACK");
+      throw txErr;
+    } finally {
+      client.release();
+    }
   } catch (err: any) {
     console.error("[POST /api/store/companies] Error:", err);
     res.status(500).json({ error: err.message });
@@ -450,7 +577,7 @@ router.post("/", async (req: any, res) => {
 
 // Update Company
 router.put("/:id", async (req: any, res) => {
-  const { tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes } = req.body;
+  const { tax_office, tax_number, address, delivery_address, phone, email, contact_person, representative, is_expense, expense_category, expense_center, due_days, late_interest_rate, notes, currency } = req.body;
   const title = String(req.body.title || "").trim();
   const storeId = await getAuthorizedStoreId(req, req.query.storeId || req.body.storeId);
   try {
@@ -483,9 +610,10 @@ router.put("/:id", async (req: any, res) => {
     const finalIsExpense = is_expense === true || is_expense === 'true';
     const parsedDueDays = due_days !== undefined ? Math.max(0, parseInt(due_days, 10) || 0) : 0;
     const parsedLateRate = late_interest_rate !== undefined ? Math.max(0, parseFloat(late_interest_rate) || 0) : 0;
+    const resolvedCurrency = currency ? normalizeCariCurrency(currency) : null;
     const result = await pool.query(
-      "UPDATE companies SET title = $1, tax_office = $2, tax_number = $3, address = $4, delivery_address = $5, phone = $6, email = $7, contact_person = $8, representative = $9, is_expense = $10, expense_category = $11, expense_center = $12, due_days = $13, late_interest_rate = $14, notes = $15 WHERE id = $16 AND store_id = $17 RETURNING *",
-      [title, tax_office || null, cleanVkn || tax_number || null, address || null, delivery_address || null, phone || null, email || null, contact_person || null, representative || null, finalIsExpense, expense_category || null, expense_center || null, parsedDueDays, parsedLateRate, notes || null, req.params.id, storeId]
+      "UPDATE companies SET title = $1, tax_office = $2, tax_number = $3, address = $4, delivery_address = $5, phone = $6, email = $7, contact_person = $8, representative = $9, is_expense = $10, expense_category = $11, expense_center = $12, due_days = $13, late_interest_rate = $14, notes = $15, currency = COALESCE($16, currency) WHERE id = $17 AND store_id = $18 RETURNING *",
+      [title, tax_office || null, cleanVkn || tax_number || null, address || null, delivery_address || null, phone || null, email || null, contact_person || null, representative || null, finalIsExpense, expense_category || null, expense_center || null, parsedDueDays, parsedLateRate, notes || null, resolvedCurrency, req.params.id, storeId]
     );
     res.json(result.rows[0]);
   } catch (err: any) {
@@ -756,6 +884,19 @@ router.get("/:id/transactions", async (req: any, res) => {
         txTypeLabel = 'POS Satışı';
         docNo = `POS #${row.sale_id}`;
         closedInvNo = '-';
+      } else if (
+        pMethod === 'devir' ||
+        pMethod === 'opening' ||
+        pMethod === 'opening_balance' ||
+        pMethod === 'cari_only' ||
+        pMethod === 'bakiye_duzeltme' ||
+        descLower.includes('açılış devir') ||
+        descLower.includes('devir bakiyesi')
+      ) {
+        txType = 'opening_devir';
+        txTypeLabel = isDebt ? 'Açılış Devri (Borçlu)' : 'Açılış Devri (Alacaklı)';
+        docNo = 'DEVİR';
+        closedInvNo = '-';
       } else if (!isDebt) {
         // CREDIT -> Tahsilat / Gelen Ödeme (Müşteri Alacağı / Ödeme Girişi)
         txType = 'collection';
@@ -847,7 +988,7 @@ router.get("/:id/transactions", async (req: any, res) => {
           const matchVoucher = desc.match(/\b(DEK-[A-Z0-9\-_/]+|TAH-[A-Z0-9\-_/]+|MAK-[A-Z0-9\-_/]+|REF-[A-Z0-9\-_/]+|OD-[A-Z0-9\-_/]+)\b/i);
           if (matchVoucher) {
             docNo = matchVoucher[1].trim();
-          } else {
+          } else if (txType !== 'opening_devir') {
             docNo = '-';
           }
         }
@@ -1010,23 +1151,9 @@ router.post("/:id/transactions", async (req: any, res) => {
     const storeRes = await pool.query("SELECT branding FROM stores WHERE id = $1", [storeId]);
     const branding = storeRes.rows[0]?.branding || {};
     
-    // Clean parse amount
-    let cleanAmount = 0;
-    if (amount !== undefined && amount !== null && amount !== '') {
-      if (typeof amount === 'number') {
-        cleanAmount = isNaN(amount) ? 0 : amount;
-      } else {
-        const s = String(amount).trim().replace(/\s/g, '');
-        if (s.includes(',') && s.includes('.')) {
-          cleanAmount = s.lastIndexOf(',') > s.lastIndexOf('.') ? parseFloat(s.replace(/\./g, '').replace(',', '.')) : parseFloat(s.replace(/,/g, ''));
-        } else if (s.includes(',')) {
-          cleanAmount = parseFloat(s.replace(',', '.'));
-        } else {
-          cleanAmount = parseFloat(s);
-        }
-      }
-    }
-    if (isNaN(cleanAmount) || cleanAmount <= 0) {
+    // Clean parse amount (handles Turkish 10.000,50 and 10.000 safely)
+    const cleanAmount = parseCariMoney(amount);
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
       return res.status(400).json({ error: "Geçerli bir işlem tutarı girilmelidir." });
     }
 
@@ -1146,18 +1273,13 @@ router.put("/:companyId/transactions/:id", async (req: any, res) => {
     const currentTx = checkRes.rows[0];
     const newType = type || currentTx.type;
     
-    // Clean parse amount
+    // Clean parse amount (handles Turkish 10.000,50 and 10.000 safely)
     let newAmount = currentTx.amount;
     if (amount !== undefined && amount !== null && amount !== "") {
-      const s = String(amount).trim().replace(/\s/g, '');
-      if (s.includes(',') && s.includes('.')) {
-        newAmount = s.lastIndexOf(',') > s.lastIndexOf('.') ? parseFloat(s.replace(/\./g, '').replace(',', '.')) : parseFloat(s.replace(/,/g, ''));
-      } else if (s.includes(',')) {
-        newAmount = parseFloat(s.replace(',', '.'));
-      } else {
-        newAmount = parseFloat(s);
+      const parsedNewAmt = parseCariMoney(amount);
+      if (Number.isFinite(parsedNewAmt) && parsedNewAmt > 0) {
+        newAmount = parsedNewAmt;
       }
-      if (isNaN(newAmount)) newAmount = currentTx.amount;
     }
 
     const newDescription = description !== undefined ? description : currentTx.description;

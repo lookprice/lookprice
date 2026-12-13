@@ -68,6 +68,8 @@ import TeamAccessManagement from "../../components/TeamAccessManagement";
 import { RealEstateWebsiteGenerator } from "./RealEstateWebsiteGenerator";
 import { AutomotiveWebsiteGenerator } from "./AutomotiveWebsiteGenerator";
 import { resolveDomainId } from "../../utils/sectorCapability";
+import { canManageTeamUsers } from "../../utils/modulePermissions";
+import type { SectorNavCatalogCategory } from "./dashboard/buildDashboardNav";
 
 interface SettingsTabProps {
   branding: any;
@@ -89,6 +91,8 @@ interface SettingsTabProps {
   handleBulkPriceSubmit: (e: React.FormEvent) => Promise<void>;
   initialSubTab?: string;
   savingBranding?: boolean;
+  sectorCatalog?: SectorNavCatalogCategory[];
+  isViewer?: boolean;
 }
 
 const SettingsTab = ({ 
@@ -110,8 +114,11 @@ const SettingsTab = ({
   setBulkPriceForm,
   handleBulkPriceSubmit,
   initialSubTab,
-  savingBranding
+  savingBranding,
+  sectorCatalog,
+  isViewer = false,
 }: SettingsTabProps) => {
+  const canManageTeam = !isViewer && canManageTeamUsers(currentUser);
   const { lang } = useLanguage();
   const t = translations[lang]?.dashboard || {};
 
@@ -269,8 +276,10 @@ const SettingsTab = ({
       setActiveSubTab('store-ops');
     } else if (isCafeRestaurant && activeSubTab === 'e-stores') {
       setActiveSubTab('store-ops');
+    } else if (!canManageTeam && activeSubTab === 'team') {
+      setActiveSubTab('store-ops');
     }
-  }, [isBranchStore, isPortfolio, isCafeRestaurant, isCorporateWebsite, isDeveloperProject, activeSubTab]);
+  }, [isBranchStore, isPortfolio, isCafeRestaurant, isCorporateWebsite, isDeveloperProject, canManageTeam, activeSubTab]);
 
   const fetchLogs = async () => {
     setLoadingLogs(true);
@@ -539,13 +548,15 @@ const SettingsTab = ({
               <span>E-Fatura</span>
             </button>
           )}
-          <button 
-            onClick={() => setActiveSubTab('team')}
-            className={`flex-shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold tracking-tight transition-all flex items-center justify-center gap-1.5 cursor-pointer ${activeSubTab === 'team' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'}`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Ekip</span>
-          </button>
+          {canManageTeam && (
+            <button 
+              onClick={() => setActiveSubTab('team')}
+              className={`flex-shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold tracking-tight transition-all flex items-center justify-center gap-1.5 cursor-pointer ${activeSubTab === 'team' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'}`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Ekip</span>
+            </button>
+          )}
           <button 
             onClick={() => setActiveSubTab('logs')}
             className={`flex-shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold tracking-tight transition-all flex items-center justify-center gap-1.5 cursor-pointer ${activeSubTab === 'logs' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'}`}
@@ -555,11 +566,13 @@ const SettingsTab = ({
           </button>
         </div>
 
-      {activeSubTab === 'team' && (
+      {activeSubTab === 'team' && canManageTeam && (
         <TeamAccessManagement 
           users={users} 
           currentUser={currentUser} 
           storeId={currentStoreId} 
+          branding={branding}
+          sectorCatalog={sectorCatalog}
           lang={lang} 
           onRefreshUsers={onRefresh} 
         />
@@ -722,28 +735,30 @@ const SettingsTab = ({
 
 
       {/* Unified Apple/Mercedes Minimalist Floating Sticky Save Bar */}
-      <div className="fixed bottom-4 right-4 md:bottom-6 md:right-8 z-40 pointer-events-none">
-        <div className="pointer-events-auto">
-          <button 
-            onClick={onSaveBranding}
-            disabled={savingBranding}
-            className={`flex items-center gap-3 px-5 py-3 text-white dark:text-slate-900 rounded-2xl md:rounded-full font-bold text-xs tracking-wider transition-all duration-300 shadow-2xl hover:scale-105 active:scale-95 border border-white/20 dark:border-slate-800/20 backdrop-blur-2xl ${savingBranding ? 'bg-slate-500/90 cursor-not-allowed' : 'bg-slate-900/95 dark:bg-white/95 hover:bg-slate-800 dark:hover:bg-slate-100 shadow-slate-900/25'}`}
-          >
-            <div className="p-1.5 bg-white/10 dark:bg-slate-900/10 rounded-full">
-              {savingBranding ? (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Save className="h-3.5 w-3.5" />
-              )}
-            </div>
-            <span className="uppercase">
-              {savingBranding 
-                ? (lang === 'tr' ? 'Kaydediliyor...' : 'Saving...') 
-                : (translations[lang]?.dashboard?.saveSettings || 'AYARLARI KAYDET')}
-            </span>
-          </button>
+      {!isViewer && (
+        <div className="fixed bottom-4 right-4 md:bottom-6 md:right-8 z-40 pointer-events-none">
+          <div className="pointer-events-auto">
+            <button 
+              onClick={onSaveBranding}
+              disabled={savingBranding}
+              className={`flex items-center gap-3 px-5 py-3 text-white dark:text-slate-900 rounded-2xl md:rounded-full font-bold text-xs tracking-wider transition-all duration-300 shadow-2xl hover:scale-105 active:scale-95 border border-white/20 dark:border-slate-800/20 backdrop-blur-2xl ${savingBranding ? 'bg-slate-500/90 cursor-not-allowed' : 'bg-slate-900/95 dark:bg-white/95 hover:bg-slate-800 dark:hover:bg-slate-100 shadow-slate-900/25'}`}
+            >
+              <div className="p-1.5 bg-white/10 dark:bg-slate-900/10 rounded-full">
+                {savingBranding ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+              </div>
+              <span className="uppercase">
+                {savingBranding 
+                  ? (lang === 'tr' ? 'Kaydediliyor...' : 'Saving...') 
+                  : (translations[lang]?.dashboard?.saveSettings || 'AYARLARI KAYDET')}
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

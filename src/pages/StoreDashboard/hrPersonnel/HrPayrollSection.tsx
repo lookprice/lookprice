@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { PAYROLL_LABELS, fmtDate, getAuthHeaders } from "./hrUtils";
 
 interface HrPayrollSectionProps {
+  isViewer?: boolean;
   storeId: number;
   selectedMonth: string;
   setSelectedMonth: (month: string) => void;
@@ -15,6 +16,7 @@ interface HrPayrollSectionProps {
 }
 
 export const HrPayrollSection: React.FC<HrPayrollSectionProps> = ({
+  isViewer = false,
   storeId,
   selectedMonth,
   setSelectedMonth,
@@ -42,37 +44,41 @@ export const HrPayrollSection: React.FC<HrPayrollSectionProps> = ({
                 <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {Number(req.amount || 0).toLocaleString("tr-TR")} {req.currency}
                 </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenPayrollModal({
-                      employee_id: req.employee_id,
-                      item_type: "advance",
-                      amount: Number(req.amount),
-                      currency: req.currency,
-                      pending_ledger_id: req.id,
-                    })
-                  }
-                  className="px-2.5 py-1 rounded-md bg-emerald-700 text-white font-medium cursor-pointer"
-                >
-                  Onayla & Öde
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await fetch(`/api/store/hr/payroll/ledger/${req.id}/status?storeId=${storeId}`, {
-                      method: "PUT",
-                      headers: getAuthHeaders({ "Content-Type": "application/json" }),
-                      body: JSON.stringify({ status: "rejected" }),
-                    });
-                    toast.success("Avans talebi reddedildi.");
-                    fetchPayroll();
-                    fetchOverviewAndEmployees();
-                  }}
-                  className="px-2.5 py-1 rounded-md border border-red-300 text-red-700 font-medium cursor-pointer"
-                >
-                  Reddet
-                </button>
+                {!isViewer && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenPayrollModal({
+                          employee_id: req.employee_id,
+                          item_type: "advance",
+                          amount: Number(req.amount),
+                          currency: req.currency,
+                          pending_ledger_id: req.id,
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-md bg-emerald-700 text-white font-medium cursor-pointer"
+                    >
+                      Onayla & Öde
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch(`/api/store/hr/payroll/ledger/${req.id}/status?storeId=${storeId}`, {
+                          method: "PUT",
+                          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+                          body: JSON.stringify({ status: "rejected" }),
+                        });
+                        toast.success("Avans talebi reddedildi.");
+                        fetchPayroll();
+                        fetchOverviewAndEmployees();
+                      }}
+                      className="px-2.5 py-1 rounded-md border border-red-300 text-red-700 font-medium cursor-pointer"
+                    >
+                      Reddet
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}
@@ -103,14 +109,16 @@ export const HrPayrollSection: React.FC<HrPayrollSectionProps> = ({
             <FileSpreadsheet className="w-3.5 h-3.5" />
             <span>Excel Bordro</span>
           </button>
-          <button
-            type="button"
-            onClick={() => onOpenPayrollModal(null)}
-            className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Ödeme / Avans Gir</span>
-          </button>
+          {!isViewer && (
+            <button
+              type="button"
+              onClick={() => onOpenPayrollModal(null)}
+              className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Ödeme / Avans Gir</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -157,36 +165,38 @@ export const HrPayrollSection: React.FC<HrPayrollSectionProps> = ({
                     )}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenPayrollModal({
-                            employee_id: row.employee_id,
-                            item_type: "advance",
-                            amount: 0,
-                            currency: row.currency,
-                          })
-                        }
-                        className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
-                      >
-                        Avans
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenPayrollModal({
-                            employee_id: row.employee_id,
-                            item_type: "salary",
-                            amount: row.remaining_net_payable > 0 ? row.remaining_net_payable : row.base_salary,
-                            currency: row.currency,
-                          })
-                        }
-                        className="px-2 py-1 rounded bg-slate-900 dark:bg-indigo-600 text-white font-medium cursor-pointer"
-                      >
-                        Öde
-                      </button>
-                    </div>
+                    {!isViewer && (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenPayrollModal({
+                              employee_id: row.employee_id,
+                              item_type: "advance",
+                              amount: 0,
+                              currency: row.currency,
+                            })
+                          }
+                          className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
+                        >
+                          Avans
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenPayrollModal({
+                              employee_id: row.employee_id,
+                              item_type: "salary",
+                              amount: row.remaining_net_payable > 0 ? row.remaining_net_payable : row.base_salary,
+                              currency: row.currency,
+                            })
+                          }
+                          className="px-2 py-1 rounded bg-slate-900 dark:bg-indigo-600 text-white font-medium cursor-pointer"
+                        >
+                          Öde
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))
@@ -236,22 +246,24 @@ export const HrPayrollSection: React.FC<HrPayrollSectionProps> = ({
                     {Number(item.amount || 0).toLocaleString("tr-TR")} {item.currency}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const r = await fetch(`/api/store/hr/payroll/ledger/${item.id}?storeId=${storeId}`, {
-                          method: "DELETE",
-                          headers: getAuthHeaders(),
-                        });
-                        if (r.ok) {
-                          toast.success("Ödeme ve bağlı finans gideri silindi.");
-                          fetchPayroll();
-                        }
-                      }}
-                      className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const r = await fetch(`/api/store/hr/payroll/ledger/${item.id}?storeId=${storeId}`, {
+                            method: "DELETE",
+                            headers: getAuthHeaders(),
+                          });
+                          if (r.ok) {
+                            toast.success("Ödeme ve bağlı finans gideri silindi.");
+                            fetchPayroll();
+                          }
+                        }}
+                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))

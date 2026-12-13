@@ -36,6 +36,7 @@ import {
 import { TreasurySelectorBar } from "./TreasurySelectorBar";
 
 export interface StatementTabViewProps {
+  isViewer?: boolean;
   isTr: boolean;
   isPortfolioSector: boolean;
   isShopLPSector: boolean;
@@ -123,6 +124,7 @@ export interface StatementTabViewProps {
 
 export function StatementTabView(props: StatementTabViewProps) {
   const {
+    isViewer = false,
     isTr,
     isPortfolioSector,
     isShopLPSector,
@@ -944,22 +946,26 @@ export function StatementTabView(props: StatementTabViewProps) {
                                 <FileText className="w-3 h-3 text-emerald-600" />
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(t)}
-                              className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors"
-                              title={isTr ? "Düzenle" : "Edit"}
-                            >
-                              <Edit3 className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(t.id)}
-                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
-                              title={isTr ? "Sil" : "Delete"}
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
+                            {!isViewer && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(t)}
+                                  className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors"
+                                  title={isTr ? "Düzenle" : "Edit"}
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(t.id)}
+                                  className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors"
+                                  title={isTr ? "Sil" : "Delete"}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         )}
                       </td>

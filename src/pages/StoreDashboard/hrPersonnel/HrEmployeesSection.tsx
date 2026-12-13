@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { fmtDate } from "./hrUtils";
 
 interface HrEmployeesSectionProps {
+  isViewer?: boolean;
   storeName: string;
   loading: boolean;
   checkpoints: any[];
@@ -19,6 +20,7 @@ interface HrEmployeesSectionProps {
 }
 
 export const HrEmployeesSection: React.FC<HrEmployeesSectionProps> = ({
+  isViewer = false,
   storeName,
   loading,
   checkpoints,
@@ -88,13 +90,15 @@ export const HrEmployeesSection: React.FC<HrEmployeesSectionProps> = ({
             <tr>
               <td colSpan={6} className="px-4 py-10 text-center space-y-2">
                 <p className="text-slate-500">Henüz personel kaydı bulunmuyor.</p>
-                <button
-                  type="button"
-                  onClick={onAddFirstEmployee}
-                  className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium cursor-pointer"
-                >
-                  İlk Personeli Ekle
-                </button>
+                {!isViewer && (
+                  <button
+                    type="button"
+                    onClick={onAddFirstEmployee}
+                    className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium cursor-pointer"
+                  >
+                    İlk Personeli Ekle
+                  </button>
+                )}
               </td>
             </tr>
           ) : (
@@ -132,13 +136,15 @@ export const HrEmployeesSection: React.FC<HrEmployeesSectionProps> = ({
                     >
                       Dosya
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditEmployee(emp)}
-                      className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      Düzenle
-                    </button>
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        onClick={() => onEditEmployee(emp)}
+                        className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        Düzenle
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

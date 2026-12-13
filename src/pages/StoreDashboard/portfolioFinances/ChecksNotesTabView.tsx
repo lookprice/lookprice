@@ -12,6 +12,7 @@ import {
 import { formatMoney } from "./typesAndHelpers";
 
 export interface ChecksNotesTabViewProps {
+  isViewer?: boolean;
   isTr: boolean;
   loadingChecks: boolean;
   checksKpis: {
@@ -45,6 +46,7 @@ export interface ChecksNotesTabViewProps {
 }
 
 export function ChecksNotesTabView({
+  isViewer = false,
   isTr,
   loadingChecks,
   checksKpis,
@@ -209,14 +211,16 @@ export function ChecksNotesTabView({
             <FileSpreadsheet className="w-3.5 h-3.5" />
             <span>Excel</span>
           </button>
-          <button
-            type="button"
-            onClick={handleOpenCreateCheck}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{isTr ? "Yeni Çek / Senet" : "New Check / Note"}</span>
-          </button>
+          {!isViewer && (
+            <button
+              type="button"
+              onClick={handleOpenCreateCheck}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isTr ? "Yeni Çek / Senet" : "New Check / Note"}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -311,7 +315,9 @@ export function ChecksNotesTabView({
                       )}
                     </td>
                     <td className="py-2 px-2.5 text-center whitespace-nowrap">
-                      {confirmDeleteCheckId === cn.id ? (
+                      {isViewer ? (
+                        <span className="text-[10px] text-slate-400">—</span>
+                      ) : confirmDeleteCheckId === cn.id ? (
                         <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded p-0.5">
                           <button
                             type="button"

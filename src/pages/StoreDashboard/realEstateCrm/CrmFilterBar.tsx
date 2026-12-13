@@ -24,6 +24,7 @@ import {
 interface CrmFilterBarProps {
   isTr: boolean;
   isAutomotive: boolean;
+  isViewer?: boolean;
   searchPlaceholder: string;
   addLabel: string;
   search: string;
@@ -55,6 +56,7 @@ interface CrmFilterBarProps {
 export const CrmFilterBar: React.FC<CrmFilterBarProps> = ({
   isTr,
   isAutomotive,
+  isViewer = false,
   searchPlaceholder,
   addLabel,
   search,
@@ -122,67 +124,69 @@ export const CrmFilterBar: React.FC<CrmFilterBarProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto justify-end shrink-0">
-          {!isAutomotive && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenOwnerAuthContract(
-                    { name: "", phone: "", type: "owner" },
-                    null,
-                    "sales_authorization",
-                    "sale"
-                  )
-                }
-                className="flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 px-2.5 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer shadow-2xs"
-                title="Henüz Portföye Alınmamış Satılık Mülk İçin Yetkili Satış Sözleşmesi (Hizmet Bedeli Eklenerek) Al (Ön Portföy Oluşturur)"
-              >
-                <FileSignature size={13} className="text-indigo-700" />
-                <span>Satış Yetki Al</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenOwnerAuthContract(
-                    { name: "", phone: "", type: "owner" },
-                    null,
-                    "exclusivity_agreement",
-                    "rent"
-                  )
-                }
-                className="flex items-center gap-1 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 px-2.5 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer shadow-2xs"
-                title="Henüz Portföye Alınmamış Kiralık Mülk İçin Tek Yetkili Kiralama Sözleşmesi Al (Ön Portföy Oluşturur)"
-              >
-                <FileSignature size={13} className="text-sky-700" />
-                <span>Kira Tek Yetki Al</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenOwnerAuthContract(
-                    { name: "", phone: "", type: "owner" },
-                    null,
-                    "rental_authorization",
-                    "rent"
-                  )
-                }
-                className="flex items-center gap-1 bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-300 px-2.5 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer shadow-2xs"
-                title="Henüz Portföye Alınmamış Mülk İçin Kiralama Yetki Belgesi Al (Ön Portföy Oluşturur)"
-              >
-                <FileCheck size={13} className="text-teal-700" />
-                <span>Kira Yetki Al</span>
-              </button>
-            </>
-          )}
-          <button
-            onClick={onOpenAddModal}
-            className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs active:scale-95 shrink-0"
-          >
-            <UserPlus size={15} className="stroke-[2.5]" />
-            <span>{isTr ? "Yeni Kişi Ekle" : addLabel}</span>
-          </button>
-        </div>
+        {!isViewer && (
+          <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto justify-end shrink-0">
+            {!isAutomotive && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenOwnerAuthContract(
+                      { name: "", phone: "", type: "owner" },
+                      null,
+                      "sales_authorization",
+                      "sale"
+                    )
+                  }
+                  className="flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 px-2.5 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer shadow-2xs"
+                  title="Henüz Portföye Alınmamış Satılık Mülk İçin Yetkili Satış Sözleşmesi (Hizmet Bedeli Eklenerek) Al (Ön Portföy Oluşturur)"
+                >
+                  <FileSignature size={13} className="text-indigo-700" />
+                  <span>Satış Yetki Al</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenOwnerAuthContract(
+                      { name: "", phone: "", type: "owner" },
+                      null,
+                      "exclusivity_agreement",
+                      "rent"
+                    )
+                  }
+                  className="flex items-center gap-1 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 px-2.5 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer shadow-2xs"
+                  title="Henüz Portföye Alınmamış Kiralık Mülk İçin Tek Yetkili Kiralama Sözleşmesi Al (Ön Portföy Oluşturur)"
+                >
+                  <FileSignature size={13} className="text-sky-700" />
+                  <span>Kira Tek Yetki Al</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenOwnerAuthContract(
+                      { name: "", phone: "", type: "owner" },
+                      null,
+                      "rental_authorization",
+                      "rent"
+                    )
+                  }
+                  className="flex items-center gap-1 bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-300 px-2.5 py-1.5 rounded-xl text-[11px] font-black transition-all cursor-pointer shadow-2xs"
+                  title="Henüz Portföye Alınmamış Mülk İçin Kiralama Yetki Belgesi Al (Ön Portföy Oluşturur)"
+                >
+                  <FileCheck size={13} className="text-teal-700" />
+                  <span>Kira Yetki Al</span>
+                </button>
+              </>
+            )}
+            <button
+              onClick={onOpenAddModal}
+              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer shadow-2xs active:scale-95 shrink-0"
+            >
+              <UserPlus size={15} className="stroke-[2.5]" />
+              <span>{isTr ? "Yeni Kişi Ekle" : addLabel}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Quick Filter Pills */}

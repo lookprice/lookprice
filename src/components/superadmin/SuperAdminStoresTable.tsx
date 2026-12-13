@@ -19,7 +19,8 @@ import {
   MessageCircle,
   CheckCircle2,
   AlertTriangle,
-  Clock
+  Clock,
+  Presentation
 } from "lucide-react";
 import { Store } from "../../types/superadmin";
 import { formatDateTR } from "../../utils/formatUtils";
@@ -825,6 +826,23 @@ export const SuperAdminStoresTable: React.FC<SuperAdminStoresTableProps> = ({
                           <Globe className="h-3 w-3" />
                           <span>Vitrin</span>
                         </a>
+
+                        {store.store_type === "developer_project" && (
+                          <a
+                            href={
+                              String(store.slug || "").toLowerCase().includes("atoll")
+                                ? "/sunum/atoll"
+                                : `/sunum/${store.slug}`
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/70 hover:bg-amber-100 dark:hover:bg-amber-900/80 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80 text-[10px] font-extrabold transition-all inline-flex items-center gap-1 whitespace-nowrap"
+                            title="Yönetici Sunum Broşürünü Aç"
+                          >
+                            <Presentation className="h-3 w-3" />
+                            <span>Sunum Broşürü</span>
+                          </a>
+                        )}
 
                         {onNavigateToMultiTenancy && (
                           <button

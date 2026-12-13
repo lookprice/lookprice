@@ -11,6 +11,7 @@ export interface PortfolioFinancesTabProps {
   isRealEstate?: boolean;
   domainId?: DomainId;
   branding?: any;
+  isViewer?: boolean;
 }
 
 export interface FinancialAccount {

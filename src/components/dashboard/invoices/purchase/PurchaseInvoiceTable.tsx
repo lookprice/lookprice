@@ -55,6 +55,7 @@ interface PurchaseInvoiceTableProps {
   onOpenApproval?: (inv: any) => void;
   onUpdateItemReserve?: (invoiceId: number, itemId: number, qty: number, reservedFor: string) => Promise<void>;
   expenseCenters?: ExpenseCenterOption[];
+  isViewer?: boolean;
 }
 
 export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
@@ -83,7 +84,8 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
   onRefresh,
   onOpenApproval,
   onUpdateItemReserve,
-  expenseCenters = []
+  expenseCenters = [],
+  isViewer = false,
 }) => {
   const [expandedRowIds, setExpandedRowIds] = useState<number[]>([]);
   const [itemsCache, setItemsCache] = useState<Record<number, any[]>>({});
@@ -530,7 +532,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                       </td>
                       <td className="px-3 py-2.5 text-right whitespace-nowrap relative">
                         <div className="flex justify-end items-center gap-1">
-                          {(() => {
+                          {!isViewer && (() => {
                             if (invoice.status?.toLowerCase() !== 'pending' || invoice.e_document_type?.toUpperCase() !== 'TICARIFATURA') return false;
                             const arrivalDate = new Date(invoice.created_at || invoice.invoice_date);
                             const diffDays = (new Date().getTime() - arrivalDate.getTime()) / (1000 * 3600 * 24);
@@ -553,7 +555,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                               </button>
                             </div>
                           )}
-                          {onOpenApproval && invoice.operator_status === 'pending' && (
+                          {!isViewer && onOpenApproval && invoice.operator_status === 'pending' && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -567,13 +569,15 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                               <span>{isTr ? "İncele & Onayla" : "Review"}</span>
                             </button>
                           )}
-                          <button 
-                            onClick={() => handleEdit(invoice.id)}
-                            className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all border border-slate-200/60 bg-slate-50/50 hover:border-amber-200 cursor-pointer"
-                            title={isTr ? "Düzenle" : "Edit"}
-                          >
-                            <Edit className="h-3.5 w-3.5" />
-                          </button>
+                          {!isViewer && (
+                            <button 
+                              onClick={() => handleEdit(invoice.id)}
+                              className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all border border-slate-200/60 bg-slate-50/50 hover:border-amber-200 cursor-pointer"
+                              title={isTr ? "Düzenle" : "Edit"}
+                            >
+                              <Edit className="h-3.5 w-3.5" />
+                            </button>
+                          )}
 
                           {/* Lookprice Standard Dropdown Menu */}
                           <div className="relative inline-block text-left z-40">
@@ -608,7 +612,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                 </div>
 
                                 <div className="py-1">
-                                  {onOpenApproval && (
+                                  {!isViewer && onOpenApproval && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -647,19 +651,23 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                     </button>
                                   )}
 
-                                  <div className="my-1 border-t border-slate-100" />
+                                  {!isViewer && (
+                                    <>
+                                      <div className="my-1 border-t border-slate-100" />
 
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionMenuId(null);
-                                      handleDelete(invoice.id);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                                    <span>{isTr ? "Faturayı Sil" : "Delete"}</span>
-                                  </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenActionMenuId(null);
+                                          handleDelete(invoice.id);
+                                        }}
+                                        className="w-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                        <span>{isTr ? "Faturayı Sil" : "Delete"}</span>
+                                      </button>
+                                    </>
+                                  )}
                                 </div>
                               </div>
                             )}

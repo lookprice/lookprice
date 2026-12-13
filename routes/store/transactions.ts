@@ -33,20 +33,25 @@ router.get("/:id", async (req: any, res) => {
 // Helper to parse localized/formatted numbers safely
 function cleanNumber(val: any): number | null {
   if (val === undefined || val === null || val === '') return null;
-  if (typeof val === 'number') return isNaN(val) ? null : val;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
   const s = String(val).trim().replace(/\s/g, '');
+  if (!s) return null;
   if (s.includes(',') && s.includes('.')) {
-    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
-      return parseFloat(s.replace(/\./g, '').replace(',', '.')) || null;
-    } else {
-      return parseFloat(s.replace(/,/g, '')) || null;
-    }
+    const n = s.lastIndexOf(',') > s.lastIndexOf('.')
+      ? parseFloat(s.replace(/\./g, '').replace(',', '.'))
+      : parseFloat(s.replace(/,/g, ''));
+    return Number.isFinite(n) ? n : null;
   }
   if (s.includes(',')) {
-    return parseFloat(s.replace(',', '.')) || null;
+    const n = parseFloat(s.replace(',', '.'));
+    return Number.isFinite(n) ? n : null;
+  }
+  if (/^-?\d{1,3}(\.\d{3})+$/.test(s) || (s.match(/\./g) || []).length > 1) {
+    const n = parseFloat(s.replace(/\./g, ''));
+    return Number.isFinite(n) ? n : null;
   }
   const n = parseFloat(s);
-  return isNaN(n) ? null : n;
+  return Number.isFinite(n) ? n : null;
 }
 
 // PUT /api/store/transactions/:id - Update transaction

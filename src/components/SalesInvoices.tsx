@@ -55,7 +55,7 @@ import { SalesInvoiceFormModal } from "./dashboard/invoices/sales/SalesInvoiceFo
 import { SalesInvoiceWaybillModal } from "./dashboard/invoices/sales/SalesInvoiceWaybillModal";
 import { calculateInvoiceTotals } from "../lib/invoiceUtils";
 
-export default function SalesInvoices({ storeId: initialStoreId, currentStoreId, role, lang, api, branding, companies: propCompanies, onViewTransactions, onSave, initialData, onCloseInitialData, products: propProducts, onEditProduct, initialStatusFilter, onClearInitialFilter }: any) {
+export default function SalesInvoices({ storeId: initialStoreId, currentStoreId, role, lang, api, branding, companies: propCompanies, onViewTransactions, onSave, initialData, onCloseInitialData, products: propProducts, onEditProduct, initialStatusFilter, onClearInitialFilter, isViewer = false }: any) {
   const storeId = initialStoreId || currentStoreId;
   const isTr = lang === 'tr';
   const isTrBoolean = isTr;
@@ -1045,6 +1045,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   };
 
   const handleDelete = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     if (!window.confirm(isTr ? "Bu faturayı silmek istediğinize emin misiniz?" : "Are you sure?")) return;
     try {
       const res = await api.deleteSalesInvoice(id, role === 'superadmin' ? storeId : undefined);
@@ -1058,6 +1062,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   };
 
   const handleEdit = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     try {
       const data = await api.getSalesInvoice(id, role === 'superadmin' ? storeId : undefined);
       if (data.error) throw new Error(data.error);
@@ -1236,6 +1244,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   };
 
   const handleOpenWaybillModal = (inv: any) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     setSelectedInvoice(inv);
     setShowWaybillModal(true);
   };
@@ -1259,6 +1271,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   };
 
   const handleSendToGIB = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     const targetInvoice = invoices.find((inv: any) => inv.id === id);
     const docType = targetInvoice?.e_document_type || (targetInvoice?.invoice_profile === 'EARSIVFATURA' ? 'E-ARSIV' : 'E-FATURA');
     let customerEmail = (targetInvoice?.customer_email || targetInvoice?.email || "").trim();
@@ -1312,6 +1328,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   };
 
   const handleCancelGIB = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     const reason = prompt(isTr ? "İptal nedeni:" : "Reason:");
     if (!reason) return;
     try {
@@ -1608,16 +1628,18 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
                 >
                   <FileDown className="h-4 w-4 mx-auto" />
                 </button>
-                <button 
-                  onClick={() => {
-                    resetForm();
-                    setShowModal(true);
-                  }}
-                  className="flex-1 md:flex-none px-4 py-2 bg-indigo-600 text-white rounded-xl font-medium text-xs sm:text-sm hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-100 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" />
-                  {isTr ? "Fatura Ekle" : "Add Invoice"}
-                </button>
+                {!isViewer && (
+                  <button 
+                    onClick={() => {
+                      resetForm();
+                      setShowModal(true);
+                    }}
+                    className="flex-1 md:flex-none px-4 py-2 bg-indigo-600 text-white rounded-xl font-medium text-xs sm:text-sm hover:bg-indigo-700 transition-all shadow-sm shadow-indigo-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {isTr ? "Fatura Ekle" : "Add Invoice"}
+                  </button>
+                )}
               </div>
             </div>
           </motion.div>
@@ -1869,6 +1891,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       </AnimatePresence>
 
       <SalesInvoiceTable 
+        isViewer={isViewer}
         invoices={filteredInvoices.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage)}
         loading={loading}
         isTr={isTr}

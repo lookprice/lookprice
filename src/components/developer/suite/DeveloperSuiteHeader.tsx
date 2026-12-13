@@ -9,7 +9,6 @@ import {
   Grid,
   Handshake,
   Plus,
-  Presentation,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
@@ -29,7 +28,6 @@ const PANEL_LABELS: Record<
     dataRoom: string;
     compare: string;
     events: string;
-    brochure: string;
     dashboard: string;
     newProject: string;
   }
@@ -43,7 +41,6 @@ const PANEL_LABELS: Record<
     dataRoom: "B2B Veri Odası",
     compare: "Karşılaştır",
     events: "Etkinlikler",
-    brochure: "Sunum Broşürü",
     dashboard: "Özet",
     newProject: "Yeni Proje",
   },
@@ -56,7 +53,6 @@ const PANEL_LABELS: Record<
     dataRoom: "B2B Data Room",
     compare: "Compare",
     events: "Events",
-    brochure: "Pitch Brochure",
     dashboard: "KPIs",
     newProject: "New Project",
   },
@@ -69,7 +65,6 @@ const PANEL_LABELS: Record<
     dataRoom: "B2B База данных",
     compare: "Сравнение",
     events: "События",
-    brochure: "Презентация",
     dashboard: "Сводка",
     newProject: "Новый проект",
   },
@@ -82,7 +77,6 @@ const PANEL_LABELS: Record<
     dataRoom: "B2B Datenraum",
     compare: "Vergleich",
     events: "Events",
-    brochure: "Präsentation",
     dashboard: "KPIs",
     newProject: "Neues Projekt",
   },
@@ -109,6 +103,8 @@ interface DeveloperSuiteHeaderProps {
   editingProjectId: number | null;
   onSelectProject: (project: any) => void;
   onOpenCreateProject: () => void;
+  isViewer?: boolean;
+  permittedTabIds?: Set<string>;
 }
 
 export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
@@ -132,7 +128,10 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
   editingProjectId,
   onSelectProject,
   onOpenCreateProject,
+  isViewer = false,
+  permittedTabIds,
 }) => {
+  const isNavAllowed = (navId: string) => !permittedTabIds || permittedTabIds.has(navId);
   const { lang, setLang } = useLanguage();
   const [panelLang, setPanelLang] = useState<PanelLang>(() => {
     const stored = typeof window !== "undefined" ? localStorage.getItem("projelp_panel_lang") : null;
@@ -200,17 +199,6 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <a
-              href="/sunum/atoll"
-              target="_blank"
-              rel="noreferrer"
-              title={L.brochure}
-              aria-label={L.brochure}
-              style={{ backgroundColor: "var(--panel-primary, #101926)", color: "var(--panel-accent, #D8B46A)" }}
-              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-            >
-              <Presentation className="w-4 h-4" />
-            </a>
             <select
               value={panelLang}
               onChange={(e) => handlePanelLangChange(e.target.value as PanelLang)}
@@ -236,16 +224,18 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
             >
               <BarChart3 className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={onOpenCreateProject}
-              title={L.newProject}
-              aria-label={L.newProject}
-              style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
-              className="w-8 h-8 hover:opacity-90 rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-opacity"
-            >
-              <Plus className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
-            </button>
+            {!isViewer && (
+              <button
+                type="button"
+                onClick={onOpenCreateProject}
+                title={L.newProject}
+                aria-label={L.newProject}
+                style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+                className="w-8 h-8 hover:opacity-90 rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-opacity"
+              >
+                <Plus className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -275,28 +265,42 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
             aria-label="Modül Bölümü Seçin"
             className="w-full px-2.5 py-2 rounded-lg text-xs font-semibold bg-[#FAF8F4] text-slate-900 border border-[#E5E0D5] outline-none cursor-pointer"
           >
-            <option value="all_projects">
-              {L.allProjects} ({projects.length})
-            </option>
-            <option value="portfolio">{L.portfolio}</option>
-            <option value="vip_leads">
-              {L.vipLeads} {pendingLeadsCount > 0 ? `(${pendingLeadsCount})` : ""}
-            </option>
-            <option value="leads_contracts">
-              {L.b2bAgencies} {agenciesCount > 0 ? `(${agenciesCount})` : ""}
-            </option>
-            <option value="b2b_portal_preview">{L.dataRoom}</option>
-            <option value="compare">{L.compare}</option>
-            <option value="events">
-              {L.events} ({eventsCount})
-            </option>
+            {isNavAllowed("dev_showcase") && (
+              <>
+                <option value="all_projects">
+                  {L.allProjects} ({projects.length})
+                </option>
+                <option value="portfolio">{L.portfolio}</option>
+              </>
+            )}
+            {isNavAllowed("dev_vip_leads") && (
+              <option value="vip_leads">
+                {L.vipLeads} {pendingLeadsCount > 0 ? `(${pendingLeadsCount})` : ""}
+              </option>
+            )}
+            {isNavAllowed("dev_leads") && (
+              <option value="leads_contracts">
+                {L.b2bAgencies} {agenciesCount > 0 ? `(${agenciesCount})` : ""}
+              </option>
+            )}
+            {isNavAllowed("dev_portal") && (
+              <option value="b2b_portal_preview">{L.dataRoom}</option>
+            )}
+            {isNavAllowed("dev_compare") && (
+              <option value="compare">{L.compare}</option>
+            )}
+            {isNavAllowed("dev_events") && (
+              <option value="events">
+                {L.events} ({eventsCount})
+              </option>
+            )}
           </select>
         </div>
       </div>
 
       {/* Desktop Header Layout (md+) */}
-      <div className="hidden md:flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-2 shrink-0">
+      <div className="hidden md:flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {onBackToPortfolio && (
             <button
               type="button"
@@ -308,10 +312,6 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-
-          <h2 className="text-sm font-semibold tracking-tight text-slate-950 whitespace-nowrap pr-1.5 border-r border-[#E5E0D5]">
-            {companyDisplayName}
-          </h2>
 
           <div className="flex items-center gap-1.5">
             <span className="text-[10px] font-medium uppercase text-slate-500 whitespace-nowrap">
@@ -336,148 +336,150 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("showcase");
-              setProjectViewMode((prev) => (prev === "grid" ? "single" : "grid"));
-            }}
-            style={activeTab === "showcase" && projectViewMode === "grid" ? activeStyle : undefined}
-            className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
-              activeTab === "showcase" && projectViewMode === "grid"
-                ? "shadow-2xs"
-                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
-            }`}
-          >
-            <Grid className="w-3.5 h-3.5" />
-            <span>
-              {L.allProjects} ({projects.length})
-            </span>
-          </button>
+          {isNavAllowed("dev_showcase") && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("showcase");
+                setProjectViewMode((prev) => (prev === "grid" ? "single" : "grid"));
+              }}
+              style={activeTab === "showcase" && projectViewMode === "grid" ? activeStyle : undefined}
+              className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+                activeTab === "showcase" && projectViewMode === "grid"
+                  ? "shadow-2xs"
+                  : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
+              }`}
+            >
+              <Grid className="w-3.5 h-3.5" />
+              <span>
+                {L.allProjects} ({projects.length})
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("showcase");
-              setProjectViewMode("single");
-            }}
-            style={
-              (activeTab === "showcase" && projectViewMode === "single") ||
-              activeTab === "inventory"
-                ? activeStyle
-                : undefined
-            }
-            className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
-              (activeTab === "showcase" && projectViewMode === "single") ||
-              activeTab === "inventory"
-                ? "shadow-2xs"
-                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
-            }`}
-          >
-            <FolderOpen className="w-3.5 h-3.5" />
-            <span>{L.portfolio}</span>
-          </button>
+          {(isNavAllowed("dev_showcase") || isNavAllowed("dev_inventory")) && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab(isNavAllowed("dev_showcase") ? "showcase" : "inventory");
+                setProjectViewMode("single");
+              }}
+              style={
+                (activeTab === "showcase" && projectViewMode === "single") ||
+                activeTab === "inventory"
+                  ? activeStyle
+                  : undefined
+              }
+              className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+                (activeTab === "showcase" && projectViewMode === "single") ||
+                activeTab === "inventory"
+                  ? "shadow-2xs"
+                  : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>{L.portfolio}</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("vip_leads")}
-            style={
-              activeTab === "vip_leads"
-                ? activeStyle
-                : undefined
-            }
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
-              activeTab === "vip_leads"
-                ? "shadow-2xs"
-                : "bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border-[#E5D5B5]"
-            }`}
-          >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>{L.vipLeads}</span>
-            {pendingLeadsCount > 0 && (
-              <span className="ml-0.5 px-1.5 py-0.2 rounded bg-amber-600 text-white text-[10px] font-mono tabular-nums font-bold">
-                {pendingLeadsCount}
+          {isNavAllowed("dev_vip_leads") && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("vip_leads")}
+              style={
+                activeTab === "vip_leads"
+                  ? activeStyle
+                  : undefined
+              }
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+                activeTab === "vip_leads"
+                  ? "shadow-2xs"
+                  : "bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border-[#E5D5B5]"
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>{L.vipLeads}</span>
+              {pendingLeadsCount > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.2 rounded bg-amber-600 text-white text-[10px] font-mono tabular-nums font-bold">
+                  {pendingLeadsCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {isNavAllowed("dev_leads") && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("leads_contracts")}
+              style={
+                activeTab === "leads_contracts"
+                  ? activeStyle
+                  : undefined
+              }
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+                activeTab === "leads_contracts"
+                  ? "shadow-2xs"
+                  : "bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border-[#E5D5B5]"
+              }`}
+            >
+              <Handshake className="w-3.5 h-3.5" />
+              <span>
+                {L.b2bAgencies} {agenciesCount > 0 ? `(${agenciesCount})` : ""}
               </span>
-            )}
-          </button>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("leads_contracts")}
-            style={
-              activeTab === "leads_contracts"
-                ? activeStyle
-                : undefined
-            }
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
-              activeTab === "leads_contracts"
-                ? "shadow-2xs"
-                : "bg-[#FAF6EE] hover:bg-[#F3ECE0] text-[#7A5B22] border-[#E5D5B5]"
-            }`}
-          >
-            <Handshake className="w-3.5 h-3.5" />
-            <span>
-              {L.b2bAgencies} {agenciesCount > 0 ? `(${agenciesCount})` : ""}
-            </span>
-          </button>
+          {isNavAllowed("dev_portal") && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("b2b_portal_preview")}
+              style={activeTab === "b2b_portal_preview" ? activeStyle : undefined}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+                activeTab === "b2b_portal_preview"
+                  ? "shadow-2xs"
+                  : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{L.dataRoom}</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("b2b_portal_preview")}
-            style={activeTab === "b2b_portal_preview" ? activeStyle : undefined}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
-              activeTab === "b2b_portal_preview"
-                ? "shadow-2xs"
-                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>{L.dataRoom}</span>
-          </button>
+          {isNavAllowed("dev_compare") && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("compare")}
+              style={activeTab === "compare" ? activeStyle : undefined}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+                activeTab === "compare"
+                  ? "shadow-2xs"
+                  : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
+              }`}
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <span>{L.compare}</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("compare")}
-            style={activeTab === "compare" ? activeStyle : undefined}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
-              activeTab === "compare"
-                ? "shadow-2xs"
-                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
-            }`}
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            <span>{L.compare}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("events")}
-            style={activeTab === "events" ? activeStyle : undefined}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
-              activeTab === "events"
-                ? "shadow-2xs"
-                : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>
-              {L.events} ({eventsCount})
-            </span>
-          </button>
-
-          <a
-            href="/sunum/atoll"
-            target="_blank"
-            rel="noreferrer"
-            title={L.brochure}
-            aria-label={L.brochure}
-            style={{ backgroundColor: "var(--panel-primary, #101926)", color: "var(--panel-accent, #D8B46A)" }}
-            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-transparent hover:opacity-95 transition-opacity"
-          >
-            <Presentation className="w-4 h-4" />
-          </a>
+          {isNavAllowed("dev_events") && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("events")}
+              style={activeTab === "events" ? activeStyle : undefined}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap border transition-colors ${
+                activeTab === "events"
+                  ? "shadow-2xs"
+                  : "bg-[#FAF8F4] hover:bg-stone-100 text-slate-800 border-[#E5E0D5]"
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>
+                {L.events} ({eventsCount})
+              </span>
+            </button>
+          )}
 
           <div className="flex items-center gap-1 bg-[#FAF8F4] border border-[#E5E0D5] rounded-lg px-1.5 py-1">
             <Globe className="w-3 h-3 text-slate-500" />
@@ -509,16 +511,19 @@ export const DeveloperSuiteHeader: React.FC<DeveloperSuiteHeaderProps> = ({
             <BarChart3 className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenCreateProject}
-            title={L.newProject}
-            aria-label={L.newProject}
-            style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
-            className="w-8 h-8 hover:opacity-90 rounded-lg flex items-center justify-center cursor-pointer shrink-0 transition-opacity"
-          >
-            <Plus className="w-4 h-4" style={{ color: "var(--panel-accent, #D8B46A)" }} />
-          </button>
+          {!isViewer && (
+            <button
+              type="button"
+              onClick={onOpenCreateProject}
+              title={L.newProject}
+              aria-label={L.newProject}
+              style={{ backgroundColor: "var(--panel-primary, #101926)", color: "#FFFFFF" }}
+              className="px-2.5 py-1 hover:opacity-90 rounded-lg flex items-center gap-1 text-xs font-medium cursor-pointer shrink-0 whitespace-nowrap transition-opacity"
+            >
+              <Plus className="w-3.5 h-3.5" style={{ color: "var(--panel-accent, #D8B46A)" }} />
+              <span>{L.newProject}</span>
+            </button>
+          )}
         </div>
       </div>
 

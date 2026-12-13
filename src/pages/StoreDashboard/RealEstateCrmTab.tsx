@@ -60,6 +60,7 @@ interface RealEstateCrmTabProps {
   user?: any;
   onSaveProperty?: (prop: any) => Promise<void>;
   onNavigateToPipeline?: () => void;
+  isViewer?: boolean;
 }
 
 const RealEstateCrmTab = ({
@@ -74,6 +75,7 @@ const RealEstateCrmTab = ({
   user,
   onSaveProperty,
   onNavigateToPipeline,
+  isViewer = false,
 }: RealEstateCrmTabProps) => {
   const { lang } = useLanguage();
   const t = translations[lang].dashboard;
@@ -137,6 +139,10 @@ const RealEstateCrmTab = ({
     templateId: AuthContractTemplateId,
     forcedIntent?: "rent" | "sale"
   ) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     const pOwner = getPropertyOwnerDetails(property);
     const ownerName = contact.name || pOwner.name || "";
     const ownerPhone = contact.phone || pOwner.phone || "";
@@ -259,6 +265,10 @@ const RealEstateCrmTab = ({
   });
 
   const openAddModal = () => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     setEditingContact(null);
     setFormData({
       name: "",
@@ -272,6 +282,10 @@ const RealEstateCrmTab = ({
   };
 
   const openEditModal = (contact: RealEstateContact) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     setEditingContact(contact);
     setFormData({ ...contact });
     setErrorMsg(null);
@@ -280,6 +294,10 @@ const RealEstateCrmTab = ({
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     if (!formData.name?.trim()) {
       setErrorMsg(isTr ? "İsim Soyisim alanı zorunludur!" : "Name field is required!");
       return;
@@ -329,6 +347,7 @@ const RealEstateCrmTab = ({
       <CrmFilterBar
         isTr={isTr}
         isAutomotive={isAutomotive}
+        isViewer={isViewer}
         searchPlaceholder={searchPlaceholder}
         addLabel={t.add}
         search={search}
@@ -357,11 +376,30 @@ const RealEstateCrmTab = ({
         viewMode={viewMode}
         isTr={isTr}
         isAutomotive={isAutomotive}
+        isViewer={isViewer}
         getContactMeta={getContactMeta}
         onEditContact={openEditModal}
-        onDeleteContact={onDeleteContact}
-        onOpenFunnel={setFunnelTargetContact}
-        onInspectProperty={setInspectingProperty}
+        onDeleteContact={async (id) => {
+          if (isViewer) {
+            toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+            return;
+          }
+          await onDeleteContact(id);
+        }}
+        onOpenFunnel={(contact) => {
+          if (isViewer) {
+            toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+            return;
+          }
+          setFunnelTargetContact(contact);
+        }}
+        onInspectProperty={(prop) => {
+          if (isViewer) {
+            toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+            return;
+          }
+          setInspectingProperty(prop);
+        }}
         onOpenOwnerAuthContract={openOwnerAuthContract}
       />
 

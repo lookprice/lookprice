@@ -22,6 +22,8 @@ export interface DeveloperProjectSuiteProps {
   isStandaloneDeveloperStore?: boolean;
   onBackToPortfolio?: () => void;
   onConvertUnitToProperty?: (unitPayload: any) => void;
+  isViewer?: boolean;
+  permittedTabIds?: Set<string>;
 }
 
 export const DEFAULT_FOLDER_CATEGORIES = [

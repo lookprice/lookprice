@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { fmtDate, fmtHours, fmtTime, getAuthHeaders } from "./hrUtils";
 
 interface HrAttendanceSectionProps {
+  isViewer?: boolean;
   storeId: number;
   storeSlug: string;
   portalBaseUrl: string;
@@ -36,6 +37,7 @@ interface HrAttendanceSectionProps {
 }
 
 export const HrAttendanceSection: React.FC<HrAttendanceSectionProps> = ({
+  isViewer = false,
   storeId,
   storeSlug,
   portalBaseUrl,
@@ -105,14 +107,16 @@ export const HrAttendanceSection: React.FC<HrAttendanceSectionProps> = ({
                 </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setEditingCheckpoint(cp)}
-                  className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
-                >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>Konum Ayarla</span>
-                </button>
+                {!isViewer && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingCheckpoint(cp)}
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Konum Ayarla</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handlePrintQr(cp)}
@@ -121,14 +125,16 @@ export const HrAttendanceSection: React.FC<HrAttendanceSectionProps> = ({
                   <Printer className="w-3.5 h-3.5" />
                   <span>QR Afişi Yazdır</span>
                 </button>
-                <button
-                  type="button"
-                  title="QR kodunu yenile"
-                  onClick={() => handleRotateQr(cp)}
-                  className="h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 flex items-center justify-center cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
+                {!isViewer && (
+                  <button
+                    type="button"
+                    title="QR kodunu yenile"
+                    onClick={() => handleRotateQr(cp)}
+                    className="h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 flex items-center justify-center cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -230,14 +236,16 @@ export const HrAttendanceSection: React.FC<HrAttendanceSectionProps> = ({
           </select>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenManualAttendance}
-            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Manuel Puantaj</span>
-          </button>
+          {!isViewer && (
+            <button
+              type="button"
+              onClick={onOpenManualAttendance}
+              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>Manuel Puantaj</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportAttendanceExcel}
@@ -301,23 +309,25 @@ export const HrAttendanceSection: React.FC<HrAttendanceSectionProps> = ({
                     )}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const r = await fetch(`/api/store/hr/attendance/${a.id}?storeId=${storeId}`, {
-                          method: "DELETE",
-                          headers: getAuthHeaders(),
-                        });
-                        if (r.ok) {
-                          toast.success("Puantaj silindi.");
-                          fetchAttendance();
-                          fetchOverviewAndEmployees();
-                        }
-                      }}
-                      className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const r = await fetch(`/api/store/hr/attendance/${a.id}?storeId=${storeId}`, {
+                            method: "DELETE",
+                            headers: getAuthHeaders(),
+                          });
+                          if (r.ok) {
+                            toast.success("Puantaj silindi.");
+                            fetchAttendance();
+                            fetchOverviewAndEmployees();
+                          }
+                        }}
+                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))

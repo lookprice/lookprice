@@ -33,6 +33,7 @@ interface DeveloperStaffTabProps {
     permKey: "can_manage_projects" | "can_upload_media" | "can_manage_prices" | "can_manage_users"
   ) => void;
   onDeleteInternalStaff: (id: number) => void;
+  isViewer?: boolean;
 }
 
 export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
@@ -47,7 +48,8 @@ export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
   setNewStaffForm,
   onCreateInternalStaff,
   onToggleStaffPermission,
-  onDeleteInternalStaff
+  onDeleteInternalStaff,
+  isViewer = false,
 }) => {
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-3">
@@ -77,19 +79,21 @@ export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
             <option value="PR & Pazarlama">PR & Pazarlama</option>
           </select>
 
-          <button
-            type="button"
-            onClick={() => setIsNewStaffOpen((prev) => !prev)}
-            title="Kullanıcı Ekle"
-            aria-label="Kullanıcı Ekle"
-            className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <UserPlus className="w-4 h-4" />
-          </button>
+          {!isViewer && (
+            <button
+              type="button"
+              onClick={() => setIsNewStaffOpen((prev) => !prev)}
+              title="Kullanıcı Ekle"
+              aria-label="Kullanıcı Ekle"
+              className="w-8 h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <UserPlus className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
-      {isNewStaffOpen && (
+      {!isViewer && isNewStaffOpen && (
         <form
           onSubmit={onCreateInternalStaff}
           className="p-3 bg-slate-50 text-slate-900 rounded-xl border border-slate-300 space-y-2.5"
@@ -218,10 +222,15 @@ export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
                       <td key={permKey} className="py-2 px-2.5 text-center">
                         <button
                           type="button"
-                          onClick={() => onToggleStaffPermission(st, permKey)}
-                          title={enabled ? "Yetkili — Kapatmak için tıklayın" : "Kapalı — Açmak için tıklayın"}
+                          disabled={isViewer}
+                          onClick={() => {
+                            if (!isViewer) onToggleStaffPermission(st, permKey);
+                          }}
+                          title={isViewer ? "Salt Okunur" : enabled ? "Yetkili — Kapatmak için tıklayın" : "Kapalı — Açmak için tıklayın"}
                           aria-label={enabled ? "Yetkili" : "Kapalı"}
-                          className={`w-7 h-7 rounded-md inline-flex items-center justify-center cursor-pointer border transition-colors ${
+                          className={`w-7 h-7 rounded-md inline-flex items-center justify-center border transition-colors ${
+                            isViewer ? "cursor-default opacity-80" : "cursor-pointer"
+                          } ${
                             enabled
                               ? "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100"
                               : "bg-white text-slate-400 border-slate-200 hover:text-slate-600"
@@ -233,15 +242,17 @@ export const DeveloperStaffTab: React.FC<DeveloperStaffTabProps> = ({
                     );
                   })}
                   <td className="py-2 px-2.5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onDeleteInternalStaff(st.id)}
-                      className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
-                      title="Kullanıcıyı Kaldır"
-                      aria-label="Kullanıcıyı Kaldır"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteInternalStaff(st.id)}
+                        className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
+                        title="Kullanıcıyı Kaldır"
+                        aria-label="Kullanıcıyı Kaldır"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               );

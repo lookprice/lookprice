@@ -31,6 +31,7 @@ import {
   Warehouse,
   Wrench,
 } from "lucide-react";
+import { canViewModule } from "../../../utils/modulePermissions";
 
 export type DashboardStaffRole = 'manager' | 'cashier' | 'waiter';
 
@@ -86,6 +87,14 @@ export interface BuildDashboardNavParams {
   webOwnerLeadsCount: number;
   totalUrgentNotifications: number;
   hasCriticalNotifications: boolean;
+  user?: any;
+  ignoreUserPermissions?: boolean;
+}
+
+export interface SectorNavCatalogCategory {
+  key: string;
+  title: string;
+  items: { id: string; label: string; icon: any }[];
 }
 
 export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
@@ -107,6 +116,8 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
     webOwnerLeadsCount,
     totalUrgentNotifications,
     hasCriticalNotifications,
+    user,
+    ignoreUserPermissions = false,
   } = params;
 
   const txt = (tr: string, en: string, el: string) => {
@@ -357,14 +368,30 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
         .filter(category => category.type === 'item' || (category.type === 'category' && category.items.length > 0))
     : rawNavItems;
 
-  if (activeStaffRole === 'warehouse_staff' && isShopLp && !isCafeRestaurant && !isPortfolio) {
-    return [
+  const applyUserPermissionFilter = (items: any[]): any[] => {
+    if (ignoreUserPermissions || !user) return items;
+    return items
+      .map((entry: any) => {
+        if (entry.type === 'category') {
+          const allowedChildren = (entry.items || []).filter((child: any) =>
+            canViewModule(user, child.id)
+          );
+          if (allowedChildren.length === 0) return null;
+          return { ...entry, items: allowedChildren };
+        }
+        return canViewModule(user, entry.id) ? entry : null;
+      })
+      .filter(Boolean);
+  };
+
+  if (!ignoreUserPermissions && activeStaffRole === 'warehouse_staff' && isShopLp && !isCafeRestaurant && !isPortfolio) {
+    return applyUserPermissionFilter([
       { type: 'item', id: "warehouse", label: txt('Depo & Raf Yönetimi', 'Warehouse & Bins', 'Αποθήκη & Ράφια'), icon: Warehouse },
       { type: 'item', id: "stock_transfer", label: t.stock_transfer, icon: ArrowLeftRight },
-    ];
+    ]);
   }
 
-  if (!isCafeRestaurant) return branchFilteredItems;
+  if (!isCafeRestaurant) return applyUserPermissionFilter(branchFilteredItems);
 
   // Cafe/Restaurant menu: Only show required items
   const restaurantItems = branchFilteredItems
@@ -381,14 +408,14 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
     })
     .filter(category => category.type === 'item' || (category.type === 'category' && category.items.length > 0));
 
-  if (activeStaffRole === 'waiter') {
-    return [
+  if (!ignoreUserPermissions && activeStaffRole === 'waiter') {
+    return applyUserPermissionFilter([
       { type: 'item', id: "fast-pos", label: txt('Hızlı POS / Masalar', 'Fast POS / Tables', 'Γρήγορο POS / Τραπέζια'), icon: Scan },
-    ];
+    ]);
   }
 
-  if (activeStaffRole === 'cashier') {
-    return [
+  if (!ignoreUserPermissions && activeStaffRole === 'cashier') {
+    return applyUserPermissionFilter([
       { type: 'item', id: "fast-pos", label: txt('Hızlı POS / Masalar', 'Fast POS / Tables', 'Γρήγορο POS / Τραπέζια'), icon: Scan },
       { type: 'item', id: "products", label: txt('Ürün & Fiyat Listesi', 'Products & Price List', 'Προϊόντα & Τιμοκατάλογος'), icon: Package },
       { id: "purchase_invoices", type: 'item', label: t.purchase_invoices, icon: FileDown },
@@ -398,13 +425,56 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
       { id: "companies", type: 'item', label: t.companies, icon: Store },
       { id: "portfolio_finances", type: 'item', label: txt('Gelir & Gider / Kasa', 'Finances & Cash Flow', 'Έσοδα & Έξοδα / Ταμείο'), icon: Wallet },
       { id: "pos", type: 'item', label: t.pos, icon: CreditCard },
-    ];
+    ]);
   }
 
-  return restaurantItems;
+  return applyUserPermissionFilter(restaurantItems);
 }
 
-export function computePermittedTabIds(navItems: any[]): Set<string> {
+export function buildSectorNavCatalog(
+  params: Omit<BuildDashboardNavParams, 'user' | 'ignoreUserPermissions' | 'activeStaffRole'>
+): SectorNavCatalogCategory[] {
+  const fullNav = buildDashboardNavItems({
+    ...params,
+    activeStaffRole: 'manager',
+    ignoreUserPermissions: true,
+  });
+
+  const categories: SectorNavCatalogCategory[] = [];
+  const standaloneItems: { id: string; label: string; icon: any }[] = [];
+
+  for (const entry of fullNav) {
+    if (entry.type === 'category' && Array.isArray(entry.items) && entry.items.length > 0) {
+      categories.push({
+        key: entry.key,
+        title: entry.title,
+        items: entry.items.map((it: any) => ({
+          id: it.id,
+          label: it.label,
+          icon: it.icon,
+        })),
+      });
+    } else if (entry.type === 'item' && entry.id) {
+      standaloneItems.push({
+        id: entry.id,
+        label: entry.label,
+        icon: entry.icon,
+      });
+    }
+  }
+
+  if (standaloneItems.length > 0) {
+    categories.push({
+      key: 'system_settings',
+      title: params.lang === 'tr' ? 'Ayarlar & Sistem' : 'Settings & System',
+      items: standaloneItems,
+    });
+  }
+
+  return categories;
+}
+
+export function computePermittedTabIds(navItems: any[], user?: any): Set<string> {
   const ids = new Set<string>();
   navItems.forEach((item: any) => {
     if (item.type === 'category') {
@@ -415,9 +485,10 @@ export function computePermittedTabIds(navItems: any[]): Set<string> {
       ids.add(item.id);
     }
   });
-  // ALWAYS permit 'settings' and 'settings_yedekleme' as a fallback safety
-  ids.add('settings');
-  ids.add('settings_yedekleme');
+  if (!user || canViewModule(user, 'settings')) {
+    ids.add('settings');
+    ids.add('settings_yedekleme');
+  }
   return ids;
 }
 

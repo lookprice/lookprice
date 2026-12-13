@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FolderSync } from "lucide-react";
 import { toast } from "sonner";
+import { canManageModule } from "../../utils/modulePermissions";
 import {
   DeveloperProjectSuiteProps,
   InventoryViewMode,
@@ -48,10 +49,34 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
   user,
   initialSection,
   onBackToPortfolio,
+  isViewer = false,
+  permittedTabIds,
 }) => {
   const [activeTab, setActiveTab] = useState<SuiteTab>(normalizeSuiteTab(initialSection));
   const [loading, setLoading] = useState<boolean>(true);
   const [isDashboardOpen, setIsDashboardOpen] = useState<boolean>(false);
+
+  const SUITE_TAB_TO_NAV_ID: Record<SuiteTab, string> = {
+    showcase: "dev_showcase",
+    inventory: "dev_inventory",
+    compare: "dev_compare",
+    agencies: "dev_agencies",
+    leads_contracts: "dev_leads",
+    vip_leads: "dev_vip_leads",
+    events: "dev_events",
+    b2b_portal_preview: "dev_portal",
+  };
+  const currentNavId = SUITE_TAB_TO_NAV_ID[activeTab] || "dev_showcase";
+  const effectiveReadOnly = Boolean(isViewer) || (user ? !canManageModule(user, currentNavId) : false);
+  const guardReadOnly = <T extends (...args: any[]) => any>(fn: T) => {
+    return (...args: Parameters<T>) => {
+      if (effectiveReadOnly) {
+        toast.warning("İnceleme modundasınız — bu modülde düzenleme ve silme yetkiniz kapalı.");
+        return;
+      }
+      return fn(...args);
+    };
+  };
 
   const [projectViewMode, setProjectViewMode] = useState<"grid" | "single">("single");
   const [projectSubTab, setProjectSubTab] = useState<ProjectSubTab>("property_types");
@@ -456,7 +481,9 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
             handleSelectSingleProject(target, true);
             if (activeTab === "compare" || activeTab === "events") setActiveTab("showcase");
           }}
-          onOpenCreateProject={adminActions.openCreateProject}
+          onOpenCreateProject={guardReadOnly(adminActions.openCreateProject)}
+          isViewer={effectiveReadOnly}
+          permittedTabIds={permittedTabIds}
         />
       )}
 
@@ -467,19 +494,19 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           projectViewMode={projectViewMode}
           projectSubTab={projectSubTab}
           setProjectSubTab={setProjectSubTab}
-          isProjectFormOpen={adminActions.isProjectFormOpen}
+          isProjectFormOpen={effectiveReadOnly ? false : adminActions.isProjectFormOpen}
           setIsProjectFormOpen={adminActions.setIsProjectFormOpen}
           editingProjectId={adminActions.editingProjectId}
           setEditingProjectId={adminActions.setEditingProjectId}
           onSelectSingleProject={handleSelectSingleProject}
-          onOpenEditProject={adminActions.openEditProject}
+          onOpenEditProject={guardReadOnly(adminActions.openEditProject)}
           onPrintProjectSheet={handlePrintSheet}
-          isAddMediaOpen={mediaActions.isAddMediaOpen}
-          setIsAddMediaOpen={mediaActions.setIsAddMediaOpen}
+          isAddMediaOpen={effectiveReadOnly ? false : mediaActions.isAddMediaOpen}
+          setIsAddMediaOpen={guardReadOnly(mediaActions.setIsAddMediaOpen)}
           newMediaForm={mediaActions.newMediaForm}
           setNewMediaForm={mediaActions.setNewMediaForm}
           fileInputRef={mediaActions.fileInputRef}
-          onDeviceFileSelect={mediaActions.handleDeviceFileSelect}
+          onDeviceFileSelect={guardReadOnly(mediaActions.handleDeviceFileSelect)}
           uploadingLocalFile={mediaActions.uploadingLocalFile}
           isCustomFolderMode={mediaActions.isCustomFolderMode}
           setIsCustomFolderMode={mediaActions.setIsCustomFolderMode}
@@ -489,14 +516,14 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           existingDuplicateFile={mediaActions.existingDuplicateFile}
           duplicateConflictMode={mediaActions.duplicateConflictMode}
           setDuplicateConflictMode={mediaActions.setDuplicateConflictMode}
-          onAddMediaToProject={mediaActions.handleAddMediaToProject}
-          onOpenUploadForTarget={mediaActions.openUploadForTarget}
+          onAddMediaToProject={guardReadOnly(mediaActions.handleAddMediaToProject)}
+          onOpenUploadForTarget={guardReadOnly(mediaActions.openUploadForTarget)}
           uploadingSectionMedia={mediaActions.uploadingSectionMedia}
           pendingBatchFiles={mediaActions.pendingBatchFiles}
           setPendingBatchFiles={mediaActions.setPendingBatchFiles}
-          onBatchUploadSectionMedia={mediaActions.handleBatchUploadSectionMedia}
-          onBatchAddUrlsSectionMedia={mediaActions.handleBatchAddUrlsSectionMedia}
-          onSetProjectCoverImage={mediaActions.handleSetProjectCoverImage}
+          onBatchUploadSectionMedia={guardReadOnly(mediaActions.handleBatchUploadSectionMedia)}
+          onBatchAddUrlsSectionMedia={guardReadOnly(mediaActions.handleBatchAddUrlsSectionMedia)}
+          onSetProjectCoverImage={guardReadOnly(mediaActions.handleSetProjectCoverImage)}
           projectPropertyTypes={projectPropertyTypes}
           selectedProjectUnits={selectedProjectUnits}
           selectedProjectCommonAreaMedia={selectedProjectCommonAreaMedia}
@@ -511,26 +538,26 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           setSelectedProjectId={setSelectedProjectId}
           propertyTypeLayer={propertyTypeLayer}
           setPropertyTypeLayer={setPropertyTypeLayer}
-          revisingUnit={unitActions.revisingUnit}
-          setRevisingUnit={unitActions.setRevisingUnit}
-          setRevisingGroup={unitActions.setRevisingGroup}
+          revisingUnit={effectiveReadOnly ? null : unitActions.revisingUnit}
+          setRevisingUnit={guardReadOnly(unitActions.setRevisingUnit)}
+          setRevisingGroup={guardReadOnly(unitActions.setRevisingGroup)}
           onSharePropertyTypePackage={handleSharePropertyTypePackage}
           onShareCommonAreasPackage={handleShareCommonAreasPackage}
           onShareMediaAsset={handleShareMediaAsset}
-          onDeleteUnit={unitActions.handleDeleteUnit}
-          onDeleteUnitGroup={unitActions.handleDeleteUnitGroup}
+          onDeleteUnit={guardReadOnly(unitActions.handleDeleteUnit)}
+          onDeleteUnitGroup={guardReadOnly(unitActions.handleDeleteUnitGroup)}
           selectedPhotoIds={mediaActions.selectedPhotoIds}
           setSelectedPhotoIds={mediaActions.setSelectedPhotoIds}
           downloadingMedia={mediaActions.downloadingMedia}
           onBulkDownloadMedia={mediaActions.handleBulkDownloadMedia}
-          onBulkDeleteMediaFromProject={mediaActions.handleBulkDeleteMediaFromProject}
+          onBulkDeleteMediaFromProject={guardReadOnly(mediaActions.handleBulkDeleteMediaFromProject)}
           onDirectLocalDownload={mediaActions.handleDirectLocalDownload}
-          onDeleteMediaFromProject={mediaActions.handleDeleteMediaFromProject}
+          onDeleteMediaFromProject={guardReadOnly(mediaActions.handleDeleteMediaFromProject)}
           setPreviewAsset={setPreviewAsset}
           newCommonSpecForm={adminActions.newCommonSpecForm}
           setNewCommonSpecForm={adminActions.setNewCommonSpecForm}
-          onAddCommonAreaSpec={adminActions.handleAddCommonAreaSpec}
-          onDeleteCommonAreaSpec={adminActions.handleDeleteCommonAreaSpec}
+          onAddCommonAreaSpec={guardReadOnly(adminActions.handleAddCommonAreaSpec)}
+          onDeleteCommonAreaSpec={guardReadOnly(adminActions.handleDeleteCommonAreaSpec)}
           mediaCategoryFilter={mediaCategoryFilter}
           setMediaCategoryFilter={setMediaCategoryFilter}
           projectFolderTabs={projectFolderTabs}
@@ -565,31 +592,31 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
             setActiveTab("showcase");
             setProjectViewMode("single");
           }}
-          isBatchGeneratorOpen={unitActions.isBatchGeneratorOpen}
-          setIsBatchGeneratorOpen={unitActions.setIsBatchGeneratorOpen}
-          isAddUnitOpen={unitActions.isAddUnitOpen}
-          setIsAddUnitOpen={unitActions.setIsAddUnitOpen}
+          isBatchGeneratorOpen={effectiveReadOnly ? false : unitActions.isBatchGeneratorOpen}
+          setIsBatchGeneratorOpen={guardReadOnly(unitActions.setIsBatchGeneratorOpen)}
+          isAddUnitOpen={effectiveReadOnly ? false : unitActions.isAddUnitOpen}
+          setIsAddUnitOpen={guardReadOnly(unitActions.setIsAddUnitOpen)}
           generatingBatch={unitActions.generatingBatch}
           batchForm={unitActions.batchForm}
           setBatchForm={unitActions.setBatchForm}
           newUnitForm={unitActions.newUnitForm}
           setNewUnitForm={unitActions.setNewUnitForm}
           isAddingCustomBlock={unitActions.isAddingCustomBlock}
-          setIsAddingCustomBlock={unitActions.setIsAddingCustomBlock}
+          setIsAddingCustomBlock={guardReadOnly(unitActions.setIsAddingCustomBlock)}
           newCustomBlockName={unitActions.newCustomBlockName}
           setNewCustomBlockName={unitActions.setNewCustomBlockName}
-          onConfirmAddCustomBlock={unitActions.handleConfirmAddCustomBlock}
-          onBatchGenerateUnits={unitActions.handleBatchGenerateUnits}
-          onAddUnit={unitActions.handleAddUnit}
-          revisingUnit={unitActions.revisingUnit}
-          setRevisingUnit={unitActions.setRevisingUnit}
-          setRevisingGroup={unitActions.setRevisingGroup}
-          onDeleteUnit={unitActions.handleDeleteUnit}
-          onDeleteUnitGroup={unitActions.handleDeleteUnitGroup}
-          onUnitStatusChange={unitActions.handleUnitStatusChange}
+          onConfirmAddCustomBlock={guardReadOnly(unitActions.handleConfirmAddCustomBlock)}
+          onBatchGenerateUnits={guardReadOnly(unitActions.handleBatchGenerateUnits)}
+          onAddUnit={guardReadOnly(unitActions.handleAddUnit)}
+          revisingUnit={effectiveReadOnly ? null : unitActions.revisingUnit}
+          setRevisingUnit={guardReadOnly(unitActions.setRevisingUnit)}
+          setRevisingGroup={guardReadOnly(unitActions.setRevisingGroup)}
+          onDeleteUnit={guardReadOnly(unitActions.handleDeleteUnit)}
+          onDeleteUnitGroup={guardReadOnly(unitActions.handleDeleteUnitGroup)}
+          onUnitStatusChange={guardReadOnly(unitActions.handleUnitStatusChange)}
           editingUnitPrices={unitActions.editingUnitPrices}
           setEditingUnitPrices={unitActions.setEditingUnitPrices}
-          onUnitPriceSave={unitActions.handleUnitPriceSave}
+          onUnitPriceSave={guardReadOnly(unitActions.handleUnitPriceSave)}
         />
       )}
 
@@ -612,8 +639,8 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
         <DeveloperEventsTab
           events={events}
           projects={projects}
-          isNewEventOpen={adminActions.isNewEventOpen}
-          setIsNewEventOpen={adminActions.setIsNewEventOpen}
+          isNewEventOpen={effectiveReadOnly ? false : adminActions.isNewEventOpen}
+          setIsNewEventOpen={guardReadOnly(adminActions.setIsNewEventOpen)}
           editingEventId={adminActions.editingEventId}
           setEditingEventId={adminActions.setEditingEventId}
           newEventForm={adminActions.newEventForm}
@@ -621,10 +648,10 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           uploadingEventMedia={adminActions.uploadingEventMedia}
           eventImageInputRef={adminActions.eventImageInputRef}
           eventVideoInputRef={adminActions.eventVideoInputRef}
-          onEventMediaUpload={adminActions.handleEventMediaUpload}
-          onSaveEvent={adminActions.handleSaveEvent}
-          onOpenEditEvent={adminActions.handleOpenEditEvent}
-          onDeleteEvent={adminActions.handleDeleteEvent}
+          onEventMediaUpload={guardReadOnly(adminActions.handleEventMediaUpload)}
+          onSaveEvent={guardReadOnly(adminActions.handleSaveEvent)}
+          onOpenEditEvent={guardReadOnly(adminActions.handleOpenEditEvent)}
+          onDeleteEvent={guardReadOnly(adminActions.handleDeleteEvent)}
           onPreviewAsset={setPreviewAsset}
         />
       )}
@@ -636,13 +663,14 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
           filteredStaff={filteredStaff}
           staffDeptFilter={adminActions.staffDeptFilter}
           setStaffDeptFilter={adminActions.setStaffDeptFilter}
-          isNewStaffOpen={adminActions.isNewStaffOpen}
-          setIsNewStaffOpen={adminActions.setIsNewStaffOpen}
+          isNewStaffOpen={effectiveReadOnly ? false : adminActions.isNewStaffOpen}
+          setIsNewStaffOpen={guardReadOnly(adminActions.setIsNewStaffOpen)}
           newStaffForm={adminActions.newStaffForm}
           setNewStaffForm={adminActions.setNewStaffForm}
-          onCreateInternalStaff={adminActions.handleCreateInternalStaff}
-          onToggleStaffPermission={adminActions.handleToggleStaffPermission}
-          onDeleteInternalStaff={adminActions.handleDeleteInternalStaff}
+          onCreateInternalStaff={guardReadOnly(adminActions.handleCreateInternalStaff)}
+          onToggleStaffPermission={guardReadOnly(adminActions.handleToggleStaffPermission)}
+          onDeleteInternalStaff={guardReadOnly(adminActions.handleDeleteInternalStaff)}
+          isViewer={effectiveReadOnly}
         />
       )}
 
@@ -683,7 +711,7 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
         />
       )}
 
-      {adminActions.isProjectFormOpen &&
+      {!effectiveReadOnly && adminActions.isProjectFormOpen &&
         renderProjectEditForm(
           adminActions.editingProjectId
             ? `Projeyi Düzenle: ${
@@ -694,9 +722,9 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
             : "Yeni Proje Klasörü Tanımla"
         )}
 
-      {unitActions.revisingUnit && renderUnitRevisionForm()}
+      {!effectiveReadOnly && unitActions.revisingUnit && renderUnitRevisionForm()}
 
-      {unitActions.revisingGroup && (
+      {!effectiveReadOnly && unitActions.revisingGroup && (
         <DeveloperGroupRevisionForm
           revisingGroup={unitActions.revisingGroup}
           setRevisingGroup={unitActions.setRevisingGroup}
@@ -709,7 +737,7 @@ export const DeveloperProjectSuite: React.FC<DeveloperProjectSuiteProps> = ({
         previewAsset={previewAsset}
         setPreviewAsset={setPreviewAsset}
         downloadingMedia={mediaActions.downloadingMedia}
-        onDeleteMediaFromProject={mediaActions.handleDeleteMediaFromProject}
+        onDeleteMediaFromProject={guardReadOnly(mediaActions.handleDeleteMediaFromProject)}
         onDirectLocalDownload={mediaActions.handleDirectLocalDownload}
         onShareMediaAsset={handleShareMediaAsset}
       />

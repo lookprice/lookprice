@@ -17,6 +17,19 @@ const isValidPassword = (password: string) => {
   return hasUpper && hasLower && hasNumber && hasSpecial;
 };
 
+const safeParsePermissions = (raw: any) => {
+  if (!raw) return null;
+  if (typeof raw === "object") return raw;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
 // Auth: Login
 router.post("/login", async (req, res) => {
   const { email, password, storeCode } = req.body || {};
@@ -126,9 +139,56 @@ router.post("/login", async (req, res) => {
       role: user.role, 
       store_id: user.store_id,
       store_slug: finalSlug,
+      name: user.name || user.full_name || undefined,
+      full_name: user.full_name || user.name || undefined,
+      permissions: safeParsePermissions(user.permissions),
       password_needs_update: false
     } 
   });
+});
+
+// Auth: Refresh active user profile & permissions
+router.get("/me", authenticate, async (req: any, res) => {
+  try {
+    const userRes = await pool.query(
+      `SELECT u.id, u.email, u.role, u.store_id, u.name, u.full_name, u.phone, u.is_active, u.permissions,
+              s.slug as store_slug, s.status as store_status, s.is_approved as store_is_approved
+       FROM users u
+       LEFT JOIN stores s ON u.store_id = s.id
+       WHERE u.id = $1`,
+      [req.user.id]
+    );
+    if (userRes.rows.length === 0) {
+      return res.status(401).json({ error: "Kullanıcı bulunamadı." });
+    }
+    const dbUser = userRes.rows[0];
+    if (dbUser.is_active === false) {
+      return res.status(401).json({ error: "Hesabınız pasif durumdadır." });
+    }
+    if (dbUser.role !== "superadmin" && dbUser.store_id) {
+      if (dbUser.store_is_approved === false || dbUser.store_status === "suspended") {
+        return res.status(403).json({ error: "store_suspended" });
+      }
+    }
+    const finalSlug = dbUser.role === "superadmin" ? null : (dbUser.store_slug || req.user.store_slug || null);
+    res.json({
+      user: {
+        id: dbUser.id,
+        email: dbUser.email,
+        role: dbUser.role,
+        store_id: dbUser.store_id,
+        store_slug: finalSlug,
+        name: dbUser.name || dbUser.full_name || undefined,
+        full_name: dbUser.full_name || dbUser.name || undefined,
+        phone: dbUser.phone || undefined,
+        permissions: safeParsePermissions(dbUser.permissions),
+        password_needs_update: false,
+      },
+    });
+  } catch (err: any) {
+    console.error("GET /api/auth/me error:", err);
+    res.status(500).json({ error: "Oturum bilgileri doğrulanamadı." });
+  }
 });
 
 // Auth: Register

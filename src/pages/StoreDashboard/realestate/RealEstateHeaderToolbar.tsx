@@ -60,6 +60,7 @@ interface RealEstateHeaderToolbarProps {
   onOpenAllPriceAlerts?: () => void;
   onOpenPartnerPortal?: () => void;
   onOpenPrePortfolioAuth?: (templateId: 'exclusivity_agreement' | 'rental_authorization' | 'sales_authorization') => void;
+  isViewer?: boolean;
 }
 
 export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = ({
@@ -91,7 +92,8 @@ export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = (
   pendingAlertsCount = 0,
   onOpenAllPriceAlerts,
   onOpenPartnerPortal,
-  onOpenPrePortfolioAuth
+  onOpenPrePortfolioAuth,
+  isViewer = false,
 }) => {
   // Default collapsed for both Dashboard Stats/Ref Counter and Search/Filter panel
   const [isRefAndStatsOpen, setIsRefAndStatsOpen] = useState(false);
@@ -396,7 +398,7 @@ export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = (
                 <span className="hidden sm:inline">Pipeline</span>
               </button>
 
-              {onOpenPrePortfolioAuth && (
+              {!isViewer && onOpenPrePortfolioAuth && (
                 <>
                   <button
                     type="button"
@@ -419,13 +421,15 @@ export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = (
                 </>
               )}
 
-              <button
-                onClick={() => onAddNewProperty()}
-                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg text-[10px] transition-all flex items-center gap-1 cursor-pointer shadow-2xs active:scale-95"
-              >
-                <Plus className="w-3 h-3 stroke-[2]" />
-                <span>Portföy</span>
-              </button>
+              {!isViewer && (
+                <button
+                  onClick={() => onAddNewProperty()}
+                  className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg text-[10px] transition-all flex items-center gap-1 cursor-pointer shadow-2xs active:scale-95"
+                >
+                  <Plus className="w-3 h-3 stroke-[2]" />
+                  <span>Portföy</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -484,13 +488,15 @@ export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = (
                       <span className="truncate max-w-[110px]">{refCounters.rent.suggestedRef}</span>
                       <Copy className="w-2.5 h-2.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onAddNewProperty('rent', refCounters.rent.suggestedRef)}
-                      className="px-1.5 py-0.5 bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 rounded font-black cursor-pointer"
-                    >
-                      + Ekle
-                    </button>
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        onClick={() => onAddNewProperty('rent', refCounters.rent.suggestedRef)}
+                        className="px-1.5 py-0.5 bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 rounded font-black cursor-pointer"
+                      >
+                        + Ekle
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -511,13 +517,15 @@ export const RealEstateHeaderToolbar: React.FC<RealEstateHeaderToolbarProps> = (
                       <span className="truncate max-w-[110px]">{refCounters.sale.suggestedRef}</span>
                       <Copy className="w-2.5 h-2.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onAddNewProperty('sale', refCounters.sale.suggestedRef)}
-                      className="px-1.5 py-0.5 bg-indigo-500/20 hover:bg-indigo-500 text-indigo-300 hover:text-white rounded font-black cursor-pointer"
-                    >
-                      + Ekle
-                    </button>
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        onClick={() => onAddNewProperty('sale', refCounters.sale.suggestedRef)}
+                        className="px-1.5 py-0.5 bg-indigo-500/20 hover:bg-indigo-500 text-indigo-300 hover:text-white rounded font-black cursor-pointer"
+                      >
+                        + Ekle
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

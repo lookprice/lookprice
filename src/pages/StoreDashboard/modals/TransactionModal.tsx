@@ -8,7 +8,7 @@ import {
 import { useReactToPrint } from "react-to-print";
 import { toast } from "sonner";
 import { api } from "../../../services/api";
-import { formatDateTR } from "../../../utils/formatUtils";
+import { formatDateTR, formatDecimalInputTR, parseDecimalInputTR } from "../../../utils/formatUtils";
 import { PurchaseInvoiceDetailsModal } from "../../../components/dashboard/invoices/purchase/PurchaseInvoiceDetailsModal";
 import { SalesInvoiceDetailsModal } from "../../../components/dashboard/invoices/sales/SalesInvoiceDetailsModal";
 import { SalesInvoiceHtmlModal } from "../../../components/dashboard/invoices/sales/SalesInvoiceHtmlModal";
@@ -48,8 +48,8 @@ interface TransactionModalProps {
   setNewTransactionCurrency: (c: string) => void;
   newTransactionExchangeRate: string;
   setNewTransactionExchangeRate: (r: string) => void;
-  newTransactionPaymentMethod: 'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory';
-  setNewTransactionPaymentMethod: (m: 'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory') => void;
+  newTransactionPaymentMethod: 'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory' | 'devir';
+  setNewTransactionPaymentMethod: (m: 'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory' | 'devir') => void;
   newTransactionDescription: string;
   setNewTransactionDescription: (d: string) => void;
   newTransactionDate: string;
@@ -271,7 +271,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [formAmount, setFormAmount] = React.useState<string>('');
   const [formCurrency, setFormCurrency] = React.useState<string>('TRY');
   const [formExchangeRate, setFormExchangeRate] = React.useState<string>('1');
-  const [formPaymentMethod, setFormPaymentMethod] = React.useState<'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory'>('cash');
+  const [formPaymentMethod, setFormPaymentMethod] = React.useState<'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory' | 'devir'>('cash');
   const [formFinancialAccounts, setFormFinancialAccounts] = React.useState<any[]>([]);
   const [formFinancialAccountId, setFormFinancialAccountId] = React.useState<string>('');
   const [formFinancialAccountName, setFormFinancialAccountName] = React.useState<string>('');
@@ -296,23 +296,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       .catch(() => {});
   }, [showTransactionModal, showAddTransactionModal, selectedCompany?.store_id, branding?.id]);
 
-  // Clean Number Parser (supports Turkish 1.250,50 and 1,250.50 formats)
+  // Clean Number Parser (supports Turkish 10.000 / 1.250,50 and standard 1250.50 formats)
   const parseAmount = (val: string | number): number => {
-    if (typeof val === 'number') return isNaN(val) ? 0 : val;
-    if (!val) return 0;
-    const clean = String(val).trim().replace(/\s/g, '');
-    if (clean.includes(',') && clean.includes('.')) {
-      if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) {
-        return parseFloat(clean.replace(/\./g, '').replace(',', '.')) || 0;
-      } else {
-        return parseFloat(clean.replace(/,/g, '')) || 0;
-      }
-    }
-    if (clean.includes(',')) {
-      return parseFloat(clean.replace(',', '.')) || 0;
-    }
-    const n = parseFloat(clean);
-    return isNaN(n) ? 0 : n;
+    return parseDecimalInputTR(val);
   };
 
   const getSuggestedRate = (curr: string): number => {
@@ -381,7 +367,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     if (rawCrossCurr === 'TRY' && rawCrossAmt > 0) {
       // It is a TL payment/collection recorded against a foreign currency (tx.currency)
       setFormCurrency('TRY');
-      setFormAmount(String(rawCrossAmt));
+      setFormAmount(formatDecimalInputTR(Number(rawCrossAmt)));
       setFormTargetCurrency(tx.currency || 'USD');
       setFormCrossRate(String(rawCrossRate || tx.exchange_rate || getSuggestedRate(tx.currency) || 1));
       if (matchCrossDesc) {
@@ -391,19 +377,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       const parsedMatchedAmt = parseAmount(matchCrossDesc[1]);
       const parsedMatchedRate = parseAmount(matchCrossDesc[2]);
       setFormCurrency('TRY');
-      setFormAmount(parsedMatchedAmt > 0 ? String(parsedMatchedAmt) : String(tx.amount));
+      setFormAmount(parsedMatchedAmt > 0 ? formatDecimalInputTR(Number(parsedMatchedAmt)) : formatDecimalInputTR(Number(tx.amount || 0)));
       setFormTargetCurrency(tx.currency || 'USD');
       setFormCrossRate(parsedMatchedRate > 0 ? String(parsedMatchedRate) : String(tx.exchange_rate || 1));
       desc = matchCrossDesc[3].trim();
     } else if (tx.currency === 'TRY' || !tx.currency) {
       setFormCurrency('TRY');
-      setFormAmount(tx.amount !== undefined && tx.amount !== null ? String(tx.amount) : '');
+      setFormAmount(tx.amount !== undefined && tx.amount !== null ? formatDecimalInputTR(Number(tx.amount)) : '');
       setFormExchangeRate('1');
       setFormTargetCurrency(tx.cross_currency || '');
       setFormCrossRate(tx.cross_rate ? String(tx.cross_rate) : String(getSuggestedRate('USD') || 1));
     } else {
       setFormCurrency(tx.currency);
-      setFormAmount(tx.amount !== undefined && tx.amount !== null ? String(tx.amount) : '');
+      setFormAmount(tx.amount !== undefined && tx.amount !== null ? formatDecimalInputTR(Number(tx.amount)) : '');
       setFormExchangeRate(String(tx.exchange_rate || getSuggestedRate(tx.currency) || 1));
       setFormTargetCurrency('');
       setFormCrossRate('');
@@ -1350,11 +1336,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                       const desc = (tx.description || '').trim();
                                       const descLower = desc.toLowerCase();
                                       const pMethod = (tx.payment_method || '').toLowerCase();
+                                      const isOpeningDevir =
+                                        tx.transaction_type === 'opening_devir' ||
+                                        pMethod === 'devir' ||
+                                        pMethod === 'opening' ||
+                                        pMethod === 'opening_balance' ||
+                                        pMethod === 'cari_only' ||
+                                        pMethod === 'bakiye_duzeltme' ||
+                                        descLower.includes('açılış devir') ||
+                                        descLower.includes('devir bakiyesi');
 
                                       // Resolve accurate transaction type label
                                       let txTypeLabel = tx.transaction_type_label || '';
                                       if (!txTypeLabel) {
-                                        if (descLower.includes('iade')) txTypeLabel = isTr ? 'İade Faturası' : 'Return Invoice';
+                                        if (isOpeningDevir) {
+                                          txTypeLabel = isDebt
+                                            ? (isTr ? 'Açılış Devri (Borçlu)' : 'Opening (Debit)')
+                                            : (isTr ? 'Açılış Devri (Alacaklı)' : 'Opening (Credit)');
+                                        } else if (descLower.includes('iade')) txTypeLabel = isTr ? 'İade Faturası' : 'Return Invoice';
                                         else if (descLower.includes('kur fark')) txTypeLabel = isTr ? 'Kur Farkı Faturası' : 'Exchange Diff Invoice';
                                         else if (isDebt) {
                                           if (tx.is_invoice || (tx.sales_invoice_id && !descLower.includes('tahsilat') && !descLower.includes('ödeme')) || descLower.startsWith('satış faturası')) {
@@ -1388,7 +1387,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                       // Resolve Document Number (the transaction's own document/receipt)
                                       let docNo = tx.document_number && tx.document_number !== '-' ? tx.document_number : '';
                                       if (!docNo) {
-                                        if (tx.is_invoice) {
+                                        if (isOpeningDevir) {
+                                          docNo = 'DEVİR';
+                                        } else if (tx.is_invoice) {
                                           docNo = tx.sales_invoice_number || tx.purchase_invoice_number || (tx.invoice_number !== '-' ? tx.invoice_number : '');
                                         } else if (isDebt && (tx.sales_invoice_id || descLower.startsWith('satış faturası')) && !descLower.includes('tahsilat')) {
                                           docNo = tx.sales_invoice_number || (tx.invoice_number !== '-' ? tx.invoice_number : '');
@@ -1412,7 +1413,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                       let closedInvNo = tx.closed_invoice_number && tx.closed_invoice_number !== '-' ? tx.closed_invoice_number : '';
                                       if (!closedInvNo) {
                                         const isMainInvoice = tx.is_invoice || (isDebt && tx.sales_invoice_id && !descLower.includes('tahsilat')) || (!isDebt && tx.purchase_invoice_id && !descLower.includes('ödeme'));
-                                        if (isMainInvoice) {
+                                        if (isMainInvoice || isOpeningDevir) {
                                           closedInvNo = '-';
                                         } else if (tx.sales_invoice_number) {
                                           closedInvNo = tx.sales_invoice_number;
@@ -1447,7 +1448,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                           {/* İşlem Türü (Nevi) */}
                                           <td className="py-2 px-3 whitespace-nowrap">
                                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${
-                                              txTypeLabel.includes('Tahsilat')
+                                              isOpeningDevir || txTypeLabel.includes('Devri')
+                                                ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                                : txTypeLabel.includes('Tahsilat')
                                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                                 : txTypeLabel.includes('Ödeme')
                                                 ? 'bg-rose-50 text-rose-800 border-rose-200'
@@ -1459,8 +1462,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                                                 ? 'bg-slate-100 text-slate-700 border-slate-300'
                                                 : 'bg-slate-100 text-slate-700 border-slate-200'
                                             }`}>
-                                              {txTypeLabel.includes('Tahsilat') && <ArrowDownLeft className="h-3 w-3 text-emerald-600" />}
-                                              {txTypeLabel.includes('Ödeme') && <ArrowUpRight className="h-3 w-3 text-rose-600" />}
+                                              {(isOpeningDevir || txTypeLabel.includes('Devri')) && <History className="h-3 w-3 text-amber-700" />}
+                                              {!isOpeningDevir && txTypeLabel.includes('Tahsilat') && <ArrowDownLeft className="h-3 w-3 text-emerald-600" />}
+                                              {!isOpeningDevir && txTypeLabel.includes('Ödeme') && <ArrowUpRight className="h-3 w-3 text-rose-600" />}
                                               {txTypeLabel.includes('Satış Faturası') && <FileText className="h-3 w-3 text-indigo-600" />}
                                               {txTypeLabel.includes('Alış Faturası') && <FileCheck className="h-3 w-3 text-amber-600" />}
                                               <span>{txTypeLabel}</span>
@@ -1780,7 +1784,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </select>
               </div>
 
-              {/* Type Selection (Tahsilat vs Ödeme) */}
+              {/* Type Selection (Tahsilat/Alacaklı vs Ödeme/Borçlu) */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -1792,7 +1796,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   }`}
                 >
                   <ArrowDownLeft className="h-3.5 w-3.5" />
-                  <span>{isTr ? 'Tahsilat (Alacak / Giriş)' : 'Collection (Credit / In)'}</span>
+                  <span>
+                    {formPaymentMethod === 'devir'
+                      ? (isTr ? 'ALACAKLI (Devir / Kasa Dışı)' : 'Credit (Opening / No Cash)')
+                      : (isTr ? 'Tahsilat (Alacak / Giriş)' : 'Collection (Credit / In)')}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1804,22 +1812,27 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   }`}
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" />
-                  <span>{isTr ? 'Ödeme (Borç / Çıkış)' : 'Payment (Debit / Out)'}</span>
+                  <span>
+                    {formPaymentMethod === 'devir'
+                      ? (isTr ? 'BORÇLU (Devir / Kasa Dışı)' : 'Debit (Opening / No Cash)')
+                      : (isTr ? 'Ödeme (Borç / Çıkış)' : 'Payment (Debit / Out)')}
+                  </span>
                 </button>
               </div>
 
-              {/* Amount & Currency Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Amount & Currency Grid (Compact Currency Selector) */}
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-2.5">
                 <div className="space-y-1">
                   <label className="text-[10px] font-medium text-slate-500 uppercase tracking-tight">{isTr ? 'İşlem Tutarı' : 'Amount'}</label>
                   <div className="relative">
                     <input 
-                      type="text" 
+                      type="text"
+                      inputMode="decimal"
                       required 
                       value={formAmount}
-                      onChange={(e) => setFormAmount(e.target.value)}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:bg-white text-xs font-medium text-slate-900" 
-                      placeholder="0.00"
+                      onChange={(e) => setFormAmount(formatDecimalInputTR(e.target.value))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:bg-white text-xs font-mono font-semibold text-slate-900" 
+                      placeholder="0,00"
                     />
                   </div>
                 </div>
@@ -2020,6 +2033,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     <option value="credit_card">{t.credit_card || (isTr ? 'Kredi Kartı / POS Çekimi' : 'Credit Card / POS')}</option>
                     <option value="check_promissory">{isTr ? 'Çek / Senet (Kambiyo)' : 'Check / Promissory Note'}</option>
                     <option value="term">{t.term || (isTr ? 'Vadeli / Açık Hesap' : 'Term / Open Account')}</option>
+                    <option value="devir">{isTr ? 'Açılış / Devir / Kasa Dışı Düzeltme (Kasayı Etkilemez)' : 'Opening / Carry-over Adjustment (No Cash Impact)'}</option>
                   </select>
                 </div>
 
@@ -2037,6 +2051,22 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   />
                 </div>
               </div>
+
+              {formPaymentMethod === 'devir' && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 flex items-start gap-2 text-[11px] text-amber-900">
+                  <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold block">
+                      {isTr ? 'Kasa ve Banka Hesaplarından Bağımsız Cari Kayıt' : 'Independent Cari Balance Entry (No Cashbox Impact)'}
+                    </span>
+                    <span className="text-[10px] text-amber-800">
+                      {isTr
+                        ? 'Bu işlem yalnızca carinin borç/alacak bakiyesini günceller; nakit kasa, banka veya POS bakiyelerinde hareket oluşturmaz.'
+                        : 'This entry only adjusts the account balance and does not generate any movement in cashbox or bank accounts.'}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {(formPaymentMethod === 'cash' || formPaymentMethod === 'bank' || formPaymentMethod === 'credit_card') && (
                 <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-2.5 space-y-1">

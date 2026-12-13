@@ -168,6 +168,45 @@
   background: rgba(100, 116, 139, 0.65);
 }
 
+/* Touch-Ergonomic POS Scrollbar (18px wide grab thumb, overrides global thin rules in Chrome 121+) */
+.pos-touch-scrollbar {
+  scrollbar-width: auto !important;
+  scrollbar-color: auto !important;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.pos-touch-scrollbar::-webkit-scrollbar {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.pos-touch-scrollbar::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.pos-touch-scrollbar::-webkit-scrollbar-track {
+  background: #f1f5f9 !important;
+  border-left: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.pos-touch-scrollbar::-webkit-scrollbar-thumb {
+  background: #94a3b8 !important;
+  border-radius: 9999px;
+  border: 3px solid #f1f5f9;
+  min-height: 52px;
+}
+
+.pos-touch-scrollbar::-webkit-scrollbar-thumb:hover,
+.pos-touch-scrollbar::-webkit-scrollbar-thumb:active {
+  background: #4f46e5 !important;
+}
+
 /* Dark Container Adaptive Scrollbar Thumbs */
 .dark *,
 [class*="bg-slate-900"],

@@ -158,7 +158,7 @@ export const DashboardLayout = ({ children, modals, sidebarProps, loading, lang 
               hideHeaderButton={true}
             />
 
-            {sidebarProps?.setActiveTab && (
+            {sidebarProps?.setActiveTab && (!sidebarProps?.permittedTabIds || sidebarProps.permittedTabIds.has("notifications")) && (
               <button
                 type="button"
                 onClick={() => sidebarProps.setActiveTab("notifications")}

@@ -48,7 +48,7 @@ const DEFAULT_EXPENSE_CENTERS_FALLBACK: ExpenseCenterOption[] = [
   { key: "other", name: "Diğer" },
 ];
 
-export default function PurchaseInvoices({ storeId: initialStoreId, currentStoreId, role, lang, api, branding, onSave, onEditProduct, companies: propCompanies, onViewTransactions, initialFilter, onClearInitialFilter }: any) {
+export default function PurchaseInvoices({ storeId: initialStoreId, currentStoreId, role, lang, api, branding, onSave, onEditProduct, companies: propCompanies, onViewTransactions, initialFilter, onClearInitialFilter, isViewer = false }: any) {
   const storeId = initialStoreId || currentStoreId;
   const isTr = lang === 'tr';
   const isCafeRestaurant = branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'cafe_restaurant';
@@ -546,6 +546,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleOpenApproval = async (inv: any) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     try {
       const targetStoreId = role === 'superadmin' ? storeId : undefined;
       const fresh = await api.getPurchaseInvoice(inv.id, targetStoreId);
@@ -561,6 +565,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleUpdateItemReserve = async (invoiceId: number, itemId: number, qty: number, reservedFor: string) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     const targetStoreId = role === 'superadmin' ? storeId : undefined;
     await api.updatePurchaseItemReserve(invoiceId, itemId, qty, reservedFor, targetStoreId);
     toast.success(qty > 0 ? (isTr ? 'Rezerve güncellendi.' : 'Reserve updated.') : (isTr ? 'Rezerve kaldırıldı.' : 'Reserve cleared.'));
@@ -854,6 +862,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleDelete = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     if (!window.confirm(isTr ? "Bu faturayı silmek istediğinize emin misiniz?" : "Are you sure?")) return;
     try {
       const res = await api.deletePurchaseInvoice(id, role === 'superadmin' ? storeId : undefined);
@@ -867,6 +879,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleEdit = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     try {
       const data = await api.getPurchaseInvoice(id, role === 'superadmin' ? storeId : undefined);
       if (data.error) throw new Error(data.error);
@@ -922,6 +938,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleUpdateTicariStatus = async (id: number, status: 'APPROVED' | 'REJECTED') => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     if (!window.confirm(isTr ? `Bu faturayı ${status === 'APPROVED' ? 'onaylamak' : 'reddetmek'} istediğinize emin misiniz?` : `Confirm ${status}?`)) return;
     try {
       const res = await api.updatePurchaseInvoiceTicariStatus(id, status, role === 'superadmin' ? storeId : undefined);
@@ -934,6 +954,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleUpdatePaymentStatus = async (id: number, status: 'paid' | 'unpaid') => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     try {
       const targetStoreId = role === 'superadmin' ? storeId : undefined;
       const res = await api.updatePurchaseInvoicePaymentStatus(id, status, targetStoreId);
@@ -990,6 +1014,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleSyncInbox = async () => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     setSyncing(true);
     try {
       const end = new Date();
@@ -1050,6 +1078,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleConvertToStock = async (id: number) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     try {
       const res = await api.convertPurchaseInvoiceToStock(id, role === 'superadmin' ? storeId : undefined);
       if (res.success) {
@@ -1068,6 +1100,10 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   };
 
   const handleConvertToExpense = async (id: number, data?: any) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
     try {
       const res = await api.convertPurchaseInvoiceToExpense(id, data, role === 'superadmin' ? storeId : undefined);
       if (res.success) {
@@ -1421,7 +1457,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
 
               {/* Action Buttons (Icon-only on mobile, text + icon on desktop) */}
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                {branding?.einvoice_settings?.is_active && (
+                {!isViewer && branding?.einvoice_settings?.is_active && (
                   <button 
                     onClick={handleSyncInbox}
                     disabled={syncing}
@@ -1440,17 +1476,19 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
                   <FileSpreadsheet className="h-4 w-4 shrink-0" />
                   <span className="hidden sm:inline whitespace-nowrap">{isTr ? "Excel" : "Excel"}</span>
                 </button>
-                <button
-                  onClick={() => {
-                    resetForm();
-                    setShowModal(true);
-                  }}
-                  className="p-2 sm:px-4 sm:py-1.5 bg-slate-900 text-white rounded-xl font-medium text-xs sm:text-sm hover:bg-slate-800 transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-                  title={isTr ? "Fatura Ekle" : "Add Invoice"}
-                >
-                  <Plus className="h-4 w-4 shrink-0" />
-                  <span className="hidden sm:inline whitespace-nowrap">{isTr ? "Fatura Ekle" : "Add Invoice"}</span>
-                </button>
+                {!isViewer && (
+                  <button
+                    onClick={() => {
+                      resetForm();
+                      setShowModal(true);
+                    }}
+                    className="p-2 sm:px-4 sm:py-1.5 bg-slate-900 text-white rounded-xl font-medium text-xs sm:text-sm hover:bg-slate-800 transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    title={isTr ? "Fatura Ekle" : "Add Invoice"}
+                  >
+                    <Plus className="h-4 w-4 shrink-0" />
+                    <span className="hidden sm:inline whitespace-nowrap">{isTr ? "Fatura Ekle" : "Add Invoice"}</span>
+                  </button>
+                )}
               </div>
             </div>
           </motion.div>
@@ -1458,6 +1496,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       </AnimatePresence>
 
       <PurchaseInvoiceTable 
+        isViewer={isViewer}
         invoices={filteredInvoices.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage)}
         loading={loading}
         isTr={isTr}

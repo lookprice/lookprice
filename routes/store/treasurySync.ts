@@ -199,6 +199,11 @@ export const NON_PAID_METHODS = new Set([
   "açık hesap",
   "açık hesap-cari",
   "cari",
+  "devir",
+  "opening",
+  "opening_balance",
+  "bakiye_duzeltme",
+  "cari_only",
 ]);
 
 export function normalizePaymentToken(val?: any): string {

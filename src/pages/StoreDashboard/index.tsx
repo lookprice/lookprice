@@ -22,6 +22,7 @@ import { DashboardLayout } from "./DashboardLayout";
 import { DashboardModals } from "./DashboardModals";
 import {
   buildDashboardNavItems,
+  buildSectorNavCatalog,
   computePermittedTabIds,
   computeUrgentNotifications,
   resolveFallbackTab,
@@ -724,6 +725,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
         webOwnerLeadsCount,
         totalUrgentNotifications,
         hasCriticalNotifications,
+        user,
       }),
     [
       lang,
@@ -743,10 +745,51 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
       webOwnerLeadsCount,
       totalUrgentNotifications,
       hasCriticalNotifications,
+      user,
     ]
   );
 
-  const permittedTabIds = useMemo(() => computePermittedTabIds(navItems), [navItems]);
+  const sectorCatalog = useMemo(
+    () =>
+      buildSectorNavCatalog({
+        lang,
+        t,
+        branding,
+        notifications,
+        isCorporateWebsite,
+        isDeveloperProject,
+        isPortfolio,
+        isRealEstate,
+        isAutomotive,
+        isCafeRestaurant,
+        isHotelModuleActive,
+        isShopLp,
+        isBranchStore,
+        webOwnerLeadsCount,
+        totalUrgentNotifications,
+        hasCriticalNotifications,
+      }),
+    [
+      lang,
+      t,
+      branding,
+      notifications,
+      isCorporateWebsite,
+      isDeveloperProject,
+      isPortfolio,
+      isRealEstate,
+      isAutomotive,
+      isCafeRestaurant,
+      isHotelModuleActive,
+      isShopLp,
+      isBranchStore,
+      webOwnerLeadsCount,
+      totalUrgentNotifications,
+      hasCriticalNotifications,
+    ]
+  );
+
+  const permittedTabIds = useMemo(() => computePermittedTabIds(navItems, user), [navItems, user]);
 
   useEffect(() => {
     const handleOpenReconFromAnywhere = () => {
@@ -824,6 +867,7 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
         startTransition,
         totalUrgentNotifications,
         hasCriticalNotifications,
+        permittedTabIds,
         onRefreshNotifications: fetchData,
       }}
     >
@@ -879,12 +923,14 @@ export default function StoreDashboard({ user, onLogout }: StoreDashboardProps) 
                 setRealEstateCrmInitialFilter('new');
                 setActiveTab("real_estate_crm");
               }}
+              permittedTabIds={permittedTabIds}
             />
 
             <DashboardTabContent
               activeTab={activeTab}
               setActiveTab={setActiveTab}
               permittedTabIds={permittedTabIds}
+              sectorCatalog={sectorCatalog}
               isPending={isPending}
               lang={lang}
               isTr={isTr}

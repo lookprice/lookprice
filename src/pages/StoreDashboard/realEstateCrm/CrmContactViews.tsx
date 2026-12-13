@@ -27,6 +27,7 @@ interface CrmContactViewsProps {
   viewMode: "table" | "grid";
   isTr: boolean;
   isAutomotive: boolean;
+  isViewer?: boolean;
   getContactMeta: (c: RealEstateContact) => ContactSubMeta;
   onEditContact: (contact: RealEstateContact) => void;
   onDeleteContact: (id: string) => Promise<void>;
@@ -45,6 +46,7 @@ export const CrmContactViews: React.FC<CrmContactViewsProps> = ({
   viewMode,
   isTr,
   isAutomotive,
+  isViewer = false,
   getContactMeta,
   onEditContact,
   onDeleteContact,
@@ -145,7 +147,7 @@ export const CrmContactViews: React.FC<CrmContactViewsProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {!isAutomotive && (contact.type !== "owner" || stage === "new") && (
+                    {!isViewer && !isAutomotive && (contact.type !== "owner" || stage === "new") && (
                       <button
                         type="button"
                         onClick={() => onOpenFunnel(contact)}
@@ -164,29 +166,33 @@ export const CrmContactViews: React.FC<CrmContactViewsProps> = ({
                         <Phone size={13} />
                       </a>
                     )}
-                    <button
-                      onClick={() => onEditContact(contact)}
-                      className="px-2 py-1 bg-slate-100 hover:bg-indigo-50 text-indigo-700 text-[10px] font-black rounded-lg border border-slate-200 transition-colors cursor-pointer"
-                    >
-                      Kişi Kartı
-                    </button>
-                    {!String(contact.id || "").startsWith("prop_owner_") && (
-                      <button
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              isTr
-                                ? "Bu kişiyi silmek istediğinizden emin misiniz?"
-                                : "Are you sure you want to delete this contact?"
-                            )
-                          ) {
-                            onDeleteContact(contact.id!);
-                          }
-                        }}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                    {!isViewer && (
+                      <>
+                        <button
+                          onClick={() => onEditContact(contact)}
+                          className="px-2 py-1 bg-slate-100 hover:bg-indigo-50 text-indigo-700 text-[10px] font-black rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                        >
+                          Kişi Kartı
+                        </button>
+                        {!String(contact.id || "").startsWith("prop_owner_") && (
+                          <button
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  isTr
+                                    ? "Bu kişiyi silmek istediğinizden emin misiniz?"
+                                    : "Are you sure you want to delete this contact?"
+                                )
+                              ) {
+                                onDeleteContact(contact.id!);
+                              }
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -373,44 +379,48 @@ export const CrmContactViews: React.FC<CrmContactViewsProps> = ({
                     </td>
 
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {!isAutomotive && (contact.type !== "owner" || stage === "new") && (
+                      {!isViewer ? (
+                        <div className="flex items-center justify-end gap-1.5">
+                          {!isAutomotive && (contact.type !== "owner" || stage === "new") && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenFunnel(contact)}
+                              className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black rounded-lg transition-colors flex items-center gap-1 cursor-pointer active:scale-95 shadow-2xs"
+                            >
+                              <Sparkles size={11} />
+                              <span>Talep Hunisi</span>
+                            </button>
+                          )}
                           <button
-                            type="button"
-                            onClick={() => onOpenFunnel(contact)}
-                            className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black rounded-lg transition-colors flex items-center gap-1 cursor-pointer active:scale-95 shadow-2xs"
+                            onClick={() => onEditContact(contact)}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-indigo-50 text-indigo-700 hover:text-indigo-800 text-[10px] font-black rounded-lg border border-slate-200 transition-colors flex items-center gap-1 cursor-pointer active:scale-95 shadow-2xs"
                           >
-                            <Sparkles size={11} />
-                            <span>Talep Hunisi</span>
+                            <Edit2 size={11} />
+                            <span>Kişi Kartı</span>
                           </button>
-                        )}
-                        <button
-                          onClick={() => onEditContact(contact)}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-indigo-50 text-indigo-700 hover:text-indigo-800 text-[10px] font-black rounded-lg border border-slate-200 transition-colors flex items-center gap-1 cursor-pointer active:scale-95 shadow-2xs"
-                        >
-                          <Edit2 size={11} />
-                          <span>Kişi Kartı</span>
-                        </button>
-                        {!String(contact.id || "").startsWith("prop_owner_") && (
-                          <button
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  isTr
-                                    ? "Bu kişiyi silmek istediğinizden emin misiniz?"
-                                    : "Are you sure you want to delete this contact?"
-                                )
-                              ) {
-                                onDeleteContact(contact.id!);
-                              }
-                            }}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                            title={isTr ? "Sil" : "Delete"}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        )}
-                      </div>
+                          {!String(contact.id || "").startsWith("prop_owner_") && (
+                            <button
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    isTr
+                                      ? "Bu kişiyi silmek istediğinizden emin misiniz?"
+                                      : "Are you sure you want to delete this contact?"
+                                  )
+                                ) {
+                                  onDeleteContact(contact.id!);
+                                }
+                              }}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                              title={isTr ? "Sil" : "Delete"}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-slate-400 font-medium">Salt Okunur</span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -523,33 +533,35 @@ export const CrmContactViews: React.FC<CrmContactViewsProps> = ({
               <span className="text-[10px] text-slate-400 font-medium">
                 {contact.created_at ? formatDateTimeTR(contact.created_at) : ""}
               </span>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => onEditContact(contact)}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-                >
-                  <Edit2 size={12} />
-                  <span>Kişi Kartı</span>
-                </button>
-                {!String(contact.id || "").startsWith("prop_owner_") && (
+              {!isViewer && (
+                <div className="flex items-center gap-1">
                   <button
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          isTr
-                            ? "Bu kişiyi silmek istediğinizden emin misiniz?"
-                            : "Are you sure you want to delete this contact?"
-                        )
-                      ) {
-                        onDeleteContact(contact.id!);
-                      }
-                    }}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                    onClick={() => onEditContact(contact)}
+                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
                   >
-                    <Trash2 size={13} />
+                    <Edit2 size={12} />
+                    <span>Kişi Kartı</span>
                   </button>
-                )}
-              </div>
+                  {!String(contact.id || "").startsWith("prop_owner_") && (
+                    <button
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            isTr
+                              ? "Bu kişiyi silmek istediğinizden emin misiniz?"
+                              : "Are you sure you want to delete this contact?"
+                          )
+                        ) {
+                          onDeleteContact(contact.id!);
+                        }
+                      }}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         );

@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { api } from "../services/api";
+import { parseDecimalInputTR } from "../utils/formatUtils";
 
 export const useCompanyActions = (
   user: any,
@@ -22,7 +23,16 @@ export const useCompanyActions = (
     e.preventDefault();
     const targetStoreId = user.role === 'superadmin' ? currentStoreId : undefined;
     const formData = new FormData(e.target as HTMLFormElement);
-    const data = Object.fromEntries(formData.entries());
+    const data: Record<string, any> = Object.fromEntries(formData.entries());
+    if (data.opening_credit_amount !== undefined) {
+      data.opening_credit_amount = parseDecimalInputTR(data.opening_credit_amount);
+    }
+    if (data.opening_debit_amount !== undefined) {
+      data.opening_debit_amount = parseDecimalInputTR(data.opening_debit_amount);
+    }
+    if (data.opening_balance !== undefined) {
+      data.opening_balance = parseDecimalInputTR(data.opening_balance);
+    }
 
     const savePromise = (async () => {
       const res = editingCompany
@@ -147,7 +157,7 @@ export const useCompanyActions = (
     newTransactionAmount?: string | number,
     newTransactionDescription?: string,
     newTransactionDate?: string,
-    newTransactionPaymentMethod?: 'cash' | 'credit_card' | 'bank' | 'term',
+    newTransactionPaymentMethod?: 'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory' | 'devir',
     newTransactionCurrency?: string,
     newTransactionExchangeRate?: string | number,
     targetCompanyId?: number
@@ -176,23 +186,9 @@ export const useCompanyActions = (
     const rawCurrency = (payload?.currency || newTransactionCurrency || branding?.default_currency || 'TRY').toUpperCase();
     const rawExchangeRate = payload?.exchange_rate !== undefined ? payload.exchange_rate : newTransactionExchangeRate;
 
-    // Parse amount cleanly
-    let parsedAmount = 0;
-    if (typeof rawAmount === 'number') {
-      parsedAmount = isNaN(rawAmount) ? 0 : rawAmount;
-    } else if (rawAmount) {
-      const cleanStr = String(rawAmount).trim().replace(/\s/g, '');
-      if (cleanStr.includes(',') && cleanStr.includes('.')) {
-        parsedAmount = cleanStr.lastIndexOf(',') > cleanStr.lastIndexOf('.') 
-          ? parseFloat(cleanStr.replace(/\./g, '').replace(',', '.')) 
-          : parseFloat(cleanStr.replace(/,/g, ''));
-      } else if (cleanStr.includes(',')) {
-        parsedAmount = parseFloat(cleanStr.replace(',', '.'));
-      } else {
-        parsedAmount = parseFloat(cleanStr);
-      }
-    }
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+    // Parse amount cleanly (supports Turkish 10.000 and 10.000,50 safely)
+    const parsedAmount = parseDecimalInputTR(rawAmount as any);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       toast.error(lang === 'tr' ? "Lütfen geçerli bir işlem tutarı giriniz." : "Please enter a valid amount.");
       return false;
     }

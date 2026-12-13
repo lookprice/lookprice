@@ -11,6 +11,7 @@ import { printAssetCustodyReceipt } from "../../../utils/hrPrintHelpers";
 import { ASSET_CATEGORIES, LEAVE_LABELS, fmtDate, getAuthHeaders } from "./hrUtils";
 
 interface HrLeavesSectionProps {
+  isViewer?: boolean;
   storeId: number;
   storeName: string;
   leaveSubView: "requests" | "balances";
@@ -22,6 +23,7 @@ interface HrLeavesSectionProps {
 }
 
 export const HrLeavesSection: React.FC<HrLeavesSectionProps> = ({
+  isViewer = false,
   storeId,
   storeName,
   leaveSubView,
@@ -49,14 +51,16 @@ export const HrLeavesSection: React.FC<HrLeavesSectionProps> = ({
           Yıllık İzin Bakiyeleri
         </button>
       </div>
-      <button
-        type="button"
-        onClick={onOpenLeaveModal}
-        className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white font-medium flex items-center gap-1 cursor-pointer"
-      >
-        <Plus className="w-3.5 h-3.5" />
-        <span>İzin Ekle</span>
-      </button>
+      {!isViewer && (
+        <button
+          type="button"
+          onClick={onOpenLeaveModal}
+          className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white font-medium flex items-center gap-1 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>İzin Ekle</span>
+        </button>
+      )}
     </div>
 
     {leaveSubView === "requests" ? (
@@ -101,37 +105,39 @@ export const HrLeavesSection: React.FC<HrLeavesSectionProps> = ({
                     </span>
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      {lv.status === "pending" && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleLeaveStatus(lv.id, "approved")}
-                            className="px-2 py-1 rounded bg-emerald-700 text-white font-medium cursor-pointer"
-                          >
-                            Onayla
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleLeaveStatus(lv.id, "rejected")}
-                            className="px-2 py-1 rounded border border-red-300 text-red-700 font-medium cursor-pointer"
-                          >
-                            Reddet
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await fetch(`/api/store/hr/leaves/${lv.id}?storeId=${storeId}`, { method: "DELETE", headers: getAuthHeaders() });
-                          toast.success("İzin kaydı silindi.");
-                          fetchLeaves();
-                        }}
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    {!isViewer && (
+                      <div className="inline-flex items-center gap-1">
+                        {lv.status === "pending" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleLeaveStatus(lv.id, "approved")}
+                              className="px-2 py-1 rounded bg-emerald-700 text-white font-medium cursor-pointer"
+                            >
+                              Onayla
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleLeaveStatus(lv.id, "rejected")}
+                              className="px-2 py-1 rounded border border-red-300 text-red-700 font-medium cursor-pointer"
+                            >
+                              Reddet
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch(`/api/store/hr/leaves/${lv.id}?storeId=${storeId}`, { method: "DELETE", headers: getAuthHeaders() });
+                            toast.success("İzin kaydı silindi.");
+                            fetchLeaves();
+                          }}
+                          className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))
@@ -175,6 +181,7 @@ export const HrLeavesSection: React.FC<HrLeavesSectionProps> = ({
 );
 
 interface HrDossierSectionProps {
+  isViewer?: boolean;
   storeId: number;
   storeName: string;
   overview: any;
@@ -191,6 +198,7 @@ interface HrDossierSectionProps {
 }
 
 export const HrDossierSection: React.FC<HrDossierSectionProps> = ({
+  isViewer = false,
   storeId,
   storeName,
   overview,
@@ -237,7 +245,7 @@ export const HrDossierSection: React.FC<HrDossierSectionProps> = ({
             Zimmet Takibi ({assets.length})
           </button>
         </div>
-        {dossierSubView === "documents" ? (
+        {!isViewer && (dossierSubView === "documents" ? (
           <button
             type="button"
             onClick={onOpenDocModal}
@@ -255,7 +263,7 @@ export const HrDossierSection: React.FC<HrDossierSectionProps> = ({
             <Plus className="w-3.5 h-3.5" />
             <span>Zimmet Ver</span>
           </button>
-        )}
+        ))}
       </div>
 
       {dossierSubView === "documents" ? (
@@ -304,18 +312,20 @@ export const HrDossierSection: React.FC<HrDossierSectionProps> = ({
                               <span>İndir</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await fetch(`/api/store/hr/documents/${doc.id}?storeId=${storeId}`, { method: "DELETE", headers: getAuthHeaders() });
-                              toast.success("Belge silindi.");
-                              fetchDossier();
-                              fetchOverviewAndEmployees();
-                            }}
-                            className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!isViewer && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await fetch(`/api/store/hr/documents/${doc.id}?storeId=${storeId}`, { method: "DELETE", headers: getAuthHeaders() });
+                                toast.success("Belge silindi.");
+                                fetchDossier();
+                                fetchOverviewAndEmployees();
+                              }}
+                              className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -372,7 +382,7 @@ export const HrDossierSection: React.FC<HrDossierSectionProps> = ({
                           <Printer className="w-3 h-3" />
                           <span>Tutanak</span>
                         </button>
-                        {a.status === "assigned" && (
+                        {!isViewer && a.status === "assigned" && (
                           <button
                             type="button"
                             onClick={() => handleReturnAsset(a.id)}

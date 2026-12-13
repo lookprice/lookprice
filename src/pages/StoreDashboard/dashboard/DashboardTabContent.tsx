@@ -2,7 +2,9 @@ import React, { Suspense } from "react";
 import { motion } from "motion/react";
 import { api } from "../../../services/api";
 import { User } from "../../../types";
-import { DashboardStaffRole } from "./buildDashboardNav";
+import { ShieldAlert, Lock } from "lucide-react";
+import { DashboardStaffRole, SectorNavCatalogCategory } from "./buildDashboardNav";
+import { canManageModule } from "../../../utils/modulePermissions";
 import {
   resolvePurchaseInvoiceProductForModal,
   resolveSalesInvoiceProductForModal,
@@ -51,6 +53,7 @@ export interface DashboardTabContentProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   permittedTabIds: Set<string>;
+  sectorCatalog?: SectorNavCatalogCategory[];
   isPending: boolean;
   lang: string;
   isTr: boolean;
@@ -202,6 +205,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
     activeTab,
     setActiveTab,
     permittedTabIds,
+    sectorCatalog,
     isPending,
     lang,
     isTr,
@@ -340,18 +344,50 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
     return en;
   };
 
+  const effectiveTabForPerm = activeTab === "settings_yedekleme" ? "settings" : activeTab;
+  const tabReadOnly = isViewer || !canManageModule(user, effectiveTabForPerm);
+
+  if (permittedTabIds.size === 0) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center max-w-lg mx-auto my-8 shadow-sm">
+        <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto mb-3">
+          <ShieldAlert className="w-6 h-6" />
+        </div>
+        <h3 className="text-base font-black text-slate-900">
+          {isTr ? "Görüntülenebilir Modül Yetkisi Bulunamadı" : "No Accessible Modules Assigned"}
+        </h3>
+        <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+          {isTr
+            ? "Hesabınız için sol menüdeki modüllerden henüz inceleme veya yönetim yetkisi tanımlanmamış. Lütfen mağaza yöneticinizle iletişime geçin."
+            : "Your account does not currently have view or manage permissions for any panel module. Please contact your store administrator."}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div
       key={activeTab}
       className={`transition-opacity duration-150 max-w-full ${isPending ? 'opacity-50 pointer-events-none' : 'opacity-100'}`}
     >
+      {tabReadOnly && permittedTabIds.has(activeTab) && (
+        <div className="mb-2.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 flex items-center gap-2 text-xs font-semibold">
+          <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+          <span>
+            {isTr
+              ? "İnceleme Modu (Salt Okunur): Bu modülde yalnızca inceleme yetkiniz bulunuyor; ekleme, düzenleme ve silme işlemleri kapalıdır."
+              : "View-Only Mode: You only have view permission for this module; creating, editing, and deleting are disabled."}
+          </span>
+        </div>
+      )}
+
       <Suspense fallback={<div className="flex justify-center items-center h-64"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div></div>}>
         {activeTab === "corporate-website" && permittedTabIds.has("corporate-website") && (
           <CorporateWebsiteStudioTab
             branding={branding}
             setBranding={setBranding}
             currentStoreId={currentStoreId}
-            onSaveBranding={handleSaveBranding}
+            onSaveBranding={tabReadOnly ? (async () => {}) : handleSaveBranding}
             savingBranding={savingBranding}
             onLogoUpload={(e) => handleFileUpload(e, 'logo')}
             onFaviconUpload={(e) => handleFileUpload(e, 'favicon')}
@@ -363,7 +399,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             branding={branding}
             setBranding={setBranding}
             currentStoreId={currentStoreId || null}
-            onSaveBranding={handleSaveBranding}
+            onSaveBranding={tabReadOnly ? (async () => {}) : handleSaveBranding}
             savingBranding={savingBranding}
             onLogoUpload={(e) => handleFileUpload(e, 'logo')}
             onFaviconUpload={(e) => handleFileUpload(e, 'favicon')}
@@ -375,6 +411,8 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             storeId={currentStoreId!}
             branding={branding}
             user={user}
+            isViewer={tabReadOnly}
+            permittedTabIds={permittedTabIds}
             isStandaloneDeveloperStore={true}
             initialSection={
               activeTab === "dev_inventory" ? "inventory" :
@@ -398,7 +436,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             products={products}
             loading={loading}
             productsError={productsError}
-            isViewer={isViewer || (isCafeRestaurant && activeStaffRole !== 'manager')}
+            isViewer={tabReadOnly || (isCafeRestaurant && activeStaffRole !== 'manager')}
             onDeleteAll={handleDeleteAllProducts}
             onBulkDelete={handleBulkDelete}
             onBulkWebSale={handleBulkWebSale}
@@ -437,7 +475,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             branding={branding}
             setBranding={setBranding}
             currentStoreId={currentStoreId!}
-            isViewer={isViewer || (isCafeRestaurant && activeStaffRole !== 'manager')}
+            isViewer={tabReadOnly || (isCafeRestaurant && activeStaffRole !== 'manager')}
             onRefreshProducts={fetchProductsData}
             onApplyTaxRule={handleApplyTaxRule}
             onNavigateToProducts={(cat) => {
@@ -461,6 +499,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             initialStatusFilter={realEstateStatusFilter}
             onResetStatusFilter={() => setRealEstateStatusFilter("all")}
             storeId={currentStoreId!}
+            isViewer={tabReadOnly}
           />
         )}
 
@@ -473,7 +512,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         )}
 
         {activeTab === "fleet" && permittedTabIds.has("fleet") && (
-          <FleetTab storeId={currentStoreId!} isViewer={isViewer} branding={branding} />
+          <FleetTab storeId={currentStoreId!} isViewer={tabReadOnly} branding={branding} />
         )}
 
         {activeTab === "analytics" && permittedTabIds.has("analytics") && (
@@ -508,7 +547,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             onViewDetails={(s) => { setSelectedSale(s); setShowSaleDetailsModal(true); }}
             onDeleteSale={(id) => { setSaleToCancel(id); setShowCancelReasonModal(true); }}
             onExportReport={handleExportSales}
-            isViewer={isViewer}
+            isViewer={tabReadOnly}
             activeStoreId={currentStoreId}
             onRefreshSales={fetchSales}
             branding={branding}
@@ -554,6 +593,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
           <SalesInvoices
             storeId={currentStoreId}
             role={user.role}
+            isViewer={tabReadOnly}
             lang={lang}
             api={api}
             branding={branding}
@@ -582,7 +622,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         {activeTab === "quotations" && permittedTabIds.has("quotations") && (
           <QuotationsTab
             quotations={quotationList}
-            isViewer={isViewer}
+            isViewer={tabReadOnly}
             onViewDetails={(q) => { setSelectedQuotationDetails(q); setShowQuotationDetailsModal(true); }}
             onGeneratePDF={onDownloadQuotationPDF}
             onApprove={handleApproveQuotation}
@@ -602,7 +642,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         {activeTab === "companies" && permittedTabIds.has("companies") && (
           <CompaniesTab
             companies={companyList}
-            isViewer={isViewer}
+            isViewer={tabReadOnly}
             onViewTransactions={(c) => { setSelectedCompany(c); setShowTransactionModal(true); }}
             onEdit={(c) => { setEditingCompany(c); setShowCompanyModal(true); }}
             onDelete={handleDeleteCompany}
@@ -618,13 +658,14 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         )}
 
         {activeTab === "procurements" && permittedTabIds.has("procurements") && (
-          <ProcurementTab storeId={currentStoreId!} isViewer={isViewer} />
+          <ProcurementTab storeId={currentStoreId!} isViewer={tabReadOnly} />
         )}
 
         {activeTab === "purchase_invoices" && !isPortfolio && permittedTabIds.has("purchase_invoices") && (
           <PurchaseInvoices
             storeId={currentStoreId}
             role={user.role}
+            isViewer={tabReadOnly}
             lang={lang}
             api={api}
             branding={branding}
@@ -645,7 +686,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
           <StockTransferTab
             storeId={currentStoreId!}
             products={products}
-            isViewer={isViewer}
+            isViewer={tabReadOnly}
             includeBranches={includeBranches}
             onUpdate={fetchData}
             branding={branding}
@@ -663,7 +704,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         {activeTab === "service" && permittedTabIds.has("service") && (
           <ServiceTab
             storeId={currentStoreId!}
-            isViewer={isViewer}
+            isViewer={tabReadOnly}
             products={products}
             role={user.role}
             onTabChange={(tab) => setActiveTab(tab)}
@@ -679,7 +720,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             branding={branding}
             setBranding={setBranding}
             onBrandingChange={onBrandingChange}
-            onSaveBranding={handleSaveBranding}
+            onSaveBranding={tabReadOnly ? (() => {}) : handleSaveBranding}
             onLogoUpload={(e) => handleFileUpload(e, 'logo')}
             onFaviconUpload={(e) => handleFileUpload(e, 'favicon')}
             onBannerUpload={(e) => handleFileUpload(e, 'banner')}
@@ -695,6 +736,8 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             handleBulkPriceSubmit={handleBulkPriceSubmit}
             initialSubTab={activeTab === "settings_yedekleme" ? "integrations" : undefined}
             savingBranding={savingBranding}
+            sectorCatalog={sectorCatalog}
+            isViewer={tabReadOnly}
           />
         )}
 
@@ -799,6 +842,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             onSaveContact={saveContact}
             onDeleteContact={deleteContact}
             isAutomotive={isAutomotive}
+            isViewer={tabReadOnly}
             initialFilter={realEstateCrmInitialFilter}
             storeId={currentStoreId!}
             properties={properties}
@@ -821,7 +865,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
           <AuthorityTransferTab
             storeId={currentStoreId!}
             properties={properties}
-            isViewer={isViewer}
+            isViewer={tabReadOnly}
             includeBranches={includeBranches}
             onUpdate={fetchData}
           />
@@ -834,6 +878,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             isRealEstate={isRealEstate || isDeveloperProject}
             domainId={domainId}
             branding={branding}
+            isViewer={tabReadOnly}
           />
         )}
 
@@ -843,6 +888,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             branding={branding}
             users={users}
             domainId={domainId}
+            isViewer={tabReadOnly}
           />
         )}
       </Suspense>

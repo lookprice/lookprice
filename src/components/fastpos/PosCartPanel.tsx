@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { 
   ShoppingCart, 
   Trash2, 
@@ -17,7 +17,9 @@ import {
   Calculator,
   PauseCircle,
   RotateCcw,
-  Wallet
+  Wallet,
+  ChevronUp,
+  ChevronDown
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { translateText } from "../../utils/translator";
@@ -146,17 +148,71 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
   const hasCustomRateOverride = Boolean(customRateInput && customRateInput.trim() !== '' && Math.abs((parseFloat(customRateInput.replace(',', '.')) || 0) - defaultPaymentRate) > 0.0001);
   const rateLeftLabel = quoteLeftCode || paymentCurrency;
   const rateRightSym = getCurrencySymbol(quoteRightCode || baseCurrency);
+
+  const cartScrollRef = useRef<HTMLDivElement | null>(null);
+  const [cartScrollState, setCartScrollState] = useState({ canUp: false, canDown: false });
+
+  const syncCartScrollState = useCallback(() => {
+    const el = cartScrollRef.current;
+    if (!el) return;
+    const canUp = el.scrollTop > 6;
+    const canDown = el.scrollTop + el.clientHeight < el.scrollHeight - 6;
+    setCartScrollState((prev) =>
+      prev.canUp === canUp && prev.canDown === canDown ? prev : { canUp, canDown }
+    );
+  }, []);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(syncCartScrollState);
+    window.addEventListener("resize", syncCartScrollState);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", syncCartScrollState);
+    };
+  }, [cart.length, syncCartScrollState]);
+
+  const scrollCartBy = (direction: -1 | 1) => {
+    const el = cartScrollRef.current;
+    if (!el) return;
+    const step = Math.max(160, Math.round(el.clientHeight * 0.7));
+    el.scrollBy({ top: direction * step, behavior: "smooth" });
+  };
+
   return (
     <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
       {/* Header */}
-      <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 shrink-0">
-        <div className="flex items-center gap-2">
-          <ShoppingCart className="h-4 w-4 text-indigo-600" />
-          <h3 className="font-extrabold text-sm text-slate-800">
+      <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-1.5 bg-slate-50/80 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <ShoppingCart className="h-4 w-4 text-indigo-600 shrink-0" />
+          <h3 className="font-bold text-xs sm:text-sm text-slate-800 truncate">
             {isCafeRestaurant && selectedTable !== null ? `${selectedTable} ${lang === 'tr' ? 'Adisyonu' : 'Bill'}` : (lang === 'tr' ? 'Satış Sepeti' : 'Sales Cart')}
           </h3>
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+        <div className="flex items-center gap-1 flex-wrap justify-end shrink-0">
+          {(cartScrollState.canUp || cartScrollState.canDown) && (
+            <div className="flex items-center gap-1 mr-0.5">
+              <button
+                type="button"
+                onClick={() => scrollCartBy(-1)}
+                disabled={!cartScrollState.canUp}
+                title={lang === 'tr' ? "Sepeti Yukarı Kaydır" : "Scroll Cart Up"}
+                aria-label={lang === 'tr' ? "Sepeti Yukarı Kaydır" : "Scroll Cart Up"}
+                className="h-7 w-7 rounded-md border border-slate-300 bg-white hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-slate-800 flex items-center justify-center transition-colors active:scale-95 disabled:opacity-35 disabled:pointer-events-none cursor-pointer touch-manipulation"
+              >
+                <ChevronUp className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollCartBy(1)}
+                disabled={!cartScrollState.canDown}
+                title={lang === 'tr' ? "Sepeti Aşağı Kaydır" : "Scroll Cart Down"}
+                aria-label={lang === 'tr' ? "Sepeti Aşağı Kaydır" : "Scroll Cart Down"}
+                className="h-7 w-7 rounded-md border border-slate-300 bg-white hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-slate-800 flex items-center justify-center transition-colors active:scale-95 disabled:opacity-35 disabled:pointer-events-none cursor-pointer touch-manipulation"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {onOpenParkedCarts && parkedCount > 0 && (
             <button
               type="button"
@@ -184,37 +240,41 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
               {isCafeRestaurant && (
                 <button 
                   onClick={markCartAsIkram} 
-                  className="text-xs font-bold text-amber-500 hover:text-amber-700 hover:bg-amber-50 px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer" 
+                  className="text-xs font-bold text-amber-500 hover:text-amber-700 hover:bg-amber-50 px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer" 
                   title={lang === 'tr' ? "Tüm Sepeti İkram Yap" : "Mark Cart as Complimentary"}
                 >
                   <Gift className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{lang === 'tr' ? "İkram Yap" : "Gift All"}</span>
+                  <span className="hidden xl:inline">{lang === 'tr' ? "İkram" : "Gift"}</span>
                 </button>
               )}
               <button 
                 onClick={() => setCart([])} 
-                className="text-xs font-bold text-rose-500 hover:text-rose-700 hover:bg-rose-50 px-2 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer" 
+                className="text-xs font-bold text-rose-500 hover:text-rose-700 hover:bg-rose-50 px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer" 
                 title={lang === 'tr' ? "Sepeti Temizle" : "Clear Cart"}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{lang === 'tr' ? "Temizle" : "Clear"}</span>
+                <span className="hidden xl:inline">{lang === 'tr' ? "Temizle" : "Clear"}</span>
               </button>
             </>
           )}
-          <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-700 rounded-md text-xs font-black">
+          <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded-md text-[11px] font-bold whitespace-nowrap">
             {cart.length} {lang === 'tr' ? 'Kalem' : 'Items'}
           </span>
         </div>
       </div>
 
       {quickKeysSlot && (
-        <div className="p-2 border-b border-slate-100 bg-slate-50/40 shrink-0">
+        <div className="p-1.5 border-b border-slate-100 bg-slate-50/40 shrink-0">
           {quickKeysSlot}
         </div>
       )}
 
-      {/* Scrollable Cart Items */}
-      <div className="flex-1 overflow-y-auto p-2.5 sm:p-3 space-y-2 min-h-0">
+      {/* Scrollable Cart Items — Touch Ergonomic 18px Scrollbar */}
+      <div
+        ref={cartScrollRef}
+        onScroll={syncCartScrollState}
+        className="flex-1 overflow-y-auto pos-touch-scrollbar p-2 space-y-1.5 min-h-0"
+      >
         <AnimatePresence initial={false}>
           {cart.map((item, index) => (
             <motion.div 
@@ -222,11 +282,11 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, x: -20 }}
-              className="p-2.5 bg-slate-50 border border-slate-100 rounded-xl space-y-1.5 flex flex-col shadow-2xs"
+              className="p-2 bg-slate-50 border border-slate-100 rounded-xl space-y-1 flex flex-col shadow-2xs"
             >
               <div className="flex items-center justify-between">
-                <div className="flex-1 min-w-0 mr-2">
-                  <p className="text-xs sm:text-sm font-bold text-slate-800 truncate">{translateText(item.name, lang as any)}</p>
+                <div className="flex-1 min-w-0 mr-1.5">
+                  <p className="text-xs font-semibold text-slate-800 truncate">{translateText(item.name, lang as any)}</p>
                   <div className="flex items-center gap-1 mt-0.5">
                     <div className="flex items-center bg-white border border-slate-200 rounded focus-within:border-indigo-500 transition-colors overflow-hidden">
                       <input
@@ -280,9 +340,9 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                   <div className="flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden shadow-2xs">
                     <button 
                       onClick={() => updateQuantity(index, -1)}
-                      className="p-1.5 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+                      className="p-2 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer touch-manipulation"
                     >
-                      <Minus className="h-3 w-3" />
+                      <Minus className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
@@ -306,22 +366,22 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                           });
                         }
                       }}
-                      className="min-w-[2.1rem] px-1 text-center text-xs font-black text-slate-900 hover:bg-indigo-50 hover:text-indigo-700 transition-colors cursor-pointer"
+                      className="min-w-[2.1rem] px-1 text-center text-xs font-black text-slate-900 hover:bg-indigo-50 hover:text-indigo-700 transition-colors cursor-pointer touch-manipulation"
                       title={lang === 'tr' ? "Miktarı Numpad ile değiştirmek için dokunun" : "Tap to enter quantity"}
                     >
                       {item.quantity}
                     </button>
                     <button 
                       onClick={() => updateQuantity(index, 1)}
-                      className="p-1.5 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+                      className="p-2 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer touch-manipulation"
                     >
-                      <Plus className="h-3 w-3" />
+                      <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
                   {isCafeRestaurant && (
                     <button
                       onClick={() => markAsIkram(index)}
-                      className="p-1.5 text-amber-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all cursor-pointer"
+                      className="p-1.5 text-amber-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all cursor-pointer touch-manipulation"
                       title={lang === 'tr' ? 'İkram Olarak İşaretle' : 'Mark as Complimentary'}
                     >
                       <Gift className="h-3.5 w-3.5" />
@@ -329,7 +389,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                   )}
                   <button 
                     onClick={() => removeFromCart(index)}
-                    className="p-1.5 text-rose-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
+                    className="p-1.5 text-rose-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer touch-manipulation"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -364,20 +424,20 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
       </div>
 
       {/* Checkout Footer Pinned at Bottom */}
-      <div className="p-3 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
+      <div className="p-2.5 bg-slate-50 border-t border-slate-200 space-y-1.5 shrink-0">
         {/* Total Amount & Payment Method Selection Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-200/60">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-slate-200/60">
           <div className="shrink-0">
             <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">{lang === 'tr' ? 'TOPLAM TUTAR' : 'TOTAL AMOUNT'}</span>
-            <span className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-none">{total.toFixed(2)} {baseCurrSym}</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tracking-tight leading-none font-mono tabular-nums">{total.toFixed(2)} {baseCurrSym}</span>
           </div>
 
           {activeStaffRole !== 'waiter' && (
-            <div className="flex items-center gap-1.5 p-1 bg-slate-900 rounded-xl shadow-inner shrink-0">
+            <div className="flex items-center gap-1 p-1 bg-slate-900 rounded-xl shadow-inner shrink-0">
               <button 
                 type="button"
                 onClick={() => setPaymentMethod('cash')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-4 sm:px-5 rounded-lg text-sm font-black transition-all cursor-pointer active:scale-95 min-h-[44px] ${
+                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer active:scale-95 min-h-[40px] touch-manipulation ${
                   paymentMethod === 'cash' 
                     ? 'bg-emerald-700 hover:bg-emerald-600 text-white border-2 border-emerald-300 shadow-md shadow-emerald-950/50' 
                     : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
@@ -389,7 +449,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
               <button 
                 type="button"
                 onClick={() => setPaymentMethod('credit_card')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-4 sm:px-5 rounded-lg text-sm font-black transition-all cursor-pointer active:scale-95 min-h-[44px] ${
+                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer active:scale-95 min-h-[40px] touch-manipulation ${
                   paymentMethod === 'credit_card' 
                     ? 'bg-blue-800 hover:bg-blue-700 text-white border-2 border-sky-300 shadow-md shadow-blue-950/50' 
                     : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
@@ -405,7 +465,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                     setPaymentMethod('room');
                     setShowRoomTransferModal(true);
                   }}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-lg text-sm font-black transition-all cursor-pointer active:scale-95 min-h-[44px] ${
+                  className={`flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-95 min-h-[40px] touch-manipulation ${
                     paymentMethod === 'room' 
                       ? 'bg-amber-700 hover:bg-amber-600 text-white border-2 border-amber-300 shadow-md' 
                       : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'

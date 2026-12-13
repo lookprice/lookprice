@@ -117,7 +117,7 @@ export const PosTableGridView: React.FC<PosTableGridViewProps> = ({
       )}
 
       {/* Table Grid container taking maximum height */}
-      <div className="flex-1 overflow-y-auto bg-white/60 border border-slate-200 rounded-xl p-2 min-h-0 shadow-2xs">
+      <div className="flex-1 overflow-y-auto pos-touch-scrollbar bg-white/60 border border-slate-200 rounded-xl p-2 min-h-0 shadow-2xs">
         <TableGrid 
           storeId={storeId} 
           refreshTrigger={tablesRefreshTrigger}

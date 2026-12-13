@@ -148,6 +148,7 @@ interface DashboardAlertBannersProps {
   onOpenReconDisputes: () => void;
   onOpenQuotationResponses: (statusFilter: string) => void;
   onOpenOwnerLeads: () => void;
+  permittedTabIds?: Set<string>;
 }
 
 export function DashboardAlertBanners({
@@ -178,7 +179,9 @@ export function DashboardAlertBanners({
   onOpenReconDisputes,
   onOpenQuotationResponses,
   onOpenOwnerLeads,
+  permittedTabIds,
 }: DashboardAlertBannersProps) {
+  const canOpen = (tabId: string) => !permittedTabIds || permittedTabIds.has(tabId);
   return (
     <>
       {user?.password_needs_update && (
@@ -234,7 +237,7 @@ export function DashboardAlertBanners({
         translations={t}
       />
 
-      {!isCorporateWebsite && !dismissedWebSales && activeTab !== "pos" && notifications?.web_sales > 0 && (
+      {!isCorporateWebsite && !dismissedWebSales && activeTab !== "pos" && canOpen("pos") && notifications?.web_sales > 0 && (
         <div className="mb-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs animate-fadeIn relative pr-8 sm:pr-3.5">
           <button
             type="button"
@@ -277,7 +280,7 @@ export function DashboardAlertBanners({
         </div>
       )}
 
-      {!dismissedHotelReservations && activeTab !== "hotel-rooms" && isHotelModuleActive && Number(notifications?.hotel_reservations || 0) > 0 && (
+      {!dismissedHotelReservations && activeTab !== "hotel-rooms" && canOpen("hotel-rooms") && isHotelModuleActive && Number(notifications?.hotel_reservations || 0) > 0 && (
         <div className="mb-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs animate-fadeIn relative pr-8 sm:pr-3.5">
           <button
             type="button"
@@ -320,7 +323,7 @@ export function DashboardAlertBanners({
         </div>
       )}
 
-      {!isCorporateWebsite && !dismissedReconDispute && activeTab !== "companies" && Number(notifications?.reconciliations_disputed || 0) > 0 && (
+      {!isCorporateWebsite && !dismissedReconDispute && activeTab !== "companies" && canOpen("companies") && Number(notifications?.reconciliations_disputed || 0) > 0 && (
         <div className="mb-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs animate-fadeIn relative pr-8 sm:pr-3.5">
           <button
             type="button"
@@ -363,7 +366,7 @@ export function DashboardAlertBanners({
         </div>
       )}
 
-      {!isCorporateWebsite && !dismissedQuotationAlert && activeTab !== "quotations" && Number(notifications?.quotations_action || 0) > 0 && (
+      {!isCorporateWebsite && !dismissedQuotationAlert && activeTab !== "quotations" && canOpen("quotations") && Number(notifications?.quotations_action || 0) > 0 && (
         <div className="mb-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs animate-fadeIn relative pr-8 sm:pr-3.5">
           <button
             type="button"
@@ -408,7 +411,7 @@ export function DashboardAlertBanners({
         </div>
       )}
 
-      {!isCorporateWebsite && !dismissedOwnerLeads && activeTab !== "real_estate_crm" && webOwnerLeadsCount > 0 && (
+      {!isCorporateWebsite && !dismissedOwnerLeads && activeTab !== "real_estate_crm" && canOpen("real_estate_crm") && webOwnerLeadsCount > 0 && (
         <div className="mb-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs animate-fadeIn relative pr-8 sm:pr-3.5">
           <button
             type="button"

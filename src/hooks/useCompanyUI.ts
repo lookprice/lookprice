@@ -26,7 +26,7 @@ export const useCompanyUI = (branding: any) => {
   const [newTransactionAmount, setNewTransactionAmount] = useState('');
   const [newTransactionDescription, setNewTransactionDescription] = useState('');
   const [newTransactionDate, setNewTransactionDate] = useState(new Date().toISOString().split('T')[0]);
-  const [newTransactionPaymentMethod, setNewTransactionPaymentMethod] = useState<'cash' | 'credit_card' | 'bank' | 'term'>('cash');
+  const [newTransactionPaymentMethod, setNewTransactionPaymentMethod] = useState<'cash' | 'credit_card' | 'bank' | 'term' | 'check_promissory' | 'devir'>('cash');
   const [newTransactionCurrency, setNewTransactionCurrency] = useState(branding?.default_currency || 'TRY');
   const [newTransactionExchangeRate, setNewTransactionExchangeRate] = useState('1');
   const [selectedCurrency, setSelectedCurrency] = useState('ALL');

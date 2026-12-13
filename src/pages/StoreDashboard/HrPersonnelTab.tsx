@@ -37,11 +37,13 @@ export default function HrPersonnelTab({
   branding,
   users = [],
   domainId,
+  isViewer = false,
 }: {
   storeId: number;
   branding?: any;
   users?: any[];
   domainId?: DomainId;
+  isViewer?: boolean;
 }) {
   const resolvedDomain: DomainId = domainId || resolveDomainId(branding);
   const storeName = branding?.store_name || branding?.name || "İşletme";
@@ -209,6 +211,10 @@ export default function HrPersonnelTab({
   };
 
   const handleRotateQr = async (cp: any) => {
+    if (isViewer) {
+      toast.error("Bu modülde sadece inceleme yetkiniz var.");
+      return;
+    }
     const res = await fetch(`/api/store/hr/checkpoints/${cp.branch_id}/rotate-qr?storeId=${storeId}`, {
       method: "POST",
       headers: getAuthHeaders(),
@@ -265,6 +271,10 @@ export default function HrPersonnelTab({
 
   const handleManualAttSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isViewer) {
+      toast.error("Bu modülde sadece inceleme yetkiniz var.");
+      return;
+    }
     const res = await fetch(`/api/store/hr/attendance/manual?storeId=${storeId}`, {
       method: "POST",
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
@@ -280,6 +290,10 @@ export default function HrPersonnelTab({
 
   const handleCreateLeave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isViewer) {
+      toast.error("Bu modülde sadece inceleme yetkiniz var.");
+      return;
+    }
     const res = await fetch(`/api/store/hr/leaves?storeId=${storeId}`, {
       method: "POST",
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
@@ -294,6 +308,10 @@ export default function HrPersonnelTab({
   };
 
   const handleLeaveStatus = async (id: number, status: "approved" | "rejected") => {
+    if (isViewer) {
+      toast.error("Bu modülde sadece inceleme yetkiniz var.");
+      return;
+    }
     const res = await fetch(`/api/store/hr/leaves/${id}/status?storeId=${storeId}`, {
       method: "PUT",
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
@@ -308,6 +326,10 @@ export default function HrPersonnelTab({
 
   const handleCreateAsset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isViewer) {
+      toast.error("Bu modülde sadece inceleme yetkiniz var.");
+      return;
+    }
     const res = await fetch(`/api/store/hr/assets?storeId=${storeId}`, {
       method: "POST",
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
@@ -323,6 +345,10 @@ export default function HrPersonnelTab({
   };
 
   const handleReturnAsset = async (assetId: number) => {
+    if (isViewer) {
+      toast.error("Bu modülde sadece inceleme yetkiniz var.");
+      return;
+    }
     const res = await fetch(`/api/store/hr/assets/${assetId}?storeId=${storeId}`, {
       method: "PUT",
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
@@ -407,17 +433,19 @@ export default function HrPersonnelTab({
               <span>Mobil Portal Linki</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setEditingEmployee(null);
-              setShowEmployeeModal(true);
-            }}
-            className="h-9 px-3.5 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white text-xs font-medium hover:opacity-90 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Yeni Personel</span>
-          </button>
+          {!isViewer && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingEmployee(null);
+                setShowEmployeeModal(true);
+              }}
+              className="h-9 px-3.5 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white text-xs font-medium hover:opacity-90 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Yeni Personel</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -517,6 +545,7 @@ export default function HrPersonnelTab({
       {/* ==================== TAB SECTIONS ==================== */}
       {subTab === "attendance" && (
         <HrAttendanceSection
+          isViewer={isViewer}
           storeId={storeId}
           storeSlug={storeSlug}
           portalBaseUrl={portalBaseUrl}
@@ -531,10 +560,14 @@ export default function HrPersonnelTab({
           setSelectedMonth={setSelectedMonth}
           branchFilter={branchFilter}
           setBranchFilter={setBranchFilter}
-          setEditingCheckpoint={setEditingCheckpoint}
+          setEditingCheckpoint={(cp) => {
+            if (isViewer) return;
+            setEditingCheckpoint(cp);
+          }}
           handlePrintQr={handlePrintQr}
           handleRotateQr={handleRotateQr}
           onOpenManualAttendance={() => {
+            if (isViewer) return;
             setManualAttForm((p) => ({ ...p, employee_id: activeEmployees[0]?.id ? String(activeEmployees[0].id) : "" }));
             setShowManualAttModal(true);
           }}
@@ -546,6 +579,7 @@ export default function HrPersonnelTab({
 
       {subTab === "employees" && (
         <HrEmployeesSection
+          isViewer={isViewer}
           storeName={storeName}
           loading={loading}
           checkpoints={checkpoints}
@@ -558,10 +592,12 @@ export default function HrPersonnelTab({
           setStatusFilter={setStatusFilter}
           setDetailEmployeeId={setDetailEmployeeId}
           onAddFirstEmployee={() => {
+            if (isViewer) return;
             setEditingEmployee(null);
             setShowEmployeeModal(true);
           }}
           onEditEmployee={(emp) => {
+            if (isViewer) return;
             setEditingEmployee(emp);
             setShowEmployeeModal(true);
           }}
@@ -570,11 +606,13 @@ export default function HrPersonnelTab({
 
       {subTab === "payroll" && (
         <HrPayrollSection
+          isViewer={isViewer}
           storeId={storeId}
           selectedMonth={selectedMonth}
           setSelectedMonth={setSelectedMonth}
           payrollData={payrollData}
           onOpenPayrollModal={(prefill) => {
+            if (isViewer) return;
             setPayrollPrefill(prefill);
             setShowPayrollModal(true);
           }}
@@ -586,12 +624,14 @@ export default function HrPersonnelTab({
 
       {subTab === "leaves" && (
         <HrLeavesSection
+          isViewer={isViewer}
           storeId={storeId}
           storeName={storeName}
           leaveSubView={leaveSubView}
           setLeaveSubView={setLeaveSubView}
           leavesData={leavesData}
           onOpenLeaveModal={() => {
+            if (isViewer) return;
             setLeaveForm((p) => ({ ...p, employee_id: activeEmployees[0]?.id ? String(activeEmployees[0].id) : "" }));
             setShowLeaveModal(true);
           }}
@@ -602,6 +642,7 @@ export default function HrPersonnelTab({
 
       {subTab === "dossier" && (
         <HrDossierSection
+          isViewer={isViewer}
           storeId={storeId}
           storeName={storeName}
           overview={overview}
@@ -609,8 +650,12 @@ export default function HrPersonnelTab({
           setDossierSubView={setDossierSubView}
           documents={documents}
           assets={assets}
-          onOpenDocModal={() => setShowDocModal(true)}
+          onOpenDocModal={() => {
+            if (isViewer) return;
+            setShowDocModal(true);
+          }}
           onOpenAssetModal={() => {
+            if (isViewer) return;
             setAssetForm((p) => ({ ...p, employee_id: activeEmployees[0]?.id ? String(activeEmployees[0].id) : "" }));
             setShowAssetModal(true);
           }}
@@ -687,6 +732,10 @@ export default function HrPersonnelTab({
           employeeId={detailEmployeeId}
           onClose={() => setDetailEmployeeId(null)}
           onEdit={(emp) => {
+            if (isViewer) {
+              toast.error("Bu modülde sadece inceleme yetkiniz var.");
+              return;
+            }
             setDetailEmployeeId(null);
             setEditingEmployee(emp);
             setShowEmployeeModal(true);

@@ -192,6 +192,27 @@ export default function App() {
       }
     };
 
+    const refreshActiveUser = async () => {
+      const currentToken = localStorage.getItem("token");
+      if (!currentToken) return;
+      try {
+        const res = await api.getMe();
+        if (res?.user && !res?.error) {
+          setUser(res.user);
+          localStorage.setItem("user", JSON.stringify(res.user));
+        } else if (res?.error === "store_suspended") {
+          setToken(null);
+          setUser(null);
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+        }
+      } catch {
+        // Silent fallback to cached user on transient network failure
+      }
+    };
+
+    refreshActiveUser();
+
     const handleStorage = (e: StorageEvent) => {
       if (e.key === "token" || e.key === "user" || e.key === null) {
         syncAuthFromStorage();
@@ -309,6 +330,7 @@ export default function App() {
             <Route path="/b2b-portal/:slug" element={<DeveloperB2BDataRoomPage />} />
             <Route path="/sunum/atoll" element={<ProjeLPExecutiveBrochure />} />
             <Route path="/sunum/projelp" element={<ProjeLPExecutiveBrochure />} />
+            <Route path="/sunum/:slug" element={<ProjeLPExecutiveBrochure />} />
             <Route path="/digital-menu/:storeId" element={<DigitalMenuPage />} />
             <Route path="/digital-menu/:storeId/:tableId" element={<DigitalMenuPage />} />
             <Route path="/personel/:slug" element={<EmployeePortalPage />} />
@@ -369,6 +391,7 @@ export default function App() {
             <Route path="/b2b-portal/:slug" element={<DeveloperB2BDataRoomPage />} />
             <Route path="/sunum/atoll" element={<ProjeLPExecutiveBrochure />} />
             <Route path="/sunum/projelp" element={<ProjeLPExecutiveBrochure />} />
+            <Route path="/sunum/:slug" element={<ProjeLPExecutiveBrochure />} />
             <Route path="/digital-menu/:storeId" element={<DigitalMenuPage />} />
             <Route path="/digital-menu/:storeId/:tableId" element={<DigitalMenuPage />} />
             <Route path="/personel/:slug" element={<EmployeePortalPage />} />

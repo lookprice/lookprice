@@ -36,23 +36,23 @@ export const PosOpenBillsPanel: React.FC<PosOpenBillsPanelProps> = ({
       </div>
 
       {/* Scrollable Live List of Open Bills */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-2 min-h-0">
+      <div className="flex-1 overflow-y-auto pos-touch-scrollbar p-2.5 space-y-1.5 min-h-0">
         {pendingSales.map((sale) => (
-          <div key={sale.id} className="p-3 bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl flex items-center justify-between transition-all shadow-2xs">
-            <div className="min-w-0 pr-2">
-              <div className="flex items-center gap-2">
-                <span className="font-black text-sm text-slate-900">{sale.customer_name || 'Masa'}</span>
-                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-rose-100 text-rose-700">
+          <div key={sale.id} className="p-2.5 bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 rounded-xl flex items-center justify-between gap-2 transition-all shadow-2xs">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-semibold text-xs sm:text-sm text-slate-900 truncate">{sale.customer_name || 'Masa'}</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 shrink-0">
                   {sale.items.length} Kalem
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 font-medium mt-0.5 truncate">
+              <p className="text-[11px] text-slate-500 font-medium mt-0.5 truncate">
                 {sale.notes || (lang === 'tr' ? 'Sipariş bekliyor' : 'Order pending')}
               </p>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              <span className="font-black text-sm text-indigo-600">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="font-bold font-mono text-xs sm:text-sm text-indigo-700 tabular-nums">
                 {parseFloat(sale.total_amount).toFixed(2)} ₺
               </span>
               {onReprintKitchenBar && (
@@ -99,7 +99,7 @@ export const PosOpenBillsPanel: React.FC<PosOpenBillsPanelProps> = ({
                   });
                   setCart(mappedCart);
                 }}
-                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-all shadow-2xs active:scale-95 cursor-pointer"
+                className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold transition-all shadow-2xs active:scale-95 cursor-pointer whitespace-nowrap"
               >
                 {lang === 'tr' ? 'Adisyona Git →' : 'View Bill →'}
               </button>

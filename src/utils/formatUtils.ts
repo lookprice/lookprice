@@ -336,4 +336,75 @@ export function formatFileDateTR(input: string | number | Date = new Date()): st
   return `${dd}-${mm}-${yy}`;
 }
 
+/**
+ * Formats a numeric/text input value with Turkish thousand separators (.)
+ * while preserving optional decimal entry with comma (,) up to 2 decimal places.
+ * Example: "10000" -> "10.000", "10000,5" -> "10.000,5", 12500.75 -> "12.500,75"
+ */
+export function formatDecimalInputTR(val: string | number | undefined | null): string {
+  if (val === undefined || val === null || val === "") return "";
+  if (typeof val === "number") {
+    if (!Number.isFinite(val)) return "";
+    return val.toLocaleString("tr-TR", { maximumFractionDigits: 2 });
+  }
+
+  let str = String(val).trim();
+  if (!str) return "";
+
+  // Handle unformatted numeric dot-decimal strings from DB/API (4+ digits before dot, e.g. "12500.50")
+  // Note: 1-3 digits before dot (e.g. "10.00" after Backspace on "10.000") must be treated as thousand-grouped digits.
+  if (!str.includes(",") && /^\d{4,}\.\d{1,2}$/.test(str)) {
+    str = str.replace(".", ",");
+  }
+
+  const hasComma = str.includes(",");
+  if (hasComma) {
+    const commaIdx = str.indexOf(",");
+    const rawInt = str.slice(0, commaIdx).replace(/\D/g, "");
+    const rawDec = str.slice(commaIdx + 1).replace(/\D/g, "").slice(0, 2);
+    const cleanInt = rawInt.replace(/^0+(?=\d)/, "");
+    const formattedInt = cleanInt
+      ? cleanInt.replace(/\B(?=(\d{3})+(?!\d))/g, ".")
+      : "0";
+    return rawDec.length > 0 || str.endsWith(",")
+      ? `${formattedInt},${rawDec}`
+      : formattedInt;
+  }
+
+  const digits = str.replace(/\D/g, "");
+  if (!digits) return "";
+  const cleanDigits = digits.replace(/^0+(?=\d)/, "");
+  return cleanDigits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+/**
+ * Parses a Turkish-formatted or standard numeric string into a clean finite number.
+ * Safely handles "10.000" -> 10000, "10.000,50" -> 10000.5, "1250.50" -> 1250.5
+ */
+export function parseDecimalInputTR(val: string | number | undefined | null): number {
+  if (val === undefined || val === null || val === "") return 0;
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  const s = String(val).trim().replace(/\s/g, "");
+  if (!s) return 0;
+
+  if (s.includes(",") && s.includes(".")) {
+    const n =
+      s.lastIndexOf(",") > s.lastIndexOf(".")
+        ? parseFloat(s.replace(/\./g, "").replace(",", "."))
+        : parseFloat(s.replace(/,/g, ""));
+    return Number.isFinite(n) ? n : 0;
+  }
+  if (s.includes(",")) {
+    const n = parseFloat(s.replace(",", "."));
+    return Number.isFinite(n) ? n : 0;
+  }
+  // If formatted strictly with thousand-separator dots (e.g. "10.000" or "1.250.000") or multiple dots
+  if (/^-?\d{1,3}(\.\d{3})+$/.test(s) || (s.match(/\./g) || []).length > 1) {
+    const n = parseFloat(s.replace(/\./g, ""));
+    return Number.isFinite(n) ? n : 0;
+  }
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
 
