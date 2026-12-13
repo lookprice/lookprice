@@ -588,6 +588,7 @@ export const ModernDeveloperProjectLayout: React.FC<ModernDeveloperProjectLayout
       }}
     >
       <DeveloperHeroAndHeader
+        isLoading={loading}
         companyName={companyName}
         storeSlug={storeSlug}
         logoUrl={resolvedLogoUrl}

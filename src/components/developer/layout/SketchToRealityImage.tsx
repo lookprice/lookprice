@@ -242,6 +242,7 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
   const [contoursFailed, setContoursFailed] = useState<boolean>(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawnCycleKeyRef = useRef<string | number | null>(null);
 
   const effectiveSec = Math.min(20, Math.max(1.5, Number(durationSec) || 4.5));
   const useDualSketch = mode === "dual_image" && Boolean(sketchSrc);
@@ -368,7 +369,16 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
       }
     };
 
+    const currentToken = `${cycleKey ?? renderSrc}`;
+
     if (isReality) {
+      drawnCycleKeyRef.current = null;
+      paintFrame(1);
+      setDrawProgress(1);
+      return;
+    }
+
+    if (drawnCycleKeyRef.current === currentToken) {
       paintFrame(1);
       setDrawProgress(1);
       return;
@@ -386,12 +396,14 @@ export const SketchToRealityImage: React.FC<SketchToRealityImageProps> = ({
       setDrawProgress(eased);
       if (linear < 1) {
         rafId = requestAnimationFrame(tick);
+      } else {
+        drawnCycleKeyRef.current = currentToken;
       }
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [useContourEngine, contours, isReality, effectiveSec, cycleKey]);
+  }, [useContourEngine, contours, isReality, effectiveSec, cycleKey, renderSrc]);
 
   useEffect(() => {
     onPhaseChange?.(effectivePhase, !isReality && drawProgress < 0.96 && useContourEngine);

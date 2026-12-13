@@ -37,6 +37,7 @@ import {
 import { DEVELOPER_WEBSITE_COPY_I18N } from "./developerWebsiteI18n";
 
 interface DeveloperHeroAndHeaderProps {
+  isLoading?: boolean;
   companyName: string;
   storeSlug?: string;
   logoUrl?: string;
@@ -70,6 +71,7 @@ interface DeveloperHeroAndHeaderProps {
 }
 
 export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
+  isLoading = false,
   companyName,
   storeSlug,
   logoUrl,
@@ -131,13 +133,15 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
   const safeSketchDurationSec = Math.min(20, Math.max(1.5, Number(sketchMorphDuration) || 4.0));
   const safeSlideHoldSec = Math.min(25, Math.max(1.5, Number(heroSlideDuration) || 4.5));
 
+  const isWaitingInitialProjects = isLoading && projects.length === 0;
+
   // Sequential Hero Choreography:
   // For each project slide:
   //   1) Draw contours / show sketch for `safeSketchDurationSec` seconds
   //   2) Dissolve to full photorealistic view and hold for `safeSlideHoldSec` seconds
   //   3) Advance to next project (01 -> 02 -> ... -> 0N -> 01)
   useEffect(() => {
-    if (!isAutoPlaying || manualPhaseLock || slides.length === 0) {
+    if (isWaitingInitialProjects || !isAutoPlaying || manualPhaseLock || slides.length === 0) {
       return;
     }
 
@@ -148,16 +152,19 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
       return () => window.clearTimeout(t1);
     }
 
+    if (slides.length <= 1) {
+      return;
+    }
+
     const holdMs = Math.round(safeSlideHoldSec * 1000);
     const t2 = window.setTimeout(() => {
-      if (slides.length > 1) {
-        setHeroIndex((prev) => (prev + 1) % slides.length);
-      }
+      setHeroIndex((prev) => (prev + 1) % slides.length);
       setHeroPhase(sketchMorphEnabled ? "sketch" : "reality");
     }, holdMs);
 
     return () => window.clearTimeout(t2);
   }, [
+    isWaitingInitialProjects,
     isAutoPlaying,
     manualPhaseLock,
     heroPhase,
@@ -201,7 +208,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
 
   // Preload contours for the next slide so Eskiz -> Gerçek transitions without delay or flash
   useEffect(() => {
-    if (!sketchMorphEnabled || slides.length === 0) return;
+    if (isWaitingInitialProjects || !sketchMorphEnabled || slides.length === 0) return;
     preloadArchitecturalContours(slideRenderSrc);
     if (slides.length > 1) {
       const nextIdx = (heroIndex + 1) % slides.length;
@@ -211,7 +218,7 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
         : getFallbackVisualForProject(nextIdx);
       if (nextSrc) preloadArchitecturalContours(nextSrc);
     }
-  }, [sketchMorphEnabled, slides, heroIndex, slideRenderSrc]);
+  }, [isWaitingInitialProjects, sketchMorphEnabled, slides, heroIndex, slideRenderSrc]);
 
   const slideCustomSketchInfo = useMemo(() => {
     const projectSketchRaw = String(slideProject?.sketch_image_url || "").trim();
@@ -407,9 +414,23 @@ export const DeveloperHeroAndHeader: React.FC<DeveloperHeroAndHeaderProps> = ({
         style={{ borderColor: `${customColors.muted_color}25` }}
       >
         <div className="relative min-h-[430px] sm:min-h-[540px] lg:min-h-[640px] w-full flex flex-col justify-between">
-          {/* Background: Atoll Bespoke Sketch-to-Reality Engine ONLY when sketchMorphEnabled; Crisp Direct Photography for standard ProjeLP */}
-          <div className="absolute inset-0 z-0 overflow-hidden bg-slate-950">
-            {sketchMorphEnabled ? (
+          {/* Background: Wait until initial projects settle before starting Atoll sketch choreography so first sketch never plays twice */}
+          <div className={`absolute inset-0 z-0 overflow-hidden ${sketchMorphEnabled ? "bg-[#F5F1E8]" : "bg-slate-950"}`}>
+            {isWaitingInitialProjects ? (
+              <div
+                className="w-full h-full"
+                style={
+                  sketchMorphEnabled
+                    ? {
+                        backgroundColor: "#F5F1E8",
+                        backgroundImage:
+                          "linear-gradient(to right, rgba(16,25,38,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(16,25,38,0.06) 1px, transparent 1px)",
+                        backgroundSize: "52px 52px",
+                      }
+                    : { backgroundColor: "#0C141F" }
+                }
+              />
+            ) : sketchMorphEnabled ? (
               <SketchToRealityImage
                 renderSrc={slideRenderSrc}
                 sketchSrc={slideCustomSketchInfo.sketchSrc}

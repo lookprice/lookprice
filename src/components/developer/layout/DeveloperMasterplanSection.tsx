@@ -10,12 +10,14 @@ import {
   Eye,
   EyeOff,
   FileText,
+  FolderOpen,
   Layers,
   MapPin,
   Maximize2,
   MessageCircle,
   Navigation,
-  Play
+  Play,
+  X
 } from "lucide-react";
 import {
   buildGoogleMapsDirectionsUrl,
@@ -110,11 +112,22 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
   const P = I18N.portfolio;
   const [showPortfolioMap, setShowPortfolioMap] = useState(true);
   const [docUnitFilter, setDocUnitFilter] = useState<string>("all");
+  const [isDocsModalOpen, setIsDocsModalOpen] = useState(false);
   const [specExpandedState, setSpecExpandedState] = useState<Record<string, boolean>>({});
 
   React.useEffect(() => {
     setDocUnitFilter("all");
+    setIsDocsModalOpen(false);
   }, [activeProject?.id]);
+
+  React.useEffect(() => {
+    if (!isDocsModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsDocsModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isDocsModalOpen]);
 
   const techSections = useMemo(
     () => (activeProject ? resolveTechnicalSectionsForProject(activeProject) : []),
@@ -647,20 +660,20 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                     style={{ width: `${Math.min(100, Number(activeProject.construction_progress) || 0)}%` }}
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
-                  <div>
+                <div className="grid grid-cols-3 gap-2 pt-1 text-xs items-stretch">
+                  <div className="flex flex-col justify-between gap-1">
                     <div className={theme.textMuted}>{P.annualYield}</div>
                     <div className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                       %{activeProject.investment_metrics?.annual_rental_yield_percent || "9.2"} GBP
                     </div>
                   </div>
-                  <div>
+                  <div className="flex flex-col justify-between gap-1">
                     <div className={theme.textMuted}>{P.appreciation}</div>
                     <div className="font-mono font-semibold tabular-nums">
                       +%{activeProject.investment_metrics?.capital_appreciation_percent || "38"}
                     </div>
                   </div>
-                  <div>
+                  <div className="flex flex-col justify-between gap-1">
                     <div className={theme.textMuted}>{P.avgOccupancy}</div>
                     <div className="font-mono font-semibold tabular-nums">
                       %{activeProject.investment_metrics?.short_term_occupancy_percent || "84"}
@@ -756,11 +769,14 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                 <div className={`text-xs font-medium ${theme.textMuted}`}>
                   {P.locationAdvantages}
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-stretch">
                   {locationDistances.map((loc, lIdx) => (
-                    <div key={lIdx} className={`p-3 rounded-xl border ${theme.surfaceBg} ${theme.borderClass}`}>
-                      <div className={`text-[11px] ${theme.textMuted}`}>{loc.label}</div>
-                      <div className="text-xs font-semibold mt-0.5">{loc.distance}</div>
+                    <div
+                      key={lIdx}
+                      className={`p-3 rounded-xl border flex flex-col justify-between gap-2 h-full ${theme.surfaceBg} ${theme.borderClass}`}
+                    >
+                      <div className={`text-[11px] leading-snug ${theme.textMuted}`}>{loc.label}</div>
+                      <div className="text-xs font-semibold tabular-nums">{loc.distance}</div>
                     </div>
                   ))}
                 </div>
@@ -801,173 +817,250 @@ export const DeveloperMasterplanSection: React.FC<DeveloperMasterplanSectionProp
                 </div>
               )}
 
-              {/* Proje Görselleri, Videolar & Daire Tipine Göre Kat Planları / PDF Föyler */}
-              <div className="space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className={`text-xs font-medium ${theme.textMuted}`}>
-                    {P.docsAndPlansTitle} ({(activeProject.media_vault || []).length})
+              {/* Proje Görselleri, Videolar & Kat Planları — Kalabalıksız Tek Satır Açılır Ekran Tetikleyicisi */}
+              {(activeProject.media_vault || []).length > 0 && (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setIsDocsModalOpen(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setIsDocsModalOpen(true);
+                    }
+                  }}
+                  className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all hover:border-[#C5A059] ${theme.surfaceBg} ${theme.borderClass}`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#101926] text-[#C5A059] flex items-center justify-center shrink-0">
+                      <FolderOpen className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold flex items-center gap-1.5 flex-wrap">
+                        <span>{P.docsAndPlansTitle}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-[#101926] text-white font-mono text-[10px] tabular-nums">
+                          {(activeProject.media_vault || []).length}
+                        </span>
+                      </div>
+                      <div className={`text-[11px] truncate ${theme.textMuted}`}>
+                        {webLang === "en"
+                          ? "Floor plans, technical sheets, videos & 4K gallery"
+                          : webLang === "ru"
+                          ? "Планировки, тех. документация, видео и галерея 4K"
+                          : "Kat planları, PDF föyler, videolar ve 4K görseller"}
+                      </div>
+                    </div>
                   </div>
-                  {docFilterOptions.length > 2 && (
-                    <>
-                      {/* Mobile collapsible selector */}
-                      <div className="md:hidden w-full">
-                        <select
-                          value={docUnitFilter}
-                          onChange={(e) => setDocUnitFilter(e.target.value)}
-                          aria-label={P.docsAndPlansTitle}
-                          className={`w-full px-3 py-2 rounded-lg text-xs font-medium border outline-none cursor-pointer ${theme.cardBg} ${theme.borderClass} ${theme.textPrimary}`}
-                        >
-                          {docFilterOptions.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      {/* Desktop wrapped options */}
-                      <div className="hidden md:flex flex-wrap items-center gap-1">
-                        {docFilterOptions.map((opt) => {
-                          const isActiveFilter = docUnitFilter === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => setDocUnitFilter(opt.value)}
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
-                                isActiveFilter
-                                  ? "bg-[#101926] text-white border-[#101926]"
-                                  : `${theme.surfaceBg} ${theme.borderClass} ${theme.textSecondary} hover:border-[#C5A059]`
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {(() => {
-                    const allDocs: any[] = Array.isArray(activeProject.media_vault)
-                      ? activeProject.media_vault
-                      : [];
-                    const filteredDocs = allDocs.filter((d) => {
-                      if (docUnitFilter === "all") return true;
-                      const matchVal = String(d?.unit_type_match || "").trim();
-                      if (docUnitFilter === "__common_area__") {
-                        return isCommonAreaMatch(matchVal);
-                      }
-                      return matchVal.toLowerCase() === docUnitFilter.toLowerCase();
-                    });
-                    const videoDocs = filteredDocs.filter(
-                      (d) => d?.type === "video" || d?.media_role === "video" || isYouTubeUrl(d?.url)
-                    );
-                    const nonVideoDocs = filteredDocs.filter(
-                      (d) => !(d?.type === "video" || d?.media_role === "video" || isYouTubeUrl(d?.url))
-                    );
-                    return [...videoDocs, ...nonVideoDocs];
-                  })().map((doc: any, dIdx: number) => {
-                    const fallbackMp =
-                      activeProjectMasterplanGallery[0]?.url || masterplanAerialSunlitAsset;
-                    const isYt = isYouTubeUrl(doc.url);
-                    const isVideo = doc.type === "video" || doc.media_role === "video" || isYt;
-                    const docCover = isYt
-                      ? getYouTubeThumbnailUrl(doc.url) || fallbackMp
-                      : isRenderableImageUrl(doc.url) && !String(doc.url || "").includes(LEGACY_MALDIVES_LOGO_ID)
-                      ? resolveDisplayImageUrl(doc.url, fallbackMp)
-                      : fallbackMp;
-                    const localizedDocName = translateMediaLabel(doc.name, webLang);
-                    const localizedDocCat = translateMediaLabel(doc.category, webLang) || P.defaultCategory;
-                    const unitMatchRaw = String(doc?.unit_type_match || "").trim();
-                    const isSpecificUnitDoc = !isCommonAreaMatch(unitMatchRaw);
-                    const isPdfOrDossier =
-                      !isVideo &&
-                      (doc.media_role === "floorplan" ||
-                        doc.type === "pricelist" ||
-                        String(doc.name || "").toLowerCase().endsWith(".pdf") ||
-                        isSpecificUnitDoc);
-                    const matchingCount = isSpecificUnitDoc
-                      ? projectUnits.filter(
-                          (u: any) =>
-                            String(u?.unit_type || "").trim().toLowerCase() === unitMatchRaw.toLowerCase()
-                        ).length
-                      : 0;
-                    const unitLabelLocalized = isSpecificUnitDoc
-                      ? translateUnitType(unitMatchRaw, webLang)
-                      : getCommonAreaLabel(webLang);
-                    const metaParts: string[] = [isSpecificUnitDoc ? unitLabelLocalized : localizedDocCat];
-                    if (doc.gross_sqm) {
-                      metaParts.push(`${doc.gross_sqm} m² ${I18N.inventory.grossShort}`);
-                    }
-                    if (doc.starting_price) {
-                      metaParts.push(`${formatGbp(doc.starting_price)}+`);
-                    } else if (matchingCount > 0) {
-                      metaParts.push(`${matchingCount}`);
-                    }
-                    const openModalForDoc = () => {
-                      onOpenMediaModal(
-                        {
-                          name: localizedDocName,
-                          category: isSpecificUnitDoc ? unitLabelLocalized : localizedDocCat || P.defaultMediaTitle,
-                          type: isVideo ? "video" : doc.type || "photos",
-                          url: doc.url,
-                          videoUrl: isVideo ? doc.url : undefined,
-                          cover: docCover,
-                          projectName: activeProject.name,
-                          onPrintDossier: isPdfOrDossier ? () => triggerDocPdfDossier(doc) : undefined
-                        },
-                        0
-                      );
-                    };
-                    return (
-                      <div
-                        key={doc.id || dIdx}
-                        role="button"
-                        tabIndex={0}
-                        onClick={openModalForDoc}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            openModalForDoc();
-                          }
+                  <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    {docFilterOptions.length > 2 && (
+                      <select
+                        value={docUnitFilter}
+                        onChange={(e) => {
+                          setDocUnitFilter(e.target.value);
+                          setIsDocsModalOpen(true);
                         }}
-                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${theme.surfaceBg} ${theme.borderClass} hover:border-[#C5A059]`}
+                        aria-label={P.docsAndPlansTitle}
+                        className={`hidden sm:block max-w-[190px] px-2.5 py-1.5 rounded-lg text-xs font-medium border outline-none cursor-pointer ${theme.cardBg} ${theme.borderClass} ${theme.textPrimary}`}
                       >
-                        <div className="space-y-0.5 min-w-0 flex-1">
-                          <div className={`text-[11px] font-medium truncate ${theme.accentText}`}>
-                            {metaParts.join(" · ")}
-                            {isYt ? " · YouTube" : ""}
+                        {docFilterOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setIsDocsModalOpen(true)}
+                      title={P.docsAndPlansTitle}
+                      aria-label={P.docsAndPlansTitle}
+                      className="w-9 h-9 rounded-xl bg-[#101926] hover:bg-slate-800 text-white flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Maximize2 className="w-4 h-4 text-[#C5A059]" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Açılır Ekran: Proje Dokümanları, Videolar & Kat Planları Seçim Penceresi */}
+              {isDocsModalOpen && (
+                <div
+                  className="fixed inset-0 z-[105] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+                  onClick={() => setIsDocsModalOpen(false)}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={`${activeProject.name} — ${P.docsAndPlansTitle}`}
+                >
+                  <div
+                    className="w-full max-w-4xl max-h-[88vh] rounded-2xl bg-white text-slate-900 border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="px-4 py-3 bg-[#101926] text-white flex items-center justify-between gap-3 shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <FolderOpen className="w-4 h-4 text-[#C5A059] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-[11px] text-amber-200 font-medium truncate">
+                            {activeProject.name}
                           </div>
-                          <div className="text-xs font-medium truncate">{localizedDocName}</div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isPdfOrDossier && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                triggerDocPdfDossier(doc);
-                              }}
-                              className="w-8 h-8 rounded-lg bg-[#101926] hover:bg-slate-800 text-white flex items-center justify-center cursor-pointer transition-colors"
-                              title={P.downloadPdfDossierBtn}
-                              aria-label={P.downloadPdfDossierBtn}
-                            >
-                              <FileText className="w-3.5 h-3.5 text-[#C5A059]" />
-                            </button>
-                          )}
-                          {isVideo ? (
-                            <Play className="w-4 h-4 text-rose-600 shrink-0" />
-                          ) : (
-                            <Eye className="w-4 h-4 opacity-70 shrink-0" />
-                          )}
+                          <h4 className="text-sm font-semibold text-white truncate">
+                            {P.docsAndPlansTitle} ({(activeProject.media_vault || []).length})
+                          </h4>
                         </div>
                       </div>
-                    );
-                  })}
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {docFilterOptions.length > 2 && (
+                          <select
+                            value={docUnitFilter}
+                            onChange={(e) => setDocUnitFilter(e.target.value)}
+                            aria-label={P.docsAndPlansTitle}
+                            className="max-w-[165px] sm:max-w-[230px] px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/20 text-white text-xs font-medium outline-none cursor-pointer"
+                          >
+                            {docFilterOptions.map((opt) => (
+                              <option key={opt.value} value={opt.value} className="text-slate-900 bg-white">
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setIsDocsModalOpen(false)}
+                          title={webLang === "en" ? "Close" : webLang === "ru" ? "Закрыть" : "Kapat"}
+                          aria-label={webLang === "en" ? "Close" : webLang === "ru" ? "Закрыть" : "Kapat"}
+                          className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(() => {
+                        const allDocs: any[] = Array.isArray(activeProject.media_vault)
+                          ? activeProject.media_vault
+                          : [];
+                        const filteredDocs = allDocs.filter((d) => {
+                          if (docUnitFilter === "all") return true;
+                          const matchVal = String(d?.unit_type_match || "").trim();
+                          if (docUnitFilter === "__common_area__") {
+                            return isCommonAreaMatch(matchVal);
+                          }
+                          return matchVal.toLowerCase() === docUnitFilter.toLowerCase();
+                        });
+                        const videoDocs = filteredDocs.filter(
+                          (d) => d?.type === "video" || d?.media_role === "video" || isYouTubeUrl(d?.url)
+                        );
+                        const nonVideoDocs = filteredDocs.filter(
+                          (d) => !(d?.type === "video" || d?.media_role === "video" || isYouTubeUrl(d?.url))
+                        );
+                        return [...videoDocs, ...nonVideoDocs];
+                      })().map((doc: any, dIdx: number) => {
+                        const fallbackMp =
+                          activeProjectMasterplanGallery[0]?.url || masterplanAerialSunlitAsset;
+                        const isYt = isYouTubeUrl(doc.url);
+                        const isVideo = doc.type === "video" || doc.media_role === "video" || isYt;
+                        const docCover = isYt
+                          ? getYouTubeThumbnailUrl(doc.url) || fallbackMp
+                          : isRenderableImageUrl(doc.url) && !String(doc.url || "").includes(LEGACY_MALDIVES_LOGO_ID)
+                          ? resolveDisplayImageUrl(doc.url, fallbackMp)
+                          : fallbackMp;
+                        const localizedDocName = translateMediaLabel(doc.name, webLang);
+                        const localizedDocCat = translateMediaLabel(doc.category, webLang) || P.defaultCategory;
+                        const unitMatchRaw = String(doc?.unit_type_match || "").trim();
+                        const isSpecificUnitDoc = !isCommonAreaMatch(unitMatchRaw);
+                        const isPdfOrDossier =
+                          !isVideo &&
+                          (doc.media_role === "floorplan" ||
+                            doc.type === "pricelist" ||
+                            String(doc.name || "").toLowerCase().endsWith(".pdf") ||
+                            isSpecificUnitDoc);
+                        const matchingCount = isSpecificUnitDoc
+                          ? projectUnits.filter(
+                              (u: any) =>
+                                String(u?.unit_type || "").trim().toLowerCase() === unitMatchRaw.toLowerCase()
+                            ).length
+                          : 0;
+                        const unitLabelLocalized = isSpecificUnitDoc
+                          ? translateUnitType(unitMatchRaw, webLang)
+                          : getCommonAreaLabel(webLang);
+                        const metaParts: string[] = [isSpecificUnitDoc ? unitLabelLocalized : localizedDocCat];
+                        if (doc.gross_sqm) {
+                          metaParts.push(`${doc.gross_sqm} m² ${I18N.inventory.grossShort}`);
+                        }
+                        if (doc.starting_price) {
+                          metaParts.push(`${formatGbp(doc.starting_price)}+`);
+                        } else if (matchingCount > 0) {
+                          metaParts.push(`${matchingCount}`);
+                        }
+                        const openModalForDoc = () => {
+                          onOpenMediaModal(
+                            {
+                              name: localizedDocName,
+                              category: isSpecificUnitDoc ? unitLabelLocalized : localizedDocCat || P.defaultMediaTitle,
+                              type: isVideo ? "video" : doc.type || "photos",
+                              url: doc.url,
+                              videoUrl: isVideo ? doc.url : undefined,
+                              cover: docCover,
+                              projectName: activeProject.name,
+                              onPrintDossier: isPdfOrDossier ? () => triggerDocPdfDossier(doc) : undefined
+                            },
+                            0
+                          );
+                        };
+                        return (
+                          <div
+                            key={doc.id || dIdx}
+                            role="button"
+                            tabIndex={0}
+                            onClick={openModalForDoc}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                openModalForDoc();
+                              }
+                            }}
+                            className="p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white hover:border-[#C5A059] text-left transition-all cursor-pointer flex items-center justify-between gap-2.5"
+                          >
+                            <div className="space-y-0.5 min-w-0 flex-1">
+                              <div className="text-[11px] font-semibold text-[#9A7432] truncate">
+                                {metaParts.join(" · ")}
+                                {isYt ? " · YouTube" : ""}
+                              </div>
+                              <div className="text-xs font-semibold text-slate-900 truncate">{localizedDocName}</div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isPdfOrDossier && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    triggerDocPdfDossier(doc);
+                                  }}
+                                  className="w-8 h-8 rounded-lg bg-[#101926] hover:bg-slate-800 text-white flex items-center justify-center cursor-pointer transition-colors"
+                                  title={P.downloadPdfDossierBtn}
+                                  aria-label={P.downloadPdfDossierBtn}
+                                >
+                                  <FileText className="w-3.5 h-3.5 text-[#C5A059]" />
+                                </button>
+                              )}
+                              <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                                {isVideo ? (
+                                  <Play className="w-3.5 h-3.5 text-rose-600" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5 text-slate-700" />
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
 

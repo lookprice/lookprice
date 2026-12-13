@@ -187,14 +187,14 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
     const visuals = resolveSelectedUnitVisuals(project, mpGallery, unit, webLang);
 
     // 1. Unit's own interior / window view photos
-    visuals.interior.items.forEach((it) => {
+    (visuals.interior?.items || []).forEach((it) => {
       if (it.isSynced) {
         addUnique(it.url, translateMediaLabel(it.title, webLang), "unit", labels.unitPhotos);
       }
     });
 
     // 2. Unit's own exterior / location photos
-    visuals.exterior.items.forEach((it) => {
+    (visuals.exterior?.items || []).forEach((it) => {
       if (it.isSynced) {
         addUnique(it.url, translateMediaLabel(it.title, webLang), "unit", labels.unitPhotos);
       }
@@ -204,14 +204,14 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
     if (unit.floor_plan_url) {
       addUnique(unit.floor_plan_url, `${translateUnitType(unit.unit_type, webLang)} · ${labels.floorPlan}`, "floorplan", labels.floorPlan);
     }
-    visuals.floorplan.items.forEach((it) => {
+    (visuals.floorplan?.items || []).forEach((it) => {
       if (it.isSynced) {
         addUnique(it.url, translateMediaLabel(it.title, webLang), "floorplan", labels.floorPlan);
       }
     });
 
     // 4. Site & common area photos (pool, beach, masterplan, social amenities)
-    visuals.amenities.items.forEach((it) => {
+    (visuals.lifestyle?.items || []).forEach((it) => {
       if (it.isSynced) {
         addUnique(it.url, translateMediaLabel(it.title, webLang), "site", labels.sitePhotos);
       }
@@ -301,6 +301,25 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
     };
   }, [project, unit, filteredGallery.length, onClose]);
 
+  // Gather site lifestyle amenities cleanly (declared unconditionally before early return)
+  const siteAmenities = useMemo(() => {
+    if (!project) return [];
+    const raw = project.lifestyle_facilities || {};
+    const list: string[] = [];
+    if (Array.isArray(raw.amenities)) {
+      raw.amenities.forEach((x: any) => typeof x === "string" && list.push(x));
+    } else if (typeof raw === "object") {
+      Object.values(raw).forEach((val: any) => {
+        if (Array.isArray(val)) {
+          val.forEach((v) => typeof v === "string" && list.push(v));
+        } else if (typeof val === "string" && val.trim().length > 2) {
+          list.push(val.trim());
+        }
+      });
+    }
+    return Array.from(new Set(list)).slice(0, 10);
+  }, [project]);
+
   if (!project || !unit) return null;
 
   const safeIdx = filteredGallery.length > 0 ? slideIdx % filteredGallery.length : 0;
@@ -317,24 +336,6 @@ export const DeveloperUnitDetailModal: React.FC<DeveloperUnitDetailModalProps> =
   const installmentMonths = Number(project.payment_plan?.installment_months) || 36;
   const downPaymentGbp = Math.round((unitPriceGbp * downPct) / 100);
   const monthlyGbp = installmentMonths > 0 ? Math.round((unitPriceGbp - downPaymentGbp) / installmentMonths) : 0;
-
-  // Gather site lifestyle amenities cleanly
-  const siteAmenities = useMemo(() => {
-    const raw = project.lifestyle_facilities || {};
-    const list: string[] = [];
-    if (Array.isArray(raw.amenities)) {
-      raw.amenities.forEach((x: any) => typeof x === "string" && list.push(x));
-    } else if (typeof raw === "object") {
-      Object.values(raw).forEach((val: any) => {
-        if (Array.isArray(val)) {
-          val.forEach((v) => typeof v === "string" && list.push(v));
-        } else if (typeof val === "string" && val.trim().length > 2) {
-          list.push(val.trim());
-        }
-      });
-    }
-    return Array.from(new Set(list)).slice(0, 10);
-  }, [project]);
 
   const countByCat = {
     unit: allGalleryItems.filter((i) => i.category === "unit").length,
