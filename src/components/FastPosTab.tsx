@@ -1727,8 +1727,8 @@ const FastPosTab = ({
         handleResolveTableCall={handleResolveTableCall}
       />
 
-      {/* Main High-Density Touch-First Split Layout: Expanded Left Selection + Focused Right Cart */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_350px] xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_400px] gap-2.5 flex-1 min-h-0 overflow-hidden">
+      {/* Main High-Density Touch-First Split Layout: Balanced Left Catalog + Roomy Right Adisyon/Cart */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_445px] gap-2.5 flex-1 min-h-0 overflow-hidden">
         {/* Left Column: Tables or Product Selection */}
         <div className="min-w-0 flex flex-col space-y-1.5 h-full min-h-0 overflow-hidden">
           {/* Sleek Ultra-Compact Header Bar */}
@@ -1908,6 +1908,7 @@ const FastPosTab = ({
                     lang={lang}
                     quickKeys={quickKeys}
                     placement={quickKeysPlacement}
+                    compact
                     onTriggerKey={handleTriggerQuickKey}
                     onOpenManager={() => setShowQuickKeysManager(true)}
                   />

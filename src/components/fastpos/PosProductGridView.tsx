@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Search, Barcode, Package, ShoppingCart, X, ChevronUp, ChevronDown } from "lucide-react";
+import {
+  Search,
+  Barcode,
+  Package,
+  ShoppingCart,
+  X,
+  ChevronUp,
+  ChevronDown,
+  Layers,
+  Check,
+} from "lucide-react";
 
 export interface PosProductGridViewProps {
   lang: string;
@@ -44,10 +54,12 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
   isHappyHourActive,
   isBookstore = false,
   isSearching = false,
-  onSearchSubmit
+  onSearchSubmit,
 }) => {
   const gridScrollRef = useRef<HTMLDivElement | null>(null);
+  const categoryDropdownRef = useRef<HTMLDivElement | null>(null);
   const [scrollState, setScrollState] = useState({ canUp: false, canDown: false });
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
 
   const syncScrollState = useCallback(() => {
     const el = gridScrollRef.current;
@@ -68,6 +80,27 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
     };
   }, [filteredProducts.length, selectedCategory, selectedSubCategory, syncScrollState]);
 
+  useEffect(() => {
+    if (!categoryMenuOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (
+        categoryDropdownRef.current &&
+        !categoryDropdownRef.current.contains(event.target as Node)
+      ) {
+        setCategoryMenuOpen(false);
+      }
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCategoryMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [categoryMenuOpen]);
+
   const scrollGridBy = (direction: -1 | 1) => {
     const el = gridScrollRef.current;
     if (!el) return;
@@ -86,14 +119,18 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
             type="text"
             placeholder={
               isBookstore
-                ? (lang === 'tr' ? "ISBN okutun, kitap veya yazar adı yazın..." : "Scan ISBN, type book or author name...")
-                : (lang === 'tr' ? "Barkod okutun veya ürün adı yazın..." : "Scan barcode or type product name...")
+                ? lang === "tr"
+                  ? "ISBN okutun, kitap veya yazar adı yazın..."
+                  : "Scan ISBN, type book or author name..."
+                : lang === "tr"
+                ? "Barkod okutun veya ürün adı yazın..."
+                : "Scan barcode or type product name..."
             }
             className="w-full pl-9 pr-8 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm font-medium focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 outline-none transition-all"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyDown={async (e) => {
-              if (e.key === 'Enter' && searchTerm.trim()) {
+              if (e.key === "Enter" && searchTerm.trim()) {
                 e.preventDefault();
                 const rawTerm = searchTerm.trim();
                 const term = rawTerm.toLowerCase();
@@ -102,13 +139,17 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
 
                 const findExactCodeMatch = (list: any[]) => {
                   for (const p of list) {
-                    if ((p.barcode && String(p.barcode).trim().toLowerCase() === term) || (p.sku && String(p.sku).trim().toLowerCase() === term)) {
+                    if (
+                      (p.barcode && String(p.barcode).trim().toLowerCase() === term) ||
+                      (p.sku && String(p.sku).trim().toLowerCase() === term)
+                    ) {
                       return { product: p, variant: null };
                     }
                     if (p.has_variants && Array.isArray(p.variants)) {
-                      const vMatch = p.variants.find((v: any) =>
-                        (v.barcode && String(v.barcode).trim().toLowerCase() === term) ||
-                        (v.sku && String(v.sku).trim().toLowerCase() === term)
+                      const vMatch = p.variants.find(
+                        (v: any) =>
+                          (v.barcode && String(v.barcode).trim().toLowerCase() === term) ||
+                          (v.sku && String(v.sku).trim().toLowerCase() === term)
                       );
                       if (vMatch) {
                         return { product: p, variant: vMatch };
@@ -118,7 +159,8 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                   return null;
                 };
 
-                const localExact = findExactCodeMatch(allProducts) || findExactCodeMatch(filteredProducts);
+                const localExact =
+                  findExactCodeMatch(allProducts) || findExactCodeMatch(filteredProducts);
                 if (localExact) {
                   matchedProduct = localExact.product;
                   matchedVariant = localExact.variant;
@@ -155,7 +197,14 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                     return;
                   }
                   if (setShowQuickProductModal && setQuickProductForm) {
-                    setQuickProductForm({ name: rawTerm, price: '', tax_rate: '20', category: '', sub_category: '', type: 'product' });
+                    setQuickProductForm({
+                      name: rawTerm,
+                      price: "",
+                      tax_rate: "20",
+                      category: "",
+                      sub_category: "",
+                      type: "product",
+                    });
                     setShowQuickProductModal(true);
                   }
                   return;
@@ -164,8 +213,20 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                 if (filteredProducts.length === 1) {
                   handleProductClick(filteredProducts[0]);
                   setSearchTerm("");
-                } else if (filteredProducts.length === 0 && !isSearching && setShowQuickProductModal && setQuickProductForm) {
-                  setQuickProductForm({ name: rawTerm, price: '', tax_rate: '20', category: '', sub_category: '', type: 'product' });
+                } else if (
+                  filteredProducts.length === 0 &&
+                  !isSearching &&
+                  setShowQuickProductModal &&
+                  setQuickProductForm
+                ) {
+                  setQuickProductForm({
+                    name: rawTerm,
+                    price: "",
+                    tax_rate: "20",
+                    category: "",
+                    sub_category: "",
+                    type: "product",
+                  });
                   setShowQuickProductModal(true);
                 }
               }
@@ -179,22 +240,24 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                 if (searchInputRef.current) searchInputRef.current.focus();
               }}
               className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-md transition-colors cursor-pointer"
-              title={lang === 'tr' ? "Aramayı Temizle" : "Clear Search"}
+              title={lang === "tr" ? "Aramayı Temizle" : "Clear Search"}
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
 
-        {/* Dedicated Touch-Screen Page Up / Down Buttons (always easy to tap with a thumb) */}
+        {/* Dedicated Touch-Screen Page Up / Down Buttons */}
         {(scrollState.canUp || scrollState.canDown) && (
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => scrollGridBy(-1)}
               disabled={!scrollState.canUp}
-              title={lang === 'tr' ? "Ürün Listesini Yukarı Kaydır" : "Scroll Products Up"}
-              aria-label={lang === 'tr' ? "Yukarı Kaydır" : "Scroll Up"}
+              title={
+                lang === "tr" ? "Ürün Listesini Yukarı Kaydır" : "Scroll Products Up"
+              }
+              aria-label={lang === "tr" ? "Yukarı Kaydır" : "Scroll Up"}
               className="h-9 w-10 rounded-lg border border-slate-300 bg-slate-100 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-slate-800 flex items-center justify-center transition-colors active:scale-95 disabled:opacity-35 disabled:pointer-events-none cursor-pointer touch-manipulation"
             >
               <ChevronUp className="h-5 w-5" />
@@ -203,8 +266,10 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
               type="button"
               onClick={() => scrollGridBy(1)}
               disabled={!scrollState.canDown}
-              title={lang === 'tr' ? "Ürün Listesini Aşağı Kaydır" : "Scroll Products Down"}
-              aria-label={lang === 'tr' ? "Aşağı Kaydır" : "Scroll Down"}
+              title={
+                lang === "tr" ? "Ürün Listesini Aşağı Kaydır" : "Scroll Products Down"
+              }
+              aria-label={lang === "tr" ? "Aşağı Kaydır" : "Scroll Down"}
               className="h-9 w-10 rounded-lg border border-slate-300 bg-slate-100 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-slate-800 flex items-center justify-center transition-colors active:scale-95 disabled:opacity-35 disabled:pointer-events-none cursor-pointer touch-manipulation"
             >
               <ChevronDown className="h-5 w-5" />
@@ -213,45 +278,148 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
         )}
       </div>
 
-      {/* Category Filter Buttons */}
+      {/* Single-Row Collapsible Category Dropdown + Inline Compact Subcategories */}
       {categories.length > 0 && (
-        <div className="flex flex-col gap-1 shrink-0">
-          <div className="flex gap-1 overflow-x-auto pb-0.5 scrollbar-none touch-pan-x px-0.5">
-            {categories.map((category) => (
-              <button
-                key={category}
-                onClick={() => {
-                  setSelectedCategory(selectedCategory === category ? "all" : category);
-                  setSelectedSubCategory("all");
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap active:scale-95 cursor-pointer touch-manipulation ${
-                  selectedCategory === category
-                    ? "bg-indigo-600 text-white shadow-xs font-semibold"
-                    : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-slate-900"
+        <div className="bg-white px-2 py-1 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5 shrink-0 min-w-0">
+          {/* Category Collapsible Selector */}
+          <div className="relative flex items-center gap-1 shrink-0" ref={categoryDropdownRef}>
+            <button
+              type="button"
+              onClick={() => setCategoryMenuOpen((prev) => !prev)}
+              className={`px-2 py-1 rounded-lg border text-[10.5px] font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap touch-manipulation ${
+                selectedCategory !== "all"
+                  ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs"
+                  : "bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200"
+              }`}
+              title={lang === "tr" ? "Menü Kategorisi Seç" : "Select Menu Category"}
+            >
+              <Layers className="h-3 w-3 shrink-0" />
+              <span className="max-w-[140px] sm:max-w-[175px] truncate">
+                {selectedCategory === "all"
+                  ? lang === "tr"
+                    ? "Tüm Kategoriler"
+                    : "All Categories"
+                  : selectedCategory}
+              </span>
+              <ChevronDown
+                className={`h-3 w-3 shrink-0 transition-transform duration-150 ${
+                  categoryMenuOpen ? "rotate-180" : ""
                 }`}
-              >
-                {category}
-              </button>
-            ))}
-          </div>
+              />
+            </button>
 
-          {subCategories.length > 0 && (
-            <div className="flex gap-1 overflow-x-auto pb-0.5 scrollbar-none touch-pan-x px-0.5">
-              {subCategories.map((subCategory) => (
+            {selectedCategory !== "all" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory("all");
+                  setSelectedSubCategory("all");
+                  setCategoryMenuOpen(false);
+                }}
+                className="h-6 w-6 rounded-md bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                title={lang === "tr" ? "Kategori Filtresini Temizle" : "Clear Category"}
+                aria-label={lang === "tr" ? "Kategori Filtresini Temizle" : "Clear Category"}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+
+            {categoryMenuOpen && (
+              <div className="absolute left-0 top-full mt-1 w-60 max-h-72 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-xl p-1 z-50 space-y-0.5 pos-touch-scrollbar">
                 <button
-                  key={subCategory}
-                  onClick={() => setSelectedSubCategory(selectedSubCategory === subCategory ? "all" : subCategory)}
-                  className={`px-2.5 py-0.5 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap active:scale-95 cursor-pointer touch-manipulation ${
-                    selectedSubCategory === subCategory
-                      ? "bg-indigo-600 text-white font-semibold"
-                      : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900"
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory("all");
+                    setSelectedSubCategory("all");
+                    setCategoryMenuOpen(false);
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-between gap-2 cursor-pointer text-left transition-colors ${
+                    selectedCategory === "all"
+                      ? "bg-indigo-50 text-indigo-700"
+                      : "text-slate-700 hover:bg-slate-100"
                   }`}
                 >
-                  {subCategory}
+                  <span className="truncate">
+                    {lang === "tr" ? "Tüm Kategoriler" : "All Categories"}
+                  </span>
+                  {selectedCategory === "all" && (
+                    <Check className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                  )}
                 </button>
-              ))}
-            </div>
-          )}
+                <div className="my-0.5 border-t border-slate-100" />
+                {categories.map((category) => {
+                  const isActive = selectedCategory === category;
+                  return (
+                    <button
+                      key={category}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(isActive ? "all" : category);
+                        setSelectedSubCategory("all");
+                        setCategoryMenuOpen(false);
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-2 cursor-pointer text-left transition-colors ${
+                        isActive
+                          ? "bg-indigo-600 text-white"
+                          : "text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <span className="truncate">{category}</span>
+                      {isActive && <Check className="h-3.5 w-3.5 text-white shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Inline Subcategories on the Same Row with Compact Narrowed Font */}
+          <div className="h-4 w-px bg-slate-200 shrink-0" />
+          <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-none touch-pan-x">
+            {selectedCategory !== "all" && subCategories.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubCategory("all")}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all whitespace-nowrap cursor-pointer touch-manipulation shrink-0 ${
+                    selectedSubCategory === "all"
+                      ? "bg-slate-800 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {lang === "tr" ? "Tümü" : "All"}
+                </button>
+                {subCategories.map((subCategory) => (
+                  <button
+                    key={subCategory}
+                    type="button"
+                    onClick={() =>
+                      setSelectedSubCategory(
+                        selectedSubCategory === subCategory ? "all" : subCategory
+                      )
+                    }
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium leading-tight transition-all whitespace-nowrap active:scale-95 cursor-pointer touch-manipulation shrink-0 ${
+                      selectedSubCategory === subCategory
+                        ? "bg-indigo-600 text-white font-semibold"
+                        : "bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100 hover:text-slate-900"
+                    }`}
+                  >
+                    {subCategory}
+                  </button>
+                ))}
+              </>
+            ) : (
+              <span className="text-[10px] text-slate-400 font-medium truncate">
+                {selectedCategory === "all"
+                  ? lang === "tr"
+                    ? `${categories.length} kategori · Alt menüler için kategori seçin`
+                    : `${categories.length} categories · Select a category`
+                  : lang === "tr"
+                  ? "Bu kategoride alt menü bulunmuyor"
+                  : "No subcategories in this category"}
+              </span>
+            )}
+          </div>
         </div>
       )}
 
@@ -266,25 +434,42 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
               let vars: any[] = [];
               if (product.variants) {
                 if (typeof product.variants === "string") {
-                  try { vars = JSON.parse(product.variants); } catch { vars = []; }
+                  try {
+                    vars = JSON.parse(product.variants);
+                  } catch {
+                    vars = [];
+                  }
                 } else if (Array.isArray(product.variants)) {
                   vars = product.variants;
                 }
               }
               const varPrices = vars
-                .map((v: any) => parseFloat(String(v.price || '').replace(',', '.')))
+                .map((v: any) => parseFloat(String(v.price || "").replace(",", ".")))
                 .filter((pr: number) => !isNaN(pr) && pr > 0);
-              const displayPrice = varPrices.length > 0
-                ? (Math.min(...varPrices) === Math.max(...varPrices) ? `${Math.min(...varPrices)}` : `${Math.min(...varPrices)}-${Math.max(...varPrices)}`)
-                : product.price;
-              const isHappyPrice = Boolean(isHappyHourActive && product.price_2 && parseFloat(product.price_2.toString()) > 0);
+              const displayPrice =
+                varPrices.length > 0
+                  ? Math.min(...varPrices) === Math.max(...varPrices)
+                    ? `${Math.min(...varPrices)}`
+                    : `${Math.min(...varPrices)}-${Math.max(...varPrices)}`
+                  : product.price;
+              const isHappyPrice = Boolean(
+                isHappyHourActive &&
+                  product.price_2 &&
+                  parseFloat(product.price_2.toString()) > 0
+              );
               const bookAuthor = isBookstore
                 ? (() => {
                     let sec = product.sector_data;
                     if (typeof sec === "string") {
-                      try { sec = JSON.parse(sec); } catch { sec = {}; }
+                      try {
+                        sec = JSON.parse(sec);
+                      } catch {
+                        sec = {};
+                      }
                     }
-                    return String(product.author || sec?.author || sec?.writer || "").trim();
+                    return String(
+                      product.author || sec?.author || sec?.writer || ""
+                    ).trim();
                   })()
                 : "";
 
@@ -300,16 +485,29 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                       {/* Compact Top Thumbnail */}
                       <div className="w-full h-10 sm:h-11 bg-white flex items-center justify-center p-1 border-b border-slate-100 shrink-0 overflow-hidden">
                         <img
-                          src={product.image_url.includes('shopdelta.eu') || product.image_url.includes('extrememobiles.com.cy') ? `/api/proxy-image?url=${encodeURIComponent(product.image_url)}` : product.image_url}
+                          src={
+                            product.image_url.includes("shopdelta.eu") ||
+                            product.image_url.includes("extrememobiles.com.cy")
+                              ? `/api/proxy-image?url=${encodeURIComponent(
+                                  product.image_url
+                                )}`
+                              : product.image_url
+                          }
                           alt=""
                           loading="lazy"
                           className="h-full w-full object-contain group-hover:scale-105 transition-transform duration-200"
                           referrerPolicy="no-referrer"
                           onError={(e) => {
                             const target = e.currentTarget;
-                            if (!target.dataset.fallback && product.image_url?.startsWith('http') && !product.image_url.includes('/api/proxy-image')) {
-                              target.dataset.fallback = '1';
-                              target.src = `/api/proxy-image?url=${encodeURIComponent(product.image_url)}`;
+                            if (
+                              !target.dataset.fallback &&
+                              product.image_url?.startsWith("http") &&
+                              !product.image_url.includes("/api/proxy-image")
+                            ) {
+                              target.dataset.fallback = "1";
+                              target.src = `/api/proxy-image?url=${encodeURIComponent(
+                                product.image_url
+                              )}`;
                             }
                           }}
                         />
@@ -333,18 +531,18 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                               {product.price}
                             </span>
                             <span className="text-[11px] font-bold text-rose-600 font-mono tabular-nums">
-                              {product.price_2} {product.currency || 'TRY'}
+                              {product.price_2} {product.currency || "TRY"}
                             </span>
                           </div>
                         ) : (
                           <span className="text-[11px] font-bold text-indigo-700 font-mono whitespace-nowrap tabular-nums leading-none">
-                            {displayPrice} {product.currency || 'TRY'}
+                            {displayPrice} {product.currency || "TRY"}
                           </span>
                         )}
                       </div>
                     </>
                   ) : (
-                    /* High-Density Clean Typographic Tile (No Oversized Empty Grey Icon Box) */
+                    /* High-Density Clean Typographic Tile */
                     <div className="w-full h-full px-1.5 py-1.5 flex flex-col justify-between items-center">
                       <div className="w-full flex items-center justify-center">
                         <Package className="h-3 w-3 text-slate-300 shrink-0" />
@@ -365,23 +563,26 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
                             {product.price}
                           </span>
                           <span className="text-[11px] font-bold text-rose-600 font-mono tabular-nums">
-                            {product.price_2} {product.currency || 'TRY'}
+                            {product.price_2} {product.currency || "TRY"}
                           </span>
                         </div>
                       ) : (
                         <span className="text-[11px] font-bold text-indigo-700 font-mono whitespace-nowrap tabular-nums leading-none">
-                          {displayPrice} {product.currency || 'TRY'}
+                          {displayPrice} {product.currency || "TRY"}
                         </span>
                       )}
                     </div>
                   )}
 
-                  {/* Hover Tooltip strictly for non-touch pointer devices so touch focus never locks an overlay */}
+                  {/* Hover Tooltip strictly for non-touch pointer devices */}
                   <div className="hidden [@media(hover:hover)]:group-hover:flex absolute inset-0 bg-slate-900/92 text-white flex-col items-center justify-center p-1.5 rounded-xl pointer-events-none z-10 text-center">
                     <ShoppingCart className="h-3.5 w-3.5 text-indigo-400 mb-0.5" />
-                    <p className="text-[11px] font-semibold line-clamp-2 leading-tight">{product.name}</p>
+                    <p className="text-[11px] font-semibold line-clamp-2 leading-tight">
+                      {product.name}
+                    </p>
                     <p className="text-[11px] text-indigo-300 mt-0.5 font-mono font-bold tabular-nums">
-                      {isHappyPrice ? product.price_2 : displayPrice} {product.currency || 'TRY'}
+                      {isHappyPrice ? product.price_2 : displayPrice}{" "}
+                      {product.currency || "TRY"}
                     </p>
                   </div>
                 </button>
@@ -391,16 +592,21 @@ export const PosProductGridView: React.FC<PosProductGridViewProps> = ({
         ) : searchTerm.length > 0 ? (
           <div className="flex flex-col items-center justify-center h-full min-h-[180px] text-slate-400">
             <Search className="h-10 w-10 mb-2 opacity-20" />
-            <p className="text-xs font-medium">{lang === 'tr' ? 'Ürün bulunamadı' : 'No products found'}</p>
+            <p className="text-xs font-medium">
+              {lang === "tr" ? "Ürün bulunamadı" : "No products found"}
+            </p>
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center h-full min-h-[180px] text-slate-400">
             <Barcode className="h-12 w-12 mb-3 opacity-10" />
-            <p className="text-xs font-medium">{lang === 'tr' ? 'Satış yapmak için ürün seçin veya barkod okutun' : 'Select products or scan barcode to start sale'}</p>
+            <p className="text-xs font-medium">
+              {lang === "tr"
+                ? "Satış yapmak için ürün seçin veya barkod okutun"
+                : "Select products or scan barcode to start sale"}
+            </p>
           </div>
         )}
       </div>
     </>
   );
 };
-

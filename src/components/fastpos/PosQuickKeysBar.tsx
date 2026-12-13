@@ -99,6 +99,7 @@ interface PosQuickKeysBarProps {
   lang: string;
   quickKeys: PosQuickKey[];
   placement: QuickKeysPlacement;
+  compact?: boolean;
   onTriggerKey: (key: PosQuickKey) => void;
   onOpenManager: () => void;
 }
@@ -107,14 +108,25 @@ export const PosQuickKeysBar: React.FC<PosQuickKeysBarProps> = ({
   lang,
   quickKeys,
   placement,
+  compact = false,
   onTriggerKey,
   onOpenManager,
 }) => {
   if (placement === "hidden") return null;
 
   return (
-    <div className="bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs shrink-0">
-      <div className="flex flex-wrap items-center gap-1.5 max-h-24 overflow-y-auto pr-0.5">
+    <div
+      className={
+        compact
+          ? "px-1 py-0.5 shrink-0"
+          : "bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs shrink-0"
+      }
+    >
+      <div
+        className={`flex items-center gap-1.5 ${
+          compact ? "overflow-x-auto scrollbar-none pb-0.5" : "flex-wrap max-h-24 overflow-y-auto pr-0.5"
+        }`}
+      >
         {quickKeys.map((qk) => {
           const theme = QUICK_KEY_COLOR_MAP[qk.color || "indigo"] || QUICK_KEY_COLOR_MAP.indigo;
           return (
@@ -122,10 +134,18 @@ export const PosQuickKeysBar: React.FC<PosQuickKeysBarProps> = ({
               key={qk.id}
               type="button"
               onClick={() => onTriggerKey(qk)}
-              className={`px-2.5 py-1.5 rounded-xl border ${theme.bg} ${theme.hover} ${theme.border} ${theme.text} flex items-center gap-1.5 text-left transition-all active:scale-95 cursor-pointer shadow-2xs shrink-0`}
+              className={`${
+                compact ? "px-2 py-1 rounded-lg" : "px-2.5 py-1.5 rounded-xl"
+              } border ${theme.bg} ${theme.hover} ${theme.border} ${theme.text} flex items-center gap-1.5 text-left transition-all active:scale-95 cursor-pointer shadow-2xs shrink-0 whitespace-nowrap`}
             >
-              <span className="text-xs font-black leading-none">{qk.label}</span>
-              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black leading-none ${theme.badge}`}>
+              <span className={`${compact ? "text-[11px]" : "text-xs"} font-black leading-none`}>
+                {qk.label}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md ${
+                  compact ? "text-[9.5px]" : "text-[10px]"
+                } font-black leading-none ${theme.badge}`}
+              >
                 {qk.askPrice ? (lang === "tr" ? "Tutar Sor" : "Ask ₺") : `${Number(qk.price || 0).toFixed(2)} ₺`}
               </span>
             </button>
@@ -136,7 +156,9 @@ export const PosQuickKeysBar: React.FC<PosQuickKeysBarProps> = ({
           type="button"
           onClick={onOpenManager}
           title={lang === "tr" ? "Hızlı Tuşları Yönet & Konumu Ayarla" : "Manage Quick Keys"}
-          className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer transition-all shrink-0"
+          className={`${
+            compact ? "px-1.5 py-1 rounded-lg" : "px-2 py-1.5 rounded-xl"
+          } bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer transition-all shrink-0`}
         >
           {quickKeys.length === 0 ? (
             <>
