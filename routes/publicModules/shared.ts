@@ -212,7 +212,7 @@ export function slimSectorDataForList(rawSec: any): Record<string, any> {
   if (!rawSec || typeof rawSec !== "object") return {};
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(rawSec)) {
-    if (k === "fixture_photos" || k === "shadow_notification_logs") continue;
+    if (k === "fixture_photos" || k === "shadow_notification_logs" || k === "b2b_source") continue;
     if (typeof v === "string" && v.startsWith("data:image/") && v.length > 512) continue;
     if (Array.isArray(v)) {
       const cleanedArr = v.filter((item) => !(typeof item === "string" && item.startsWith("data:image/") && item.length > 512));

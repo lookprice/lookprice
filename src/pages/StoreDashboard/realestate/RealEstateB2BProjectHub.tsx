@@ -364,7 +364,7 @@ export const RealEstateB2BProjectHub: React.FC<RealEstateB2BProjectHubProps> = (
         type: draftPropType,
         square_meters: Number(draftNetSqm || 0),
         sqm_gross: Number(draftGrossSqm || 0),
-        status: 'available'
+        status: 'active'
       }
     });
 

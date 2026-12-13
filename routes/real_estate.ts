@@ -19,6 +19,7 @@ import {
   syncPortfolioTransactionToPayroll,
   deleteHrLedgerForPortfolioTransaction
 } from '../src/services/backend/hrService';
+import { invalidateStorePublicCache } from './publicModules/shared';
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -169,6 +170,7 @@ export async function initRealEstateSchema() {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
+    await pool.query("UPDATE real_estate_properties SET status = 'active' WHERE status = 'available'").catch(() => {});
     console.log("Real estate table verification processed with portfolio_transactions & real_estate_contacts.");
   } catch (error) {
     console.error("Real estate table error:", error);
@@ -749,6 +751,8 @@ router.post('/properties', authenticate, async (req: any, res) => {
       fixture_photos: normalizedFixturePhotos
     };
 
+    const normalizedStatus = !property.status || property.status === 'available' ? 'active' : property.status;
+
     const result = await pool.query(
       `INSERT INTO real_estate_properties (
         store_id, title, description, price, currency, location, type, room_count, square_meters, 
@@ -764,7 +768,7 @@ router.post('/properties', authenticate, async (req: any, res) => {
         storeId, property.title, property.description, property.price, property.currency, property.location, property.type, property.room_count, property.square_meters,
         property.sqm_gross, property.block_plot, property.facade, property.building_age, property.floor, property.total_floors, property.heating, normalizedFurnished,
         !!property.in_gated_community, property.dues, property.dues_currency, property.country, property.kktc_region, property.kktc_title_type, property.images,
-        property.virtual_tour_url, !!property.ai_tour_enabled, property.seller_type, property.status, effectiveIsOnEnrakipsiz,
+        property.virtual_tour_url, !!property.ai_tour_enabled, property.seller_type, normalizedStatus, effectiveIsOnEnrakipsiz,
         property.branch_name || 'Merkez Ofis', property.responsible_agent || '', property.sharing_scope || 'shared_pool', property.reserved_by_branch || '', property.reservation_notes || '',
         property.authorized_branch_id, property.responsible_consultant_id, !!property.is_verified, JSON.stringify(property.documents || []),
         ownerInfo.fullName || '', ownerInfo.phone || '', ownerInfo.idNumber || '',
@@ -786,6 +790,7 @@ router.post('/properties', authenticate, async (req: any, res) => {
       ]
     );
     const newProperty = result.rows[0];
+    await invalidateStorePublicCache(Number(storeId)).catch(() => {});
     let secData = newProperty.sector_data;
     if (typeof secData === 'string') {
       try { secData = JSON.parse(secData); } catch(e) { secData = {}; }
@@ -1115,6 +1120,8 @@ router.put('/properties/:id', authenticate, async (req: any, res) => {
       }
     }
 
+    const normalizedStatus = !property.status || property.status === 'available' ? 'active' : property.status;
+
     const result = await pool.query(
       `UPDATE real_estate_properties SET 
         title = $1, description = $2, price = $3, currency = $4, location = $5, type = $6, room_count = $7, square_meters = $8,
@@ -1131,7 +1138,7 @@ router.put('/properties/:id', authenticate, async (req: any, res) => {
         property.title, property.description, property.price, property.currency, property.location, property.type, property.room_count, property.square_meters,
         property.sqm_gross, property.block_plot, property.facade, property.building_age, property.floor, property.total_floors, property.heating, normalizedFurnished,
         !!property.in_gated_community, property.dues, property.dues_currency, property.country, property.kktc_region, property.kktc_title_type, property.images,
-        property.virtual_tour_url, !!property.ai_tour_enabled, property.seller_type, property.status, effectiveIsOnEnrakipsiz,
+        property.virtual_tour_url, !!property.ai_tour_enabled, property.seller_type, normalizedStatus, effectiveIsOnEnrakipsiz,
         property.branch_name || 'Merkez Ofis', property.responsible_agent || '', property.sharing_scope || 'shared_pool', property.reserved_by_branch || '', property.reservation_notes || '', 
         property.authorized_branch_id, property.responsible_consultant_id, !!property.is_verified,
         typeof property.documents === 'string' ? property.documents : JSON.stringify(property.documents || []),
@@ -1158,10 +1165,7 @@ router.put('/properties/:id', authenticate, async (req: any, res) => {
       return res.status(404).json({ error: 'Property not found' });
     }
     const updatedProperty = result.rows[0];
-    try {
-      const { invalidateStorePublicCache } = await import('./public.js');
-      await invalidateStorePublicCache(storeId);
-    } catch(e) {}
+    await invalidateStorePublicCache(Number(storeId)).catch(() => {});
     let secData = updatedProperty.sector_data;
     if (typeof secData === 'string') {
       try { secData = JSON.parse(secData); } catch(e) { secData = {}; }
@@ -1353,6 +1357,7 @@ router.delete('/properties/:id', authenticate, async (req: any, res) => {
     );
 
     await client.query('COMMIT');
+    await invalidateStorePublicCache(Number(result?.rows[0]?.store_id || storeId)).catch(() => {});
     res.json({ message: 'Property deleted', deleted: result?.rows[0] });
   } catch (error: any) {
     await client.query('ROLLBACK');

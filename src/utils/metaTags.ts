@@ -1225,7 +1225,7 @@ export async function generateMetaTags(url: string, req: any): Promise<string> {
     const itemListElements: any[] = [];
     if (isRealEstate) {
       const reRes = await pool.query(
-        "SELECT id, title, price, currency, images FROM real_estate_properties WHERE store_id = $1 AND status = 'active' ORDER BY created_at DESC NULLS LAST LIMIT 20",
+        "SELECT id, title, price, currency, images FROM real_estate_properties WHERE store_id = $1 AND status IN ('active', 'available') ORDER BY created_at DESC NULLS LAST LIMIT 20",
         [store.id]
       ).catch(() => ({ rows: [] }));
       reRes.rows.forEach((r: any, idx: number) => {
@@ -1614,7 +1614,7 @@ export async function generateSeoBodySnapshot(url: string, req: any): Promise<st
       let itemsHtml = "";
       if (isRealEstate) {
         const reRes = await pool.query(
-          "SELECT id, title, price, currency, kktc_region, location, room_count, square_meters FROM real_estate_properties WHERE store_id = $1 AND status = 'active' ORDER BY created_at DESC NULLS LAST LIMIT 80",
+          "SELECT id, title, price, currency, kktc_region, location, room_count, square_meters FROM real_estate_properties WHERE store_id = $1 AND status IN ('active', 'available') ORDER BY created_at DESC NULLS LAST LIMIT 80",
           [store.id]
         ).catch(() => ({ rows: [] }));
         itemsHtml = reRes.rows.map((r: any) =>
@@ -1714,7 +1714,7 @@ export async function generateDynamicLlmsTxt(req: any, storeSlugParam?: string):
 
       if (isRealEstate) {
         const reRes = await pool.query(
-          "SELECT id, title, price, currency, kktc_region, location, room_count, square_meters FROM real_estate_properties WHERE store_id = $1 AND status = 'active' ORDER BY created_at DESC NULLS LAST LIMIT 150",
+          "SELECT id, title, price, currency, kktc_region, location, room_count, square_meters FROM real_estate_properties WHERE store_id = $1 AND status IN ('active', 'available') ORDER BY created_at DESC NULLS LAST LIMIT 150",
           [store.id]
         ).catch(() => ({ rows: [] }));
         reRes.rows.forEach((r: any) => {

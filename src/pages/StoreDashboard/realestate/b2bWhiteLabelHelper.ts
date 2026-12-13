@@ -526,7 +526,7 @@ export function buildWhiteLabelPropertyPayload(params: {
     trafo_bedeli: 'Alıcıya Ait',
     cati_terasi: terraceSqm > 0 || /penthouse|çatı|roof/i.test(unit.unit_type || ''),
     images: finalImages,
-    status: overrides?.status || 'available',
+    status: overrides?.status && overrides.status !== 'available' ? overrides.status : 'active',
     listing_intent: 'sale',
     reference_no: referenceNo,
     sharing_scope: 'shared_pool',

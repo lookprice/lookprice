@@ -88,14 +88,16 @@ router.get("/real-estate/:id", async (req, res) => {
       fixturePhotos = secData.fixture_photos;
     }
 
+    const { b2b_source: _omitB2bSource, ...publicSecData } = secData;
+
     res.json({
-      ...secData,
+      ...publicSecData,
       ...row,
-      kktc_region: row.kktc_region || secData.kktc_region || "",
-      kktc_sub_region: row.kktc_sub_region || secData.kktc_sub_region || "",
-      deposit: Number(row.deposit) > 0 ? Number(row.deposit) : (Number(secData.deposit) || 0),
+      kktc_region: row.kktc_region || publicSecData.kktc_region || "",
+      kktc_sub_region: row.kktc_sub_region || publicSecData.kktc_sub_region || "",
+      deposit: Number(row.deposit) > 0 ? Number(row.deposit) : (Number(publicSecData.deposit) || 0),
       fixture_photos: fixturePhotos,
-      sector_data: secData
+      sector_data: publicSecData
     });
   } catch (e: any) {
     console.error('API Error:', e);

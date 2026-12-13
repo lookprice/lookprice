@@ -308,7 +308,7 @@ router.get("/marketplace/listings", async (req, res) => {
           SELECT r.*, s.name as store_name, s.slug as store_slug, s.phone as store_phone, s.whatsapp_number as store_whatsapp
           FROM real_estate r
           JOIN stores s ON r.store_id = s.id
-          WHERE r.status = 'active'
+          WHERE r.status IN ('active', 'available')
             AND r.is_on_enrakipsiz = true
             AND s.slug NOT ILIKE '%demo%'
           ORDER BY r.created_at DESC
@@ -1376,7 +1376,7 @@ router.get("/store/:slug/products", async (req, res) => {
       JOIN stores s ON r.store_id = s.id
       LEFT JOIN consultants c ON r.responsible_consultant_id = c.id
       WHERE (r.store_id = $1 OR s.parent_id = $1) 
-      AND (r.status IN ('active', 'rented', 'optioned', 'sold', 'published', 'for_sale', 'for_rent') OR r.status IS NULL)
+      AND (r.status IN ('active', 'available', 'rented', 'optioned', 'sold', 'published', 'for_sale', 'for_rent') OR r.status IS NULL)
     `, [store.id]);
   } catch (e: any) {
     try {
@@ -1385,7 +1385,7 @@ router.get("/store/:slug/products", async (req, res) => {
         FROM real_estate r 
         JOIN stores s ON r.store_id = s.id
         WHERE (r.store_id = $1 OR s.parent_id = $1) 
-        AND (r.status IN ('active', 'rented', 'optioned', 'sold', 'published', 'for_sale', 'for_rent') OR r.status IS NULL)
+        AND (r.status IN ('active', 'available', 'rented', 'optioned', 'sold', 'published', 'for_sale', 'for_rent') OR r.status IS NULL)
       `, [store.id]);
     } catch (inner) {
       realEstateRes = { rows: [] };
@@ -1677,7 +1677,7 @@ router.get(["/store/:slug/catalog", "/store/:slug/catalog.xml"], async (req, res
         JOIN stores s ON r.store_id = s.id
         LEFT JOIN consultants c ON r.responsible_consultant_id = c.id
         WHERE (r.store_id = $1 OR s.parent_id = $1) 
-        AND r.status IN ('active', 'rented', 'optioned', 'sold')
+        AND r.status IN ('active', 'available', 'rented', 'optioned', 'sold')
       `, [store.id]);
     } catch (e: any) {
       try {
@@ -1686,7 +1686,7 @@ router.get(["/store/:slug/catalog", "/store/:slug/catalog.xml"], async (req, res
           FROM real_estate r 
           JOIN stores s ON r.store_id = s.id
           WHERE (r.store_id = $1 OR s.parent_id = $1) 
-          AND r.status IN ('active', 'rented', 'optioned', 'sold')
+          AND r.status IN ('active', 'available', 'rented', 'optioned', 'sold')
         `, [store.id]);
       } catch (inner) { }
     }
