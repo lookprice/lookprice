@@ -21,6 +21,14 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { AutocompleteSelect } from '../../../AutocompleteSelect';
 import { resolveDomainId } from '../../../../utils/sectorCapability';
+import {
+  STANDARD_INVOICE_UNITS,
+  STANDARD_SYSTEM_UNITS,
+  computeSystemUnitCost,
+  deriveConversionFactor,
+  extractPackMultiplierFromName,
+  normalizeUnitLabel,
+} from '../../../../utils/purchaseUnitConversion';
 
 interface PurchaseInvoiceFormModalProps {
   isOpen: boolean;
@@ -192,7 +200,12 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
   onAutoMatchExpenseCenters,
   onAddManualItem
 }) => {
-  const isCafeRestaurant = branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'cafe_restaurant';
+  const domainId = resolveDomainId(branding);
+  const isCafeRestaurant =
+    domainId === 'HORECA' ||
+    domainId === 'HOTEL' ||
+    branding?.store_type === 'cafe_restaurant' ||
+    branding?.page_layout_settings?.sector === 'cafe_restaurant';
   const [addingCenter, setAddingCenter] = React.useState(false);
   const [editingCenter, setEditingCenter] = React.useState(false);
   const [newCenterName, setNewCenterName] = React.useState('');
@@ -720,15 +733,15 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                     <th className="pb-2 pl-4 text-left">{isTr ? "ÜRÜN / HİZMET" : "PRODUCT / SERVICE"}</th>
                     {isCafeRestaurant ? (
                       <>
-                        <th className="pb-2 text-center w-28">{isTr ? "FATURA MİKTARI / BİRİMİ" : "INVOICE QTY / UNIT"}</th>
-                        <th className="pb-2 text-center w-28">{isTr ? "SİSTEM MİKTARI / BİRİMİ" : "SYSTEM QTY / UNIT"}</th>
+                        <th className="pb-2 text-center w-36">{isTr ? "FATURA MİKTARI / BİRİMİ" : "INVOICE QTY / UNIT"}</th>
+                        <th className="pb-2 text-center w-64">{isTr ? "BİRİM DÖNÜŞÜMÜ (SİSTEM STOK)" : "UNIT CONVERSION (STOCK)"}</th>
                       </>
                     ) : (
                       <th className="pb-2 text-center w-24">{isTr ? "MİKTAR" : "QTY"}</th>
                     )}
-                    <th className="pb-2 text-right w-32">{isTr ? "BİRİM FİYAT" : "UNIT PRICE"}</th>
+                    <th className="pb-2 text-right w-28">{isTr ? "BİRİM FİYAT" : "UNIT PRICE"}</th>
                     <th className="pb-2 text-center w-20">{isTr ? "KDV %" : "VAT %"}</th>
-                    <th className="pb-2 text-right w-32">{isTr ? "TOPLAM" : "TOTAL"}</th>
+                    <th className="pb-2 text-right w-28">{isTr ? "TOPLAM" : "TOTAL"}</th>
                     <th className="pb-2 pr-4 text-right w-12"></th>
                   </tr>
                 </thead>
@@ -740,9 +753,33 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                      const tax = Number(String(item.tax_rate).replace(',','.')) || 0;
                      const total = isExcluded ? 0 : (isTaxInclusive ? (qty * price) : (qty * price * (1 + tax / 100)));
 
+                     const invUnitVal = normalizeUnitLabel(item.unit_code || 'Adet', 'Adet');
+                     const sysUnitVal = normalizeUnitLabel(item.system_unit_code || invUnitVal, invUnitVal);
+                     const hasCustomInvUnit = invUnitVal && !STANDARD_INVOICE_UNITS.some(u => u.value === invUnitVal);
+                     const hasCustomSysUnit = sysUnitVal && !STANDARD_SYSTEM_UNITS.some(u => u.value === sysUnitVal);
+                     const effectiveFactor = deriveConversionFactor(item.quantity, item.system_quantity, item.conversion_factor);
+                     const factorDisplay = item.conversion_factor !== undefined && item.conversion_factor !== ''
+                       ? item.conversion_factor
+                       : String(effectiveFactor || 1);
+                     const sysQtyDisplay = item.system_quantity !== undefined && item.system_quantity !== ''
+                       ? item.system_quantity
+                       : (qty > 0 ? String(Number((qty * (effectiveFactor || 1)).toFixed(4))) : '');
+                     const costPreview = computeSystemUnitCost({
+                       quantity: item.quantity,
+                       system_quantity: sysQtyDisplay || item.quantity,
+                       unit_price: item.unit_price,
+                       tax_rate: item.tax_rate,
+                       isTaxInclusive,
+                       is_excluded: isExcluded,
+                     });
+                     const detectedPackHint = !isExcluded ? extractPackMultiplierFromName(item.product_name) : null;
+                     const showConversionHighlight =
+                       !isExcluded &&
+                       (Math.abs(costPreview.factor - 1) > 0.001 || invUnitVal !== sysUnitVal);
+
                      return (
                        <tr key={index} className={`${isExcluded ? 'bg-slate-100/85 ring-1 ring-slate-300 opacity-80' : 'bg-white shadow-sm ring-1 ring-slate-200'} rounded-xl transition-colors`}>
-                         <td className="py-2.5 pl-3 pr-2 rounded-l-xl">
+                         <td className="py-2.5 pl-3 pr-2 rounded-l-xl align-top">
                            <div className="flex items-center gap-1.5">
                              <input
                                type="text"
@@ -783,7 +820,7 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                                {isExcluded ? (isTr ? 'Hariç Tutuldu' : 'Excluded') : (isTr ? 'Bilgi / Hariç' : 'Exclude')}
                              </button>
                            </div>
-                           <div className="flex items-center gap-2 mt-1">
+                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                              {item.variant_name && (
                                <span className="text-[10px] font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded-md">
                                  {item.variant_name}
@@ -797,46 +834,109 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
                                  {isTr ? 'Toplama & KDV’ye dahil edilmez' : 'Excluded from subtotal & VAT'}
                                </span>
                              )}
+                             {isCafeRestaurant && detectedPackHint && Math.abs(costPreview.factor - detectedPackHint) > 0.001 && costPreview.factor === 1 && (
+                               <button
+                                 type="button"
+                                 onClick={() => updateItem(index, 'conversion_factor', String(detectedPackHint))}
+                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-semibold cursor-pointer transition-colors"
+                                 title={isTr ? `Ürün adından ${detectedPackHint}'li paket algılandı. Uygulamak için tıklayın.` : `Detected ${detectedPackHint}-pack`}
+                               >
+                                 <Sparkles className="w-2.5 h-2.5" />
+                                 {isTr ? `${detectedPackHint}'li uygula (×${detectedPackHint})` : `Apply ×${detectedPackHint}`}
+                               </button>
+                             )}
                            </div>
                          </td>
                          {isCafeRestaurant ? (
                            <>
-                             <td className="py-2.5">
-                               <div className="flex flex-col gap-1 items-center">
+                             <td className="py-2.5 px-1 align-top">
+                               <div className="flex items-center justify-center gap-1">
                                  <input
                                    type="text"
-                                   inputMode="numeric"
-                                   value={item.quantity || ''}
+                                   inputMode="decimal"
+                                   value={item.quantity ?? ''}
                                    onChange={(e) => updateItem(index, 'quantity', e.target.value)}
                                    placeholder={isTr ? "Miktar" : "Qty"}
-                                   className="w-20 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center text-xs font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
+                                   title={isTr ? "Faturada yazan miktar" : "Invoice quantity"}
+                                   className="w-16 px-1.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-center text-xs font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
                                  />
-                                 <input
-                                   type="text"
-                                   value={item.unit_code || ''}
+                                 <select
+                                   value={invUnitVal}
                                    onChange={(e) => updateItem(index, 'unit_code', e.target.value)}
-                                   placeholder={isTr ? "Birim (Kasa...)" : "Unit"}
-                                   className="w-24 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center text-xs focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
-                                 />
+                                   title={isTr ? "Fatura birimi (Koli, Paket, Kg, Adet...)" : "Invoice unit"}
+                                   className="w-24 px-1.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-800 focus:bg-white focus:border-indigo-500 outline-none cursor-pointer"
+                                 >
+                                   {hasCustomInvUnit && (
+                                     <option value={invUnitVal}>{invUnitVal}</option>
+                                   )}
+                                   {STANDARD_INVOICE_UNITS.map((u) => (
+                                     <option key={u.value} value={u.value}>
+                                       {isTr ? u.labelTr : u.labelEn}
+                                     </option>
+                                   ))}
+                                 </select>
                                </div>
                              </td>
-                             <td className="py-2.5">
+                             <td className="py-2.5 px-1.5 align-top">
                                <div className="flex flex-col gap-1 items-center">
-                                 <input
-                                   type="text"
-                                   inputMode="numeric"
-                                   value={item.system_quantity || ''}
-                                   onChange={(e) => updateItem(index, 'system_quantity', e.target.value)}
-                                   placeholder={isTr ? "Sis. Miktar" : "Sys Qty"}
-                                   className="w-20 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center text-xs font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
-                                 />
-                                 <input
-                                   type="text"
-                                   value={item.system_unit_code || ''}
-                                   onChange={(e) => updateItem(index, 'system_unit_code', e.target.value)}
-                                   placeholder={isTr ? "Sis. Birim" : "Sys Unit"}
-                                   className="w-24 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-center text-xs focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all"
-                                 />
+                                 <div className="flex items-center justify-center gap-1">
+                                   <div className="flex items-center bg-indigo-50/70 border border-indigo-200 rounded-lg px-1" title={isTr ? "1 Fatura Birimi kaç Sistem Birimi eder? (Örn: 12'li paket için 12, Kg→Gr için 1000)" : "Pack/Unit multiplier"}>
+                                     <span className="text-[10px] font-bold text-indigo-600 pr-0.5 select-none">×</span>
+                                     <input
+                                       type="text"
+                                       inputMode="decimal"
+                                       value={factorDisplay}
+                                       onChange={(e) => updateItem(index, 'conversion_factor', e.target.value)}
+                                       placeholder="1"
+                                       className="w-12 py-1 bg-transparent text-center text-xs font-semibold text-indigo-900 outline-none"
+                                     />
+                                   </div>
+                                   <span className="text-[10px] font-bold text-slate-400 select-none">=</span>
+                                   <input
+                                     type="text"
+                                     inputMode="decimal"
+                                     value={sysQtyDisplay}
+                                     onChange={(e) => updateItem(index, 'system_quantity', e.target.value)}
+                                     placeholder={isTr ? "Stok" : "Stock"}
+                                     title={isTr ? "Stoğa girecek toplam sistem miktarı" : "Total stock quantity"}
+                                     className="w-16 px-1.5 py-1 bg-emerald-50/70 border border-emerald-200 rounded-lg text-center text-xs font-semibold text-emerald-900 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all"
+                                   />
+                                   <select
+                                     value={sysUnitVal}
+                                     onChange={(e) => updateItem(index, 'system_unit_code', e.target.value)}
+                                     title={isTr ? "Envanter / Reçete sistem birimi (Adet, Gr, Ml...)" : "System stock unit"}
+                                     className="w-24 px-1.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 focus:bg-white focus:border-indigo-500 outline-none cursor-pointer"
+                                   >
+                                     {hasCustomSysUnit && (
+                                       <option value={sysUnitVal}>{sysUnitVal}</option>
+                                     )}
+                                     {STANDARD_SYSTEM_UNITS.map((u) => (
+                                       <option key={u.value} value={u.value}>
+                                         {isTr ? u.labelTr : u.labelEn}
+                                       </option>
+                                     ))}
+                                   </select>
+                                 </div>
+                                 {!isExcluded && (
+                                   <div className={`text-[10px] leading-tight text-center px-1.5 py-0.5 rounded ${
+                                     showConversionHighlight
+                                       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold'
+                                       : 'text-slate-500'
+                                   }`}>
+                                     {showConversionHighlight && (
+                                       <span>
+                                         {qty} {invUnitVal} × {Number(costPreview.factor.toFixed(4))} = <strong>{costPreview.sysQty.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} {sysUnitVal}</strong>
+                                         {' • '}
+                                       </span>
+                                     )}
+                                     <span>
+                                       {isTr ? 'Maliyet:' : 'Cost:'}{' '}
+                                       <strong>
+                                         {costPreview.unitCostExcl.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {currency}/{sysUnitVal}
+                                       </strong>
+                                     </span>
+                                   </div>
+                                 )}
                                </div>
                              </td>
                            </>

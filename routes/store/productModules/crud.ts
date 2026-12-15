@@ -513,8 +513,12 @@ router.post("/", async (req: any, res) => {
             const pii = piiRes.rows[0];
             const oldProdId = pii.product_id ? Number(pii.product_id) : null;
             const invNum = pii.document_number || pii.invoice_number || String(pii.purchase_invoice_id);
-            const itemQty = pii.system_quantity != null ? Number(pii.system_quantity) : Number(pii.quantity || parseFloat(stock_quantity) || 1);
-            const itemUnitPrice = Number(pii.unit_price) || parseFloat(cost_price) || 0;
+            const itemQty = (pii.system_quantity != null && Number(pii.system_quantity) > 0)
+              ? Number(pii.system_quantity)
+              : Number(pii.quantity || parseFloat(stock_quantity) || 1);
+            const itemUnitPrice = (itemQty > 0 && Number(pii.total_price) > 0)
+              ? Number((Number(pii.total_price) / itemQty).toFixed(4))
+              : (Number(pii.unit_price) || parseFloat(cost_price) || 0);
 
             if (oldProdId && oldProdId !== createdProdId) {
               await transferAndCleanupInvoiceGeneratedProduct(pool, storeId, {

@@ -39,6 +39,15 @@ import { PurchaseInvoiceApprovalModal, ExpenseCenterOption } from "./dashboard/i
 import { QuickProductModal } from "./dashboard/invoices/sales/QuickProductModal";
 import { QuickCariModal } from "./dashboard/invoices/sales/QuickCariModal";
 import { calculateInvoiceTotals, resolvePurchaseItemEditUnitPrice, resolvePurchaseItemLineTotal } from "../lib/invoiceUtils";
+import { resolveDomainId } from "../utils/sectorCapability";
+import {
+  deriveConversionFactor,
+  extractPackMultiplierFromName,
+  formatCleanNumber,
+  getExactPhysicalConversionFactor,
+  normalizeUnitLabel,
+  parseDecimalInput,
+} from "../utils/purchaseUnitConversion";
 
 const DEFAULT_EXPENSE_CENTERS_FALLBACK: ExpenseCenterOption[] = [
   { key: "showroom", name: "Showroom" },
@@ -52,7 +61,12 @@ const DEFAULT_EXPENSE_CENTERS_FALLBACK: ExpenseCenterOption[] = [
 export default function PurchaseInvoices({ storeId: initialStoreId, currentStoreId, role, lang, api, branding, onSave, onEditProduct, companies: propCompanies, onViewTransactions, initialFilter, onClearInitialFilter, isViewer = false }: any) {
   const storeId = initialStoreId || currentStoreId;
   const isTr = lang === 'tr';
-  const isCafeRestaurant = branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'cafe_restaurant';
+  const domainId = resolveDomainId(branding);
+  const isCafeRestaurant =
+    domainId === 'HORECA' ||
+    domainId === 'HOTEL' ||
+    branding?.store_type === 'cafe_restaurant' ||
+    branding?.page_layout_settings?.sector === 'cafe_restaurant';
 
   const [invoices, setInvoices] = useState([]);
   const [companies, setCompanies] = useState([]);
@@ -616,11 +630,19 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       );
 
       if (existingIndex > -1) {
-        return prevItems.map((item, idx) => 
-          idx === existingIndex 
-            ? { ...item, quantity: String(Math.floor(Number(item.quantity) + 1)) }
-            : item
-        );
+        return prevItems.map((item, idx) => {
+          if (idx !== existingIndex) return item;
+          const nextQty = parseDecimalInput(item.quantity) + 1;
+          const factor = deriveConversionFactor(item.quantity, item.system_quantity, item.conversion_factor);
+          return {
+            ...item,
+            quantity: formatCleanNumber(nextQty) || "1",
+            conversion_factor: formatCleanNumber(factor) || "1",
+            system_quantity: (item.system_quantity || factor !== 1)
+              ? (formatCleanNumber(nextQty * factor) || String(nextQty))
+              : item.system_quantity,
+          };
+        });
       } else {
         const taxRate = Math.floor(Number(product.tax_rate ?? branding?.default_tax_rate ?? 20));
         // cost_price is stored as EXCLUSIVE in DB.
@@ -633,11 +655,17 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
           unitPrice = (unitPrice * fromRate) / toRate;
         }
 
+        const prodSysUnit = normalizeUnitLabel(product.unit || 'Adet', 'Adet');
+
         return [...prevItems, {
           product_id: product.id,
           product_name: displayName,
           barcode: barcodeToUse,
           quantity: "1",
+          unit_code: prodSysUnit,
+          conversion_factor: "1",
+          system_quantity: "1",
+          system_unit_code: prodSysUnit,
           unit_price: unitPrice.toFixed(2),
           tax_rate: String(taxRate),
           variant_id: varId,
@@ -660,8 +688,9 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         product_code: "",
         quantity: "1",
         unit_code: "Adet",
-        system_quantity: "",
-        system_unit_code: "",
+        conversion_factor: "1",
+        system_quantity: "1",
+        system_unit_code: "Adet",
         unit_price: "0.00",
         tax_rate: String(branding?.default_tax_rate ?? 20),
         is_excluded: false
@@ -672,13 +701,70 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const updateItem = (index: number, field: string, value: any) => {
     setItems(prevItems => {
       const newItems = [...prevItems];
+      const current = { ...newItems[index] };
+
       if (field === 'tax_rate') {
-        newItems[index][field] = String(value).replace(/[^0-9]/g, '').substring(0, 2);
-      } else if (field === 'quantity' || field === 'system_quantity') {
-        newItems[index][field] = String(value).replace(/[^0-9.,]/g, '');
+        current.tax_rate = String(value).replace(/[^0-9]/g, '').substring(0, 2);
+      } else if (field === 'quantity') {
+        const cleaned = String(value).replace(/[^0-9.,]/g, '');
+        const factor = deriveConversionFactor(current.quantity, current.system_quantity, current.conversion_factor);
+        current.quantity = cleaned;
+        const qtyNum = parseDecimalInput(cleaned);
+        if (isCafeRestaurant || current.system_quantity !== undefined) {
+          current.conversion_factor = formatCleanNumber(factor) || "1";
+          current.system_quantity = qtyNum > 0 ? (formatCleanNumber(qtyNum * factor) || "") : "";
+        }
+      } else if (field === 'conversion_factor') {
+        const cleaned = String(value).replace(/[^0-9.,]/g, '');
+        current.conversion_factor = cleaned;
+        const factorNum = parseDecimalInput(cleaned);
+        const qtyNum = parseDecimalInput(current.quantity);
+        if (factorNum > 0 && qtyNum > 0) {
+          current.system_quantity = formatCleanNumber(qtyNum * factorNum) || "";
+        }
+      } else if (field === 'system_quantity') {
+        const cleaned = String(value).replace(/[^0-9.,]/g, '');
+        current.system_quantity = cleaned;
+        const sysNum = parseDecimalInput(cleaned);
+        const qtyNum = parseDecimalInput(current.quantity);
+        if (sysNum > 0 && qtyNum > 0) {
+          current.conversion_factor = formatCleanNumber(sysNum / qtyNum) || "1";
+        }
+      } else if (field === 'unit_code' || field === 'system_unit_code') {
+        const prevInvUnit = normalizeUnitLabel(current.unit_code || 'Adet', 'Adet');
+        const prevSysUnit = normalizeUnitLabel(current.system_unit_code || current.unit_code || 'Adet', 'Adet');
+        const prevFactor = deriveConversionFactor(current.quantity, current.system_quantity, current.conversion_factor);
+        current[field] = value;
+
+        const nextInvUnit = normalizeUnitLabel(field === 'unit_code' ? value : (current.unit_code || 'Adet'), 'Adet');
+        const nextSysUnit = normalizeUnitLabel(field === 'system_unit_code' ? value : (current.system_unit_code || nextInvUnit), 'Adet');
+
+        if (isCafeRestaurant && (nextInvUnit !== prevInvUnit || nextSysUnit !== prevSysUnit)) {
+          const qtyNum = parseDecimalInput(current.quantity);
+          const physFactor = getExactPhysicalConversionFactor(nextInvUnit, nextSysUnit);
+          if (physFactor != null && physFactor !== 1) {
+            current.conversion_factor = formatCleanNumber(physFactor) || "1";
+            if (qtyNum > 0) current.system_quantity = formatCleanNumber(qtyNum * physFactor) || "";
+          } else if (physFactor === 1 && (prevFactor === 1000 || prevFactor === 0.001)) {
+            current.conversion_factor = "1";
+            if (qtyNum > 0) current.system_quantity = formatCleanNumber(qtyNum) || "";
+          } else if (
+            ['Koli', 'Paket', 'Kutu', 'Kasa'].includes(nextInvUnit) &&
+            nextSysUnit === 'Adet' &&
+            prevFactor === 1
+          ) {
+            const detectedPack = extractPackMultiplierFromName(current.product_name);
+            if (detectedPack && detectedPack > 1) {
+              current.conversion_factor = String(detectedPack);
+              if (qtyNum > 0) current.system_quantity = formatCleanNumber(qtyNum * detectedPack) || "";
+            }
+          }
+        }
       } else {
-        newItems[index][field] = value;
+        current[field] = value;
       }
+
+      newItems[index] = current;
       return newItems;
     });
   };
@@ -795,14 +881,29 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
           total_amount: currentTotals.subtotal,
           tax_amount: currentTotals.taxTotal,
           grand_total: currentTotals.grandTotal,
-          items: items.map(item => ({
-            ...item,
-            quantity: Number(String(item.quantity).replace(',', '.')) || 0,
-            system_quantity: item.system_quantity ? Number(String(item.system_quantity).replace(',', '.')) : null,
-            unit_price: Number(String(item.unit_price).replace(',', '.')) || 0,
-            tax_rate: Number(String(item.tax_rate).replace(',', '.')) || 0,
-            is_excluded: Boolean(item.is_excluded)
-          })),
+          items: items.map(item => {
+            const qtyNum = parseDecimalInput(item.quantity);
+            const rawSysQty = parseDecimalInput(item.system_quantity);
+            const factorNum = parseDecimalInput(item.conversion_factor);
+            const resolvedSysQty = rawSysQty > 0
+              ? rawSysQty
+              : (isCafeRestaurant && factorNum > 0 && qtyNum > 0 ? Number((qtyNum * factorNum).toFixed(4)) : null);
+            const resolvedUnit = normalizeUnitLabel(item.unit_code || 'Adet', 'Adet');
+            const resolvedSysUnit = item.system_unit_code
+              ? normalizeUnitLabel(item.system_unit_code, resolvedUnit)
+              : (isCafeRestaurant ? resolvedUnit : null);
+
+            return {
+              ...item,
+              quantity: qtyNum,
+              unit_code: resolvedUnit,
+              system_quantity: resolvedSysQty,
+              system_unit_code: resolvedSysUnit,
+              unit_price: parseDecimalInput(item.unit_price),
+              tax_rate: parseDecimalInput(item.tax_rate),
+              is_excluded: Boolean(item.is_excluded)
+            };
+          }),
           payment_method: paymentMethod,
           payment_status: paymentMethod === 'term' ? 'unpaid' : 'paid',
           financial_account_id: (paymentMethod === 'cash' || paymentMethod === 'bank' || paymentMethod === 'credit_card' || paymentMethod === 'marketplace_vault') && financialAccountId ? Number(financialAccountId) : null,
@@ -961,16 +1062,27 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       setExpenseCenter(data.expense_center || "");
       setItems((data.items || []).map((item: any) => {
         const displayPriceStr = resolvePurchaseItemEditUnitPrice(item, editIsTaxIncl);
+        const normUnit = normalizeUnitLabel(item.unit_code || 'Adet', 'Adet');
+        const matchedProd = item.product_id ? (products as any[]).find((p: any) => Number(p.id) === Number(item.product_id)) : null;
+        const normSysUnit = normalizeUnitLabel(item.system_unit_code || matchedProd?.unit || normUnit, normUnit);
+        const qtyVal = Number(item.quantity || 0);
+        const sysQtyVal = item.system_quantity != null && Number(item.system_quantity) > 0
+          ? Number(item.system_quantity)
+          : qtyVal;
+        const factorVal = deriveConversionFactor(qtyVal, sysQtyVal);
         return {
           id: item.id,
           product_id: item.product_id,
           product_name: item.product_name,
           barcode: item.barcode,
           product_code: item.product_code || '',
-          quantity: String(item.quantity || 0),
-          unit_code: item.unit_code || 'Adet',
-          system_quantity: item.system_quantity != null ? String(item.system_quantity) : '',
-          system_unit_code: item.system_unit_code || '',
+          quantity: String(qtyVal),
+          unit_code: normUnit,
+          conversion_factor: formatCleanNumber(factorVal) || '1',
+          system_quantity: item.system_quantity != null && Number(item.system_quantity) > 0
+            ? String(item.system_quantity)
+            : (isCafeRestaurant && qtyVal > 0 ? formatCleanNumber(qtyVal) : ''),
+          system_unit_code: item.system_unit_code ? normSysUnit : (isCafeRestaurant ? normSysUnit : ''),
           unit_price: displayPriceStr,
           tax_rate: String(Math.floor(Number(item.tax_rate) || 0)),
           variant_id: item.variant_id || null,
@@ -1790,6 +1902,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         }}
         invoice={approvalInvoice}
         isTr={isTr}
+        isCafeRestaurant={isCafeRestaurant}
         products={products}
         expenseCenters={expenseCenters}
         onAddExpenseCenter={handleAddExpenseCenter}

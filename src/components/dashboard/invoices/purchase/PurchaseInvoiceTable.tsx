@@ -27,6 +27,7 @@ import { toast } from 'sonner';
 import { api } from '../../../../services/api';
 import { formatDateTR } from '../../../../utils/formatUtils';
 import type { ExpenseCenterOption } from './PurchaseInvoiceApprovalModal';
+import { computeSystemUnitCost, normalizeUnitLabel } from '../../../../utils/purchaseUnitConversion';
 
 interface PurchaseInvoiceTableProps {
   invoices: any[];
@@ -1092,10 +1093,55 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                             </div>
                                           </td>
                                           <td className="py-2.5 px-3 text-right font-medium text-slate-700">
-                                            {qty.toLocaleString('tr-TR')}
+                                            <div>
+                                              {qty.toLocaleString('tr-TR', { maximumFractionDigits: 4 })}{' '}
+                                              <span className="text-[10px] text-slate-400 font-normal">
+                                                {normalizeUnitLabel(item.unit_code || 'Adet', 'Adet')}
+                                              </span>
+                                            </div>
+                                            {!isExcluded && item.system_quantity != null && Number(item.system_quantity) > 0 && (
+                                              Math.abs(Number(item.system_quantity) - qty) > 0.001 ||
+                                              normalizeUnitLabel(item.system_unit_code || item.unit_code || 'Adet', 'Adet') !== normalizeUnitLabel(item.unit_code || 'Adet', 'Adet')
+                                            ) && (() => {
+                                              const cInfo = computeSystemUnitCost({
+                                                quantity: qty,
+                                                system_quantity: item.system_quantity,
+                                                unit_price: item.unit_price,
+                                                tax_rate: item.tax_rate,
+                                                total_price: item.total_price,
+                                                isTaxInclusive: Boolean(invoice.is_tax_inclusive),
+                                                is_excluded: isExcluded,
+                                              });
+                                              const sUnit = normalizeUnitLabel(item.system_unit_code || item.unit_code || 'Adet', 'Adet');
+                                              return (
+                                                <div className="text-[10px] font-semibold text-emerald-700 mt-0.5 whitespace-nowrap">
+                                                  → {cInfo.sysQty.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} {sUnit} (×{Number(cInfo.factor.toFixed(4))})
+                                                </div>
+                                              );
+                                            })()}
                                           </td>
                                           <td className="py-2.5 px-3 text-right font-mono text-slate-700">
-                                            {formatCurrency(unitPrice, invoice.currency)}
+                                            <div>{formatCurrency(unitPrice, invoice.currency)}</div>
+                                            {!isExcluded && item.system_quantity != null && Number(item.system_quantity) > 0 && (
+                                              Math.abs(Number(item.system_quantity) - qty) > 0.001 ||
+                                              normalizeUnitLabel(item.system_unit_code || item.unit_code || 'Adet', 'Adet') !== normalizeUnitLabel(item.unit_code || 'Adet', 'Adet')
+                                            ) && (() => {
+                                              const cInfo = computeSystemUnitCost({
+                                                quantity: qty,
+                                                system_quantity: item.system_quantity,
+                                                unit_price: item.unit_price,
+                                                tax_rate: item.tax_rate,
+                                                total_price: item.total_price,
+                                                isTaxInclusive: Boolean(invoice.is_tax_inclusive),
+                                                is_excluded: isExcluded,
+                                              });
+                                              const sUnit = normalizeUnitLabel(item.system_unit_code || item.unit_code || 'Adet', 'Adet');
+                                              return (
+                                                <div className="text-[10px] font-sans font-semibold text-emerald-700 mt-0.5 whitespace-nowrap">
+                                                  {isTr ? 'Stok Mal.:' : 'Cost:'} {cInfo.unitCostExcl.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} {invoice.currency || 'TRY'}/{sUnit}
+                                                </div>
+                                              );
+                                            })()}
                                           </td>
                                           <td className="py-2.5 px-3 text-center">
                                             <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-md font-medium text-[10px] border border-indigo-100">

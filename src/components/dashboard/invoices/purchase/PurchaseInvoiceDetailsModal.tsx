@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import { api } from '../../../../services/api';
 import { formatDateTR } from '../../../../utils/formatUtils';
 import type { ExpenseCenterOption } from './PurchaseInvoiceApprovalModal';
+import { computeSystemUnitCost, normalizeUnitLabel } from '../../../../utils/purchaseUnitConversion';
 
 interface PurchaseInvoiceDetailsModalProps {
   isOpen: boolean;
@@ -339,8 +340,20 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
                      <tbody className="divide-y divide-slate-100">
                         {invoice.items?.map((item: any, idx: number) => {
                           const isExcluded = Boolean(item.is_excluded);
-                          const sysQty = item.system_quantity != null ? Number(item.system_quantity) : Number(item.quantity);
-                          const sysUnit = item.system_unit_code || item.unit_code || (isTr ? 'Adet' : 'Pcs');
+                          const invQty = Number(item.quantity || 0);
+                          const invUnit = normalizeUnitLabel(item.unit_code || (isTr ? 'Adet' : 'Pcs'), isTr ? 'Adet' : 'Pcs');
+                          const sysQty = item.system_quantity != null && Number(item.system_quantity) > 0 ? Number(item.system_quantity) : invQty;
+                          const sysUnit = normalizeUnitLabel(item.system_unit_code || invUnit, invUnit);
+                          const costInfo = computeSystemUnitCost({
+                            quantity: invQty,
+                            system_quantity: sysQty,
+                            unit_price: item.unit_price,
+                            tax_rate: item.tax_rate,
+                            total_price: item.total_price,
+                            isTaxInclusive: Boolean(invoice.is_tax_inclusive),
+                            is_excluded: isExcluded,
+                          });
+                          const hasConversion = !isExcluded && (Math.abs(sysQty - invQty) > 0.001 || sysUnit !== invUnit);
                           const itemTotal = isExcluded
                             ? 0
                             : ((item.total_price != null || item.tax_amount != null)
@@ -618,13 +631,25 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
                                   </div>
                                </td>
                                <td className="p-4 text-center font-medium text-slate-700 text-sm">
-                                  {Number(item.quantity).toLocaleString('tr-TR')} <span className="text-xs text-slate-400 font-medium">({item.unit_code || (isTr ? 'Adet' : 'Pcs')})</span>
+                                  {invQty.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} <span className="text-xs text-slate-400 font-medium">({invUnit})</span>
                                </td>
                                <td className="p-4 text-center font-medium text-slate-700 text-sm">
-                                  {sysQty.toLocaleString('tr-TR')} <span className="text-xs text-indigo-500 font-medium">({sysUnit})</span>
+                                  <div>
+                                    {sysQty.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} <span className="text-xs text-indigo-600 font-medium">({sysUnit})</span>
+                                  </div>
+                                  {hasConversion && (
+                                    <div className="text-[10px] font-semibold text-emerald-700 mt-0.5">
+                                      ×{Number(costInfo.factor.toFixed(4))}
+                                    </div>
+                                  )}
                                </td>
                                <td className="p-4 text-right font-medium text-slate-700 text-sm">
-                                  {Number(item.unit_price).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                                  <div>{Number(item.unit_price).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</div>
+                                  {hasConversion && (
+                                    <div className="text-[10px] font-semibold text-emerald-700 mt-0.5">
+                                      {isTr ? 'Maliyet:' : 'Cost:'} {costInfo.unitCostExcl.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}/{sysUnit}
+                                    </div>
+                                  )}
                                </td>
                                <td className="p-4 text-center font-medium text-indigo-600 text-sm">
                                   %{Number(item.tax_rate)}

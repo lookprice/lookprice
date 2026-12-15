@@ -3540,6 +3540,11 @@ router.post("/purchase", async (req: any, res) => {
         let resolvedProductId = null;
         let resolvedBarcode = null;
         let resolvedProductCode = null;
+        const qtyToStockPreview = (item.system_quantity != null && Number(item.system_quantity) > 0) ? Number(item.system_quantity) : qty;
+        const unitCostForCreate = qtyToStockPreview > 0 && itemTotalPrice > 0
+          ? Number((itemTotalPrice / qtyToStockPreview).toFixed(4))
+          : (finalIsTaxInclusive && taxRate > 0 ? Number((price / (1 + taxRate / 100)).toFixed(4)) : price);
+
         if (!finalIsExpense && !isExcluded) {
           const resProd = await resolveProductInfo(pool, storeId, item.product_id, item.barcode, item.product_code, item.product_name);
           resolvedProductId = resProd.productId;
@@ -3552,10 +3557,10 @@ router.post("/purchase", async (req: any, res) => {
               productName: item.product_name,
               barcode: item.barcode,
               productCode: item.product_code,
-              unitPrice: price,
+              unitPrice: unitCostForCreate,
               taxRate,
               currency: currency || 'TRY',
-              unitCode: item.unit_code || 'Adet'
+              unitCode: item.system_unit_code || item.unit_code || 'Adet'
             });
             if (resolved.productId) {
               resolvedProductId = resolved.productId;
@@ -3597,7 +3602,7 @@ router.post("/purchase", async (req: any, res) => {
             pItem.resolvedProductCode,
             pItem.qty,
             item.unit_code || 'Adet',
-            item.system_quantity || null,
+            (item.system_quantity != null && Number(item.system_quantity) > 0) ? Number(item.system_quantity) : null,
             item.system_unit_code || null,
             pItem.price,
             pItem.taxRate,
@@ -3630,7 +3635,7 @@ router.post("/purchase", async (req: any, res) => {
             await saveSupplierMapping(pool, storeId, tax_number, item.product_name, resolvedProductId, resolvedProductCode);
           }
 
-          const qtyToStock = item.system_quantity != null ? Number(item.system_quantity) : Number(item.quantity || 1);
+          const qtyToStock = (item.system_quantity != null && Number(item.system_quantity) > 0) ? Number(item.system_quantity) : Number(item.quantity || 1);
           const unitCostExcl = qtyToStock > 0
             ? Number((pItem.itemTotalPrice / qtyToStock).toFixed(4))
             : (finalIsTaxInclusive && pItem.taxRate > 0 ? Number((pItem.price / (1 + pItem.taxRate / 100)).toFixed(4)) : pItem.price);
@@ -4159,6 +4164,11 @@ router.put("/purchase/:id", async (req: any, res) => {
         let resolvedProductId = null;
         let resolvedBarcode = null;
         let resolvedProductCode = null;
+        const qtyToStockPreview = (item.system_quantity != null && Number(item.system_quantity) > 0) ? Number(item.system_quantity) : qty;
+        const unitCostForCreate = qtyToStockPreview > 0 && itemTotalPrice > 0
+          ? Number((itemTotalPrice / qtyToStockPreview).toFixed(4))
+          : (finalIsTaxInclusive && taxRate > 0 ? Number((price / (1 + taxRate / 100)).toFixed(4)) : price);
+
         if (!finalIsExpense && !isExcluded) {
           const resProd = await resolveProductInfo(pool, targetStoreId, item.product_id, item.barcode, item.product_code, item.product_name);
           resolvedProductId = resProd.productId;
@@ -4171,10 +4181,10 @@ router.put("/purchase/:id", async (req: any, res) => {
               productName: item.product_name,
               barcode: item.barcode,
               productCode: item.product_code,
-              unitPrice: price,
+              unitPrice: unitCostForCreate,
               taxRate,
               currency: currency || 'TRY',
-              unitCode: item.unit_code || 'Adet'
+              unitCode: item.system_unit_code || item.unit_code || 'Adet'
             });
             if (resolved.productId) {
               resolvedProductId = resolved.productId;
@@ -4224,7 +4234,7 @@ router.put("/purchase/:id", async (req: any, res) => {
             pItem.resolvedProductCode,
             pItem.qty,
             item.unit_code || 'Adet',
-            item.system_quantity || null,
+            (item.system_quantity != null && Number(item.system_quantity) > 0) ? Number(item.system_quantity) : null,
             item.system_unit_code || null,
             pItem.price,
             pItem.taxRate,
@@ -4259,7 +4269,7 @@ router.put("/purchase/:id", async (req: any, res) => {
             await saveSupplierMapping(pool, storeId, tax_number, item.product_name, resolvedProductId, resolvedProductCode);
           }
 
-          const qtyToStock = item.system_quantity != null ? Number(item.system_quantity) : Number(item.quantity || 1);
+          const qtyToStock = (item.system_quantity != null && Number(item.system_quantity) > 0) ? Number(item.system_quantity) : Number(item.quantity || 1);
           const unitCostExcl = qtyToStock > 0
             ? Number((pItem.itemTotalPrice / qtyToStock).toFixed(4))
             : (finalIsTaxInclusive && pItem.taxRate > 0 ? Number((pItem.price / (1 + pItem.taxRate / 100)).toFixed(4)) : pItem.price);
@@ -5214,6 +5224,11 @@ router.post("/purchase/:id/convert-to-stock", async (req: any, res) => {
       let resolvedBarcode = item.barcode;
       let resolvedProductCode = item.product_code;
 
+      const qtyToStock = (item.system_quantity != null && Number(item.system_quantity) > 0) ? Number(item.system_quantity) : Number(item.quantity || 1);
+      const itemUnitCost = (qtyToStock > 0 && Number(item.total_price) > 0)
+        ? Number((Number(item.total_price) / qtyToStock).toFixed(4))
+        : Number(item.unit_price || 0);
+
       if (!resolvedProductId) {
         const resolved = await findOrCreateProductForInvoiceItem(pool, storeId, {
           supplierVkn: inv.tax_number,
@@ -5222,10 +5237,10 @@ router.post("/purchase/:id/convert-to-stock", async (req: any, res) => {
           productCode: item.product_code,
           sellerCode: item.seller_code,
           buyerCode: item.buyer_code,
-          unitPrice: Number(item.unit_price || 0),
+          unitPrice: itemUnitCost,
           taxRate: Number(item.tax_rate || 20),
           currency: inv.currency || 'TRY',
-          unitCode: item.unit_code || 'Adet'
+          unitCode: item.system_unit_code || item.unit_code || 'Adet'
         });
         resolvedProductId = resolved.productId;
         resolvedBarcode = resolved.barcode;
@@ -5243,7 +5258,6 @@ router.post("/purchase/:id/convert-to-stock", async (req: any, res) => {
           await saveSupplierMapping(pool, storeId, inv.tax_number, item.product_name, resolvedProductId, resolvedProductCode);
         }
 
-        const qtyToStock = item.system_quantity != null ? Number(item.system_quantity) : Number(item.quantity || 1);
         if (qtyToStock > 0) {
           // Check if stock movement already recorded
           const movCheck = await pool.query(
@@ -5255,12 +5269,12 @@ router.post("/purchase/:id/convert-to-stock", async (req: any, res) => {
             convertedProductIds.push(Number(resolvedProductId));
             await pool.query(
               "UPDATE products SET stock_quantity = stock_quantity + $1, cost_price = $2, cost_currency = $3 WHERE id = $4 AND store_id = $5",
-              [qtyToStock, item.unit_price || 0, inv.currency || 'TRY', resolvedProductId, storeId]
+              [qtyToStock, itemUnitCost, inv.currency || 'TRY', resolvedProductId, storeId]
             );
 
             await addStockMovement(
               pool, storeId, resolvedProductId, 'in', qtyToStock, 'purchase_invoice',
-              `Alış Faturası: ${inv.invoice_number || inv.document_number}`, item.unit_price || 0, inv.supplier_name || 'Tedarikçi', inv.currency || 'TRY',
+              `Alış Faturası: ${inv.invoice_number || inv.document_number}`, itemUnitCost, inv.supplier_name || 'Tedarikçi', inv.currency || 'TRY',
               null, Number(id), 'purchase', inv.invoice_number || inv.document_number, inv.invoice_date || inv.created_at || new Date()
             );
             addedStockCount++;
@@ -5420,8 +5434,12 @@ router.put("/purchase/items/:itemId", async (req: any, res) => {
     const currentItem = itemRes.rows[0];
     const oldProductId = currentItem.product_id ? Number(currentItem.product_id) : null;
     const newProductId = product_id !== undefined ? (product_id ? Number(product_id) : null) : oldProductId;
-    const itemQty = currentItem.system_quantity != null ? Number(currentItem.system_quantity) : Number(currentItem.quantity || 1);
-    const unitPrice = Number(currentItem.unit_price) || 0;
+    const itemQty = (currentItem.system_quantity != null && Number(currentItem.system_quantity) > 0)
+      ? Number(currentItem.system_quantity)
+      : Number(currentItem.quantity || 1);
+    const unitPrice = (itemQty > 0 && Number(currentItem.total_price) > 0)
+      ? Number((Number(currentItem.total_price) / itemQty).toFixed(4))
+      : (Number(currentItem.unit_price) || 0);
     const isExpense = currentItem.is_expense === true;
 
     const targetBarcode = newProductId
@@ -5488,7 +5506,7 @@ router.put("/purchase/items/:itemId", async (req: any, res) => {
         if (existingMovCheck.rows.length === 0) {
           await client.query(
             "UPDATE products SET stock_quantity = COALESCE(stock_quantity, 0) + $1::numeric, cost_price = CASE WHEN $2::numeric > 0 THEN $2::numeric ELSE cost_price END, cost_currency = $3 WHERE id = $4 AND store_id = $5",
-            [Math.round(itemQty), unitPrice, currentItem.currency || 'TRY', newProductId, storeId]
+            [itemQty, unitPrice, currentItem.currency || 'TRY', newProductId, storeId]
           );
           // Insert new stock movement
           await client.query(
@@ -5498,7 +5516,7 @@ router.put("/purchase/items/:itemId", async (req: any, res) => {
             [
               storeId,
               newProductId,
-              Math.round(itemQty),
+              itemQty,
               `Alış Faturası: ${currentItem.invoice_number || currentItem.purchase_invoice_id}`,
               unitPrice,
               currentItem.supplier_name || 'Tedarikçi',
@@ -5573,22 +5591,28 @@ router.post("/purchase/items/:itemId/create-product", async (req: any, res) => {
 
     const currentItem = itemRes.rows[0];
     const oldProductId = currentItem.product_id ? Number(currentItem.product_id) : null;
-    const itemQty = currentItem.system_quantity != null ? Number(currentItem.system_quantity) : Number(currentItem.quantity || 1);
-    const unitPrice = cost_price != null ? Number(cost_price) : (Number(currentItem.unit_price) || 0);
+    const itemQty = (currentItem.system_quantity != null && Number(currentItem.system_quantity) > 0)
+      ? Number(currentItem.system_quantity)
+      : Number(currentItem.quantity || 1);
+    const defaultUnitCost = (itemQty > 0 && Number(currentItem.total_price) > 0)
+      ? Number((Number(currentItem.total_price) / itemQty).toFixed(4))
+      : (Number(currentItem.unit_price) || 0);
+    const unitPrice = cost_price != null ? Number(cost_price) : defaultUnitCost;
     const sellingPrice = price != null ? Number(price) : (unitPrice * 1.25);
     const taxRate = Number(currentItem.tax_rate) || 20;
 
     const prodName = (name || currentItem.product_name || 'Yeni Ürün').trim();
     const finalBarcode = (barcode || currentItem.barcode || generateTempBarcode()).trim();
     const finalCode = (product_code || currentItem.product_code || null);
+    const finalUnit = String(currentItem.system_unit_code || currentItem.unit_code || 'Adet').trim();
 
     // Create new product
     const newProdRes = await client.query(
       `INSERT INTO products 
-       (store_id, name, barcode, product_code, sku, price, cost_price, cost_currency, tax_rate, stock_quantity, currency, product_type, labels) 
-       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $7, 'product', JSON.stringify(["fatura_kalem_revizyon"])) 
+       (store_id, name, barcode, product_code, sku, price, cost_price, cost_currency, tax_rate, stock_quantity, currency, unit, product_type, labels) 
+       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $7, $10, 'product', JSON.stringify(["fatura_kalem_revizyon"])) 
        RETURNING id`,
-      [storeId, prodName, finalBarcode, finalCode, sellingPrice, unitPrice, currentItem.currency || 'TRY', taxRate, itemQty]
+      [storeId, prodName, finalBarcode, finalCode, sellingPrice, unitPrice, currentItem.currency || 'TRY', taxRate, itemQty, finalUnit]
     );
 
     const newProductId = newProdRes.rows[0].id;
@@ -5972,8 +5996,19 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
         };
 
         const action: 'match' | 'create' | 'skip' = decision.action || 'skip';
-        const qtyToStock = dbItem.system_quantity != null ? Number(dbItem.system_quantity) : Number(dbItem.quantity || 1);
-        const rawUnitPrice = Number(dbItem.unit_price || 0);
+        const submittedUnitCode = decision.unit_code ? String(decision.unit_code).trim() : null;
+        const submittedSysQty = (decision.system_quantity != null && Number(decision.system_quantity) > 0)
+          ? Number(decision.system_quantity)
+          : null;
+        const submittedSysUnit = decision.system_unit_code ? String(decision.system_unit_code).trim() : null;
+        const effectiveSysQty = submittedSysQty ?? ((dbItem.system_quantity != null && Number(dbItem.system_quantity) > 0) ? Number(dbItem.system_quantity) : null);
+        const effectiveSysUnit = submittedSysUnit || dbItem.system_unit_code || null;
+        const effectiveUnitCode = submittedUnitCode || dbItem.unit_code || 'Adet';
+
+        const qtyToStock = (effectiveSysQty != null && effectiveSysQty > 0) ? effectiveSysQty : Number(dbItem.quantity || 1);
+        const rawUnitPrice = (qtyToStock > 0 && Number(dbItem.total_price) > 0)
+          ? Number((Number(dbItem.total_price) / qtyToStock).toFixed(4))
+          : Number(dbItem.unit_price || 0);
         const taxRate = Number(dbItem.tax_rate || 20);
         const oldProdId = dbItem.product_id ? Number(dbItem.product_id) : null;
 
@@ -6018,17 +6053,18 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
           );
           const finalBarcode = sanitized.barcode || generateTempBarcode();
           const finalProdCode = sanitized.productCode || dbItem.product_code || null;
-          const costExcl = cData.cost_price !== undefined ? Number(cData.cost_price) : rawUnitPrice;
+          const costExcl = (cData.cost_price !== undefined && Number(cData.cost_price) > 0) ? Number(cData.cost_price) : rawUnitPrice;
           const sellPrice = cData.price !== undefined && Number(cData.price) > 0
             ? Number(cData.price)
             : Number((costExcl * (1 + taxRate / 100) * 1.25).toFixed(2));
           const prodCategory = cData.category ? String(cData.category).trim() : null;
+          const prodUnit = String(cData.unit || effectiveSysUnit || effectiveUnitCode || 'Adet').trim();
 
           const newProdRes = await client.query(
             `INSERT INTO products (
               store_id, name, barcode, product_code, sku, price, cost_price, cost_currency, currency,
-              tax_rate, stock_quantity, is_sellable, category, labels, updated_at
-            ) VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $7, $8, 0, true, $9, '["yeni_fatura_urunu"]'::jsonb, CURRENT_TIMESTAMP)
+              tax_rate, stock_quantity, is_sellable, unit, category, labels, updated_at
+            ) VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $7, $8, 0, true, $9, $10, '["yeni_fatura_urunu"]'::jsonb, CURRENT_TIMESTAMP)
             RETURNING id, barcode, COALESCE(product_code, sku, '') as product_code`,
             [
               storeId,
@@ -6039,6 +6075,7 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
               costExcl,
               inv.currency || 'TRY',
               taxRate,
+              prodUnit,
               prodCategory
             ]
           );
@@ -6091,9 +6128,24 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
                match_status = $4,
                match_note = $5,
                reserved_quantity = $6,
-               reserved_for = $7
-           WHERE id = $8`,
-          [targetProdId, targetBarcode, targetProdCode, matchStatusVal, matchNoteVal, resQty, resFor, dbItem.id]
+               reserved_for = $7,
+               unit_code = COALESCE($8, unit_code),
+               system_quantity = $9,
+               system_unit_code = COALESCE($10, system_unit_code)
+           WHERE id = $11`,
+          [
+            targetProdId,
+            targetBarcode,
+            targetProdCode,
+            matchStatusVal,
+            matchNoteVal,
+            resQty,
+            resFor,
+            submittedUnitCode,
+            effectiveSysQty,
+            effectiveSysUnit,
+            dbItem.id,
+          ]
         );
 
         if (targetProdId) {
@@ -6111,14 +6163,29 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
               );
             }
             const movCheck = await client.query(
-              `SELECT 1 FROM stock_movements
+              `SELECT id, quantity, unit_price FROM stock_movements
                WHERE store_id = $1 AND product_id = $2
                  AND (source = 'purchase_invoice' OR invoice_type = 'purchase')
                  AND invoice_id = $3
                LIMIT 1`,
               [storeId, targetProdId, inv.id]
             );
-            if (movCheck.rows.length === 0) {
+            if (movCheck.rows.length > 0 && submittedSysQty != null && submittedSysQty > 0) {
+              await client.query(
+                `UPDATE stock_movements
+                 SET quantity = $1, unit_price = CASE WHEN $2::numeric > 0 THEN $2::numeric ELSE unit_price END
+                 WHERE id = $3`,
+                [qtyToStock, rawUnitPrice, movCheck.rows[0].id]
+              );
+              await client.query(
+                `UPDATE products
+                 SET cost_price = CASE WHEN COALESCE($1::numeric, 0) > 0 THEN $1::numeric ELSE cost_price END,
+                     cost_currency = COALESCE($2, cost_currency),
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $3 AND store_id = $4`,
+                [rawUnitPrice, inv.currency || 'TRY', targetProdId, storeId]
+              );
+            } else if (movCheck.rows.length === 0) {
               // If routed to a dedicated warehouse branch, mirror/receive product into that warehouse's RECEIVING bin
               let stockDestStoreId = Number(storeId);
               let stockDestProdId = Number(targetProdId);

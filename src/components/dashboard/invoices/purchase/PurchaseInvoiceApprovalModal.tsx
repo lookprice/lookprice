@@ -17,6 +17,17 @@ import {
 import { toast } from "sonner";
 import { api } from "../../../../services/api";
 import { formatDateTR } from "../../../../utils/formatUtils";
+import {
+  STANDARD_INVOICE_UNITS,
+  STANDARD_SYSTEM_UNITS,
+  computeSystemUnitCost,
+  deriveConversionFactor,
+  extractPackMultiplierFromName,
+  formatCleanNumber,
+  getExactPhysicalConversionFactor,
+  normalizeUnitLabel,
+  parseDecimalInput,
+} from "../../../../utils/purchaseUnitConversion";
 
 export interface ExpenseCenterOption {
   id?: number;
@@ -31,6 +42,7 @@ interface PurchaseInvoiceApprovalModalProps {
   onClose: () => void;
   invoice: any | null;
   isTr: boolean;
+  isCafeRestaurant?: boolean;
   products: any[];
   expenseCenters: ExpenseCenterOption[];
   onAddExpenseCenter: (data: string | { name: string; keywords?: string; linked_category?: string }) => Promise<ExpenseCenterOption | null>;
@@ -51,6 +63,10 @@ interface LineDecisionState {
   createProductCode: string;
   createCostPrice: string;
   createSellPrice: string;
+  unitCode: string;
+  conversionFactor: string;
+  systemQuantity: string;
+  systemUnitCode: string;
   reserveEnabled: boolean;
   reservedQuantity: string;
   reservedFor: string;
@@ -74,6 +90,7 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
   onClose,
   invoice,
   isTr,
+  isCafeRestaurant = false,
   products,
   expenseCenters,
   onAddExpenseCenter,
@@ -132,7 +149,30 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
         defaultAction = "skip";
       }
 
-      const unitPrice = Number(item.unit_price || 0);
+      const matchedTargetProd = defaultTargetId
+        ? products.find((p: any) => Number(p.id) === Number(defaultTargetId))
+        : null;
+      const normInvUnit = normalizeUnitLabel(item.unit_code || "Adet", "Adet");
+      const normSysUnit = normalizeUnitLabel(item.system_unit_code || matchedTargetProd?.unit || normInvUnit, normInvUnit);
+      const invQtyNum = parseDecimalInput(item.quantity || 1) || 1;
+      const physFactor = isCafeRestaurant ? getExactPhysicalConversionFactor(normInvUnit, normSysUnit) : null;
+      const initialSysQtyNum =
+        item.system_quantity != null && Number(item.system_quantity) > 0
+          ? Number(item.system_quantity)
+          : (physFactor != null && physFactor > 0 ? Number((invQtyNum * physFactor).toFixed(4)) : invQtyNum);
+      const initialFactor = deriveConversionFactor(invQtyNum, initialSysQtyNum);
+
+      const costCalc = computeSystemUnitCost({
+        quantity: invQtyNum,
+        system_quantity: initialSysQtyNum,
+        unit_price: item.unit_price,
+        tax_rate: item.tax_rate,
+        total_price: item.total_price,
+        isTaxInclusive: Boolean(invoice.is_tax_inclusive),
+        is_excluded: isExcluded,
+      });
+
+      const unitPrice = costCalc.unitCostExcl;
       const taxRate = Number(item.tax_rate ?? 20);
       const suggestedSell = unitPrice > 0 ? (unitPrice * (1 + taxRate / 100) * 1.25).toFixed(2) : "";
       const existingResQty = Number(item.reserved_quantity || 0);
@@ -146,15 +186,19 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
         createName: item.product_name || "",
         createBarcode: item.barcode || "",
         createProductCode: item.product_code || "",
-        createCostPrice: unitPrice > 0 ? unitPrice.toFixed(2) : "0",
+        createCostPrice: unitPrice > 0 ? unitPrice.toFixed(4).replace(/\.?0+$/, '') : "0",
         createSellPrice: suggestedSell,
+        unitCode: normInvUnit,
+        conversionFactor: formatCleanNumber(initialFactor) || "1",
+        systemQuantity: formatCleanNumber(initialSysQtyNum) || String(invQtyNum),
+        systemUnitCode: normSysUnit,
         reserveEnabled: existingResQty > 0,
-        reservedQuantity: existingResQty > 0 ? String(existingResQty) : String(item.quantity || 1),
+        reservedQuantity: existingResQty > 0 ? String(existingResQty) : String(initialSysQtyNum || 1),
         reservedFor: item.reserved_for || "",
       };
     }
     setDecisions(initialMap);
-  }, [isOpen, invoice]);
+  }, [isOpen, invoice, isCafeRestaurant, products]);
 
   if (!isOpen || !invoice) return null;
 
@@ -165,6 +209,73 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
       ...prev,
       [itemId]: { ...prev[itemId], ...patch },
     }));
+  };
+
+  const handleConversionPatch = (
+    item: any,
+    field: "unitCode" | "conversionFactor" | "systemQuantity" | "systemUnitCode",
+    rawValue: string
+  ) => {
+    const cur = decisions[item.id];
+    if (!cur) return;
+    const invQty = parseDecimalInput(item.quantity || 1) || 1;
+    let nextUnit = cur.unitCode;
+    let nextSysUnit = cur.systemUnitCode;
+    let nextFactorStr = cur.conversionFactor;
+    let nextSysQtyStr = cur.systemQuantity;
+
+    if (field === "conversionFactor") {
+      const cleaned = rawValue.replace(/[^0-9.,]/g, "");
+      nextFactorStr = cleaned;
+      const f = parseDecimalInput(cleaned);
+      if (f > 0) nextSysQtyStr = formatCleanNumber(invQty * f) || "";
+    } else if (field === "systemQuantity") {
+      const cleaned = rawValue.replace(/[^0-9.,]/g, "");
+      nextSysQtyStr = cleaned;
+      const sq = parseDecimalInput(cleaned);
+      if (sq > 0) nextFactorStr = formatCleanNumber(sq / invQty) || "1";
+    } else {
+      const prevFactor = deriveConversionFactor(invQty, cur.systemQuantity, cur.conversionFactor);
+      if (field === "unitCode") nextUnit = rawValue;
+      if (field === "systemUnitCode") nextSysUnit = rawValue;
+
+      const phys = getExactPhysicalConversionFactor(nextUnit, nextSysUnit);
+      if (phys != null && phys !== 1) {
+        nextFactorStr = formatCleanNumber(phys) || "1";
+        nextSysQtyStr = formatCleanNumber(invQty * phys) || "";
+      } else if (phys === 1 && (prevFactor === 1000 || prevFactor === 0.001)) {
+        nextFactorStr = "1";
+        nextSysQtyStr = formatCleanNumber(invQty) || "";
+      } else if (["Koli", "Paket", "Kutu", "Kasa"].includes(nextUnit) && nextSysUnit === "Adet" && prevFactor === 1) {
+        const packN = extractPackMultiplierFromName(item.product_name);
+        if (packN && packN > 1) {
+          nextFactorStr = String(packN);
+          nextSysQtyStr = formatCleanNumber(invQty * packN) || "";
+        }
+      }
+    }
+
+    const updatedCost = computeSystemUnitCost({
+      quantity: invQty,
+      system_quantity: nextSysQtyStr || invQty,
+      unit_price: item.unit_price,
+      tax_rate: item.tax_rate,
+      total_price: item.total_price,
+      isTaxInclusive: Boolean(invoice.is_tax_inclusive),
+      is_excluded: Boolean(item.is_excluded),
+    });
+
+    updateDecision(item.id, {
+      unitCode: nextUnit,
+      systemUnitCode: nextSysUnit,
+      conversionFactor: nextFactorStr,
+      systemQuantity: nextSysQtyStr,
+      ...(updatedCost.unitCostExcl > 0
+        ? {
+            createCostPrice: updatedCost.unitCostExcl.toFixed(4).replace(/\.?0+$/, ""),
+          }
+        : {}),
+    });
   };
 
   const handleSaveNewCenter = async () => {
@@ -239,10 +350,18 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
                   d?.reserveEnabled && (d.action === "match" || d.action === "create")
                     ? Math.max(0, Number(String(d.reservedQuantity).replace(",", ".")) || 0)
                     : 0;
+                const parsedSysQty = parseDecimalInput(d?.systemQuantity);
                 return {
                   itemId: item.id,
                   action: d?.action || "skip",
                   targetProductId: d?.action === "match" ? d.targetProductId : null,
+                  ...(isCafeRestaurant && d?.action !== "skip"
+                    ? {
+                        unit_code: normalizeUnitLabel(d?.unitCode || item.unit_code || "Adet", "Adet"),
+                        system_quantity: parsedSysQty > 0 ? parsedSysQty : null,
+                        system_unit_code: normalizeUnitLabel(d?.systemUnitCode || d?.unitCode || "Adet", "Adet"),
+                      }
+                    : {}),
                   createProductData:
                     d?.action === "create"
                       ? {
@@ -251,6 +370,7 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
                           product_code: d.createProductCode.trim() || null,
                           cost_price: Number(String(d.createCostPrice).replace(",", ".")) || 0,
                           price: Number(String(d.createSellPrice).replace(",", ".")) || 0,
+                          unit: normalizeUnitLabel(d?.systemUnitCode || d?.unitCode || "Adet", "Adet"),
                         }
                       : undefined,
                   reserved_quantity: resQty,
@@ -601,7 +721,7 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
                           </div>
                           <div className="flex items-center gap-2 mt-1 flex-wrap text-[11px] text-slate-600">
                             <span className="font-semibold text-slate-800">
-                              {Number(item.quantity || 0).toLocaleString("tr-TR")} {item.unit_code || "Adet"}
+                              {Number(item.quantity || 0).toLocaleString("tr-TR")} {normalizeUnitLabel(item.unit_code || "Adet", "Adet")}
                             </span>
                             <span>•</span>
                             <span className="font-mono">
@@ -667,6 +787,88 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
                           </button>
                         </div>
                       </div>
+
+                      {isCafeRestaurant && d.action !== "skip" && (() => {
+                        const convCost = computeSystemUnitCost({
+                          quantity: item.quantity || 1,
+                          system_quantity: d.systemQuantity || item.quantity || 1,
+                          unit_price: item.unit_price,
+                          tax_rate: item.tax_rate,
+                          total_price: item.total_price,
+                          isTaxInclusive: Boolean(invoice.is_tax_inclusive),
+                          is_excluded: Boolean(item.is_excluded),
+                        });
+                        const detectedPack = extractPackMultiplierFromName(item.product_name);
+                        const hasCustomInv = d.unitCode && !STANDARD_INVOICE_UNITS.some((u) => u.value === d.unitCode);
+                        const hasCustomSys = d.systemUnitCode && !STANDARD_SYSTEM_UNITS.some((u) => u.value === d.systemUnitCode);
+                        return (
+                          <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-slate-600">
+                                {isTr ? "Birim Dönüşümü:" : "Unit Conv:"}
+                              </span>
+                              <span className="font-mono font-semibold text-slate-900">
+                                {Number(item.quantity || 1).toLocaleString("tr-TR")}
+                              </span>
+                              <select
+                                value={d.unitCode}
+                                onChange={(e) => handleConversionPatch(item, "unitCode", e.target.value)}
+                                className="w-24 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-[11px] font-medium text-slate-900 outline-none"
+                              >
+                                {hasCustomInv && <option value={d.unitCode}>{d.unitCode}</option>}
+                                {STANDARD_INVOICE_UNITS.map((u) => (
+                                  <option key={u.value} value={u.value}>{isTr ? u.labelTr : u.labelEn}</option>
+                                ))}
+                              </select>
+                              <div className="inline-flex items-center bg-indigo-50 border border-indigo-200 rounded px-1">
+                                <span className="text-[10px] font-bold text-indigo-700 pr-0.5">×</span>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={d.conversionFactor}
+                                  onChange={(e) => handleConversionPatch(item, "conversionFactor", e.target.value)}
+                                  className="w-12 py-0.5 bg-transparent text-center text-[11px] font-semibold text-indigo-900 outline-none"
+                                  title={isTr ? "1 fatura birimi kaç sistem birimi?" : "Multiplier"}
+                                />
+                              </div>
+                              <span className="text-slate-400 font-bold">=</span>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={d.systemQuantity}
+                                onChange={(e) => handleConversionPatch(item, "systemQuantity", e.target.value)}
+                                className="w-16 px-1.5 py-0.5 bg-emerald-50 border border-emerald-300 rounded text-center text-[11px] font-semibold text-emerald-900 outline-none"
+                                title={isTr ? "Stoğa girecek toplam" : "Total stock qty"}
+                              />
+                              <select
+                                value={d.systemUnitCode}
+                                onChange={(e) => handleConversionPatch(item, "systemUnitCode", e.target.value)}
+                                className="w-24 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-[11px] font-medium text-slate-900 outline-none"
+                              >
+                                {hasCustomSys && <option value={d.systemUnitCode}>{d.systemUnitCode}</option>}
+                                {STANDARD_SYSTEM_UNITS.map((u) => (
+                                  <option key={u.value} value={u.value}>{isTr ? u.labelTr : u.labelEn}</option>
+                                ))}
+                              </select>
+                              {detectedPack && Math.abs(convCost.factor - detectedPack) > 0.001 && convCost.factor === 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleConversionPatch(item, "conversionFactor", String(detectedPack))}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-[10px] font-semibold cursor-pointer"
+                                >
+                                  <Sparkles className="w-2.5 h-2.5" />
+                                  {isTr ? `${detectedPack}'li (×${detectedPack})` : `×${detectedPack}`}
+                                </button>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                              {isTr ? "Birim Maliyet:" : "Unit Cost:"}{" "}
+                              {convCost.unitCostExcl.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}{" "}
+                              {invoice.currency || "TRY"}/{d.systemUnitCode}
+                            </span>
+                          </div>
+                        );
+                      })()}
 
                       {/* Mode-specific details */}
                       {d.action === "match" && (
@@ -774,12 +976,30 @@ export const PurchaseInvoiceApprovalModal: React.FC<PurchaseInvoiceApprovalModal
                                     <button
                                       key={p.id}
                                       type="button"
-                                      onClick={() =>
+                                      onClick={() => {
+                                        const prodUnit = p.unit ? normalizeUnitLabel(p.unit, d.systemUnitCode) : d.systemUnitCode;
+                                        const invQty = parseDecimalInput(item.quantity || 1) || 1;
+                                        const phys = isCafeRestaurant ? getExactPhysicalConversionFactor(d.unitCode, prodUnit) : null;
+                                        const nextSysQty =
+                                          phys != null && phys !== 1
+                                            ? formatCleanNumber(invQty * phys) || d.systemQuantity
+                                            : d.systemQuantity;
+                                        const nextFactor =
+                                          phys != null && phys !== 1
+                                            ? formatCleanNumber(phys) || d.conversionFactor
+                                            : d.conversionFactor;
                                         updateDecision(item.id, {
                                           targetProductId: p.id,
                                           pickerOpen: false,
-                                        })
-                                      }
+                                          ...(isCafeRestaurant && p.unit
+                                            ? {
+                                                systemUnitCode: prodUnit,
+                                                conversionFactor: nextFactor,
+                                                systemQuantity: nextSysQty,
+                                              }
+                                            : {}),
+                                        });
+                                      }}
                                       className="w-full px-2.5 py-1.5 text-left hover:bg-indigo-950/80 flex items-center justify-between gap-2 cursor-pointer"
                                     >
                                       <div className="min-w-0">
