@@ -766,6 +766,7 @@ router.get("/:id/transactions", async (req: any, res) => {
         SELECT id, invoice_number, document_number, exchange_rate, currency, due_date, due_days, late_interest_rate
         FROM sales_invoices si_m
         WHERE si_m.company_id = c.company_id
+          AND LOWER(TRIM(COALESCE(si_m.status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi')
           AND (
             (c.sale_id IS NOT NULL AND si_m.sale_id = c.sale_id)
             OR (
@@ -781,6 +782,7 @@ router.get("/:id/transactions", async (req: any, res) => {
         SELECT id, invoice_number, document_number, exchange_rate, currency, due_date
         FROM purchase_invoices pi_m
         WHERE pi_m.company_id = c.company_id
+          AND LOWER(TRIM(COALESCE(pi_m.status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi')
           AND c.purchase_invoice_id IS NULL
           AND c.sales_invoice_id IS NULL
           AND ABS(COALESCE(NULLIF(pi_m.grand_total, 0), pi_m.total_amount, 0) - c.amount) < 0.5
@@ -814,6 +816,7 @@ router.get("/:id/transactions", async (req: any, res) => {
               due_date, due_days, late_interest_rate
        FROM sales_invoices 
        WHERE company_id = $1 AND (store_id = $2 OR store_id IS NULL)
+         AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi')
        ORDER BY COALESCE(NULLIF(TRIM(COALESCE(invoice_date::text, '')), '')::timestamp, created_at) ASC, id ASC`,
       [req.params.id, storeId]
     );
@@ -825,6 +828,7 @@ router.get("/:id/transactions", async (req: any, res) => {
               due_date
        FROM purchase_invoices 
        WHERE company_id = $1 AND (store_id = $2 OR store_id IS NULL)
+         AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi')
        ORDER BY COALESCE(NULLIF(TRIM(COALESCE(invoice_date::text, '')), '')::timestamp, created_at) ASC, id ASC`,
       [req.params.id, storeId]
     );

@@ -508,7 +508,7 @@ export async function initPurchaseInvoiceSchema() {
       FROM purchase_invoices pi
       WHERE pi.company_id IS NOT NULL 
         AND COALESCE(NULLIF(pi.grand_total, 0), pi.total_amount, 0) > 0
-        AND LOWER(TRIM(COALESCE(pi.status, ''))) NOT IN ('draft', 'taslak', 'cancelled', 'canceled', 'iptal', 'iptal edildi')
+        AND LOWER(TRIM(COALESCE(pi.status, ''))) NOT IN ('draft', 'taslak', 'cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi')
         AND NOT EXISTS (
           SELECT 1 FROM current_account_transactions cat
           WHERE cat.purchase_invoice_id = pi.id AND cat.type = 'credit'
@@ -533,7 +533,7 @@ export async function initPurchaseInvoiceSchema() {
       FROM purchase_invoices pi
       WHERE pi.company_id IS NOT NULL 
         AND COALESCE(NULLIF(pi.grand_total, 0), pi.total_amount, 0) > 0
-        AND LOWER(TRIM(COALESCE(pi.status, ''))) NOT IN ('draft', 'taslak', 'cancelled', 'canceled', 'iptal', 'iptal edildi')
+        AND LOWER(TRIM(COALESCE(pi.status, ''))) NOT IN ('draft', 'taslak', 'cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi')
         AND LOWER(TRIM(COALESCE(pi.payment_method, ''))) NOT IN ('term', 'open_account', 'open', 'unpaid', 'vadeli', 'acik_hesap', 'acik hesap', 'açık hesap', 'açık hesap-cari', 'cari')
         AND (
           LOWER(TRIM(COALESCE(pi.payment_status, ''))) IN ('paid', 'odendi', 'ödendi')
@@ -871,7 +871,7 @@ export async function initPurchaseInvoiceSchema() {
           }
         }
 
-        // Clean up any lingering current_account_transactions and portfolio_transactions for cancelled sales or cancelled sales_invoices
+        // Clean up any lingering current_account_transactions and portfolio_transactions for cancelled sales, cancelled sales_invoices, or cancelled/rejected purchase_invoices
         await pool.query(`
           DELETE FROM current_account_transactions cat
           WHERE EXISTS (
@@ -886,6 +886,11 @@ export async function initPurchaseInvoiceSchema() {
                 LOWER(TRIM(COALESCE(si.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'iptal edildi')
                 OR LOWER(TRIM(COALESCE(s2.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated')
               )
+          )
+          OR EXISTS (
+            SELECT 1 FROM purchase_invoices pi
+            WHERE pi.id = cat.purchase_invoice_id
+              AND LOWER(TRIM(COALESCE(pi.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi')
           )
         `);
         await pool.query(`
@@ -907,6 +912,14 @@ export async function initPurchaseInvoiceSchema() {
                   LOWER(TRIM(COALESCE(si.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'iptal edildi')
                   OR LOWER(TRIM(COALESCE(s2.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'payment_failed', 'checkout_initiated')
                 )
+            )
+          )
+          OR (
+            pt.source_type = 'purchase_invoice'
+            AND EXISTS (
+              SELECT 1 FROM purchase_invoices pi
+              WHERE pi.id = pt.source_id
+                AND LOWER(TRIM(COALESCE(pi.status, ''))) IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi')
             )
           )
         `);
@@ -1843,7 +1856,7 @@ router.post("/sales", async (req: any, res) => {
         const productRes = await client.query("SELECT product_type FROM products WHERE id = $1", [resolvedProductId]);
         const productType = productRes.rows.length > 0 ? productRes.rows[0].product_type : 'product';
 
-        if (productType !== 'service') {
+        if (productType !== 'service' && productType !== 'menu_item') {
           await client.query(
             "UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2 AND store_id = $3",
             [item.quantity, resolvedProductId, storeId]
@@ -4366,23 +4379,41 @@ router.delete("/sales/:id", async (req: any, res) => {
   }
 });
 
-router.delete("/purchase/:id", async (req: any, res) => {
-  try {
-    const storeId = getAuthorizedStoreId(req, req.query.storeId);
-    const { id } = req.params;
+const isCancelledPurchaseInvoiceStatus = (status: any): boolean => {
+  const norm = String(status || '').trim().toLowerCase();
+  return ['cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi'].includes(norm);
+};
 
-    const checkRes = await pool.query("SELECT id, invoice_number, document_number, company_id FROM purchase_invoices WHERE id = $1 AND store_id = $2", [id, storeId]);
-    if (checkRes.rows.length === 0) return res.status(404).json({ error: "Invoice not found" });
-    const invoice = checkRes.rows[0];
+async function cancelPurchaseInvoiceRecord(
+  storeId: number,
+  id: number | string,
+  options?: { targetStatus?: string; reason?: string }
+) {
+  const invoiceId = Number(id);
+  const checkRes = await pool.query(
+    "SELECT id, invoice_number, document_number, company_id, ettn, e_document_type, status, notes FROM purchase_invoices WHERE id = $1 AND store_id = $2",
+    [invoiceId, storeId]
+  );
+  if (checkRes.rows.length === 0) return null;
+  const invoice = checkRes.rows[0];
+  const wasAlreadyCancelled = isCancelledPurchaseInvoiceStatus(invoice.status);
+  const finalStatus = options?.targetStatus || 'cancelled';
 
-    // Adjust stocks back
-    const affectedProductIds: number[] = [];
-    const oldItems = await pool.query("SELECT product_id, quantity, system_quantity, variant_id, variant_name FROM purchase_invoice_items WHERE purchase_invoice_id = $1", [id]);
-    for (const oldItem of oldItems.rows) {
-      if (oldItem.product_id) {
-        affectedProductIds.push(Number(oldItem.product_id));
+  const affectedProductIds: number[] = [];
+  const oldItems = await pool.query(
+    "SELECT id, product_id, quantity, system_quantity, variant_id, variant_name FROM purchase_invoice_items WHERE purchase_invoice_id = $1",
+    [invoiceId]
+  );
+
+  for (const oldItem of oldItems.rows) {
+    if (oldItem.product_id) {
+      affectedProductIds.push(Number(oldItem.product_id));
+      if (!wasAlreadyCancelled) {
         const qtyToRevert = oldItem.system_quantity != null ? Number(oldItem.system_quantity) : Number(oldItem.quantity || 1);
-        await pool.query("UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2", [qtyToRevert, oldItem.product_id]);
+        await pool.query(
+          "UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1) WHERE id = $2",
+          [qtyToRevert, oldItem.product_id]
+        );
 
         if (oldItem.variant_id || oldItem.variant_name) {
           try {
@@ -4390,7 +4421,7 @@ router.delete("/purchase/:id", async (req: any, res) => {
             if (prodRes.rows.length > 0) {
               let vList = prodRes.rows[0].variants;
               if (typeof vList === 'string') {
-                try { vList = JSON.parse(vList); } catch (e) { vList = []; }
+                try { vList = JSON.parse(vList); } catch { vList = []; }
               }
               if (Array.isArray(vList)) {
                 let updated = false;
@@ -4410,7 +4441,185 @@ router.delete("/purchase/:id", async (req: any, res) => {
               }
             }
           } catch (err) {
-            console.error("Error reverting variant stock on purchase invoice delete:", err);
+            console.error("Error reverting variant stock on purchase invoice cancel:", err);
+          }
+        }
+      }
+    }
+  }
+
+  // Clear reservations on items while preserving line items for historical audit trail
+  await pool.query(
+    "UPDATE purchase_invoice_items SET reserved_quantity = 0, reserved_for = NULL WHERE purchase_invoice_id = $1",
+    [invoiceId]
+  );
+
+  // Clean up all stock movements, current account transactions, treasury and check/note rows
+  const invNo = (invoice.invoice_number || '').trim();
+  const docNo = (invoice.document_number || invoice.invoice_number || '').trim();
+  await pool.query(
+    `DELETE FROM stock_movements
+     WHERE store_id = $1
+       AND (source = 'purchase_invoice' OR invoice_type = 'purchase')
+       AND (
+         invoice_id = $2
+         OR ($3::text <> '' AND invoice_number = $3)
+         OR ($4::text <> '' AND invoice_number = $4)
+         OR ($3::text <> '' AND description LIKE ('%' || $3 || '%'))
+         OR ($4::text <> '' AND description LIKE ('%' || $4 || '%'))
+       )`,
+    [storeId, invoiceId, invNo, docNo]
+  );
+  await pool.query("DELETE FROM current_account_transactions WHERE purchase_invoice_id = $1", [invoiceId]);
+  if (docNo && invoice.company_id) {
+    await pool.query(
+      `DELETE FROM current_account_transactions
+       WHERE purchase_invoice_id IS NULL
+         AND store_id = $1
+         AND company_id = $2
+         AND type = 'debt'
+         AND (TRIM(description) = $3 OR description LIKE 'Alış Faturası Ödemesi: ' || $3 || '%')`,
+      [storeId, invoice.company_id, docNo]
+    );
+  }
+  await deletePortfolioTxForSource(pool, storeId, 'purchase_invoice', invoiceId);
+  await deleteCheckNoteForSource(pool, storeId, 'purchase_invoice', invoiceId);
+
+  const reasonText = typeof options?.reason === 'string' ? options.reason.trim() : '';
+  let updatedNotes = invoice.notes || null;
+  if (reasonText) {
+    const cancelNoteLine = `[İptal Nedeni]: ${reasonText}`;
+    updatedNotes = updatedNotes ? `${updatedNotes}\n${cancelNoteLine}` : cancelNoteLine;
+  }
+
+  const updatedRes = await pool.query(
+    `UPDATE purchase_invoices
+     SET status = $1,
+         operator_status = 'cancelled',
+         operator_revised = TRUE,
+         payment_status = 'unpaid',
+         payment_method = 'term',
+         financial_account_id = NULL,
+         financial_account_name = NULL,
+         check_note_id = NULL,
+         check_note_no = NULL,
+         check_due_date = NULL,
+         check_bank_name = NULL,
+         notes = $2
+     WHERE id = $3 AND store_id = $4
+     RETURNING *`,
+    [finalStatus, updatedNotes, invoiceId, storeId]
+  );
+
+  const uniqueProdIds = Array.from(new Set(affectedProductIds));
+  for (const pid of uniqueProdIds) {
+    await recalculateProductStockFromLedger(pool, storeId, pid);
+    await recalculateProductReservedStock(pool, pid, storeId);
+  }
+
+  if (uniqueProdIds.length > 0) {
+    syncProductStockToMarketplaces(uniqueProdIds, storeId, { reason: `purchase_invoice_cancelled_${invoiceId}` }).catch(err =>
+      console.error("[Purchase Invoice Cancel Marketplace Sync Error]:", err?.message || err)
+    );
+  }
+
+  return updatedRes.rows[0];
+}
+
+router.post("/purchase/:id/cancel", async (req: any, res) => {
+  try {
+    const storeId = getAuthorizedStoreId(req, req.query.storeId || req.body?.storeId);
+    const { id } = req.params;
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+
+    const cancelledInvoice = await cancelPurchaseInvoiceRecord(Number(storeId), id, {
+      targetStatus: 'cancelled',
+      reason
+    });
+    if (!cancelledInvoice) return res.status(404).json({ error: "Alış faturası bulunamadı." });
+
+    res.json({
+      success: true,
+      invoice: cancelledInvoice,
+      message: "Alış faturası İPTAL EDİLDİ statüsüne alındı. Bağlı stok, cari ve kasa/banka hareketleri temizlendi."
+    });
+  } catch (e: any) {
+    console.error("Error in POST /purchase/:id/cancel:", e);
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.delete("/purchase/:id", async (req: any, res) => {
+  try {
+    const storeId = getAuthorizedStoreId(req, req.query.storeId);
+    const { id } = req.params;
+
+    const checkRes = await pool.query(
+      "SELECT id, invoice_number, document_number, company_id, ettn, e_document_type, status FROM purchase_invoices WHERE id = $1 AND store_id = $2",
+      [id, storeId]
+    );
+    if (checkRes.rows.length === 0) return res.status(404).json({ error: "Invoice not found" });
+    const invoice = checkRes.rows[0];
+
+    // CRITICAL SYNC GUARD: Official synced e-Faturalar (having ETTN or e_document_type) MUST NOT be hard-deleted,
+    // otherwise GİB/MySoft periodic sync will re-import them and re-post cari & stock movements!
+    // Convert deletion of an official e-Fatura into a clean soft-cancel (status = 'cancelled').
+    const isOfficialEInvoice = Boolean(
+      (invoice.ettn && String(invoice.ettn).trim() !== '') ||
+      (invoice.e_document_type && ['EFATURA', 'TICARIFATURA', 'TEMELFATURA', 'EARSIV', 'E-FATURA'].includes(String(invoice.e_document_type).toUpperCase().trim()))
+    );
+
+    if (isOfficialEInvoice) {
+      const cancelledInvoice = await cancelPurchaseInvoiceRecord(Number(storeId), id, {
+        targetStatus: 'cancelled'
+      });
+      return res.json({
+        success: true,
+        softCancelled: true,
+        invoice: cancelledInvoice,
+        message: "Resmi e-Fatura silinmek yerine İPTAL EDİLDİ statüsüne alındı. Stok ve cari hareketleri temizlendi; senkronizasyonla tekrar içeri alınması engellendi."
+      });
+    }
+
+    // Manual (non-e-Fatura) invoice: revert stocks, clean up ledger, and hard-delete
+    const wasAlreadyCancelled = isCancelledPurchaseInvoiceStatus(invoice.status);
+    const affectedProductIds: number[] = [];
+    const oldItems = await pool.query("SELECT product_id, quantity, system_quantity, variant_id, variant_name FROM purchase_invoice_items WHERE purchase_invoice_id = $1", [id]);
+    for (const oldItem of oldItems.rows) {
+      if (oldItem.product_id) {
+        affectedProductIds.push(Number(oldItem.product_id));
+        if (!wasAlreadyCancelled) {
+          const qtyToRevert = oldItem.system_quantity != null ? Number(oldItem.system_quantity) : Number(oldItem.quantity || 1);
+          await pool.query("UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1) WHERE id = $2", [qtyToRevert, oldItem.product_id]);
+
+          if (oldItem.variant_id || oldItem.variant_name) {
+            try {
+              const prodRes = await pool.query("SELECT variants FROM products WHERE id = $1", [oldItem.product_id]);
+              if (prodRes.rows.length > 0) {
+                let vList = prodRes.rows[0].variants;
+                if (typeof vList === 'string') {
+                  try { vList = JSON.parse(vList); } catch (e) { vList = []; }
+                }
+                if (Array.isArray(vList)) {
+                  let updated = false;
+                  const revertedVariants = vList.map((v: any) => {
+                    const matchId = oldItem.variant_id && String(v.id) === String(oldItem.variant_id);
+                    const matchName = oldItem.variant_name && String(v.name).trim().toLowerCase() === String(oldItem.variant_name).trim().toLowerCase();
+                    if (matchId || matchName) {
+                      updated = true;
+                      const currentStock = Number(v.stock_quantity ?? v.stock ?? 0);
+                      return { ...v, stock_quantity: String(Math.max(0, currentStock - qtyToRevert)) };
+                    }
+                    return v;
+                  });
+                  if (updated) {
+                    await pool.query("UPDATE products SET variants = $1::jsonb WHERE id = $2", [JSON.stringify(revertedVariants), oldItem.product_id]);
+                  }
+                }
+              }
+            } catch (err) {
+              console.error("Error reverting variant stock on purchase invoice delete:", err);
+            }
           }
         }
       }
@@ -4472,6 +4681,15 @@ router.post("/purchase/:id/status", async (req: any, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
+    if (isCancelledPurchaseInvoiceStatus(status)) {
+      const targetSt = String(status || '').trim().toUpperCase() === 'REJECTED' ? 'rejected' : 'cancelled';
+      const cancelledInvoice = await cancelPurchaseInvoiceRecord(Number(storeId), id, {
+        targetStatus: targetSt
+      });
+      if (!cancelledInvoice) return res.status(404).json({ error: "Invoice not found" });
+      return res.json(cancelledInvoice);
+    }
+
     const result = await pool.query(
       "UPDATE purchase_invoices SET status = $1 WHERE id = $2 AND store_id = $3 RETURNING *",
       [status, id, storeId]
@@ -4489,12 +4707,20 @@ router.patch("/purchase/:id/read", async (req: any, res) => {
     const storeId = getAuthorizedStoreId(req, req.query.storeId);
     const { id } = req.params;
 
+    const existingRes = await pool.query(
+      "SELECT * FROM purchase_invoices WHERE id = $1 AND store_id = $2",
+      [id, storeId]
+    );
+    if (existingRes.rows.length === 0) return res.status(404).json({ error: "Invoice not found" });
+    if (isCancelledPurchaseInvoiceStatus(existingRes.rows[0].status)) {
+      return res.json(existingRes.rows[0]);
+    }
+
     const result = await pool.query(
       "UPDATE purchase_invoices SET status = 'read' WHERE id = $1 AND store_id = $2 RETURNING *",
       [id, storeId]
     );
 
-    if (result.rows.length === 0) return res.status(404).json({ error: "Invoice not found" });
     res.json(result.rows[0]);
   } catch (e: any) {
     res.status(400).json({ error: e.message });
@@ -4522,6 +4748,9 @@ router.patch("/purchase/:id/payment-status", async (req: any, res) => {
     );
     if (existingRes.rows.length === 0) return res.status(404).json({ error: "Invoice not found" });
     const existing = existingRes.rows[0];
+    if (isCancelledPurchaseInvoiceStatus(existing.status)) {
+      return res.status(400).json({ error: "İptal edilmiş alış faturasının ödeme durumu değiştirilemez." });
+    }
 
     const isSettingPaid = status === 'paid';
     const targetMethod = isSettingPaid
@@ -4663,6 +4892,9 @@ router.post("/purchase/:id/convert-to-expense", async (req: any, res) => {
     const invRes = await pool.query("SELECT * FROM purchase_invoices WHERE id = $1 AND store_id = $2", [id, storeId]);
     if (invRes.rows.length === 0) return res.status(404).json({ error: "Fatura bulunamadı." });
     const inv = invRes.rows[0];
+    if (isCancelledPurchaseInvoiceStatus(inv.status)) {
+      return res.status(400).json({ error: "İptal edilmiş alış faturası gidere dönüştürülemez." });
+    }
 
     const oldItemsRes = await pool.query(
       "SELECT product_name FROM purchase_invoice_items WHERE purchase_invoice_id = $1",
@@ -4928,6 +5160,9 @@ router.post("/purchase/:id/convert-to-stock", async (req: any, res) => {
     const invRes = await pool.query("SELECT * FROM purchase_invoices WHERE id = $1 AND store_id = $2", [id, storeId]);
     if (invRes.rows.length === 0) return res.status(404).json({ error: "Fatura bulunamadı." });
     const inv = invRes.rows[0];
+    if (isCancelledPurchaseInvoiceStatus(inv.status)) {
+      return res.status(400).json({ error: "İptal edilmiş alış faturası stoklu alıma dönüştürülemez." });
+    }
 
     // 1. Mark invoice as NOT expense (if previously auto-settled via marketplace_vault, revert to term/unpaid and clean up vault deduction)
     const wasMpVault = String(inv.payment_method || '').toLowerCase() === 'marketplace_vault';
@@ -5649,6 +5884,10 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
       return res.status(404).json({ error: "Alış faturası bulunamadı." });
     }
     const inv = invRes.rows[0];
+    if (isCancelledPurchaseInvoiceStatus(inv.status)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "İptal edilmiş alış faturası onaylanamaz." });
+    }
     const invNum = inv.document_number || inv.invoice_number || `#${inv.id}`;
 
     const dbItemsRes = await client.query(

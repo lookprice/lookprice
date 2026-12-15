@@ -16,6 +16,7 @@ import { getMarketplaceListingUrl } from "@/utils/marketplaceUrls";
 // Vertical Slices
 import {
   ProductsTabProps,
+  HorecaItemTypeFilter,
   MarketplaceFilterType,
   MarketplaceModalTab,
   MarketplaceModalStatus,
@@ -141,9 +142,11 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
   // Marketplaces & showcase filtering & modal state
   const [marketplaceFilter, setMarketplaceFilter] = useState<MarketplaceFilterType>("all");
   const [showcaseFilter, setShowcaseFilter] = useState<ShowcaseFilterType>("all");
+  const [horecaTypeFilter, setHorecaTypeFilter] = useState<HorecaItemTypeFilter>("all");
   const [driveConnected, setDriveConnected] = useState<boolean>(false);
   const [isBackupLoading, setIsBackupLoading] = useState<boolean>(false);
   const [isBulkVitrinLoading, setIsBulkVitrinLoading] = useState<boolean>(false);
+  const [isBulkTypeLoading, setIsBulkTypeLoading] = useState<boolean>(false);
 
   // Modals state
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
@@ -529,6 +532,45 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     }
   };
 
+  // Bulk horecaLP Product Type Conversion (Menü / Hazır Ürün / Hammadde / Hizmet)
+  const handleBulkProductTypeSelected = async (
+    productType: "menu_item" | "product" | "raw_material" | "service"
+  ) => {
+    if (selectedIds.length === 0 || isViewer) return;
+    setIsBulkTypeLoading(true);
+    try {
+      await api.bulkUpdateProductType(selectedIds, productType, currentStoreId, true);
+      const labelMap: Record<string, string> =
+        lang === "tr"
+          ? {
+              menu_item: "Menü / Kendi Üretimi (Stoksuz)",
+              product: "Hazır / Ticari Ürün (Stoklu)",
+              raw_material: "Hammadde (Menü & POS Dışı)",
+              service: "Hizmet / Ekstra",
+            }
+          : {
+              menu_item: "Menu Item (Stockless)",
+              product: "Tracked Ready Product",
+              raw_material: "Raw Material (Hidden)",
+              service: "Service",
+            };
+      toast.success(
+        lang === "tr"
+          ? `${selectedIds.length} kayıt "${labelMap[productType]}" olarak güncellendi.`
+          : `Updated ${selectedIds.length} items to "${labelMap[productType]}".`
+      );
+      if (onRefresh) onRefresh();
+      setSelectedIds([]);
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          (lang === "tr" ? "Toplu tip dönüştürme başarısız oldu." : "Bulk type update failed.")
+      );
+    } finally {
+      setIsBulkTypeLoading(false);
+    }
+  };
+
   // Single-row Showcase / Menu Toggle
   const handleToggleSingleWebSale = async (product: any) => {
     if (!product?.id || isViewer) return;
@@ -672,11 +714,21 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     showStoreName || includeBranches || (branches && branches.length > 0)
   );
 
-  // Showcase & uncategorized summary counts (scoped by branch toggle)
-  const { webActiveCount, webPassiveCount, uncategorizedCount } = useMemo(() => {
+  // Showcase, horeca type & uncategorized summary counts (scoped by branch toggle)
+  const {
+    webActiveCount,
+    webPassiveCount,
+    uncategorizedCount,
+    menuItemCount,
+    trackedProductCount,
+    rawMaterialCount,
+  } = useMemo(() => {
     let webOn = 0;
     let webOff = 0;
     let uncat = 0;
+    let menuCnt = 0;
+    let trackedCnt = 0;
+    let rawCnt = 0;
     products.forEach((p) => {
       if (currentStoreId && p.store_id && Number(p.store_id) !== Number(currentStoreId) && !includeBranches) {
         return;
@@ -684,8 +736,19 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
       if (!p.category || !String(p.category).trim()) uncat++;
       if (p.is_web_sale === false) webOff++;
       else webOn++;
+      const pType = String(p.product_type || "product").trim().toLowerCase();
+      if (pType === "menu_item") menuCnt++;
+      else if (pType === "raw_material") rawCnt++;
+      else if (!pType || pType === "product" || pType === "standard" || pType === "ready") trackedCnt++;
     });
-    return { webActiveCount: webOn, webPassiveCount: webOff, uncategorizedCount: uncat };
+    return {
+      webActiveCount: webOn,
+      webPassiveCount: webOff,
+      uncategorizedCount: uncat,
+      menuItemCount: menuCnt,
+      trackedProductCount: trackedCnt,
+      rawMaterialCount: rawCnt,
+    };
   }, [products, currentStoreId, includeBranches]);
 
   // Filtered products calculation
@@ -697,7 +760,9 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         selectedCategory,
         includeZeroStock,
         showcaseFilter,
+        horecaTypeFilter,
         marketplaceFilter,
+        isCafe: Boolean(isCafe),
         isShopLp,
         hasShowcaseVisibility,
         currentStoreId,
@@ -710,7 +775,9 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
       selectedCategory,
       includeZeroStock,
       showcaseFilter,
+      horecaTypeFilter,
       marketplaceFilter,
+      isCafe,
       isShopLp,
       hasShowcaseVisibility,
       currentStoreId,
@@ -775,6 +842,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
       selectedCategory !== "all" ||
       marketplaceFilter !== "all" ||
       showcaseFilter !== "all" ||
+      horecaTypeFilter !== "all" ||
       !includeZeroStock
   );
 
@@ -784,6 +852,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     setSelectedCategory("all");
     setMarketplaceFilter("all");
     setShowcaseFilter("all");
+    setHorecaTypeFilter("all");
     setIncludeZeroStock(true);
     setPage(1);
   };
@@ -888,6 +957,11 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         variantProductsCount={variantProductsCount}
         showcaseFilter={showcaseFilter}
         setShowcaseFilter={setShowcaseFilter}
+        horecaTypeFilter={horecaTypeFilter}
+        setHorecaTypeFilter={setHorecaTypeFilter}
+        menuItemCount={menuItemCount}
+        trackedProductCount={trackedProductCount}
+        rawMaterialCount={rawMaterialCount}
         webActiveCount={webActiveCount}
         webPassiveCount={webPassiveCount}
         uncategorizedCount={uncategorizedCount}
@@ -902,9 +976,11 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
           isCafe={isCafe}
           hasShowcaseVisibility={hasShowcaseVisibility}
           isBulkVitrinLoading={isBulkVitrinLoading}
+          isBulkTypeLoading={isBulkTypeLoading}
           onSelectAllFiltered={() => setSelectedIds(filteredProducts.map((p) => p.id))}
           onClearSelection={() => setSelectedIds([])}
           onBulkWebSale={handleBulkWebSaleSelected}
+          onBulkProductType={isCafe ? handleBulkProductTypeSelected : undefined}
           onOpenBulkCategoryModal={() => {
             setBulkCatInput(
               selectedCategory !== "all" &&

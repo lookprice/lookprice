@@ -17,11 +17,14 @@ import {
   Check,
   Layers,
   Globe,
-  EyeOff
+  EyeOff,
+  UtensilsCrossed,
+  Package,
+  Boxes
 } from "lucide-react";
 import { TableManager } from "@/components/common/TableManager";
 import { getSectorBadges } from "@/data/bookstoreBadges";
-import { MarketplaceFilterType, MarketplaceModalTab, MarketplaceModalStatus, ShowcaseFilterType } from "./types";
+import { HorecaItemTypeFilter, MarketplaceFilterType, MarketplaceModalTab, MarketplaceModalStatus, ShowcaseFilterType } from "./types";
 
 interface ProductsFilterToolbarProps {
   search: string;
@@ -62,6 +65,11 @@ interface ProductsFilterToolbarProps {
   variantProductsCount?: number;
   showcaseFilter?: ShowcaseFilterType;
   setShowcaseFilter?: (filter: ShowcaseFilterType) => void;
+  horecaTypeFilter?: HorecaItemTypeFilter;
+  setHorecaTypeFilter?: (filter: HorecaItemTypeFilter) => void;
+  menuItemCount?: number;
+  trackedProductCount?: number;
+  rawMaterialCount?: number;
   webActiveCount?: number;
   webPassiveCount?: number;
   uncategorizedCount?: number;
@@ -106,6 +114,11 @@ export const ProductsFilterToolbar: React.FC<ProductsFilterToolbarProps> = ({
   variantProductsCount = 0,
   showcaseFilter = 'all',
   setShowcaseFilter,
+  horecaTypeFilter = 'all',
+  setHorecaTypeFilter,
+  menuItemCount = 0,
+  trackedProductCount = 0,
+  rawMaterialCount = 0,
   webActiveCount = 0,
   webPassiveCount = 0,
   uncategorizedCount = 0,
@@ -439,9 +452,82 @@ export const ProductsFilterToolbar: React.FC<ProductsFilterToolbarProps> = ({
         </div>
       </div>
 
-      {/* Menu Visibility Quick Filter Chips for horecaLP (strictly zero marketplace UI) */}
+      {/* Menu Visibility & Item Type Quick Filter Chips for horecaLP (strictly zero marketplace UI) */}
       {!isShopLp && isCafe && setShowcaseFilter && (
         <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200/60 overflow-x-auto pb-1 scrollbar-none text-xs">
+          {setHorecaTypeFilter && (
+            <div className="flex items-center gap-1 pr-2 mr-1 border-r border-slate-200 shrink-0">
+              <span className="text-[11px] font-medium text-slate-400 mr-0.5 hidden sm:inline">
+                {lang === 'tr' ? 'Tip:' : 'Type:'}
+              </span>
+              <button
+                type="button"
+                onClick={() => { setHorecaTypeFilter('all'); setPage(1); }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 cursor-pointer ${
+                  horecaTypeFilter === 'all'
+                    ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {lang === 'tr' ? 'Tümü' : 'All'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setHorecaTypeFilter(horecaTypeFilter === 'menu_item' ? 'all' : 'menu_item'); setPage(1); }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
+                  horecaTypeFilter === 'menu_item'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
+                }`}
+                title={lang === 'tr' ? 'Kendi üretimi stoksuz menü kalemleri (örn: İskender Kebap)' : 'Self-produced stockless menu items'}
+              >
+                <UtensilsCrossed className="w-3 h-3" />
+                <span>{lang === 'tr' ? 'Üretim / Menü' : 'Menu Items'}</span>
+                <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
+                  horecaTypeFilter === 'menu_item' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-900'
+                }`}>
+                  {menuItemCount}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setHorecaTypeFilter(horecaTypeFilter === 'tracked_product' ? 'all' : 'tracked_product'); setPage(1); }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
+                  horecaTypeFilter === 'tracked_product'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                    : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-50'
+                }`}
+                title={lang === 'tr' ? 'Dışarıdan alınan stok takipli hazır ürünler (örn: Pepsi 330cc)' : 'Purchased stock-tracked products'}
+              >
+                <Package className="w-3 h-3" />
+                <span>{lang === 'tr' ? 'Hazır Ürün (Stoklu)' : 'Tracked'}</span>
+                <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
+                  horecaTypeFilter === 'tracked_product' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-900'
+                }`}>
+                  {trackedProductCount}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setHorecaTypeFilter(horecaTypeFilter === 'raw_material' ? 'all' : 'raw_material'); setPage(1); }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
+                  horecaTypeFilter === 'raw_material'
+                    ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                    : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
+                }`}
+                title={lang === 'tr' ? 'Menüde ve POS satışında görünmeyen mutfak hammaddeleri' : 'Kitchen raw materials hidden from menu'}
+              >
+                <Boxes className="w-3 h-3" />
+                <span>{lang === 'tr' ? 'Hammadde' : 'Raw Materials'}</span>
+                <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
+                  horecaTypeFilter === 'raw_material' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
+                }`}>
+                  {rawMaterialCount}
+                </span>
+              </button>
+            </div>
+          )}
+
           <span className="text-[11px] font-medium text-slate-400 mr-0.5 hidden sm:inline">
             {lang === 'tr' ? 'Menü:' : 'Menu:'}
           </span>

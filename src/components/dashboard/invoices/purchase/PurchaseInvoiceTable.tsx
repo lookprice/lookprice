@@ -38,6 +38,7 @@ interface PurchaseInvoiceTableProps {
   handleViewDetails: (inv: any) => void;
   handleEdit: (id: number) => void;
   handleDelete: (id: number) => void;
+  handleCancel?: (inv: any) => void;
   handleViewHtml?: (id: number, inv?: any) => void;
   handleUpdateTicariStatus: (id: number, status: 'APPROVED' | 'REJECTED') => void;
   handleUpdatePaymentStatus: (id: number, status: 'paid' | 'unpaid') => void;
@@ -68,6 +69,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
   handleViewDetails,
   handleEdit,
   handleDelete,
+  handleCancel,
   handleViewHtml,
   handleUpdateTicariStatus,
   handleUpdatePaymentStatus,
@@ -271,6 +273,13 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                 const isExpanded = expandedRowIds.includes(invoice.id);
                 const items = itemsCache[invoice.id] || invoice.items || [];
                 const isRowLoading = loadingRowId === invoice.id;
+                const isCancelled =
+                  ['cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi'].includes(String(invoice.status || '').trim().toLowerCase()) ||
+                  String(invoice.operator_status || '').trim().toLowerCase() === 'cancelled';
+                const isOfficialEInvoice = Boolean(
+                  (invoice.ettn && String(invoice.ettn).trim() !== '') ||
+                  (invoice.e_document_type && ['EFATURA', 'TICARIFATURA', 'TEMELFATURA', 'EARSIV', 'E-FATURA'].includes(String(invoice.e_document_type).toUpperCase().trim()))
+                );
 
                 return (
                   <React.Fragment key={invoice.id}>
@@ -278,13 +287,15 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                       className={`hover:bg-slate-50/70 transition-colors ${
                         openActionMenuId === invoice.id ? 'relative z-30' : ''
                       } ${
-                        invoice.operator_status === 'pending'
-                          ? 'bg-amber-50/75 hover:bg-amber-100/70 border-l-4 border-l-amber-500'
-                          : invoice.is_out_of_sequence 
-                            ? 'bg-amber-50/60 hover:bg-amber-100/70 border-l-4 border-l-amber-500' 
-                            : invoice.is_read === false 
-                              ? 'font-medium bg-indigo-50/30' 
-                              : ''
+                        isCancelled
+                          ? 'bg-rose-50/60 hover:bg-rose-50/90 border-l-4 border-l-rose-500 opacity-85'
+                          : invoice.operator_status === 'pending'
+                            ? 'bg-amber-50/75 hover:bg-amber-100/70 border-l-4 border-l-amber-500'
+                            : invoice.is_out_of_sequence 
+                              ? 'bg-amber-50/60 hover:bg-amber-100/70 border-l-4 border-l-amber-500' 
+                              : invoice.is_read === false 
+                                ? 'font-medium bg-indigo-50/30' 
+                                : ''
                       } ${
                         lastEditedId === invoice.id ? 'bg-indigo-100/50 ring-1 ring-inset ring-indigo-200' : ''
                       } ${
@@ -417,78 +428,92 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                           );
                         })()}
                         <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                          {invoice.operator_status === 'pending' && (
+                          {isCancelled ? (
                             <span
-                              className="text-[8px] bg-amber-500 text-white border border-amber-600 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider inline-flex items-center gap-0.5 shadow-2xs"
-                              title={isTr ? "Operatör tarafından henüz onaylanmadı (Stok/Ürün eşleştirmesi bekliyor)" : "Pending operator approval"}
+                              className="text-[8px] bg-rose-600 text-white border border-rose-700 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider inline-flex items-center gap-0.5 shadow-2xs"
+                              title={isTr ? "Bu alış faturası iptal/red edilmiştir; stok ve cari hesap hareketlerine dahil edilmez." : "Cancelled/rejected purchase invoice; excluded from stock and ledger."}
                             >
-                              <Clock className="w-2.5 h-2.5" />
-                              {isTr ? "Onay Bekliyor" : "Needs Approval"}
+                              <XCircle className="w-2.5 h-2.5" />
+                              {String(invoice.status || '').trim().toLowerCase() === 'rejected'
+                                ? (isTr ? "REDDEDİLDİ / İPTAL" : "REJECTED")
+                                : (isTr ? "İPTAL EDİLDİ" : "CANCELLED")}
                             </span>
-                          )}
-                          {(Number(invoice.total_reserved_qty || 0) > 0 || invoice.has_reserved_items) && (
-                            <span
-                              className="text-[8px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-semibold uppercase tracking-wider inline-flex items-center gap-0.5"
-                              title={isTr ? "Bu faturada müşteri adına rezerve edilmiş kalemler var" : "Contains reserved items"}
-                            >
-                              <Tag className="w-2.5 h-2.5" />
-                              {isTr ? `Rezerve (${Number(invoice.total_reserved_qty || 0)})` : `Reserved (${Number(invoice.total_reserved_qty || 0)})`}
-                            </span>
-                          )}
-                          {invoice.is_expense ? (
-                            <>
-                              <span className="text-[8px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded font-medium uppercase tracking-wider inline-flex items-center gap-0.5">
-                                💼 {isTr ? `GİDER (${invoice.expense_category || 'DİĞER'}${invoice.expense_center ? ` • ${resolveExpenseCenterLabel(invoice.expense_center)}` : ''})` : `EXPENSE (${invoice.expense_category || 'OTHER'})`}
-                              </span>
-                              {handleConvertToStock && invoice.operator_status !== 'pending' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleConvertToStock(invoice.id);
-                                  }}
-                                  title={isTr ? "Bu faturayı Stoklu Alım (Ticari) faturasına dönüştür ve stokları işle" : "Convert to Stock Purchase"}
-                                  className="text-[8px] font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 px-1.5 py-0.5 rounded transition-colors inline-flex items-center gap-1 shadow-2xs"
-                                >
-                                  <Package className="w-2.5 h-2.5" />
-                                  {isTr ? "Stoklu Alıma Çevir" : "To Stock"}
-                                </button>
-                              )}
-                            </>
                           ) : (
                             <>
-                              <span className="text-[8px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded font-medium uppercase tracking-wider inline-flex items-center gap-0.5">
-                                📦 {isTr ? "STOKLU ALIM" : "STOCK BUY"}
-                              </span>
-                              {handleConvertToExpense && invoice.operator_status !== 'pending' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleConvertToExpense(invoice.id);
-                                  }}
-                                  title={isTr ? "Bu faturayı Gider Faturasına dönüştür ve stokları iptal et" : "Convert to Expense Invoice"}
-                                  className="text-[8px] font-medium bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-300 px-1.5 py-0.5 rounded transition-colors inline-flex items-center gap-1 shadow-2xs"
+                              {invoice.operator_status === 'pending' && (
+                                <span
+                                  className="text-[8px] bg-amber-500 text-white border border-amber-600 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider inline-flex items-center gap-0.5 shadow-2xs"
+                                  title={isTr ? "Operatör tarafından henüz onaylanmadı (Stok/Ürün eşleştirmesi bekliyor)" : "Pending operator approval"}
                                 >
-                                  <Layers className="w-2.5 h-2.5" />
-                                  {isTr ? "Gidere Çevir" : "To Expense"}
-                                </button>
+                                  <Clock className="w-2.5 h-2.5" />
+                                  {isTr ? "Onay Bekliyor" : "Needs Approval"}
+                                </span>
+                              )}
+                              {(Number(invoice.total_reserved_qty || 0) > 0 || invoice.has_reserved_items) && (
+                                <span
+                                  className="text-[8px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-semibold uppercase tracking-wider inline-flex items-center gap-0.5"
+                                  title={isTr ? "Bu faturada müşteri adına rezerve edilmiş kalemler var" : "Contains reserved items"}
+                                >
+                                  <Tag className="w-2.5 h-2.5" />
+                                  {isTr ? `Rezerve (${Number(invoice.total_reserved_qty || 0)})` : `Reserved (${Number(invoice.total_reserved_qty || 0)})`}
+                                </span>
+                              )}
+                              {invoice.is_expense ? (
+                                <>
+                                  <span className="text-[8px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded font-medium uppercase tracking-wider inline-flex items-center gap-0.5">
+                                    💼 {isTr ? `GİDER (${invoice.expense_category || 'DİĞER'}${invoice.expense_center ? ` • ${resolveExpenseCenterLabel(invoice.expense_center)}` : ''})` : `EXPENSE (${invoice.expense_category || 'OTHER'})`}
+                                  </span>
+                                  {handleConvertToStock && invoice.operator_status !== 'pending' && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleConvertToStock(invoice.id);
+                                      }}
+                                      title={isTr ? "Bu faturayı Stoklu Alım (Ticari) faturasına dönüştür ve stokları işle" : "Convert to Stock Purchase"}
+                                      className="text-[8px] font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 px-1.5 py-0.5 rounded transition-colors inline-flex items-center gap-1 shadow-2xs"
+                                    >
+                                      <Package className="w-2.5 h-2.5" />
+                                      {isTr ? "Stoklu Alıma Çevir" : "To Stock"}
+                                    </button>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  <span className="text-[8px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded font-medium uppercase tracking-wider inline-flex items-center gap-0.5">
+                                    📦 {isTr ? "STOKLU ALIM" : "STOCK BUY"}
+                                  </span>
+                                  {handleConvertToExpense && invoice.operator_status !== 'pending' && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleConvertToExpense(invoice.id);
+                                      }}
+                                      title={isTr ? "Bu faturayı Gider Faturasına dönüştür ve stokları iptal et" : "Convert to Expense Invoice"}
+                                      className="text-[8px] font-medium bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-300 px-1.5 py-0.5 rounded transition-colors inline-flex items-center gap-1 shadow-2xs"
+                                    >
+                                      <Layers className="w-2.5 h-2.5" />
+                                      {isTr ? "Gidere Çevir" : "To Expense"}
+                                    </button>
+                                  )}
+                                </>
                               )}
                             </>
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-slate-600 text-right font-medium whitespace-nowrap">
+                      <td className={`px-3 py-2.5 text-xs text-right font-medium whitespace-nowrap ${isCancelled ? 'line-through text-slate-400' : 'text-slate-600'}`}>
                         {Number(invoice.total_amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-slate-600 text-right font-medium whitespace-nowrap">
+                      <td className={`px-3 py-2.5 text-xs text-right font-medium whitespace-nowrap ${isCancelled ? 'line-through text-slate-400' : 'text-slate-600'}`}>
                         {Number(invoice.tax_amount).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
                       </td>
-                      <td className="px-3 py-2.5 text-xs font-medium text-slate-900 text-right whitespace-nowrap">
+                      <td className={`px-3 py-2.5 text-xs font-medium text-right whitespace-nowrap ${isCancelled ? 'line-through text-slate-400' : 'text-slate-900'}`}>
                         <div>
                           <span className="font-semibold">{Number(invoice.grand_total).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
                           {invoice.currency !== 'TRY' && (
-                            <div className="text-[10px] text-emerald-700 font-semibold font-mono" title="TL Karşılığı">
+                            <div className={`text-[10px] font-semibold font-mono ${isCancelled ? 'text-slate-400 line-through' : 'text-emerald-700'}`} title="TL Karşılığı">
                               ₺ {(Number(invoice.grand_total) * Number(invoice.exchange_rate || 1)).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </div>
                           )}
@@ -509,30 +534,36 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                        <div className="inline-flex flex-col items-center gap-0.5">
-                          <button
-                            onClick={() => handleUpdatePaymentStatus(invoice.id, invoice.payment_status === 'paid' ? 'unpaid' : 'paid')}
-                            className={`px-2 py-0.5 rounded text-[9px] font-medium uppercase tracking-wider transition-all border cursor-pointer ${
-                              invoice.payment_status === 'paid' && !['term', 'vadeli', 'open_account', 'acik_hesap', 'açık hesap', 'açık hesap-cari'].includes(String(invoice.payment_method || '').toLowerCase())
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100'
-                                : invoice.payment_status === 'paid'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100'
-                                : 'bg-rose-50 text-rose-700 border-rose-100 hover:bg-rose-100'
-                            }`}
-                            title={invoice.payment_status === 'paid' ? (isTr ? 'Açık hesaba / Ödenmedi durumuna çevir' : 'Mark unpaid') : (isTr ? 'Ödendi olarak işaretle' : 'Mark paid')}
-                          >
-                            {invoice.payment_status === 'paid' ? (isTr ? 'Ödendi' : 'Paid') : (isTr ? 'Ödenmedi' : 'Unpaid')}
-                          </button>
-                          {(invoice.financial_account_name || invoice.check_note_no) && (
-                            <span className="text-[9px] text-slate-500 max-w-[110px] truncate" title={invoice.financial_account_name || invoice.check_note_no}>
-                              {invoice.check_note_no ? `${invoice.check_instrument_type === 'promissory_note' ? 'Senet' : 'Çek'}: ${invoice.check_note_no}` : invoice.financial_account_name}
-                            </span>
-                          )}
-                        </div>
+                        {isCancelled ? (
+                          <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-300 inline-block">
+                            {isTr ? 'İptal' : 'Cancelled'}
+                          </span>
+                        ) : (
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <button
+                              onClick={() => handleUpdatePaymentStatus(invoice.id, invoice.payment_status === 'paid' ? 'unpaid' : 'paid')}
+                              className={`px-2 py-0.5 rounded text-[9px] font-medium uppercase tracking-wider transition-all border cursor-pointer ${
+                                invoice.payment_status === 'paid' && !['term', 'vadeli', 'open_account', 'acik_hesap', 'açık hesap', 'açık hesap-cari'].includes(String(invoice.payment_method || '').toLowerCase())
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100'
+                                  : invoice.payment_status === 'paid'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100'
+                                  : 'bg-rose-50 text-rose-700 border-rose-100 hover:bg-rose-100'
+                              }`}
+                              title={invoice.payment_status === 'paid' ? (isTr ? 'Açık hesaba / Ödenmedi durumuna çevir' : 'Mark unpaid') : (isTr ? 'Ödendi olarak işaretle' : 'Mark paid')}
+                            >
+                              {invoice.payment_status === 'paid' ? (isTr ? 'Ödendi' : 'Paid') : (isTr ? 'Ödenmedi' : 'Unpaid')}
+                            </button>
+                            {(invoice.financial_account_name || invoice.check_note_no) && (
+                              <span className="text-[9px] text-slate-500 max-w-[110px] truncate" title={invoice.financial_account_name || invoice.check_note_no}>
+                                {invoice.check_note_no ? `${invoice.check_instrument_type === 'promissory_note' ? 'Senet' : 'Çek'}: ${invoice.check_note_no}` : invoice.financial_account_name}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-right whitespace-nowrap relative">
                         <div className="flex justify-end items-center gap-1">
-                          {!isViewer && (() => {
+                          {!isViewer && !isCancelled && (() => {
                             if (invoice.status?.toLowerCase() !== 'pending' || invoice.e_document_type?.toUpperCase() !== 'TICARIFATURA') return false;
                             const arrivalDate = new Date(invoice.created_at || invoice.invoice_date);
                             const diffDays = (new Date().getTime() - arrivalDate.getTime()) / (1000 * 3600 * 24);
@@ -555,7 +586,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                               </button>
                             </div>
                           )}
-                          {!isViewer && onOpenApproval && invoice.operator_status === 'pending' && (
+                          {!isViewer && !isCancelled && onOpenApproval && invoice.operator_status === 'pending' && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -569,7 +600,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                               <span>{isTr ? "İncele & Onayla" : "Review"}</span>
                             </button>
                           )}
-                          {!isViewer && (
+                          {!isViewer && !isCancelled && (
                             <button 
                               onClick={() => handleEdit(invoice.id)}
                               className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all border border-slate-200/60 bg-slate-50/50 hover:border-amber-200 cursor-pointer"
@@ -600,19 +631,19 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
 
                             {openActionMenuId === invoice.id && (
                               <div 
-                                className={`absolute right-0 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 text-left animate-in fade-in zoom-in-95 duration-100 ${
+                                className={`absolute right-0 w-52 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 text-left animate-in fade-in zoom-in-95 duration-100 ${
                                   (invoices.length >= 4 && idx >= invoices.length - 2) ? 'bottom-full mb-1.5 origin-bottom-right' : 'top-full mt-1.5 origin-top-right'
                                 }`}
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between">
-                                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400 truncate max-w-[140px]">
+                                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400 truncate max-w-[160px]">
                                     {invoice.invoice_number || (isTr ? 'Fatura İşlemleri' : 'Invoice Actions')}
                                   </span>
                                 </div>
 
                                 <div className="py-1">
-                                  {!isViewer && onOpenApproval && (
+                                  {!isViewer && !isCancelled && onOpenApproval && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -653,19 +684,39 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
 
                                   {!isViewer && (
                                     <>
-                                      <div className="my-1 border-t border-slate-100" />
+                                      {!isCancelled && handleCancel && (
+                                        <>
+                                          <div className="my-1 border-t border-slate-100" />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenActionMenuId(null);
+                                              handleCancel(invoice);
+                                            }}
+                                            className="w-full px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                                          >
+                                            <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                            <span>{isTr ? "İptal Et / Reddet" : "Cancel / Reject"}</span>
+                                          </button>
+                                        </>
+                                      )}
 
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenActionMenuId(null);
-                                          handleDelete(invoice.id);
-                                        }}
-                                        className="w-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors cursor-pointer"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                                        <span>{isTr ? "Faturayı Sil" : "Delete"}</span>
-                                      </button>
+                                      {!isOfficialEInvoice && (
+                                        <>
+                                          <div className="my-1 border-t border-slate-100" />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenActionMenuId(null);
+                                              handleDelete(invoice.id);
+                                            }}
+                                            className="w-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2.5 transition-colors cursor-pointer"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                            <span>{isTr ? "Faturayı Sil" : "Delete"}</span>
+                                          </button>
+                                        </>
+                                      )}
                                     </>
                                   )}
                                 </div>
@@ -820,7 +871,7 @@ export const PurchaseInvoiceTable: React.FC<PurchaseInvoiceTableProps> = ({
                                                 )}
                                               </div>
 
-                                              {!invoice.is_expense && !isExcluded && (
+                                              {!invoice.is_expense && !isExcluded && !isCancelled && (
                                                 <div className="flex items-center gap-1.5 flex-wrap">
                                                   {item.product_id ? (
                                                     <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-medium">

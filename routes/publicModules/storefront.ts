@@ -565,14 +565,51 @@ router.get("/scan/:slug/:barcode", async (req, res) => {
 
     const hqBranding = parseJsonSafe(hqStore.branding, {});
     const origBranding = parseJsonSafe(originalStore.branding, {});
-    const hqRates = parseJsonSafe(hqStore.currency_rates, parseJsonSafe(hqBranding?.currency_rates, { USD: 1, EUR: 1, GBP: 1 }));
-    const origRates = parseJsonSafe(originalStore.currency_rates, parseJsonSafe(origBranding?.currency_rates, {}));
-    const resolvedRates = Object.keys(hqRates || {}).length > 0 ? hqRates : (Object.keys(origRates || {}).length > 0 ? origRates : { USD: 1, EUR: 1, GBP: 1 });
+    const normalizeScanCurrency = (raw?: any): string => {
+      const token = String(raw || '').trim().toUpperCase();
+      if (!token || token === 'TL' || token === '₺' || token === 'TRL') return 'TRY';
+      if (token === '$') return 'USD';
+      if (token === '€') return 'EUR';
+      if (token === '£') return 'GBP';
+      return token;
+    };
+    const FALLBACK_TRY_RATES: Record<string, number> = { TRY: 1, USD: 38.0, EUR: 41.0, GBP: 49.0 };
+    const extractValidRates = (raw: any): Record<string, number> => {
+      const parsed = parseJsonSafe(raw, {});
+      const out: Record<string, number> = {};
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          const code = normalizeScanCurrency(k);
+          const num = parseFloat(String(v ?? '').replace(',', '.'));
+          if (code === 'TRY') {
+            out.TRY = 1;
+          } else if (Number.isFinite(num) && num > 1.05) {
+            out[code] = num;
+          }
+        }
+      }
+      return out;
+    };
+    const resolvedRates: Record<string, number> = {
+      ...FALLBACK_TRY_RATES,
+      ...extractValidRates(origBranding?.currency_rates),
+      ...extractValidRates(hqBranding?.currency_rates),
+      ...extractValidRates(originalStore.currency_rates),
+      ...extractValidRates(hqStore.currency_rates),
+      TRY: 1,
+    };
 
     const { normalizeStorageUrl } = await import("../utils/imageStorage");
     const rawLogo = originalStore.logo_url || origBranding?.logo_url || hqStore.logo_url || hqBranding?.logo_url || '';
     const displayBrandName = hqBranding?.store_name || hqStore.name || originalStore.name;
     const normLogo = rawLogo ? normalizeStorageUrl(rawLogo, hqStore.id, displayBrandName) : '';
+    const resolvedDefaultCurrency = normalizeScanCurrency(
+      originalStore.default_currency ||
+      origBranding?.default_currency ||
+      hqStore.default_currency ||
+      hqBranding?.default_currency ||
+      'TRY'
+    );
 
     const storePayload = {
       ...hqStore,
@@ -581,7 +618,7 @@ router.get("/scan/:slug/:barcode", async (req, res) => {
       name: hqStore.name || originalStore.name,
       logo_url: normLogo || rawLogo,
       primary_color: originalStore.primary_color || origBranding?.primary_color || hqStore.primary_color || hqBranding?.primary_color || '#4f46e5',
-      default_currency: originalStore.default_currency || hqStore.default_currency || 'TRY',
+      default_currency: resolvedDefaultCurrency,
       currency_rates: resolvedRates,
       address: originalStore.address || hqStore.address,
       phone: originalStore.phone || hqStore.phone,
@@ -700,21 +737,15 @@ router.get("/scan/:slug/:barcode", async (req, res) => {
       null;
 
     if (product) {
-      let convertedPrice = Number(product.price) || 0;
-      const fromCurrency = product.currency || 'TRY';
+      const rawPrice = Number(product.price) || 0;
+      const fromCurrency = normalizeScanCurrency(product.currency || defaultCurrency);
+      let convertedPrice = rawPrice;
 
       if (fromCurrency !== defaultCurrency) {
-        if (defaultCurrency === 'TRY') {
-          const rate = Number(resolvedRates[fromCurrency]) || 1;
-          convertedPrice = convertedPrice * rate;
-        } else if (fromCurrency === 'TRY') {
-          const rate = Number(resolvedRates[defaultCurrency]) || 1;
-          convertedPrice = rate > 0 ? convertedPrice / rate : convertedPrice;
-        } else {
-          const fromRate = Number(resolvedRates[fromCurrency]) || 1;
-          const toRate = Number(resolvedRates[defaultCurrency]) || 1;
-          convertedPrice = toRate > 0 ? (convertedPrice * fromRate) / toRate : convertedPrice;
-        }
+        const fromInTry = fromCurrency === 'TRY' ? 1 : (Number(resolvedRates[fromCurrency]) || 1);
+        const toInTry = defaultCurrency === 'TRY' ? 1 : (Number(resolvedRates[defaultCurrency]) || 1);
+        convertedPrice = toInTry > 0 ? (rawPrice * fromInTry) / toInTry : rawPrice;
+        convertedPrice = Math.round(convertedPrice * 100) / 100;
       }
 
       const currentBranchStock = branchStocks.find((b: any) => b.is_current)?.stock_quantity ?? computeProductStockQty(product);
@@ -723,8 +754,8 @@ router.get("/scan/:slug/:barcode", async (req, res) => {
       product = {
         ...product,
         price: convertedPrice,
-        original_price: product.price,
-        original_currency: product.currency,
+        original_price: rawPrice,
+        original_currency: fromCurrency,
         currency: defaultCurrency,
         stock_quantity: currentBranchStock,
         total_stock: totalFamilyStock,
@@ -898,6 +929,9 @@ router.get("/store/:slug", async (req, res) => {
         const plsFromCol = store.page_layout_settings || {};
         const plsFromBr = store.branding.page_layout_settings || {};
         
+        const dbPublicDefaultCurrency = store.default_currency;
+        const dbPublicRates = (store.currency_rates && typeof store.currency_rates === 'object') ? store.currency_rates : {};
+        const brPublicRates = (store.branding.currency_rates && typeof store.branding.currency_rates === 'object') ? store.branding.currency_rates : {};
         const brandingCopy = {
           ...store.branding,
           id: dbPublicId,
@@ -911,7 +945,11 @@ router.get("/store/:slug", async (req, res) => {
         store.slug = dbPublicSlug;
         store.name = dbPublicName;
         store.parent_id = dbPublicParentId;
+        store.default_currency = dbPublicDefaultCurrency || brandingCopy.default_currency || 'TRY';
+        store.currency_rates = { ...brPublicRates, ...dbPublicRates };
         store.branding = brandingCopy;
+        store.branding.default_currency = store.default_currency;
+        store.branding.currency_rates = store.currency_rates;
         store.meta_settings = { ...msFromCol, ...msFromBr };
         store.working_hours = { ...whFromCol, ...whFromBr };
         store.page_layout_settings = { ...plsFromCol, ...plsFromBr };

@@ -1,6 +1,6 @@
 import { getConnectedMarketplaces } from "@/utils/marketplaceEStores";
 import { matchProductSearch } from "@/lib/searchUtils";
-import { MarketplaceFilterType, ShowcaseFilterType } from "./types";
+import { HorecaItemTypeFilter, MarketplaceFilterType, ShowcaseFilterType } from "./types";
 
 export const calculateProfitMargin = (p: any) => {
   const price = Number(p.price) || 0;
@@ -57,6 +57,11 @@ export const isServiceProduct = (p: any): boolean => {
   }
   if (subCat.includes("servis") || subCat.includes("hizmet")) return true;
   return false;
+};
+
+export const isStockExemptProduct = (p: any): boolean => {
+  const pType = String(p?.product_type || "").trim().toLowerCase();
+  return pType === "service" || pType === "menu_item" || pType === "hizmet" || pType === "servis";
 };
 
 export const getIsBestseller = (p: any): boolean => {
@@ -158,7 +163,7 @@ export const computeStoreStockCounts = (
     }
     scopeCount++;
     const effectiveStock = getEffectiveProductStock(p);
-    const isVisibleStock = effectiveStock > 0 || p.product_type === "service";
+    const isVisibleStock = effectiveStock > 0 || isStockExemptProduct(p);
     if (isVisibleStock) {
       positiveCount++;
     } else {
@@ -237,7 +242,9 @@ interface FilterProductsParams {
   selectedCategory: string;
   includeZeroStock: boolean;
   showcaseFilter: ShowcaseFilterType;
+  horecaTypeFilter?: HorecaItemTypeFilter;
   marketplaceFilter: MarketplaceFilterType;
+  isCafe?: boolean;
   isShopLp: boolean;
   hasShowcaseVisibility: boolean;
   currentStoreId?: number;
@@ -251,7 +258,9 @@ export const filterProductsList = ({
   selectedCategory,
   includeZeroStock,
   showcaseFilter,
+  horecaTypeFilter = "all",
   marketplaceFilter,
+  isCafe = false,
   isShopLp,
   hasShowcaseVisibility,
   currentStoreId,
@@ -287,7 +296,21 @@ export const filterProductsList = ({
     let matchesStock = true;
     if (!includeZeroStock && !hasActiveSearch) {
       const effectiveStock = getEffectiveProductStock(p);
-      matchesStock = effectiveStock > 0 || p.product_type === "service";
+      matchesStock = effectiveStock > 0 || isStockExemptProduct(p);
+    }
+
+    let matchesHorecaType = true;
+    if (isCafe && horecaTypeFilter && horecaTypeFilter !== "all") {
+      const pType = String(p?.product_type || "product").trim().toLowerCase();
+      if (horecaTypeFilter === "menu_item") {
+        matchesHorecaType = pType === "menu_item";
+      } else if (horecaTypeFilter === "raw_material") {
+        matchesHorecaType = pType === "raw_material";
+      } else if (horecaTypeFilter === "service") {
+        matchesHorecaType = pType === "service" || pType === "hizmet" || pType === "servis";
+      } else if (horecaTypeFilter === "tracked_product") {
+        matchesHorecaType = !pType || pType === "product" || pType === "standard" || pType === "ready";
+      }
     }
 
     let matchesShowcase = true;
@@ -349,6 +372,6 @@ export const filterProductsList = ({
       }
     }
 
-    return matchesSearch && matchesCategory && matchesStock && matchesShowcase && matchesMarketplace;
+    return matchesSearch && matchesCategory && matchesStock && matchesHorecaType && matchesShowcase && matchesMarketplace;
   });
 };

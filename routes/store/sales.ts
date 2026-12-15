@@ -372,7 +372,7 @@ router.post("/pos", async (req: any, res) => {
                 saleId
               );
             }
-          } else if (productType !== 'service') {
+          } else if (productType !== 'service' && productType !== 'menu_item') {
             await client.query(
               "UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2",
               [item.quantity, item.id]
@@ -801,7 +801,7 @@ router.post("/:id/complete", async (req: any, res) => {
                 id
               );
             }
-          } else if (productType !== 'service') {
+          } else if (productType !== 'service' && productType !== 'menu_item') {
             await client.query(
               "UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2",
               [item.quantity, item.product_id]
@@ -1630,13 +1630,16 @@ router.delete("/:id", async (req: any, res) => {
       for (const item of itemsRes.rows) {
         if (item.product_id) {
           // Verify product exists before updating stock
-          const prodCheck = await client.query("SELECT id FROM products WHERE id = $1", [item.product_id]);
+          const prodCheck = await client.query("SELECT id, product_type FROM products WHERE id = $1", [item.product_id]);
           if (prodCheck.rows.length > 0) {
-            deleteProductIds.push(Number(item.product_id));
-            await client.query(
-              "UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2",
-              [item.quantity, item.product_id]
-            );
+            const pType = String(prodCheck.rows[0].product_type || 'product').toLowerCase();
+            if (pType !== 'service' && pType !== 'menu_item') {
+              deleteProductIds.push(Number(item.product_id));
+              await client.query(
+                "UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2",
+                [item.quantity, item.product_id]
+              );
+            }
           }
         }
       }

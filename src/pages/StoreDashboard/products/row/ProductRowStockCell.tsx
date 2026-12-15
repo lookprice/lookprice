@@ -47,8 +47,19 @@ export const ProductRowStockCell: React.FC<ProductRowStockCellProps> = ({
   return (
     <td className="px-2.5 py-1.5 whitespace-nowrap">
       {p.product_type === "service" ? (
-        <span className="text-[8px] font-medium text-slate-400 border border-slate-200 px-1.5 py-0.5 rounded uppercase">
+        <span className="text-[8px] font-medium text-slate-500 border border-slate-200 bg-slate-50 px-1.5 py-0.5 rounded uppercase">
           {lang === "tr" ? "HİZMET" : "SRV"}
+        </span>
+      ) : p.product_type === "menu_item" ? (
+        <span
+          className="inline-flex items-center text-[9px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded uppercase tracking-tight"
+          title={
+            lang === "tr"
+              ? "Kendi üretimi / menü kalemi — stok takibi yapılmaz (reçete varsa hammaddeden düşer)"
+              : "Self-produced menu item — no stock tracking"
+          }
+        >
+          {lang === "tr" ? "MENÜ / ÜRETİM" : "MENU ITEM"}
         </span>
       ) : isEditingStock ? (
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -383,6 +394,18 @@ export const ProductRowStockCell: React.FC<ProductRowStockCellProps> = ({
                   <Pencil className="w-2.5 h-2.5 text-slate-300 group-hover/stock:text-indigo-600 opacity-0 group-hover/stock:opacity-100 transition-all" />
                 )}
               </div>
+              {p.product_type === "raw_material" && (
+                <span
+                  className="mt-0.5 text-[8px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1 py-0.2 rounded uppercase tracking-tight"
+                  title={
+                    lang === "tr"
+                      ? "Hammadde / sarf malzeme — menüde ve POS satışında gizlenir"
+                      : "Raw material — hidden from menu & POS"
+                  }
+                >
+                  {lang === "tr" ? "HAMMADDE" : "RAW"}
+                </span>
+              )}
               {renderShelfLocationHint()}
               {renderReserveBadgeAndPopover()}
             </div>

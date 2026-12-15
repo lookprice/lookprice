@@ -83,8 +83,28 @@ export async function ensureProductMovements(
         )
     `, [productId]);
 
+    // 1c. Remove any stock_movements linked to cancelled/rejected purchase_invoices
+    await pool.query(`
+      DELETE FROM stock_movements sm
+      USING purchase_invoices pi
+      WHERE sm.product_id = $1
+        AND sm.store_id = pi.store_id
+        AND (sm.type = 'in' OR sm.invoice_type = 'purchase' OR sm.source = 'purchase_invoice')
+        AND (
+          sm.invoice_id = pi.id
+          OR (
+            NULLIF(TRIM(COALESCE(NULLIF(pi.document_number, ''), pi.invoice_number)), '') IS NOT NULL
+            AND (
+              TRIM(COALESCE(sm.invoice_number, '')) = TRIM(COALESCE(NULLIF(pi.document_number, ''), pi.invoice_number))
+              OR sm.description ILIKE ('%' || TRIM(COALESCE(NULLIF(pi.document_number, ''), pi.invoice_number)) || '%')
+            )
+          )
+        )
+        AND LOWER(TRIM(COALESCE(pi.status, ''))) IN ('cancelled', 'iptal', 'iptal edildi', 'canceled', 'rejected', 'reddedildi')
+    `, [productId]);
+
     // 2. Reconstruct any missing purchase_invoice ('in') stock movements from authoritative purchase_invoice_items
-    if (prod.product_type !== 'service') {
+    if (prod.product_type !== 'service' && prod.product_type !== 'menu_item') {
       await pool.query(`
         INSERT INTO stock_movements (
           store_id, product_id, type, quantity, source, description,

@@ -234,7 +234,7 @@ export const ProductIdentityAndSpecsSection: React.FC<ProductIdentityAndSpecsSec
           ) : (
             <div className="space-y-0.5">
               <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider">
-                {isTr ? "Ürün Tipi" : "Type"}
+                {isTr ? (isCafeRestaurant ? "Kayıt / Stok Tipi" : "Ürün Tipi") : "Type"}
               </label>
               <select
                 name="product_type"
@@ -242,9 +242,47 @@ export const ProductIdentityAndSpecsSection: React.FC<ProductIdentityAndSpecsSec
                 value={productType}
                 onChange={(e) => setProductType(e.target.value)}
               >
-                <option value="product">{isTr ? "Fiziksel Ürün" : "Physical"}</option>
-                <option value="service">{isTr ? "Hizmet" : "Service"}</option>
+                {isCafeRestaurant ? (
+                  <>
+                    <option value="menu_item">
+                      {isTr ? "Menü / Kendi Üretimi (Stoksuz)" : "Menu Item (No Stock)"}
+                    </option>
+                    <option value="product">
+                      {isTr ? "Hazır / Ticari Ürün (Stoklu)" : "Ready Product (Tracked)"}
+                    </option>
+                    <option value="raw_material">
+                      {isTr ? "Hammadde / Malzeme (Menü Dışı)" : "Raw Material (Hidden)"}
+                    </option>
+                    <option value="service">
+                      {isTr ? "Hizmet / Ekstra" : "Service / Extra"}
+                    </option>
+                  </>
+                ) : (
+                  <>
+                    <option value="product">{isTr ? "Fiziksel Ürün" : "Physical"}</option>
+                    <option value="service">{isTr ? "Hizmet" : "Service"}</option>
+                  </>
+                )}
               </select>
+              {isCafeRestaurant && (
+                <p className="text-[9px] leading-tight text-slate-500 pt-0.5">
+                  {productType === "menu_item"
+                    ? isTr
+                      ? "Stok aranmaz, 0 stok süzgecine takılmaz (reçete varsa hammaddeden düşer)."
+                      : "No self-stock tracking; bypasses 0-stock filter."
+                    : productType === "raw_material"
+                    ? isTr
+                      ? "Alış faturasıyla stoğu tutulur; QR Menü ve POS satışında gizlenir."
+                      : "Stock tracked; hidden from QR Menu and POS."
+                    : productType === "service"
+                    ? isTr
+                      ? "Stoksuz hizmet, kuver veya ek ücret kalemi."
+                      : "Non-stock service or extra fee."
+                    : isTr
+                    ? "Dışarıdan alınan stok takipli ürün (örn: Pepsi 330cc); isterse menüde gösterilir."
+                    : "Purchased stock-tracked item; optionally shown on menu."}
+                </p>
+              )}
             </div>
           )}
 

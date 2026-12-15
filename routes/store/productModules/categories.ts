@@ -232,6 +232,98 @@ router.post("/bulk-web-sale", async (req: any, res) => {
   }
 });
 
+// POST /products/bulk-product-type - Seçili ürünlerin tipini toplu güncelle (Menü / Hazır Ürün / Hammadde / Hizmet)
+router.post("/bulk-product-type", async (req: any, res) => {
+  try {
+    const requestedId = req.query.storeId || req.body.storeId;
+    const storeId = await getAuthorizedStoreId(req, requestedId);
+    if (storeId === null) return res.status(403).json({ error: "Store ID unauthorized" });
+
+    const { ids, product_type, updateVisibility = true } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: "En az bir ürün seçilmelidir." });
+    }
+    const numericIds = ids.map((x: any) => Number(x)).filter((n: number) => !isNaN(n) && n > 0);
+    if (numericIds.length === 0) {
+      return res.status(400).json({ error: "Geçerli ürün ID listesi gereklidir." });
+    }
+
+    const allowedTypes = new Set(["menu_item", "product", "raw_material", "service"]);
+    const normalizedType = String(product_type || "").trim().toLowerCase();
+    if (!allowedTypes.has(normalizedType)) {
+      return res.status(400).json({ error: "Geçersiz ürün tipi." });
+    }
+
+    let result;
+    if (updateVisibility && normalizedType === "raw_material") {
+      // Hammaddeler varsayılan olarak QR Menü ve Hızlı POS satış ekranından gizlenir
+      result = await pool.query(
+        `UPDATE products
+         SET product_type = $1, is_web_sale = false, is_sellable = false, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ANY($2::int[])
+           AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))`,
+        [normalizedType, numericIds, storeId]
+      );
+    } else if (updateVisibility && normalizedType === "menu_item") {
+      // Kendi üretimi menü kalemleri satışa ve menüye açılır
+      result = await pool.query(
+        `UPDATE products
+         SET product_type = $1, is_web_sale = true, is_sellable = true, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ANY($2::int[])
+           AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))`,
+        [normalizedType, numericIds, storeId]
+      );
+    } else if (updateVisibility && normalizedType === "product") {
+      // Hazır / ticari ürünler POS satışına açık hale getirilir; menüde görünürlük operatör tercihine bırakılır
+      result = await pool.query(
+        `UPDATE products
+         SET product_type = $1, is_sellable = true, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ANY($2::int[])
+           AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))`,
+        [normalizedType, numericIds, storeId]
+      );
+    } else {
+      result = await pool.query(
+        `UPDATE products
+         SET product_type = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ANY($2::int[])
+           AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))`,
+        [normalizedType, numericIds, storeId]
+      );
+    }
+
+    invalidateStoreProductsCache(storeId);
+    await clearPublicStoreCache(storeId);
+
+    const typeLabels: Record<string, string> = {
+      menu_item: "Menü / Kendi Üretimi (Stoksuz)",
+      product: "Hazır / Ticari Ürün (Stoklu)",
+      raw_material: "Hammadde / Malzeme (Stoklu, Menü Dışı)",
+      service: "Hizmet / Ekstra",
+    };
+
+    await logAction(
+      storeId,
+      req.user.id,
+      "product_bulk_type",
+      "product",
+      null,
+      `${result.rowCount || 0} ürünün tipi "${typeLabels[normalizedType] || normalizedType}" olarak güncellendi.`,
+      { ids: numericIds, product_type: normalizedType },
+      { updatedCount: result.rowCount || 0 }
+    );
+
+    res.json({
+      success: true,
+      updatedCount: result.rowCount || 0,
+      product_type: normalizedType,
+    });
+  } catch (e: any) {
+    console.error("Bulk product type update error:", e);
+    res.status(500).json({ error: e.message || "Toplu ürün tipi güncelleme hatası" });
+  }
+});
+
 // POST /products/bulk-category - Seçili ürünlere toplu kategori / alt kategori atama
 router.post("/bulk-category", async (req: any, res) => {
   const client = await pool.connect();

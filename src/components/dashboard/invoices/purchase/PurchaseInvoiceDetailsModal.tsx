@@ -129,6 +129,10 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
     }
   };
 
+  const isCancelled =
+    ['cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi'].includes(String(invoice?.status || '').trim().toLowerCase()) ||
+    String(invoice?.operator_status || '').trim().toLowerCase() === 'cancelled';
+
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
       <motion.div 
@@ -138,25 +142,34 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
       >
         <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-xl font-medium text-slate-900 tracking-tight flex items-center gap-2">
                 <Info className="h-5 w-5 text-indigo-600" />
                 {isTr ? "Fatura Detayları" : "Invoice Details"}
               </h3>
-              {invoice.operator_status === 'pending' && (
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white border border-amber-600 flex items-center gap-1">
-                  <Clock className="h-3 w-3" />
-                  {isTr ? "ONAY BEKLİYOR" : "NEEDS APPROVAL"}
-                </span>
-              )}
-              {invoice.is_expense ? (
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
-                  💼 {isTr ? `GİDER (${invoice.expense_category || 'DİĞER'})` : `EXPENSE (${invoice.expense_category || 'OTHER'})`}
+              {isCancelled ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white border border-rose-700 flex items-center gap-1">
+                  <XCircle className="h-3 w-3" />
+                  {isTr ? "İPTAL EDİLDİ (STOK & CARİ İPTAL)" : "CANCELLED"}
                 </span>
               ) : (
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                  📦 {isTr ? "STOKLU ALIM" : "STOCK BUY"}
-                </span>
+                <>
+                  {invoice.operator_status === 'pending' && (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white border border-amber-600 flex items-center gap-1">
+                      <Clock className="h-3 w-3" />
+                      {isTr ? "ONAY BEKLİYOR" : "NEEDS APPROVAL"}
+                    </span>
+                  )}
+                  {invoice.is_expense ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
+                      💼 {isTr ? `GİDER (${invoice.expense_category || 'DİĞER'})` : `EXPENSE (${invoice.expense_category || 'OTHER'})`}
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                      📦 {isTr ? "STOKLU ALIM" : "STOCK BUY"}
+                    </span>
+                  )}
+                </>
               )}
             </div>
             <p className="text-xs font-medium text-slate-400 mt-0.5 uppercase tracking-widest">

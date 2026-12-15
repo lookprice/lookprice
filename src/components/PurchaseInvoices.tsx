@@ -21,7 +21,8 @@ import {
   ChevronDown,
   Layers,
   Check,
-  Tag
+  Tag,
+  XCircle
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { normalizeSearch, matchesInvoiceSearch, matchProductSearch } from "../lib/searchUtils";
@@ -127,22 +128,32 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const [showApprovalModal, setShowApprovalModal] = useState(false);
   const [approvalInvoice, setApprovalInvoice] = useState<any>(null);
 
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'operator_pending' | 'backdated_carryover' | 'approved' | 'expense' | 'reserved'>(() => {
-    if (initialFilter && ['pending', 'operator_pending', 'backdated_carryover', 'approved', 'expense', 'reserved'].includes(initialFilter)) {
+  const [cancelTargetInvoice, setCancelTargetInvoice] = useState<any>(null);
+  const [cancelReason, setCancelReason] = useState<string>("");
+  const [isCancellingInvoice, setIsCancellingInvoice] = useState<boolean>(false);
+
+  const isCancelledPurchaseInvoice = (inv: any) => {
+    const st = String(inv?.status || '').trim().toLowerCase();
+    const opSt = String(inv?.operator_status || '').trim().toLowerCase();
+    return ['cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi'].includes(st) || opSt === 'cancelled';
+  };
+
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'operator_pending' | 'backdated_carryover' | 'approved' | 'expense' | 'reserved' | 'cancelled'>(() => {
+    if (initialFilter && ['pending', 'operator_pending', 'backdated_carryover', 'approved', 'expense', 'reserved', 'cancelled'].includes(initialFilter)) {
       return initialFilter;
     }
     return 'all';
   });
 
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>(() => {
-    if (initialFilter && ['pending', 'operator_pending', 'backdated_carryover', 'approved', 'expense', 'reserved'].includes(initialFilter)) {
+    if (initialFilter && ['pending', 'operator_pending', 'backdated_carryover', 'approved', 'expense', 'reserved', 'cancelled'].includes(initialFilter)) {
       return [initialFilter];
     }
     return [];
   });
 
   useEffect(() => {
-    if (initialFilter && ['all', 'pending', 'operator_pending', 'backdated_carryover', 'approved', 'expense', 'reserved'].includes(initialFilter)) {
+    if (initialFilter && ['all', 'pending', 'operator_pending', 'backdated_carryover', 'approved', 'expense', 'reserved', 'cancelled'].includes(initialFilter)) {
       setStatusFilter(initialFilter);
       setSelectedStatuses(initialFilter === 'all' ? [] : [initialFilter]);
     }
@@ -168,8 +179,11 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const filteredInvoices = useMemo(() => {
     if (!Array.isArray(invoices)) return [];
     return invoices.filter((inv: any) => {
+      const cancelled = isCancelledPurchaseInvoice(inv);
       if (selectedStatuses.length > 0) {
         const matchesSelected = selectedStatuses.some((st) => {
+          if (st === 'cancelled') return cancelled;
+          if (cancelled) return false;
           if (st === 'pending') return inv.status === 'pending' || inv.operator_status === 'pending';
           if (st === 'operator_pending') return inv.operator_status === 'pending';
           if (st === 'backdated_carryover') return Boolean(inv.is_out_of_sequence || inv.is_prev_month_carryover);
@@ -180,6 +194,8 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         });
         if (!matchesSelected) return false;
       } else if (statusFilter !== 'all') {
+        if (statusFilter === 'cancelled' && !cancelled) return false;
+        if (statusFilter !== 'cancelled' && cancelled) return false;
         if (statusFilter === 'pending' && inv.status !== 'pending' && inv.operator_status !== 'pending') return false;
         if (statusFilter === 'operator_pending' && inv.operator_status !== 'pending') return false;
         if (statusFilter === 'backdated_carryover' && !Boolean(inv.is_out_of_sequence || inv.is_prev_month_carryover)) return false;
@@ -205,12 +221,13 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const totalFilteredPages = Math.max(1, Math.ceil(filteredInvoices.length / itemsPerPage));
   const safePage = Math.min(page, totalFilteredPages);
 
-  const operatorPendingCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => i.operator_status === 'pending').length : 0, [invoices]);
-  const pendingCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => i.status === 'pending' || i.operator_status === 'pending').length : 0, [invoices]);
-  const backdatedCarryoverCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => i.is_out_of_sequence || i.is_prev_month_carryover).length : 0, [invoices]);
-  const approvedCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => (i.status === 'approved' || i.status === 'completed') && i.operator_status !== 'pending').length : 0, [invoices]);
-  const expenseCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => i.is_expense === true).length : 0, [invoices]);
-  const reservedCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => Boolean(i.has_reserved_items || Number(i.total_reserved_qty || 0) > 0)).length : 0, [invoices]);
+  const operatorPendingCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => !isCancelledPurchaseInvoice(i) && i.operator_status === 'pending').length : 0, [invoices]);
+  const pendingCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => !isCancelledPurchaseInvoice(i) && (i.status === 'pending' || i.operator_status === 'pending')).length : 0, [invoices]);
+  const backdatedCarryoverCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => !isCancelledPurchaseInvoice(i) && (i.is_out_of_sequence || i.is_prev_month_carryover)).length : 0, [invoices]);
+  const approvedCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => !isCancelledPurchaseInvoice(i) && (i.status === 'approved' || i.status === 'completed') && i.operator_status !== 'pending').length : 0, [invoices]);
+  const expenseCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => !isCancelledPurchaseInvoice(i) && i.is_expense === true).length : 0, [invoices]);
+  const reservedCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => !isCancelledPurchaseInvoice(i) && Boolean(i.has_reserved_items || Number(i.total_reserved_qty || 0) > 0)).length : 0, [invoices]);
+  const cancelledCount = useMemo(() => Array.isArray(invoices) ? invoices.filter((i: any) => isCancelledPurchaseInvoice(i)).length : 0, [invoices]);
 
   const getStyledHtml = (html: string | null) => {
     if (!html) return '';
@@ -870,11 +887,43 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
     try {
       const res = await api.deletePurchaseInvoice(id, role === 'superadmin' ? storeId : undefined);
       if (res.error) throw new Error(res.error);
-      toast.success(isTr ? "Fatura silindi" : "Invoice deleted");
-      fetchInvoicesData();
+      toast.success(res.softCancelled ? (res.message || (isTr ? "E-Fatura İPTAL EDİLDİ statüsüne alındı." : "Invoice cancelled.")) : (isTr ? "Fatura silindi" : "Invoice deleted"));
+      fetchInvoicesData(activeSearch, startDate, endDate, true);
       if (onSave) onSave(true);
     } catch (error: any) {
       toast.error(error.message);
+    }
+  };
+
+  const handleRequestCancel = (inv: any) => {
+    if (isViewer) {
+      toast.error(isTr ? "Bu modülde sadece inceleme yetkiniz var." : "Read-only permission.");
+      return;
+    }
+    setCancelReason("");
+    setCancelTargetInvoice(inv);
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTargetInvoice || isCancellingInvoice) return;
+    setIsCancellingInvoice(true);
+    try {
+      const targetStoreId = role === 'superadmin' ? storeId : undefined;
+      const res = await api.cancelPurchaseInvoice(cancelTargetInvoice.id, cancelReason.trim() || undefined, targetStoreId);
+      if (res?.error) throw new Error(res.error);
+      toast.success(res?.message || (isTr ? "Alış faturası İPTAL EDİLDİ statüsüne alındı; stok ve cari hareketleri iptal edildi." : "Purchase invoice cancelled."));
+      setCancelTargetInvoice(null);
+      setCancelReason("");
+      await fetchInvoicesData(activeSearch, startDate, endDate, true);
+      if (showDetailsModal && selectedInvoice?.id === cancelTargetInvoice.id) {
+        const updated = await api.getPurchaseInvoice(cancelTargetInvoice.id, targetStoreId);
+        if (updated && !updated.error) setSelectedInvoice(updated);
+      }
+      if (onSave) onSave(true);
+    } catch (error: any) {
+      toast.error(error?.message || (isTr ? "Fatura iptal edilemedi." : "Failed to cancel invoice."));
+    } finally {
+      setIsCancellingInvoice(false);
     }
   };
 
@@ -971,10 +1020,11 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
 
   const totals = calculateInvoiceTotals(items, isTaxInclusive);
 
-  const totalDeductibleTax = invoices.reduce((sum: number, inv: any) => sum + (Number(inv.tax_amount || 0) * (Number(inv.exchange_rate) || 1)), 0);
-  const totalPurchaseAmount = invoices.filter((i:any)=>!i.is_expense).reduce((sum: number, inv: any) => sum + (Number(inv.total_amount || 0) * (Number(inv.exchange_rate) || 1)), 0);
-  const totalExpenseAmount = invoices.filter((i:any)=>i.is_expense).reduce((sum: number, inv: any) => sum + (Number(inv.total_amount || 0) * (Number(inv.exchange_rate) || 1)), 0);
-  const totalGrandTotal = invoices.reduce((sum: number, inv: any) => sum + (Number(inv.grand_total || 0) * (Number(inv.exchange_rate) || 1)), 0);
+  const activeInvoicesForTotals = useMemo(() => (Array.isArray(invoices) ? invoices.filter((inv: any) => !isCancelledPurchaseInvoice(inv)) : []), [invoices]);
+  const totalDeductibleTax = activeInvoicesForTotals.reduce((sum: number, inv: any) => sum + (Number(inv.tax_amount || 0) * (Number(inv.exchange_rate) || 1)), 0);
+  const totalPurchaseAmount = activeInvoicesForTotals.filter((i:any)=>!i.is_expense).reduce((sum: number, inv: any) => sum + (Number(inv.total_amount || 0) * (Number(inv.exchange_rate) || 1)), 0);
+  const totalExpenseAmount = activeInvoicesForTotals.filter((i:any)=>i.is_expense).reduce((sum: number, inv: any) => sum + (Number(inv.total_amount || 0) * (Number(inv.exchange_rate) || 1)), 0);
+  const totalGrandTotal = activeInvoicesForTotals.reduce((sum: number, inv: any) => sum + (Number(inv.grand_total || 0) * (Number(inv.exchange_rate) || 1)), 0);
 
   const filteredProducts = products.filter((p: any) => matchProductSearch(p, deferredProductSearch));
 
@@ -1226,7 +1276,9 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
                                     ? (isTr ? `Onaylanan (${approvedCount})` : `Approved (${approvedCount})`)
                                     : selectedStatuses[0] === 'reserved'
                                       ? (isTr ? `Rezerveli (${reservedCount})` : `Reserved (${reservedCount})`)
-                                      : (isTr ? `Gider (${expenseCount})` : `Expense (${expenseCount})`))
+                                      : selectedStatuses[0] === 'cancelled'
+                                        ? (isTr ? `İptal (${cancelledCount})` : `Cancelled (${cancelledCount})`)
+                                        : (isTr ? `Gider (${expenseCount})` : `Expense (${expenseCount})`))
                           : (isTr ? `${selectedStatuses.length} Durum` : `${selectedStatuses.length} Selected`)}
                     </span>
                     {selectedStatuses.length > 0 && (
@@ -1382,6 +1434,27 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
                           {selectedStatuses.includes('expense') && <Check className="w-3.5 h-3.5 text-blue-600" />}
                         </div>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleStatusSelection('cancelled')}
+                        className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          selectedStatuses.includes('cancelled')
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                          <span>{isTr ? "İptal Edilenler" : "Cancelled"}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.2 text-[10px] rounded-full font-bold bg-rose-100 text-rose-800">
+                            {cancelledCount}
+                          </span>
+                          {selectedStatuses.includes('cancelled') && <Check className="w-3.5 h-3.5 text-rose-600" />}
+                        </div>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1506,6 +1579,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         handleViewDetails={handleViewDetails}
         handleEdit={handleEdit}
         handleDelete={handleDelete}
+        handleCancel={handleRequestCancel}
         handleViewHtml={handleViewHtml}
         handleUpdateTicariStatus={handleUpdateTicariStatus}
         handleUpdatePaymentStatus={handleUpdatePaymentStatus}
@@ -1524,6 +1598,87 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         onUpdateItemReserve={handleUpdateItemReserve}
         expenseCenters={expenseCenters}
       />
+
+      {cancelTargetInvoice && (
+        <div
+          className="fixed inset-0 z-[180] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+          onClick={() => !isCancellingInvoice && setCancelTargetInvoice(null)}
+        >
+          <div
+            className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-rose-600 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <XCircle className="w-5 h-5 shrink-0 text-white" />
+                <h3 className="text-sm font-semibold truncate">
+                  {isTr ? "Alış Faturasını İptal Et / Reddet" : "Cancel / Reject Purchase Invoice"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={isCancellingInvoice}
+                onClick={() => setCancelTargetInvoice(null)}
+                className="p-1 rounded-lg hover:bg-rose-700 text-white/90 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5 text-xs text-slate-700">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="font-semibold text-slate-900">
+                  {cancelTargetInvoice.invoice_number || cancelTargetInvoice.document_number || `#${cancelTargetInvoice.id}`}
+                </div>
+                <div className="text-slate-600 truncate">
+                  {cancelTargetInvoice.company_name || cancelTargetInvoice.supplier_name || '-'}
+                </div>
+                <div className="font-mono font-semibold text-slate-900">
+                  {Number(cancelTargetInvoice.grand_total || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {cancelTargetInvoice.currency || 'TRY'}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 leading-relaxed">
+                {isTr
+                  ? "Bu işlem faturayı sistemden silmek yerine İPTAL EDİLDİ statüsüne alır. Bağlı tüm stok girişleri, cari hesap alacak/ödeme hareketleri ve kasa/banka kayıtları temizlenir; e-Fatura senkronizasyonu ile tekrar içeri alınması kesin olarak engellenir."
+                  : "This marks the invoice as CANCELLED instead of deleting it. All linked stock entries, supplier ledger movements, and treasury transactions will be reverted, and e-Invoice sync will never re-import it."}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  {isTr ? "İptal / Red Nedeni (İsteğe Bağlı)" : "Cancellation / Rejection Reason (Optional)"}
+                </label>
+                <input
+                  type="text"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder={isTr ? "Örn: Red çekildi / Tedarikçi iptal etti" : "e.g., Rejected / Cancelled by supplier"}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isCancellingInvoice}
+                  onClick={() => setCancelTargetInvoice(null)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
+                >
+                  {isTr ? "Vazgeç" : "Cancel"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isCancellingInvoice}
+                  onClick={handleConfirmCancel}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {isCancellingInvoice && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isTr ? "İptal Et & Kayıtları Temizle" : "Confirm Cancel"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <PurchaseInvoiceFormModal 
         isOpen={showModal}

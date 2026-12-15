@@ -62,6 +62,8 @@ export const ProductModal = ({
   const [productExtraImages, setProductExtraImages] = useState<string[]>([]);
   const [newExtraImageUrl, setNewExtraImageUrl] = useState("");
   const [productType, setProductType] = useState<string>("product");
+  const [isWebSale, setIsWebSale] = useState<boolean>(true);
+  const [isSellable, setIsSellable] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<"general" | "variants" | "placement" | "marketplaces">("general");
   const [quickPlacementBranches, setQuickPlacementBranches] = useState<any[] | null>(null);
   const [placementRefreshKey, setPlacementRefreshKey] = useState(0);
@@ -428,7 +430,18 @@ export const ProductModal = ({
         .filter((u: string) => Boolean(u) && u !== mainImg);
       setProductExtraImages(Array.from(new Set(extras)));
       setNewExtraImageUrl("");
-      setProductType(editingProduct?.product_type || "product");
+      const resolvedInitialType = editingProduct?.product_type || (isCafeRestaurant ? "menu_item" : "product");
+      setProductType(resolvedInitialType);
+      setIsWebSale(
+        editingProduct
+          ? editingProduct.is_web_sale !== false
+          : resolvedInitialType !== "raw_material"
+      );
+      setIsSellable(
+        editingProduct
+          ? editingProduct.is_sellable !== false
+          : resolvedInitialType !== "raw_material"
+      );
       const cat = editingProduct?.category || "";
       const sub = editingProduct?.sub_category || "";
       setSelectedCategory(cat);
@@ -494,7 +507,9 @@ export const ProductModal = ({
       setProductImageUrl("");
       setProductExtraImages([]);
       setNewExtraImageUrl("");
-      setProductType("product");
+      setProductType(isCafeRestaurant ? "menu_item" : "product");
+      setIsWebSale(true);
+      setIsSellable(true);
       setSelectedCategory("");
       setSelectedSubCategory("");
       setHasVariants(false);
@@ -538,6 +553,25 @@ export const ProductModal = ({
       cancelled = true;
     };
   }, [showProductModal, editingProduct?.id, isShopLp, branding?.id, branding?.store_id, placementRefreshKey]);
+
+  const handleProductTypeChange = (nextType: string) => {
+    const prevType = productType;
+    setProductType(nextType);
+    if (isCafeRestaurant) {
+      if (nextType === "raw_material") {
+        setIsWebSale(false);
+        setIsSellable(false);
+      } else if (nextType === "menu_item") {
+        setIsWebSale(true);
+        setIsSellable(true);
+      } else if (nextType === "product" && prevType === "raw_material") {
+        setIsSellable(true);
+        setIsWebSale(true);
+      } else if (nextType === "product" || nextType === "service") {
+        setIsSellable(true);
+      }
+    }
+  };
 
   const toggleBookBadge = (badgeId: string) => {
     setSelectedBookBadges((prev) => {
@@ -752,7 +786,7 @@ export const ProductModal = ({
                   isMultilangEnabled={isMultilangEnabled}
                   hasVariants={hasVariants}
                   productType={productType}
-                  setProductType={setProductType}
+                  setProductType={handleProductTypeChange}
                   selectedCategory={selectedCategory}
                   setSelectedCategory={setSelectedCategory}
                   selectedSubCategory={selectedSubCategory}
@@ -915,6 +949,11 @@ export const ProductModal = ({
                   lang={lang}
                   isBookstore={isBookstore}
                   isCafeRestaurant={isCafeRestaurant}
+                  productType={productType}
+                  isWebSale={isWebSale}
+                  setIsWebSale={setIsWebSale}
+                  isSellable={isSellable}
+                  setIsSellable={setIsSellable}
                   productImageUrl={productImageUrl}
                   setProductImageUrl={setProductImageUrl}
                   productExtraImages={productExtraImages}

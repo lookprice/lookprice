@@ -21,6 +21,11 @@ import Scanner from "../components/Scanner";
 import { api } from "../services/api";
 import { useLanguage } from "../contexts/LanguageContext";
 import { translations } from "../translations";
+import {
+  CORE_POS_CURRENCIES,
+  normalizeCurrencyCode,
+  getTryPerUnit,
+} from "../utils/currencyConversion";
 
 export default function CustomerScanPage({ customSlug }: { customSlug?: string }) {
   const { slug: urlSlug } = useParams();
@@ -140,58 +145,117 @@ export default function CustomerScanPage({ customSlug }: { customSlug?: string }
     }));
   };
 
+  const storeDefaultCurrency = normalizeCurrencyCode(
+    store?.default_currency || store?.branding?.default_currency || "TRY"
+  );
+
+  const effectiveStoreRates = React.useMemo(() => {
+    const rawBrandingRates =
+      store?.branding?.currency_rates && typeof store.branding.currency_rates === "object"
+        ? store.branding.currency_rates
+        : {};
+    const rawStoreRates =
+      store?.currency_rates && typeof store.currency_rates === "object"
+        ? store.currency_rates
+        : {};
+    const merged = { ...rawBrandingRates, ...rawStoreRates };
+    const sanitized: Record<string, number> = { TRY: 1 };
+    for (const [k, v] of Object.entries(merged)) {
+      const code = normalizeCurrencyCode(k);
+      const parsed = parseFloat(String(v ?? "").replace(",", "."));
+      if (code === "TRY") {
+        sanitized.TRY = 1;
+      } else if (Number.isFinite(parsed) && parsed > 1.05) {
+        sanitized[code] = parsed;
+      }
+    }
+    return sanitized;
+  }, [store]);
+
+  const otherCurrencies = React.useMemo(
+    () => CORE_POS_CURRENCIES.filter((curr) => curr !== storeDefaultCurrency),
+    [storeDefaultCurrency]
+  );
+
+  const convertAmountBetween = React.useCallback(
+    (amount: number, fromCurrency: string, toCurrency: string): number => {
+      const safeAmount = Number(amount) || 0;
+      const fromCode = normalizeCurrencyCode(fromCurrency);
+      const toCode = normalizeCurrencyCode(toCurrency);
+      if (fromCode === toCode) return safeAmount;
+      const fromInTry = getTryPerUnit(fromCode, effectiveStoreRates);
+      const toInTry = getTryPerUnit(toCode, effectiveStoreRates);
+      if (toInTry <= 0) return safeAmount;
+      return (safeAmount * fromInTry) / toInTry;
+    },
+    [effectiveStoreRates]
+  );
+
+  const getProductPriceBreakdown = React.useCallback(
+    (item: any) => {
+      const hasOrig =
+        item?.original_currency &&
+        Number.isFinite(Number(item?.original_price)) &&
+        Number(item?.original_price) > 0;
+      const sourceCurrency = hasOrig
+        ? normalizeCurrencyCode(item.original_currency)
+        : normalizeCurrencyCode(item?.currency || storeDefaultCurrency);
+      const sourceAmount = hasOrig ? Number(item.original_price) : Number(item?.price) || 0;
+
+      const itemCurr = normalizeCurrencyCode(item?.currency || storeDefaultCurrency);
+      const defaultPrice =
+        itemCurr === storeDefaultCurrency && Number.isFinite(Number(item?.price))
+          ? Number(item.price)
+          : convertAmountBetween(sourceAmount, sourceCurrency, storeDefaultCurrency);
+
+      const otherPrices = otherCurrencies.map((curr) => ({
+        currency: curr,
+        amount:
+          curr === sourceCurrency
+            ? sourceAmount
+            : convertAmountBetween(sourceAmount, sourceCurrency, curr),
+      }));
+
+      return {
+        defaultCurrency: storeDefaultCurrency,
+        defaultPrice,
+        otherPrices,
+      };
+    },
+    [storeDefaultCurrency, otherCurrencies, convertAmountBetween]
+  );
+
   const totalAmount = basket.reduce((acc, item) => {
-    const price = Number(item.price) || 0;
     const qty = Number(item.quantity) || 0;
-    const itemCurrency = item.currency || 'TRY';
-    const storeCurrency = store?.default_currency || 'TRY';
-    
-    if (itemCurrency === storeCurrency) {
-      return acc + (price * qty);
-    }
-    
-    const rates = store?.currency_rates || { "USD": 45.0, "EUR": 48.5, "GBP": 56.2 }; // Updated default rates for TRY if missing
-    let rate = 1;
-    
-    if (storeCurrency === 'TRY') {
-      rate = rates[itemCurrency] || 1;
-      return acc + (price * qty * rate);
-    } else if (itemCurrency === 'TRY') {
-      rate = 1 / (rates[storeCurrency] || 1);
-      return acc + (price * qty * rate);
-    } else {
-      const toTry = rates[itemCurrency] || 1;
-      const fromTry = 1 / (rates[storeCurrency] || 1);
-      return acc + (price * qty * toTry * fromTry);
-    }
+    const { defaultPrice } = getProductPriceBreakdown(item);
+    return acc + defaultPrice * qty;
   }, 0);
+
+  const totalOtherCurrencies = React.useMemo(
+    () =>
+      otherCurrencies.map((curr) => ({
+        currency: curr,
+        amount: convertAmountBetween(totalAmount, storeDefaultCurrency, curr),
+      })),
+    [otherCurrencies, totalAmount, storeDefaultCurrency, convertAmountBetween]
+  );
 
   const formatCurrency = (amount: number, currency: string) => {
     const safeAmount = Number.isFinite(Number(amount)) ? Number(amount) : 0;
-    return safeAmount.toLocaleString('tr-TR', { 
-      style: 'currency', 
-      currency: currency || 'TRY' 
-    });
-  };
-
-  const getConvertedPrice = (price: number, fromCurrency: string) => {
-    const storeCurrency = store?.default_currency || 'TRY';
-    if (fromCurrency === storeCurrency) return null;
-
-    const rates = store?.currency_rates || { "USD": 45.0, "EUR": 48.5, "GBP": 56.2 };
-    let rate = 1;
-
-    if (storeCurrency === 'TRY') {
-      rate = rates[fromCurrency] || 1;
-    } else if (fromCurrency === 'TRY') {
-      rate = 1 / (rates[storeCurrency] || 1);
-    } else {
-      const toTry = rates[fromCurrency] || 1;
-      const fromTry = 1 / (rates[storeCurrency] || 1);
-      rate = toTry * fromTry;
+    const normCode = normalizeCurrencyCode(currency || storeDefaultCurrency);
+    try {
+      return safeAmount.toLocaleString("tr-TR", {
+        style: "currency",
+        currency: normCode,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    } catch {
+      return `${safeAmount.toLocaleString("tr-TR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })} ${normCode}`;
     }
-
-    return price * rate;
   };
 
   const [isSendingToPos, setIsSendingToPos] = useState(false);
@@ -204,7 +268,7 @@ export default function CustomerScanPage({ customSlug }: { customSlug?: string }
         storeId: store.id,
         items: basket,
         totalAmount,
-        currency: store.default_currency || 'TRY',
+        currency: storeDefaultCurrency,
         customerName: 'Mobil Müşteri',
         paymentMethod: 'cash'
       });
@@ -472,19 +536,46 @@ export default function CustomerScanPage({ customSlug }: { customSlug?: string }
                   <h2 className="text-3xl font-black text-gray-900 leading-tight uppercase">{product.name}</h2>
                   <p className="text-gray-500 mt-2 font-bold tracking-widest">{lang === 'tr' ? 'BARKOD' : 'BARCODE'}: {product.barcode}</p>
                 </div>
-                <div className="p-8 rounded-[2.5rem] text-center shadow-[0_20px_40px_rgba(0,0,0,0.2)] transform -rotate-1 relative overflow-hidden" style={{ backgroundColor: primaryColor, color: contrastColor }}>
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16 blur-2xl" />
-                  <div className="absolute bottom-0 left-0 w-24 h-24 bg-black/10 rounded-full -ml-12 -mb-12 blur-xl" />
-                  <span className="text-xs uppercase font-black tracking-[0.4em] opacity-80 relative z-10">SATIŞ FİYATI</span>
-                  <div className="text-6xl font-black mt-2 drop-shadow-2xl relative z-10 tracking-tight">
-                    {formatCurrency(product.price, product.currency || store?.default_currency || 'TRY')}
-                  </div>
-                  {getConvertedPrice(product.price, product.currency || 'TRY') && (
-                    <div className="text-xl font-bold mt-2 opacity-80 relative z-10">
-                      ≈ {formatCurrency(getConvertedPrice(product.price, product.currency || 'TRY')!, store?.default_currency || 'TRY')}
+                {(() => {
+                  const { defaultCurrency, defaultPrice, otherPrices } = getProductPriceBreakdown(product);
+                  return (
+                    <div
+                      className="p-6 sm:p-7 rounded-[2rem] text-center shadow-[0_20px_40px_rgba(0,0,0,0.2)] relative overflow-hidden"
+                      style={{ backgroundColor: primaryColor, color: contrastColor }}
+                    >
+                      <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16 blur-2xl pointer-events-none" />
+                      <div className="absolute bottom-0 left-0 w-24 h-24 bg-black/10 rounded-full -ml-12 -mb-12 blur-xl pointer-events-none" />
+                      <span className="text-[11px] uppercase font-bold tracking-[0.28em] opacity-80 relative z-10 block">
+                        {lang === "tr" ? "SATIŞ FİYATI" : "SALE PRICE"} · {defaultCurrency}
+                      </span>
+                      <div className="text-4xl sm:text-5xl font-black mt-2 drop-shadow-xl relative z-10 tracking-tight tabular-nums leading-tight break-words">
+                        {formatCurrency(defaultPrice, defaultCurrency)}
+                      </div>
+                      {otherPrices.length > 0 && (
+                        <div
+                          className={`mt-4 pt-3 border-t relative z-10 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] font-semibold tabular-nums ${
+                            contrastColor === "white"
+                              ? "border-white/20 text-white/90"
+                              : "border-black/15 text-black/80"
+                          }`}
+                        >
+                          {otherPrices.map((entry, idx) => (
+                            <React.Fragment key={entry.currency}>
+                              {idx > 0 && (
+                                <span aria-hidden="true" className="opacity-45">
+                                  ·
+                                </span>
+                              )}
+                              <span className="whitespace-nowrap">
+                                {formatCurrency(entry.amount, entry.currency)}
+                              </span>
+                            </React.Fragment>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  );
+                })()}
 
                 {/* Stock Quantity Display Badge (Single Store or Merkez/Şube Multi-Branch Breakdown) */}
                 {(() => {
@@ -686,8 +777,8 @@ export default function CustomerScanPage({ customSlug }: { customSlug?: string }
             </div>
             <div className="text-left">
               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Sepet Toplamı</p>
-              <p className="text-2xl font-black text-gray-900">
-                {formatCurrency(totalAmount, store?.default_currency || 'TRY')}
+              <p className="text-2xl font-black text-gray-900 tabular-nums">
+                {formatCurrency(totalAmount, storeDefaultCurrency)}
               </p>
             </div>
           </div>
@@ -738,18 +829,28 @@ export default function CustomerScanPage({ customSlug }: { customSlug?: string }
                 ) : (
                   basket.map(item => (
                     <div key={item.id} className="flex items-center space-x-4 bg-white border-2 border-gray-100 p-5 rounded-[2rem] shadow-sm hover:shadow-md transition-shadow zebra-border">
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <h4 className="font-black text-gray-900 text-lg leading-tight uppercase tracking-tight">{item.name}</h4>
-                        <div className="space-y-0.5">
-                          <p className="text-sm font-black text-indigo-600 mt-1 tracking-wider">
-                            {formatCurrency(item.price, item.currency || store?.default_currency || 'TRY')}
-                          </p>
-                          {getConvertedPrice(item.price, item.currency || 'TRY') && (
-                            <p className="text-[10px] font-bold text-gray-400">
-                              ≈ {formatCurrency(getConvertedPrice(item.price, item.currency || 'TRY')!, store?.default_currency || 'TRY')}
-                            </p>
-                          )}
-                        </div>
+                        {(() => {
+                          const { defaultCurrency, defaultPrice, otherPrices } = getProductPriceBreakdown(item);
+                          return (
+                            <div className="space-y-0.5">
+                              <p className="text-sm font-black text-indigo-600 mt-1 tracking-wide tabular-nums">
+                                {formatCurrency(defaultPrice, defaultCurrency)}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-medium text-slate-500 tabular-nums">
+                                {otherPrices.map((entry, idx) => (
+                                  <React.Fragment key={entry.currency}>
+                                    {idx > 0 && <span aria-hidden="true" className="text-slate-300">·</span>}
+                                    <span className="whitespace-nowrap">
+                                      {formatCurrency(entry.amount, entry.currency)}
+                                    </span>
+                                  </React.Fragment>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                       <div className="flex items-center space-x-3">
                         <div className="flex items-center bg-gray-100 rounded-2xl p-1 border border-gray-200 shadow-inner">
@@ -780,11 +881,25 @@ export default function CustomerScanPage({ customSlug }: { customSlug?: string }
               </div>
 
               <div className="p-8 bg-gray-100 border-t-4 border-gray-200 space-y-4">
-                <div className="flex justify-between items-center mb-4">
-                  <span className="text-gray-500 font-black text-lg uppercase tracking-widest">{t.total}</span>
-                  <span className="text-4xl font-black text-gray-900">
-                    {formatCurrency(totalAmount, store?.default_currency || 'TRY')}
-                  </span>
+                <div className="mb-4 space-y-1.5">
+                  <div className="flex justify-between items-center gap-3">
+                    <span className="text-gray-500 font-black text-lg uppercase tracking-widest">{t.total}</span>
+                    <span className="text-3xl sm:text-4xl font-black text-gray-900 tabular-nums">
+                      {formatCurrency(totalAmount, storeDefaultCurrency)}
+                    </span>
+                  </div>
+                  {totalOtherCurrencies.length > 0 && (
+                    <div className="flex flex-wrap justify-end items-center gap-x-2 gap-y-0.5 text-xs font-semibold text-slate-500 tabular-nums">
+                      {totalOtherCurrencies.map((entry, idx) => (
+                        <React.Fragment key={entry.currency}>
+                          {idx > 0 && <span aria-hidden="true" className="text-slate-300">·</span>}
+                          <span className="whitespace-nowrap">
+                            {formatCurrency(entry.amount, entry.currency)}
+                          </span>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <button 
                   onClick={handleCheckout}

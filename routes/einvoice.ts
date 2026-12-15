@@ -1928,9 +1928,75 @@ export async function importIncomingInvoicesForStore(
     ALTER TABLE purchase_invoice_items ADD COLUMN IF NOT EXISTS is_excluded BOOLEAN DEFAULT FALSE;
   `).catch(() => {});
 
+  const isCancelledPurchaseStatus = (st: any) => {
+    const norm = String(st || '').trim().toLowerCase();
+    return ['cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi'].includes(norm);
+  };
+
+  const detectIncomingCancelledOrRejected = (rawInv: any, detailObj?: any): { isCancelled: boolean; reason: string } => {
+    const candidates: any[] = [
+      rawInv?.raw?.invoiceResponseStatus,
+      rawInv?.raw?.InvoiceResponseStatus,
+      rawInv?.raw?.responseStatus,
+      rawInv?.raw?.ResponseStatus,
+      rawInv?.raw?.gibStatus,
+      rawInv?.raw?.GibStatus,
+      rawInv?.raw?.gibStatusDescription,
+      rawInv?.raw?.GibStatusDescription,
+      rawInv?.raw?.statusText,
+      rawInv?.raw?.StatusText,
+      rawInv?.raw?.invoiceStatus,
+      rawInv?.raw?.InvoiceStatus,
+      rawInv?.raw?.status,
+      rawInv?.raw?.Status,
+      detailObj?.invoiceResponseStatus,
+      detailObj?.InvoiceResponseStatus,
+      detailObj?.responseStatus,
+      detailObj?.ResponseStatus,
+      detailObj?.gibStatus,
+      detailObj?.GibStatus,
+      detailObj?.gibStatusDescription,
+      detailObj?.GibStatusDescription,
+      detailObj?.statusText,
+      detailObj?.StatusText,
+      detailObj?.invoiceStatus,
+      detailObj?.InvoiceStatus
+    ];
+    if (rawInv?.raw?.isCancelled === true || rawInv?.raw?.IsCancelled === true || detailObj?.isCancelled === true || detailObj?.IsCancelled === true) {
+      return { isCancelled: true, reason: 'Entegratör İptal (isCancelled)' };
+    }
+    if (rawInv?.raw?.isRejected === true || rawInv?.raw?.IsRejected === true || detailObj?.isRejected === true || detailObj?.IsRejected === true) {
+      return { isCancelled: true, reason: 'Ticari Fatura Reddedildi (isRejected)' };
+    }
+    for (const c of candidates) {
+      if (typeof c !== 'string') continue;
+      const u = c.trim().toLocaleUpperCase('tr-TR');
+      if (!u) continue;
+      if (
+        u === 'RED' ||
+        u === 'REDDEDILDI' ||
+        u === 'REDDEDİLDİ' ||
+        u === 'REJECTED' ||
+        u === 'CANCELLED' ||
+        u === 'CANCELED' ||
+        u === 'IPTAL' ||
+        u === 'İPTAL' ||
+        u === 'İPTAL EDİLDİ' ||
+        u === 'IPTAL EDILDI' ||
+        u.includes('REDDEDİLDİ') ||
+        u.includes('REDDEDILDI') ||
+        u.includes('İPTAL EDİLDİ') ||
+        u.includes('IPTAL EDILDI')
+      ) {
+        return { isCancelled: true, reason: `GİB/Entegratör Durumu: ${c.trim()}` };
+      }
+    }
+    return { isCancelled: false, reason: '' };
+  };
+
   // Pre-load existing to avoid redundant calls
   const existingRows = await pool.query(
-    "SELECT id, ettn, invoice_number, document_number, supplier_name, grand_total, COALESCE(operator_status, 'completed') as operator_status, COALESCE(operator_revised, FALSE) as operator_revised, is_expense FROM purchase_invoices WHERE store_id = $1",
+    "SELECT id, ettn, invoice_number, document_number, supplier_name, grand_total, COALESCE(status, 'approved') as status, COALESCE(operator_status, 'completed') as operator_status, COALESCE(operator_revised, FALSE) as operator_revised, is_expense FROM purchase_invoices WHERE store_id = $1",
     [storeId]
   );
   const ettnMap = new Map();
@@ -1954,6 +2020,12 @@ export async function importIncomingInvoicesForStore(
 
       let existing = (ettn ? ettnMap.get(ettn) : null) || (docNum ? docNoMap.get(docNum.toLowerCase()) : null);
       
+      if (existing && (isCancelledPurchaseStatus(existing.status) || existing.operator_status === 'cancelled')) {
+        skippedCount++;
+        results.push({ documentNumber: existing.document_number || docNum, ettn, status: 'CANCELLED_SKIPPED', id: existing.id });
+        continue;
+      }
+
       if (existing?.operator_revised) {
         skippedCount++;
         results.push({ documentNumber: existing.document_number || docNum, ettn, status: 'OPERATOR_REVISED', id: existing.id });
@@ -1988,11 +2060,18 @@ export async function importIncomingInvoicesForStore(
       if (!existing && finalDocNo) {
         existing = docNoMap.get(finalDocNo.toLowerCase());
       }
+      if (existing && (isCancelledPurchaseStatus(existing.status) || existing.operator_status === 'cancelled')) {
+        skippedCount++;
+        results.push({ documentNumber: existing.document_number || finalDocNo, ettn, status: 'CANCELLED_SKIPPED', id: existing.id });
+        continue;
+      }
       if (existing?.operator_revised) {
         skippedCount++;
         results.push({ documentNumber: existing.document_number || finalDocNo, ettn, status: 'OPERATOR_REVISED', id: existing.id });
         continue;
       }
+
+      const incomingCancelCheck = detectIncomingCancelledOrRejected(inv, details);
 
       // Business Logic: Company, Expense resolve, Items mapping
       const senderVkn = (details.supplierInfo?.identifierNumber || details.SenderVkn || inv.senderVkn || '').toString().trim();
@@ -2043,7 +2122,7 @@ export async function importIncomingInvoicesForStore(
       );
       const importedRate = (!isNaN(rawExchangeRate) && rawExchangeRate > 0) ? rawExchangeRate : 1;
 
-      const stageForOperatorApproval = isShopLp && (!existing || existing.operator_status === 'pending');
+      const stageForOperatorApproval = isShopLp && !incomingCancelCheck.isCancelled && (!existing || existing.operator_status === 'pending');
 
       let invoiceId: number;
       if (existing) {
@@ -2084,6 +2163,21 @@ export async function importIncomingInvoicesForStore(
         }
         invoiceId = existing.id;
         updatedCount++;
+      } else if (incomingCancelCheck.isCancelled) {
+        console.log(`[importIncomingInvoicesForStore] Importing GİB/MySoft cancelled/rejected invoice ${finalDocNo} as cancelled (no stock/cari impact): ${incomingCancelCheck.reason}`);
+        const ins = await pool.query(
+          `INSERT INTO purchase_invoices 
+            (store_id, company_id, invoice_number, document_number, ettn, e_document_type, supplier_name, tax_number, invoice_date, total_amount, tax_amount, grand_total, currency, exchange_rate, status, integration_status, payment_method, payment_status, is_expense, expense_category, expense_center, operator_status, operator_revised, notes)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'cancelled', 'CANCELLED', 'term', 'unpaid', $15, $16, $17, 'cancelled', TRUE, $18) RETURNING id`,
+          [
+            storeId, companyId, finalDocNo, finalDocNo, ettn, 'EFATURA', senderTitle, senderVkn, issueDate,
+            baseAmt, taxAmt, grandAmt, docCurrency, importedRate,
+            expenseCheck.isExpense, expenseCheck.expenseCategory, expenseCheck.expenseCenter,
+            incomingCancelCheck.reason
+          ]
+        );
+        invoiceId = ins.rows[0].id;
+        importedCount++;
       } else {
         if (isShopLp) {
           console.log(`[shopLP Staging] Importing invoice ${finalDocNo} into operator approval queue (suggestedExpense=${expenseCheck.isExpense})`);
@@ -2127,6 +2221,16 @@ export async function importIncomingInvoicesForStore(
           const tr = pl.tr;
           const lTax = pl.taxAmount;
           const lTotal = pl.lineTotal;
+
+          if (incomingCancelCheck.isCancelled) {
+            await pool.query(
+              `INSERT INTO purchase_invoice_items
+                (purchase_invoice_id, product_id, match_status, match_note, product_name, barcode, product_code, quantity, unit_price, tax_rate, tax_amount, total_price, is_excluded)
+               VALUES ($1, NULL, 'skipped', 'İptal/Red Fatura Kalemi', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+              [invoiceId, pName, barcode || null, sellerCode || buyerCode || null, qty, up, tr, lTax, lTotal, Boolean(pl.isExcluded)]
+            );
+            continue;
+          }
 
           if (pl.isExcluded) {
             await pool.query(
@@ -2201,8 +2305,8 @@ export async function importIncomingInvoicesForStore(
         }
       }
 
-      // Current Account Transaction
-      if (companyId) {
+      // Current Account Transaction (never post cari credit for cancelled/rejected invoices)
+      if (companyId && !incomingCancelCheck.isCancelled) {
         const txCheck = await pool.query("SELECT id FROM current_account_transactions WHERE purchase_invoice_id = $1 LIMIT 1", [invoiceId]);
         if (txCheck.rows.length === 0) {
           await pool.query(
@@ -2212,7 +2316,7 @@ export async function importIncomingInvoicesForStore(
         }
       }
 
-      results.push({ documentNumber: finalDocNo, ettn, status: 'IMPORTED', id: invoiceId });
+      results.push({ documentNumber: finalDocNo, ettn, status: incomingCancelCheck.isCancelled ? 'IMPORTED_CANCELLED' : 'IMPORTED', id: invoiceId });
     } catch (err: any) {
       console.error(`[importIncomingInvoicesForStore] Error with an invoice: ${err.message}`);
       errors.push(err.message);

@@ -169,7 +169,7 @@ export const ProductTableRowComponent: React.FC<ProductTableRowProps> = ({
   };
 
   const handleStartEditStock = (e?: React.MouseEvent | React.TouchEvent) => {
-    if (isViewer || p.product_type === "service") return;
+    if (isViewer || p.product_type === "service" || p.product_type === "menu_item") return;
     if (e) e.stopPropagation();
     setTempStock(String(p.stock_quantity ?? "0"));
     setIsEditingStock(true);
@@ -627,6 +627,8 @@ export const ProductTableRow = React.memo(ProductTableRowComponent, (prevProps, 
     prevProps.product.category === nextProps.product.category &&
     prevProps.product.sub_category === nextProps.product.sub_category &&
     prevProps.product.is_web_sale === nextProps.product.is_web_sale &&
+    prevProps.product.is_sellable === nextProps.product.is_sellable &&
+    prevProps.product.product_type === nextProps.product.product_type &&
     prevProps.product.tax_rate === nextProps.product.tax_rate &&
     prevProps.product.stock_quantity === nextProps.product.stock_quantity &&
     prevProps.product.reserved_stock === nextProps.product.reserved_stock &&

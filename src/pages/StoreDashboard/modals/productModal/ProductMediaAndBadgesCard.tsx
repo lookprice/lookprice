@@ -24,6 +24,11 @@ interface ProductMediaAndBadgesCardProps {
   lang: string;
   isBookstore: boolean;
   isCafeRestaurant: boolean;
+  productType?: string;
+  isWebSale?: boolean;
+  setIsWebSale?: (val: boolean) => void;
+  isSellable?: boolean;
+  setIsSellable?: (val: boolean) => void;
   productImageUrl: string;
   setProductImageUrl: (val: string) => void;
   productExtraImages: string[];
@@ -46,6 +51,11 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
   lang,
   isBookstore,
   isCafeRestaurant,
+  productType,
+  isWebSale,
+  setIsWebSale,
+  isSellable,
+  setIsSellable,
   productImageUrl,
   setProductImageUrl,
   productExtraImages,
@@ -351,7 +361,9 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
               name="is_web_sale"
               id="prod_is_web_sale"
               className="h-3.5 w-3.5 text-indigo-600 rounded cursor-pointer"
-              defaultChecked={editingProduct?.is_web_sale !== false}
+              checked={typeof isWebSale === "boolean" ? isWebSale : undefined}
+              defaultChecked={typeof isWebSale === "boolean" ? undefined : editingProduct?.is_web_sale !== false}
+              onChange={setIsWebSale ? (e) => setIsWebSale(e.target.checked) : undefined}
             />
             <span className="text-[11px] font-medium text-slate-900">
               {isTr ? (isCafeRestaurant ? "Menüde Yayınla" : "Vitrinde Yayınla") : "Showcase"}
@@ -364,10 +376,12 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
               name="is_sellable"
               id="prod_is_sellable"
               className="h-3.5 w-3.5 text-amber-500 rounded cursor-pointer"
-              defaultChecked={editingProduct?.is_sellable !== false}
+              checked={typeof isSellable === "boolean" ? isSellable : undefined}
+              defaultChecked={typeof isSellable === "boolean" ? undefined : editingProduct?.is_sellable !== false}
+              onChange={setIsSellable ? (e) => setIsSellable(e.target.checked) : undefined}
             />
             <span className="text-[11px] font-medium text-slate-900">
-              {isTr ? "Satışa Açık" : "Sellable"}
+              {isTr ? (isCafeRestaurant ? "POS'ta Satılabilir" : "Satışa Açık") : "Sellable"}
             </span>
           </label>
 

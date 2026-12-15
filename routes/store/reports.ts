@@ -245,7 +245,7 @@ router.get("/analytics", async (req: any, res) => {
     const totalScans = (await pool.query("SELECT COUNT(*)::INT as count FROM scan_logs WHERE store_id = $1", [storeId])).rows[0].count;
     const monthlyScans = (await pool.query("SELECT COUNT(*)::INT as count FROM scan_logs WHERE store_id = $1 AND created_at BETWEEN $2 AND $3", [storeId, currentMonthStart, currentMonthEnd])).rows[0].count;
     const totalProducts = (await pool.query("SELECT COUNT(*)::INT as count FROM products WHERE store_id = $1", [storeId])).rows[0].count;
-    const lowStockCount = (await pool.query("SELECT COUNT(*)::INT as count FROM products WHERE store_id = $1 AND product_type != 'service' AND stock_quantity <= min_stock_level", [storeId])).rows[0].count;
+    const lowStockCount = (await pool.query("SELECT COUNT(*)::INT as count FROM products WHERE store_id = $1 AND COALESCE(product_type, 'product') NOT IN ('service', 'menu_item') AND stock_quantity <= min_stock_level", [storeId])).rows[0].count;
     
     const salesMatrahQuery = `
       SELECT SUM(amount)::FLOAT as amount FROM (
@@ -276,19 +276,19 @@ router.get("/analytics", async (req: any, res) => {
     const totalSalesAmount = (await pool.query(totalSalesMatrahQuery, [storeId])).rows[0].amount || 0;
 
     const monthlyPurchaseAmount = (await pool.query(
-      "SELECT SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount FROM purchase_invoices WHERE store_id = $1 AND is_expense = FALSE AND invoice_date BETWEEN $2 AND $3", 
+      "SELECT SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount FROM purchase_invoices WHERE store_id = $1 AND is_expense = FALSE AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi') AND invoice_date BETWEEN $2 AND $3", 
       [storeId, currentMonthStart, currentMonthEnd]
     )).rows[0].amount || 0;
 
     const monthlyExpenseAmount = (await pool.query(
-      "SELECT SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount FROM purchase_invoices WHERE store_id = $1 AND is_expense = TRUE AND invoice_date BETWEEN $2 AND $3", 
+      "SELECT SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount FROM purchase_invoices WHERE store_id = $1 AND is_expense = TRUE AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi') AND invoice_date BETWEEN $2 AND $3", 
       [storeId, currentMonthStart, currentMonthEnd]
     )).rows[0].amount || 0;
 
     const expenseCategories = await pool.query(`
       SELECT expense_category as category, SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount 
       FROM purchase_invoices 
-      WHERE store_id = $1 AND is_expense = TRUE AND invoice_date BETWEEN $2 AND $3
+      WHERE store_id = $1 AND is_expense = TRUE AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi') AND invoice_date BETWEEN $2 AND $3
       GROUP BY expense_category
       ORDER BY amount DESC
     `, [storeId, currentMonthStart, currentMonthEnd]);
@@ -300,7 +300,7 @@ router.get("/analytics", async (req: any, res) => {
       FROM purchase_invoices pi
       LEFT JOIN store_expense_centers sec
         ON sec.store_id = pi.store_id AND sec.key = pi.expense_center
-      WHERE pi.store_id = $1 AND pi.is_expense = TRUE AND pi.invoice_date BETWEEN $2 AND $3
+      WHERE pi.store_id = $1 AND pi.is_expense = TRUE AND LOWER(TRIM(COALESCE(pi.status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi') AND pi.invoice_date BETWEEN $2 AND $3
       GROUP BY COALESCE(pi.expense_center, 'other'), COALESCE(sec.name, COALESCE(pi.expense_center, 'Diğer'))
       ORDER BY amount DESC
     `, [storeId, currentMonthStart, currentMonthEnd]);
@@ -325,12 +325,12 @@ router.get("/analytics", async (req: any, res) => {
         `, [storeId, monthStart, monthEnd])).rows[0].amount || 0;
 
         const purchases = (await pool.query(
-            "SELECT SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount FROM purchase_invoices WHERE store_id = $1 AND is_expense = FALSE AND invoice_date BETWEEN $2 AND $3",
+            "SELECT SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount FROM purchase_invoices WHERE store_id = $1 AND is_expense = FALSE AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi') AND invoice_date BETWEEN $2 AND $3",
             [storeId, monthStart, monthEnd]
         )).rows[0].amount || 0;
 
         const expenses = (await pool.query(
-            "SELECT SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount FROM purchase_invoices WHERE store_id = $1 AND is_expense = TRUE AND invoice_date BETWEEN $2 AND $3",
+            "SELECT SUM(total_amount * COALESCE(exchange_rate, 1))::FLOAT as amount FROM purchase_invoices WHERE store_id = $1 AND is_expense = TRUE AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi') AND invoice_date BETWEEN $2 AND $3",
             [storeId, monthStart, monthEnd]
         )).rows[0].amount || 0;
 
@@ -412,7 +412,7 @@ router.get("/analytics", async (req: any, res) => {
     const lowStockProducts = await pool.query(`
       SELECT name, barcode, stock_quantity, min_stock_level 
       FROM products 
-      WHERE store_id = $1 AND product_type != 'service' AND stock_quantity <= min_stock_level
+      WHERE store_id = $1 AND COALESCE(product_type, 'product') NOT IN ('service', 'menu_item') AND stock_quantity <= min_stock_level
       ORDER BY stock_quantity ASC
       LIMIT 5
     `, [storeId]);

@@ -347,7 +347,10 @@ export const ProductPricingAndStockColumn: React.FC<ProductPricingAndStockColumn
             <select
               name="unit"
               className="w-full px-2 py-0.5 bg-white border border-slate-200 rounded-lg focus:border-indigo-600 font-medium text-slate-900 text-xs h-7 outline-none cursor-pointer"
-              defaultValue={editingProduct?.unit || (isBookstore ? "Adet" : "Adet")}
+              defaultValue={
+                editingProduct?.unit ||
+                (isCafeRestaurant && productType === "menu_item" ? "Porsiyon" : "Adet")
+              }
             >
               <option value="Adet">{isTr ? "Adet" : "Pieces"}</option>
               <option value="Paket">{isTr ? "Paket" : "Pack"}</option>
@@ -358,51 +361,88 @@ export const ProductPricingAndStockColumn: React.FC<ProductPricingAndStockColumn
             </select>
           </div>
 
-          <div className="space-y-0.5">
-            <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider flex items-center justify-between">
-              <span>{isTr ? "Stok Miktarı" : "Stock"}</span>
-            </label>
-            <input
-              type="number"
-              name="stock_quantity"
-              readOnly={hasVariants}
-              placeholder="0"
-              className={`w-full px-2 py-0.5 border rounded-lg font-medium text-xs h-7 outline-none ${
-                hasVariants
-                  ? "bg-slate-100 text-slate-700 border-slate-200 cursor-not-allowed font-medium"
-                  : "bg-white border-slate-200 text-slate-900 focus:border-indigo-600"
-              }`}
-              value={
-                hasVariants
-                  ? variants.reduce((acc, curr) => acc + (parseInt(curr.stock_quantity) || 0), 0)
-                  : undefined
-              }
-              defaultValue={
-                !hasVariants
-                  ? editingProduct?.stock_quantity !== undefined
-                    ? String(editingProduct.stock_quantity)
-                    : "0"
-                  : undefined
-              }
-            />
-          </div>
+          {isCafeRestaurant && (productType === "menu_item" || productType === "service") ? (
+            <div className="col-span-2 flex items-center px-2.5 py-1.5 bg-emerald-50/90 border border-emerald-200 rounded-lg">
+              <input
+                type="hidden"
+                name="stock_quantity"
+                value={editingProduct?.stock_quantity !== undefined ? String(editingProduct.stock_quantity) : "0"}
+              />
+              <input
+                type="hidden"
+                name="min_stock_level"
+                value={editingProduct?.min_stock_level !== undefined ? String(editingProduct.min_stock_level) : "0"}
+              />
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold text-emerald-900 leading-tight">
+                  {productType === "menu_item"
+                    ? isTr
+                      ? "Stok Takibi Kapalı · Kendi Üretimi"
+                      : "No Stock Tracking · House Made"
+                    : isTr
+                    ? "Stok Takibi Kapalı · Hizmet"
+                    : "No Stock Tracking · Service"}
+                </div>
+                <div className="text-[9px] text-emerald-700 leading-tight mt-0.5">
+                  {productType === "menu_item"
+                    ? isTr
+                      ? "0 stok filtresine takılmaz; reçete varsa hammaddeden düşer."
+                      : "Always visible; deducts recipe ingredients if defined."
+                    : isTr
+                    ? "Stok adedi tutulmaz ve düşüm yapılmaz."
+                    : "Stock quantity is not tracked."}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider flex items-center justify-between">
+                  <span>{isTr ? "Stok Miktarı" : "Stock"}</span>
+                </label>
+                <input
+                  type="number"
+                  name="stock_quantity"
+                  readOnly={hasVariants}
+                  placeholder="0"
+                  className={`w-full px-2 py-0.5 border rounded-lg font-medium text-xs h-7 outline-none ${
+                    hasVariants
+                      ? "bg-slate-100 text-slate-700 border-slate-200 cursor-not-allowed font-medium"
+                      : "bg-white border-slate-200 text-slate-900 focus:border-indigo-600"
+                  }`}
+                  value={
+                    hasVariants
+                      ? variants.reduce((acc, curr) => acc + (parseInt(curr.stock_quantity) || 0), 0)
+                      : undefined
+                  }
+                  defaultValue={
+                    !hasVariants
+                      ? editingProduct?.stock_quantity !== undefined
+                        ? String(editingProduct.stock_quantity)
+                        : "0"
+                      : undefined
+                  }
+                />
+              </div>
 
-          <div className="space-y-0.5">
-            <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider">
-              {isTr ? "Kritik Stok" : "Min Stock"}
-            </label>
-            <input
-              type="number"
-              name="min_stock_level"
-              placeholder="5"
-              className="w-full px-2 py-0.5 bg-white border border-slate-200 rounded-lg focus:border-indigo-600 font-medium text-slate-900 text-xs h-7 outline-none"
-              defaultValue={
-                editingProduct?.min_stock_level !== undefined
-                  ? String(editingProduct.min_stock_level)
-                  : "5"
-              }
-            />
-          </div>
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider">
+                  {isTr ? "Kritik Stok" : "Min Stock"}
+                </label>
+                <input
+                  type="number"
+                  name="min_stock_level"
+                  placeholder="5"
+                  className="w-full px-2 py-0.5 bg-white border border-slate-200 rounded-lg focus:border-indigo-600 font-medium text-slate-900 text-xs h-7 outline-none"
+                  defaultValue={
+                    editingProduct?.min_stock_level !== undefined
+                      ? String(editingProduct.min_stock_level)
+                      : "5"
+                  }
+                />
+              </div>
+            </>
+          )}
 
           <div className="space-y-0.5 col-span-3">
             <label className="text-[10px] font-medium text-slate-700 uppercase tracking-wider">

@@ -12,7 +12,6 @@ import {
   Smartphone,
   ConciergeBell,
   ReceiptText,
-  LifeBuoy,
   ChevronDown,
   Check,
   LayoutGrid,
@@ -312,7 +311,7 @@ export default function DigitalMenuPage() {
     }
   };
 
-  const handleTableCall = (callType: "Garson Çağır" | "Hesap İste" | "Yardım") => {
+  const handleTableCall = (callType: "Garson Çağır" | "Hesap İste") => {
     const tableToUse = activeTableId || "Garson Masası";
     const existingCalls = JSON.parse(localStorage.getItem(`storeTableCalls_${storeId}`) || "[]");
     const newCall = {
@@ -764,7 +763,7 @@ export default function DigitalMenuPage() {
 
           {/* Single Row: Half-Width Search + Modern Animated Service Action Buttons */}
           <div className="flex items-center gap-1.5">
-            <div className="relative w-[44%] sm:w-[46%] shrink-0">
+            <div className="relative w-[48%] sm:w-[50%] shrink-0">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
               <input
                 type="text"
@@ -789,13 +788,13 @@ export default function DigitalMenuPage() {
               )}
             </div>
 
-            <div className="flex-1 min-w-0 flex items-center gap-1 justify-end">
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 justify-end">
               <button
                 type="button"
                 onClick={() => handleTableCall("Garson Çağır")}
                 title={t("Garson Çağır", "Call Waiter", "Κλήση Σερβιτόρου")}
                 aria-label={t("Garson Çağır", "Call Waiter", "Κλήση Σερβιτόρου")}
-                className={`flex-1 min-w-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-xl border text-[10.5px] font-semibold transition-all cursor-pointer active:scale-95 ${
+                className={`flex-1 min-w-0 flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl border text-[10.5px] font-semibold transition-all cursor-pointer active:scale-95 ${
                   isDark
                     ? "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/30"
                     : "bg-amber-50/90 hover:bg-amber-100 text-amber-800 border-amber-200/80"
@@ -812,7 +811,7 @@ export default function DigitalMenuPage() {
                 >
                   <ConciergeBell className="w-3.5 h-3.5 text-amber-500" />
                 </motion.span>
-                <span className="truncate">{t("Garson", "Waiter", "Σερβ.")}</span>
+                <span className="truncate">{t("Garson Çağır", "Call Waiter", "Σερβιτόρος")}</span>
               </button>
 
               <button
@@ -820,7 +819,7 @@ export default function DigitalMenuPage() {
                 onClick={() => handleTableCall("Hesap İste")}
                 title={t("Hesap İste", "Request Bill", "Λογαριασμός")}
                 aria-label={t("Hesap İste", "Request Bill", "Λογαριασμός")}
-                className={`flex-1 min-w-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-xl border text-[10.5px] font-semibold transition-all cursor-pointer active:scale-95 ${
+                className={`flex-1 min-w-0 flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl border text-[10.5px] font-semibold transition-all cursor-pointer active:scale-95 ${
                   isDark
                     ? "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30"
                     : "bg-emerald-50/90 hover:bg-emerald-100 text-emerald-800 border-emerald-200/80"
@@ -837,28 +836,7 @@ export default function DigitalMenuPage() {
                 >
                   <ReceiptText className="w-3.5 h-3.5 text-emerald-600" />
                 </motion.span>
-                <span className="truncate">{t("Hesap", "Bill", "Λογ.")}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleTableCall("Yardım")}
-                title={t("Yardım", "Help", "Βοήθεια")}
-                aria-label={t("Yardım", "Help", "Βοήθεια")}
-                className={`flex-1 min-w-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-xl border text-[10.5px] font-semibold transition-all cursor-pointer active:scale-95 ${
-                  isDark
-                    ? "bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border-indigo-500/30"
-                    : "bg-indigo-50/90 hover:bg-indigo-100 text-indigo-800 border-indigo-200/80"
-                }`}
-              >
-                <motion.span
-                  className="inline-flex shrink-0"
-                  animate={prefersReducedMotion ? undefined : { scale: [1, 1.15, 1] }}
-                  transition={{ duration: 0.9, repeat: Infinity, repeatDelay: 5.7, ease: "easeInOut" }}
-                >
-                  <LifeBuoy className="w-3.5 h-3.5 text-indigo-600" />
-                </motion.span>
-                <span className="truncate">{t("Yardım", "Help", "Βοήθ.")}</span>
+                <span className="truncate">{t("Hesap İste", "Bill", "Λογαριασμός")}</span>
               </button>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import React from "react";
-import { Globe, EyeOff, FolderTree, CheckSquare, X, Loader2 } from "lucide-react";
+import { Globe, EyeOff, FolderTree, CheckSquare, X, Loader2, UtensilsCrossed, Package, Boxes } from "lucide-react";
 
 interface ProductsBulkSelectionBarProps {
   selectedIds: number[];
@@ -8,9 +8,11 @@ interface ProductsBulkSelectionBarProps {
   isCafe: boolean;
   hasShowcaseVisibility: boolean;
   isBulkVitrinLoading: boolean;
+  isBulkTypeLoading?: boolean;
   onSelectAllFiltered: () => void;
   onClearSelection: () => void;
   onBulkWebSale: (isWebSale: boolean) => void;
+  onBulkProductType?: (productType: "menu_item" | "product" | "raw_material" | "service") => void;
   onOpenBulkCategoryModal: () => void;
 }
 
@@ -21,9 +23,11 @@ export const ProductsBulkSelectionBar: React.FC<ProductsBulkSelectionBarProps> =
   isCafe,
   hasShowcaseVisibility,
   isBulkVitrinLoading,
+  isBulkTypeLoading = false,
   onSelectAllFiltered,
   onClearSelection,
   onBulkWebSale,
+  onBulkProductType,
   onOpenBulkCategoryModal,
 }) => {
   return (
@@ -58,6 +62,65 @@ export const ProductsBulkSelectionBar: React.FC<ProductsBulkSelectionBarProps> =
       </div>
 
       <div className="flex items-center gap-1.5 flex-wrap">
+        {isCafe && onBulkProductType && (
+          <div className="flex items-center gap-1 pr-1.5 mr-0.5 border-r border-slate-700">
+            <button
+              type="button"
+              disabled={isBulkTypeLoading}
+              onClick={() => onBulkProductType("menu_item")}
+              className="px-2 py-1 bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              title={
+                lang === "tr"
+                  ? "Seçilenleri kendi üretimi stoksuz menü kalemi yap (0 stok filtresine takılmaz)"
+                  : "Convert to stockless house-made menu item"
+              }
+            >
+              {isBulkTypeLoading ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <UtensilsCrossed className="w-3 h-3" />
+              )}
+              <span>{lang === "tr" ? "Menü Yap (Stoksuz)" : "Set Menu Item"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={isBulkTypeLoading}
+              onClick={() => onBulkProductType("product")}
+              className="px-2 py-1 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              title={
+                lang === "tr"
+                  ? "Seçilenleri dışarıdan alınan stok takipli hazır ürün yap (örn: Pepsi 330cc)"
+                  : "Convert to stock-tracked ready product"
+              }
+            >
+              {isBulkTypeLoading ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Package className="w-3 h-3" />
+              )}
+              <span>{lang === "tr" ? "Stoklu Ürün Yap" : "Set Tracked"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={isBulkTypeLoading}
+              onClick={() => onBulkProductType("raw_material")}
+              className="px-2 py-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              title={
+                lang === "tr"
+                  ? "Seçilenleri hammadde yap (stoğu tutulur, menü ve POS'tan gizlenir)"
+                  : "Convert to raw material (hidden from menu & POS)"
+              }
+            >
+              {isBulkTypeLoading ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Boxes className="w-3 h-3" />
+              )}
+              <span>{lang === "tr" ? "Hammadde Yap" : "Set Raw Material"}</span>
+            </button>
+          </div>
+        )}
+
         {hasShowcaseVisibility && (
           <>
             <button

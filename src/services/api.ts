@@ -170,6 +170,7 @@ export const api = {
   addProduct: (data: any, storeId?: number) => api.post(`/api/store/products${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   updateProduct: (id: number, data: any, storeId?: number) => api.put(`/api/store/products/${id}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   bulkUpdateWebSale: (ids: number[], is_web_sale: boolean, storeId?: number) => api.post(`/api/store/products/bulk-web-sale${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { ids, is_web_sale }),
+  bulkUpdateProductType: (ids: number[], product_type: string, storeId?: number, updateVisibility = true) => api.post(`/api/store/products/bulk-product-type${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { ids, product_type, updateVisibility }),
   bulkUpdateCategory: (ids: number[], category: string, sub_category?: string, updateSubCategory = true, storeId?: number) => api.post(`/api/store/products/bulk-category${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { ids, category, sub_category, updateSubCategory }),
   bulkUpdateTax: (category: string, taxRate: number, storeId?: number, includeBranches?: boolean) => api.put(`/api/store/products/bulk-update-tax${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { category, taxRate, includeBranches }),
   bulkUpdatePrice: (data: any, storeId?: number) => api.put(`/api/store/products/bulk-update-price${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
@@ -392,6 +393,7 @@ export const api = {
   addPurchaseInvoice: (data: any, storeId?: number) => api.post(`/api/store/purchase-invoices${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   updatePurchaseInvoice: (id: number, data: any, storeId?: number) => api.put(`/api/store/purchase-invoices/${id}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, data),
   deletePurchaseInvoice: (id: number, storeId?: number) => api.delete(`/api/store/purchase-invoices/${id}${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
+  cancelPurchaseInvoice: (id: number, reason?: string, storeId?: number) => api.post(`/api/store/purchase-invoices/${id}/cancel${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { reason }),
   updatePurchaseInvoiceTicariStatus: (id: number, status: 'APPROVED' | 'REJECTED', storeId?: number) => api.post(`/api/store/purchase-invoices/${id}/status${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, { status }),
   markPurchaseInvoiceRead: (id: number, storeId?: number) => api.patch(`/api/store/purchase-invoices/${id}/read${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`, {}),
   updatePurchaseInvoicePaymentStatus: (

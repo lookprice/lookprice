@@ -126,8 +126,12 @@ export const useProductUtils = (user: any, currentStoreId: number | undefined, i
           ? vars.reduce((sum: number, v: any) => sum + (Number(v.stock_quantity) || Number(v.stock) || 0), 0)
           : Number(p.stock_quantity) || 0;
         
-        const isService = p.product_type === 'service' || p.product_type === 'hizmet' || p.product_type === 'servis';
-        return isService || effectiveStock > 0;
+        const isStockExempt =
+          p.product_type === 'service' ||
+          p.product_type === 'menu_item' ||
+          p.product_type === 'hizmet' ||
+          p.product_type === 'servis';
+        return isStockExempt || effectiveStock > 0;
       });
     }
 

@@ -821,15 +821,19 @@ router.post("/quotations/:id/action", async (req, res) => {
       );
       
       if (item.product_id) {
-        await client.query(
-          "UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2",
-          [item.quantity, item.product_id]
-        );
+        const qProdRes = await client.query("SELECT product_type FROM products WHERE id = $1", [item.product_id]);
+        const qProdType = String(qProdRes.rows[0]?.product_type || 'product').toLowerCase();
+        if (qProdType !== 'service' && qProdType !== 'menu_item') {
+          await client.query(
+            "UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2",
+            [item.quantity, item.product_id]
+          );
 
-        await client.query(
-          "INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, customer_info) VALUES ($1, $2, 'out', $3, 'quotation', $4, $5, $6)",
-          [storeId, item.product_id, item.quantity, `Müşteri Onaylı Satış #${saleId} (Teklif #${quotation.id})`, kdvHariçPrice, quotation.customer_name]
-        );
+          await client.query(
+            "INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, customer_info) VALUES ($1, $2, 'out', $3, 'quotation', $4, $5, $6)",
+            [storeId, item.product_id, item.quantity, `Müşteri Onaylı Satış #${saleId} (Teklif #${quotation.id})`, kdvHariçPrice, quotation.customer_name]
+          );
+        }
       }
     }
 
