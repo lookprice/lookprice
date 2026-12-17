@@ -141,25 +141,25 @@ export const WaybillFormModal: React.FC<WaybillFormModalProps> = ({
   const alternativeAddress = selectedCompany?.delivery_address || "";
 
   const modalNode = (
-    <div className="fixed inset-0 z-[999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+    <div className="fixed inset-0 z-[999] operator-compact-layout operator-modal-portal bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
       <motion.div 
-        initial={{ scale: 0.96, opacity: 0 }}
+        initial={{ scale: 0.97, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className="bg-white rounded-2xl max-w-6xl w-full shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[90dvh]"
+        className="bg-white rounded-none sm:rounded-2xl max-w-6xl w-full h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[92dvh] shadow-2xl overflow-hidden border-0 sm:border border-slate-200 flex flex-col"
       >
         {/* Modal Header */}
-        <div className="p-3.5 px-6 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0">
-          <h2 className="font-semibold text-slate-900 flex items-center gap-2 text-base">
-            <Truck className="h-5 w-5 text-indigo-600" />
-            {formId ? (isTr ? "İrsaliye Düzenle" : "Edit Waybill") : (isTr ? "Yeni E-İrsaliye Hazırla" : "New e-Waybill Preparation")}
+        <div className="px-3 py-2.5 sm:px-6 sm:py-3.5 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3.5 border-b border-slate-800 bg-slate-900 text-white flex justify-between items-center gap-2 shrink-0">
+          <h2 className="font-semibold text-white flex items-center gap-2 text-sm sm:text-base truncate min-w-0">
+            <Truck className="h-4 w-4 sm:h-5 sm:w-5 text-indigo-400 shrink-0" />
+            <span className="truncate">{formId ? (isTr ? "İrsaliye Düzenle" : "Edit Waybill") : (isTr ? "Yeni E-İrsaliye Hazırla" : "New e-Waybill Preparation")}</span>
           </h2>
-          <button type="button" onClick={onClose} className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer">
-            <X className="h-4 w-4" />
+          <button type="button" onClick={onClose} className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0 shadow-xs">
+            <X className="h-4 w-4 shrink-0" />
             <span>{isTr ? "Kapat" : "Close"}</span>
           </button>
         </div>
 
-        <form onSubmit={handleSaveWaybill} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 custom-scrollbar bg-slate-50/30">
+        <form onSubmit={handleSaveWaybill} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 sm:p-5 space-y-3 sm:space-y-4 custom-scrollbar bg-slate-50/30">
           {/* row 1: Receiver & Header Settings */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-7 space-y-2.5">
@@ -809,10 +809,10 @@ export const WaybillFormModal: React.FC<WaybillFormModalProps> = ({
         </form>
 
         {/* Modal Footer */}
-        <div className="p-3.5 px-6 border-t border-slate-100 flex justify-end gap-2.5 bg-white shrink-0">
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-medium transition text-xs">{isTr ? "Vazgeç" : "Cancel"}</button>
-          <button type="button" onClick={handleSaveWaybill} className="px-6 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium transition flex items-center gap-2 text-xs shadow-sm active:scale-95">
-            <Save className="h-4 w-4" />
+        <div className="px-3 py-2.5 sm:px-6 sm:py-3.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200 flex justify-end gap-2 bg-white shrink-0">
+          <button type="button" onClick={onClose} className="px-3.5 py-2 sm:px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium transition text-xs cursor-pointer">{isTr ? "Vazgeç" : "Cancel"}</button>
+          <button type="button" onClick={handleSaveWaybill} className="px-4 py-2 sm:px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition flex items-center gap-1.5 sm:gap-2 text-xs shadow-sm active:scale-95 cursor-pointer">
+            <Save className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             {isTr ? "İrsaliyeyi Kaydet" : "Save Waybill"}
           </button>
         </div>

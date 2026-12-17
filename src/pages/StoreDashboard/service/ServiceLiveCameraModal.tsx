@@ -197,14 +197,14 @@ export const ServiceLiveCameraModal: React.FC<ServiceLiveCameraModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[160] flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-xs select-none"
+      className="fixed inset-0 z-[1050] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/85 backdrop-blur-xs select-none overflow-hidden"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isProcessing) onClose();
       }}
     >
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+      <div className="bg-white dark:bg-slate-900 border-0 sm:border border-slate-200 dark:border-slate-700 rounded-none sm:rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[100dvh] sm:max-h-[92dvh]">
         {/* Top bar */}
-        <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between border-b border-slate-800 shrink-0">
+        <div className="bg-slate-900 text-white px-3 sm:px-4 py-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-2.5 flex items-center justify-between gap-2 border-b border-slate-800 shrink-0">
           <div className="min-w-0 pr-2">
             <div className="flex items-center gap-2">
               <Camera className="w-4 h-4 text-cyan-400 shrink-0" />
@@ -239,9 +239,10 @@ export const ServiceLiveCameraModal: React.FC<ServiceLiveCameraModalProps> = ({
               onClick={onClose}
               type="button"
               disabled={isProcessing}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition cursor-pointer disabled:opacity-50"
+              className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition cursor-pointer disabled:opacity-50 shrink-0"
             >
               <X className="w-4 h-4" />
+              <span>{isTr ? "Kapat" : "Close"}</span>
             </button>
           </div>
         </div>

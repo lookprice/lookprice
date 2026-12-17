@@ -44,38 +44,39 @@ export const WaybillDetailsModal: React.FC<WaybillDetailsModalProps> = ({
   };
 
   const modalNode = (
-    <div className="fixed inset-0 z-[999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-hidden">
+    <div className="fixed inset-0 z-[999] operator-compact-layout operator-modal-portal bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
       <motion.div 
-        initial={{ scale: 0.95, opacity: 0 }}
+        initial={{ scale: 0.97, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className="bg-white dark:bg-slate-900 rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[90dvh]"
+        className="bg-white dark:bg-slate-900 rounded-none sm:rounded-2xl max-w-4xl w-full h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[92dvh] shadow-2xl overflow-hidden border-0 sm:border border-slate-200 dark:border-slate-800 flex flex-col"
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-800 bg-slate-900 text-white flex justify-between items-center shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-500/20 border border-blue-500/30 flex items-center justify-center">
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3 border-b border-slate-800 bg-slate-900 text-white flex justify-between items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-blue-500/20 border border-blue-500/30 flex items-center justify-center shrink-0">
               <Truck className="h-4 w-4 text-blue-400" />
             </div>
-            <div>
-              <h2 className="text-xs sm:text-sm font-semibold text-white tracking-wide uppercase">
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-sm font-semibold text-white tracking-wide uppercase truncate">
                 {isTr ? `İRSALİYE DETAYI & YAŞAM DÖNGÜSÜ` : `WAYBILL DETAILS & LIFECYCLE`}
               </h2>
-              <span className="text-[11px] font-mono text-slate-400">
+              <span className="text-[11px] font-mono text-slate-400 truncate block">
                 {selectedWaybill.waybill_number}
               </span>
             </div>
           </div>
           <button 
+            type="button"
             onClick={onClose} 
-            className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-white text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer"
+            className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg text-white text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer shrink-0 shadow-xs"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4 shrink-0" />
             <span>{isTr ? "Kapat" : "Close"}</span>
           </button>
         </div>
 
         {/* Content Body */}
-        <div className="p-4 overflow-y-auto space-y-3.5 bg-slate-50/70 dark:bg-slate-950/40">
+        <div className="flex-1 min-h-0 p-3 sm:p-4 overflow-y-auto overscroll-contain space-y-3 sm:space-y-3.5 bg-slate-50/70 dark:bg-slate-950/40">
           
           {/* GİB & Entegrasyon Yaşam Döngüsü Kartı */}
           <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-2.5">

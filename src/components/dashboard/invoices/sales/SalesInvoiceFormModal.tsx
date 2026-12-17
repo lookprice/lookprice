@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, 
@@ -375,28 +376,28 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
     ? Math.max(0, convertedGrandTotalNum - convertedSubtotalNum)
     : 0;
 
-  return (
+  const modalNode = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-hidden">
+      <div className="fixed inset-0 z-[999] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center p-0 sm:p-3 md:p-4 bg-slate-950/70 backdrop-blur-xs overflow-hidden">
         <motion.div 
           initial={{ opacity: 0, scale: 0.97, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.97, y: 10 }}
-          className="bg-white rounded-2xl shadow-2xl w-full max-w-[96rem] max-h-[96vh] flex flex-col overflow-hidden border border-slate-300"
+          className="bg-white rounded-none sm:rounded-2xl shadow-2xl w-full max-w-[96rem] h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[94dvh] flex flex-col overflow-hidden border-0 sm:border border-slate-300"
         >
-          <form onSubmit={handleSubmit} className="flex flex-col h-full overflow-hidden">
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header */}
-            <div className="px-5 py-3 border-b border-slate-200 flex justify-between items-center bg-slate-900 text-white shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-indigo-500/20 border border-indigo-400/30 rounded-xl text-indigo-300">
-                  <FileText className="h-5 w-5" />
+            <div className="px-3 py-2 sm:px-5 sm:py-3 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3 border-b border-slate-800 flex justify-between items-center gap-2 bg-slate-900 text-white shrink-0">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                <div className="p-1.5 sm:p-2 bg-indigo-500/20 border border-indigo-400/30 rounded-lg sm:rounded-xl text-indigo-300 shrink-0">
+                  <FileText className="h-4 w-4 sm:h-5 sm:w-5" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base sm:text-lg font-medium text-white tracking-tight">
-                      {editingInvoiceId ? (isTr ? "Faturayı Düzenle" : "Edit Invoice") : (isTr ? "Yeni Satış Faturası" : "New Sales Invoice")}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                    <h3 className="text-sm sm:text-base font-semibold text-white tracking-tight truncate">
+                      {editingInvoiceId ? (isTr ? "Satış Faturasını Düzenle" : "Edit Invoice") : (isTr ? "Yeni Satış Faturası" : "New Sales Invoice")}
                     </h3>
-                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded tracking-wider ${
+                    <span className={`text-[9px] sm:text-[10px] font-medium px-1.5 sm:px-2 py-0.5 rounded tracking-wider shrink-0 ${
                       (invoiceProfile === 'TICARIFATURA' || invoiceProfile === 'TEMELFATURA' || eDocumentType === 'E-FATURA')
                         ? 'bg-indigo-500/30 text-indigo-200 border border-indigo-400/40'
                         : 'bg-amber-500/30 text-amber-200 border border-amber-400/40'
@@ -404,7 +405,7 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
                       {invoiceProfile || (eDocumentType === 'E-FATURA' ? 'TICARIFATURA' : 'EARSIVFATURA')}
                     </span>
                   </div>
-                  <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                  <p className="hidden sm:block text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                     {isTr ? "RESMİ SATIŞ VE E-FATURA YÖNETİM PANELİ" : "OFFICIAL SALES & E-INVOICE MANAGEMENT"}
                   </p>
                 </div>
@@ -412,19 +413,21 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
               <button 
                 type="button" 
                 onClick={onClose} 
-                className="p-1.5 hover:bg-slate-800 rounded-xl transition-colors text-slate-400 hover:text-white"
+                className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer shadow-xs"
+                title={isTr ? "Kapat" : "Close"}
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4 shrink-0" />
+                <span>{isTr ? "Kapat" : "Close"}</span>
               </button>
             </div>
 
             {/* Scrollable Content Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/60">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 sm:p-5 space-y-3 sm:space-y-4 bg-slate-50/60">
               {/* Upper Section: Customer Details & Invoice Parameters Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-3.5 items-start">
                 
                 {/* Left Card: Customer / Cari Selection & Contact Info */}
-                <div className="lg:col-span-5 bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+                <div className="lg:col-span-5 bg-white p-2.5 sm:p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 sm:space-y-3">
                   <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
                     <span className="text-[11px] font-medium text-indigo-700 uppercase tracking-wider flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-indigo-600 inline-block"></span>
@@ -1452,33 +1455,44 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
             </div>
 
             {/* Compact Bottom Action Bar */}
-            <div className="px-5 py-3 border-t border-slate-200 bg-white flex justify-between items-center shrink-0">
-              <div className="text-xs text-slate-500 hidden sm:block">
-                {items.length > 0 ? (
-                  <span>{items.length} {isTr ? 'kalem ürün hazırlandı.' : 'items prepared.'}</span>
-                ) : (
-                  <span>{isTr ? 'Faturayı kaydetmek için ürün ekleyin.' : 'Add items to save.'}</span>
-                )}
+            <div className="px-3 py-2 sm:px-5 sm:py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3 border-t border-slate-200 bg-white flex justify-between items-center gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="sm:hidden">
+                  <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider block leading-none">
+                    {isTr ? 'TOPLAM' : 'TOTAL'} ({items.length})
+                  </span>
+                  <span className="text-sm font-mono font-semibold text-slate-900 truncate block">
+                    {totals.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currency}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-500 hidden sm:block">
+                  {items.length > 0 ? (
+                    <span>{items.length} {isTr ? 'kalem ürün hazırlandı.' : 'items prepared.'}</span>
+                  ) : (
+                    <span>{isTr ? 'Faturayı kaydetmek için ürün ekleyin.' : 'Add items to save.'}</span>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2.5 ml-auto">
+              <div className="flex items-center gap-2 sm:gap-2.5 ml-auto shrink-0">
                 <button 
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium text-xs hover:bg-slate-50 transition-all uppercase tracking-wider"
+                  className="px-3 py-2 sm:px-4 sm:py-2 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium text-xs hover:bg-slate-50 transition-all uppercase tracking-wider cursor-pointer"
                 >
                   {isTr ? "Kapat" : "Close"}
                 </button>
                 <button 
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-xl font-medium text-xs hover:bg-indigo-700 transition-all shadow-sm flex items-center gap-2 disabled:opacity-50 uppercase tracking-wider"
+                  className="px-3.5 py-2 sm:px-6 sm:py-2 bg-indigo-600 text-white rounded-xl font-semibold text-xs hover:bg-indigo-700 transition-all shadow-sm flex items-center gap-1.5 sm:gap-2 disabled:opacity-50 uppercase tracking-wider cursor-pointer"
                 >
                   {isSubmitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
                   ) : (
-                    <Save className="h-4 w-4" />
+                    <Save className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   )}
-                  {isTr ? "Faturayı Kaydet" : "Save Invoice"}
+                  <span className="sm:hidden">{isTr ? "Kaydet" : "Save"}</span>
+                  <span className="hidden sm:inline">{isTr ? "Faturayı Kaydet" : "Save Invoice"}</span>
                 </button>
               </div>
             </div>
@@ -1487,5 +1501,7 @@ export const SalesInvoiceFormModal: React.FC<SalesInvoiceFormModalProps> = ({
       </div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };
 

@@ -153,7 +153,7 @@ export const SalesInvoiceHtmlModal: React.FC<SalesInvoiceHtmlModalProps> = ({
   const modalNode = (
     <AnimatePresence>
       <div
-        className={`fixed inset-0 z-[999] flex items-center justify-center ${isFullscreen ? 'p-0' : 'p-2 sm:p-4'} bg-slate-900/70 backdrop-blur-sm overflow-hidden`}
+        className={`fixed inset-0 z-[999] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center ${isFullscreen ? 'p-0' : 'p-0 sm:p-4'} bg-slate-950/75 backdrop-blur-xs overflow-hidden`}
         onClick={(e) => {
           if (e.target === e.currentTarget) {
             setIsFullscreen(false);
@@ -167,12 +167,12 @@ export const SalesInvoiceHtmlModal: React.FC<SalesInvoiceHtmlModalProps> = ({
           exit={{ opacity: 0, scale: 0.96 }}
           className={`bg-white shadow-2xl w-full flex flex-col overflow-hidden transition-all duration-200 ${
             isFullscreen 
-              ? 'fixed inset-0 w-screen h-screen max-w-none max-h-none rounded-none' 
-              : 'max-w-6xl h-[88dvh] max-h-[90dvh] rounded-2xl border border-slate-200'
+              ? 'fixed inset-0 w-screen h-[100dvh] max-w-none max-h-none rounded-none' 
+              : 'max-w-6xl h-[100dvh] max-h-[100dvh] sm:h-[88dvh] sm:max-h-[90dvh] rounded-none sm:rounded-2xl border-0 sm:border border-slate-200'
           }`}
         >
-          <div className="px-4 py-3 sm:px-6 border-b border-slate-200 flex justify-between items-center bg-slate-900 text-white shrink-0">
-            <h3 className="text-sm sm:text-base font-semibold text-white">{isTr ? 'E-Fatura Resmi Görseli' : 'E-Invoice Preview'}</h3>
+          <div className="px-3 py-2.5 sm:px-6 sm:py-3 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3 border-b border-slate-800 flex justify-between items-center gap-2 bg-slate-900 text-white shrink-0">
+            <h3 className="text-xs sm:text-base font-semibold text-white truncate min-w-0">{isTr ? 'E-Fatura Resmi Görseli' : 'E-Invoice Preview'}</h3>
             <div className="flex items-center gap-1.5 sm:gap-2">
               <div className="flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5">
                 <button

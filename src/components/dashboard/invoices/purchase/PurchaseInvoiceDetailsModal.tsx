@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   X, 
   Printer, 
@@ -134,119 +135,133 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
     ['cancelled', 'canceled', 'iptal', 'iptal edildi', 'rejected', 'reddedildi'].includes(String(invoice?.status || '').trim().toLowerCase()) ||
     String(invoice?.operator_status || '').trim().toLowerCase() === 'cancelled';
 
-  return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+  const modalNode = (
+    <div className="fixed inset-0 z-[999] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-hidden">
       <motion.div 
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        initial={{ opacity: 0, scale: 0.97, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-white w-full max-w-4xl rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden border border-slate-200"
+        className="bg-white w-full max-w-4xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[92dvh] rounded-none sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden border-0 sm:border border-slate-200"
       >
-        <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-xl font-medium text-slate-900 tracking-tight flex items-center gap-2">
-                <Info className="h-5 w-5 text-indigo-600" />
-                {isTr ? "Fatura Detayları" : "Invoice Details"}
-              </h3>
-              {isCancelled ? (
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white border border-rose-700 flex items-center gap-1">
-                  <XCircle className="h-3 w-3" />
-                  {isTr ? "İPTAL EDİLDİ (STOK & CARİ İPTAL)" : "CANCELLED"}
-                </span>
-              ) : (
-                <>
-                  {invoice.operator_status === 'pending' && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white border border-amber-600 flex items-center gap-1">
-                      <Clock className="h-3 w-3" />
-                      {isTr ? "ONAY BEKLİYOR" : "NEEDS APPROVAL"}
-                    </span>
-                  )}
-                  {invoice.is_expense ? (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
-                      💼 {isTr ? `GİDER (${invoice.expense_category || 'DİĞER'})` : `EXPENSE (${invoice.expense_category || 'OTHER'})`}
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                      📦 {isTr ? "STOKLU ALIM" : "STOCK BUY"}
-                    </span>
-                  )}
-                </>
-              )}
+        <div className="px-3 py-2.5 sm:px-5 sm:py-3.5 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3.5 border-b border-slate-800 bg-slate-900 text-white shrink-0 space-y-2">
+          <div className="flex justify-between items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-base font-semibold text-white tracking-tight flex items-center gap-1.5 truncate">
+                  <Info className="h-4 w-4 text-indigo-400 shrink-0" />
+                  <span className="truncate">{isTr ? "Fatura Detayları" : "Invoice Details"}</span>
+                </h3>
+                {isCancelled ? (
+                  <span className="px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white border border-rose-500 flex items-center gap-1">
+                    <XCircle className="h-3 w-3" />
+                    {isTr ? "İPTAL EDİLDİ" : "CANCELLED"}
+                  </span>
+                ) : (
+                  <>
+                    {invoice.operator_status === 'pending' && (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold uppercase tracking-wider bg-amber-400 text-slate-950 flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        {isTr ? "ONAY BEKLİYOR" : "PENDING"}
+                      </span>
+                    )}
+                    {invoice.is_expense ? (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-medium uppercase tracking-wider bg-amber-500/20 text-amber-200 border border-amber-400/40 flex items-center gap-1">
+                        💼 {isTr ? `GİDER` : `EXPENSE`}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-medium uppercase tracking-wider bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 flex items-center gap-1">
+                        📦 {isTr ? "STOKLU" : "STOCK"}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+              <p className="text-[11px] font-mono text-slate-300 mt-0.5 truncate">
+                {invoice.invoice_number}
+              </p>
             </div>
-            <p className="text-xs font-medium text-slate-400 mt-0.5 uppercase tracking-widest">
-              {invoice.invoice_number}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-             {onOpenApproval && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenApproval(invoice);
-                  }}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer ${
-                    invoice.operator_status === 'pending'
-                      ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                      : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100'
-                  }`}
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {invoice.operator_status === 'pending'
-                    ? (isTr ? "İNCELE & ONAYLA" : "REVIEW & APPROVE")
-                    : (isTr ? "EŞLEŞTİRME / REZERVE" : "MATCHING / RESERVE")}
-                </button>
-             )}
-             {invoice.is_expense && handleConvertToStock && invoice.operator_status !== 'pending' && (
-                <button
-                  onClick={() => handleConvertToStock(invoice.id)}
-                  className="px-3.5 py-2 bg-emerald-600 text-white rounded-xl text-xs font-medium hover:bg-emerald-700 transition-all flex items-center gap-1.5 shadow-sm"
-                  title={isTr ? "Bu faturayı Stoklu Alım statüsüne geçir ve ürün stoklarını sisteme ekle" : "Convert to Stock Purchase"}
-                >
-                  <Package className="h-4 w-4" />
-                  {isTr ? "STOKLU ALIMA DÖNÜŞTÜR" : "CONVERT TO STOCK"}
-                </button>
-             )}
-             {!invoice.is_expense && handleConvertToExpense && invoice.operator_status !== 'pending' && (
-                <button
-                  onClick={() => handleConvertToExpense(invoice.id)}
-                  className="px-3.5 py-2 bg-amber-600 text-white rounded-xl text-xs font-medium hover:bg-amber-700 transition-all flex items-center gap-1.5 shadow-sm"
-                  title={isTr ? "Bu faturayı Gider Faturasına dönüştür ve stokları geri çek" : "Convert to Expense Invoice"}
-                >
-                  <Layers className="h-4 w-4" />
-                  {isTr ? "GİDER FATURASINA DÖNÜŞTÜR" : "CONVERT TO EXPENSE"}
-                </button>
-             )}
-             {invoice.ettn && invoice.operator_status !== 'pending' && (
-                <button
-                  onClick={handleReSync}
-                  disabled={syncing}
-                  className="px-3.5 py-2 bg-slate-800 text-white rounded-xl text-xs font-medium hover:bg-slate-700 transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-50"
-                  title={isTr ? "Resmi e-fatura detaylarından kalemleri ve stokları yeniden senkronize et" : "Re-sync from official invoice"}
-                >
-                  <RefreshCw className={`h-4 w-4 text-cyan-400 ${syncing ? 'animate-spin' : ''}`} />
-                  {isTr ? "EŞLEŞTİRMEYİ YENİLE" : "RE-SYNC"}
-                </button>
-             )}
-             {handleViewHtml && (
-                <button
-                  onClick={() => handleViewHtml(invoice.id)}
-                  className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-xs font-medium hover:bg-indigo-100 transition-all flex items-center gap-2"
-                >
-                  <Eye className="h-4 w-4" />
-                  {isTr ? "E-FATURA GÖRSELİ" : "E-INVOICE VIEW"}
-                </button>
-             )}
-            <button onClick={onClose} className="p-2 hover:bg-slate-200 rounded-xl transition-all text-slate-400 hover:text-slate-600">
-              <X className="h-6 w-6" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer shadow-xs"
+            >
+              <X className="h-4 w-4 shrink-0" />
+              <span>{isTr ? "Kapat" : "Close"}</span>
             </button>
           </div>
+
+          {(onOpenApproval || (invoice.is_expense && handleConvertToStock && invoice.operator_status !== 'pending') || (!invoice.is_expense && handleConvertToExpense && invoice.operator_status !== 'pending') || (invoice.ettn && invoice.operator_status !== 'pending') || handleViewHtml) && (
+            <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-800/80">
+               {onOpenApproval && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenApproval(invoice);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-all flex items-center gap-1 shadow-xs cursor-pointer ${
+                      invoice.operator_status === 'pending'
+                        ? 'bg-indigo-600 text-white hover:bg-indigo-500'
+                        : 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 hover:bg-indigo-500/30'
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    {invoice.operator_status === 'pending'
+                      ? (isTr ? "İncele & Onayla" : "Review & Approve")
+                      : (isTr ? "Eşleştirme / Rezerve" : "Match / Reserve")}
+                  </button>
+               )}
+               {invoice.is_expense && handleConvertToStock && invoice.operator_status !== 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => handleConvertToStock(invoice.id)}
+                    className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[11px] sm:text-xs font-medium hover:bg-emerald-500 transition-all flex items-center gap-1 shadow-xs cursor-pointer"
+                    title={isTr ? "Bu faturayı Stoklu Alım statüsüne geçir ve ürün stoklarını sisteme ekle" : "Convert to Stock Purchase"}
+                  >
+                    <Package className="h-3.5 w-3.5 shrink-0" />
+                    {isTr ? "Stoklu Alıma Çevir" : "To Stock"}
+                  </button>
+               )}
+               {!invoice.is_expense && handleConvertToExpense && invoice.operator_status !== 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => handleConvertToExpense(invoice.id)}
+                    className="px-2.5 py-1.5 bg-amber-600 text-white rounded-lg text-[11px] sm:text-xs font-medium hover:bg-amber-500 transition-all flex items-center gap-1 shadow-xs cursor-pointer"
+                    title={isTr ? "Bu faturayı Gider Faturasına dönüştür ve stokları geri çek" : "Convert to Expense Invoice"}
+                  >
+                    <Layers className="h-3.5 w-3.5 shrink-0" />
+                    {isTr ? "Gidere Çevir" : "To Expense"}
+                  </button>
+               )}
+               {invoice.ettn && invoice.operator_status !== 'pending' && (
+                  <button
+                    type="button"
+                    onClick={handleReSync}
+                    disabled={syncing}
+                    className="px-2.5 py-1.5 bg-slate-800 text-slate-100 border border-slate-700 rounded-lg text-[11px] sm:text-xs font-medium hover:bg-slate-700 transition-all flex items-center gap-1 shadow-xs disabled:opacity-50 cursor-pointer"
+                    title={isTr ? "Resmi e-fatura detaylarından kalemleri ve stokları yeniden senkronize et" : "Re-sync from official invoice"}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 text-cyan-400 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
+                    {isTr ? "Eşleştirmeyi Yenile" : "Re-Sync"}
+                  </button>
+               )}
+               {handleViewHtml && (
+                  <button
+                    type="button"
+                    onClick={() => handleViewHtml(invoice.id)}
+                    className="px-2.5 py-1.5 bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 rounded-lg text-[11px] sm:text-xs font-medium hover:bg-indigo-500/30 transition-all flex items-center gap-1 cursor-pointer"
+                  >
+                    <Eye className="h-3.5 w-3.5 shrink-0" />
+                    {isTr ? "E-Fatura Görseli" : "E-Invoice View"}
+                  </button>
+               )}
+            </div>
+          )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-8 scrollbar-hide">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-12">
-            <div className="space-y-6">
-              <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 relative overflow-hidden group">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-8 mb-6 sm:mb-10">
+            <div className="space-y-4 sm:space-y-6">
+              <div className="bg-slate-50 p-4 sm:p-6 rounded-2xl border border-slate-100 relative overflow-hidden group">
                 <Building2 className="absolute -right-4 -bottom-4 h-24 w-24 text-slate-200/50 group-hover:scale-110 transition-transform duration-500" />
                 <label className="text-[10px] font-medium text-slate-400 uppercase tracking-widest mb-2 block">{isTr ? "SATICI (TEDARİKÇİ)" : "SUPPLIER"}</label>
                 <p className="text-lg font-medium text-slate-900 tracking-tight relative z-10">{invoice.company_name}</p>
@@ -667,10 +682,11 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
           </div>
         </div>
 
-        <div className="p-6 border-t border-slate-100 bg-slate-50/50 flex justify-end gap-3">
+        <div className="px-3 py-2.5 sm:px-6 sm:py-3.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2 shrink-0">
            <button
+             type="button"
              onClick={onClose}
-             className="px-6 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-xl font-medium text-sm hover:bg-slate-100 transition-all shadow-sm"
+             className="px-4 py-2 sm:px-6 sm:py-2 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium text-xs sm:text-sm hover:bg-slate-100 transition-all shadow-2xs cursor-pointer"
            >
              {isTr ? "Kapat" : "Close"}
            </button>
@@ -678,4 +694,6 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
       </motion.div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

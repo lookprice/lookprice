@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { 
   X, 
   Save, 
@@ -282,32 +283,41 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 bg-slate-900/60 backdrop-blur-sm">
+  const modalNode = (
+    <div className="fixed inset-0 z-[999] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center p-0 sm:p-3 bg-slate-950/70 backdrop-blur-xs overflow-hidden">
       <motion.div 
-        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        initial={{ opacity: 0, scale: 0.97, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="bg-white w-full max-w-7xl xl:max-w-[1440px] rounded-2xl shadow-2xl flex flex-col max-h-[96vh] overflow-hidden border border-slate-200"
+        className="bg-white w-full max-w-7xl xl:max-w-[1440px] h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[94dvh] rounded-none sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden border-0 sm:border border-slate-200"
       >
-        <div className="px-5 py-3 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-          <div>
-            <h3 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight flex items-center gap-2">
-              {editingInvoiceId ? <Save className="h-4 w-4 text-indigo-600" /> : <Plus className="h-4 w-4 text-indigo-600" />}
-              {editingInvoiceId ? (isTr ? "Faturayı Düzenle" : "Edit Invoice") : (isTr ? "Yeni Alış Faturası" : "New Purchase Invoice")}
+        <div className="px-3 py-2 sm:px-5 sm:py-3 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3 border-b border-slate-800 flex justify-between items-center gap-2 bg-slate-900 text-white shrink-0">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm sm:text-base font-semibold text-white tracking-tight flex items-center gap-2 truncate">
+              {editingInvoiceId ? <Save className="h-4 w-4 text-indigo-400 shrink-0" /> : <Plus className="h-4 w-4 text-indigo-400 shrink-0" />}
+              <span className="truncate">
+                {editingInvoiceId ? (isTr ? "Alış Faturasını Düzenle" : "Edit Purchase Invoice") : (isTr ? "Yeni Alış Faturası" : "New Purchase Invoice")}
+              </span>
             </h3>
-            <p className="text-[10px] font-medium text-slate-400 mt-0.5 uppercase tracking-widest">
+            <p className="hidden sm:block text-[10px] font-medium text-slate-400 mt-0.5 uppercase tracking-widest">
               {isTr ? "Fatura Bilgilerini Girin" : "Enter Invoice Details"}
             </p>
           </div>
-          <button onClick={onClose} className="p-1.5 hover:bg-slate-200 rounded-lg transition-all text-slate-400 hover:text-slate-600 cursor-pointer">
-            <X className="h-5 w-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer shadow-xs"
+            title={isTr ? "Kapat" : "Close"}
+          >
+            <X className="h-4 w-4 shrink-0" />
+            <span>{isTr ? "Kapat" : "Close"}</span>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 scrollbar-hide">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-             <div className="lg:col-span-6 space-y-3">
-                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 shadow-2xs">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 sm:p-5 space-y-3 sm:space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-start">
+             <div className="lg:col-span-6 space-y-2.5 sm:space-y-3">
+                <div className="bg-slate-50 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xs">
                   <AutocompleteSelect
                     label={isTr ? 'Tedarikçi / Cari Seçimi' : 'Supplier / Company Selection'}
                     items={companies.map(c => ({ ...c, display: c.title || c.company_title, type: 'company' }))}
@@ -1186,42 +1196,42 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
               <div className="space-y-1.5">
                 <label className="text-[10px] font-medium text-slate-500 uppercase tracking-widest ml-1">{isTr ? "FATURA NOTLARI" : "INVOICE NOTES"}</label>
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder={isTr ? "Opsiyonel notlar..." : "Optional notes..."}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-medium focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all outline-none resize-none"
+                  className="w-full px-3 py-2 sm:px-4 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-medium focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all outline-none resize-none"
                 />
               </div>
             </div>
 
-            <div className="bg-slate-900 rounded-3xl p-8 space-y-6 text-white h-fit shadow-2xl shadow-slate-900/40">
-              <div className="space-y-4">
+            <div className="bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-3 sm:space-y-5 text-white h-fit shadow-xl shadow-slate-900/30">
+              <div className="space-y-2.5 sm:space-y-3.5">
                 <div className="flex justify-between items-center group">
                   <span className="text-[10px] font-medium text-slate-400 uppercase tracking-[0.2em] group-hover:text-white transition-colors">{isTr ? "MATRAH" : "SUBTOTAL"}</span>
-                  <span className="text-sm font-medium text-slate-200">{totals.subtotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {currency}</span>
+                  <span className="text-xs sm:text-sm font-medium text-slate-200">{totals.subtotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {currency}</span>
                 </div>
                 <div className="flex justify-between items-center group">
                   <span className="text-[10px] font-medium text-slate-400 uppercase tracking-[0.2em] group-hover:text-white transition-colors">{isTr ? "KDV TOPLAM" : "VAT TOTAL"}</span>
-                  <span className="text-sm font-medium text-slate-200">{totals.taxTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {currency}</span>
+                  <span className="text-xs sm:text-sm font-medium text-slate-200">{totals.taxTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {currency}</span>
                 </div>
-                <div className="pt-4 border-t border-slate-800 space-y-2">
+                <div className="pt-3 border-t border-slate-800 space-y-2">
                   <div className="flex justify-between items-end">
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-medium text-indigo-400 uppercase tracking-[0.3em] block">{isTr ? "GENEL TOPLAM" : "GRAND TOTAL"}</span>
-                      <span className="text-3xl font-medium tracking-tighter block">{totals.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
+                    <div className="space-y-0.5">
+                      <span className="text-[10px] sm:text-[11px] font-medium text-indigo-400 uppercase tracking-[0.25em] block">{isTr ? "GENEL TOPLAM" : "GRAND TOTAL"}</span>
+                      <span className="text-2xl sm:text-3xl font-medium tracking-tighter block">{totals.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
                     </div>
-                    <span className="text-lg font-medium text-slate-500 mb-1 ml-2">{currency}</span>
+                    <span className="text-sm sm:text-lg font-medium text-slate-400 mb-0.5 ml-2">{currency}</span>
                   </div>
                   {currency !== 'TRY' && (() => {
                     const parsedR = parseFloat(String(exchangeRate).replace(',', '.').trim()) || 1;
                     const tryEquivalent = totals.grandTotal * parsedR;
                     return (
-                      <div className="bg-slate-800/80 rounded-xl p-2.5 border border-slate-700/60 flex justify-between items-center mt-2">
+                      <div className="bg-slate-800/80 rounded-xl p-2 border border-slate-700/60 flex justify-between items-center mt-2">
                         <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wider">
                           {isTr ? "TL Karşılığı (Kur: " + parsedR.toFixed(4) + " ₺)" : "TRY Equiv (Rate: " + parsedR.toFixed(4) + ")"}
                         </span>
-                        <span className="text-sm font-bold text-white font-mono">
+                        <span className="text-xs sm:text-sm font-bold text-white font-mono">
                           ₺ {tryEquivalent.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
@@ -1233,16 +1243,50 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-medium text-sm uppercase tracking-widest shadow-xl shadow-indigo-600/20 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 group"
+                className="hidden sm:flex w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-medium text-xs sm:text-sm uppercase tracking-widest shadow-xl shadow-indigo-600/20 transition-all hover:scale-[1.01] active:scale-[0.98] disabled:opacity-50 items-center justify-center gap-2 group cursor-pointer"
               >
                 {isSubmitting ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <>
-                    <Save className="h-5 w-5 group-hover:rotate-12 transition-transform" />
+                    <Save className="h-4 w-4 group-hover:rotate-12 transition-transform" />
                     {isTr ? "FATURAYI KAYDET" : "SAVE INVOICE"}
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+          </div>
+
+          {/* Sticky Mobile & Desktop Bottom Action Bar */}
+          <div className="px-3 py-2 sm:px-5 sm:py-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-2.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0">
+              <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider block leading-none">
+                {isTr ? "GENEL TOPLAM" : "TOTAL"} ({items.length})
+              </span>
+              <span className="text-sm sm:text-base font-mono font-semibold text-slate-900 truncate block">
+                {totals.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} {currency}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-2 sm:px-4 sm:py-2 bg-white border border-slate-300 text-slate-700 rounded-xl font-medium text-xs hover:bg-slate-50 transition-all uppercase tracking-wider cursor-pointer"
+              >
+                {isTr ? "Kapat" : "Close"}
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="px-3.5 py-2 sm:px-5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold text-xs transition-all shadow-sm flex items-center gap-1.5 disabled:opacity-50 uppercase tracking-wider cursor-pointer"
+              >
+                {isSubmitting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>{isTr ? "Kaydet" : "Save"}</span>
               </button>
             </div>
           </div>
@@ -1250,4 +1294,6 @@ export const PurchaseInvoiceFormModal: React.FC<PurchaseInvoiceFormModalProps> =
       </motion.div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

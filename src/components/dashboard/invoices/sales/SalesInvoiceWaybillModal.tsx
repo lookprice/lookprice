@@ -437,18 +437,18 @@ export const SalesInvoiceWaybillModal: React.FC<SalesInvoiceWaybillModalProps> =
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[999] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+      className="fixed inset-0 z-[999] operator-compact-layout operator-modal-portal bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className={`bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden transition-all duration-200 ${
-          viewHtml || viewPreview ? 'max-w-6xl h-[88dvh]' : 'max-w-3xl'
+        className={`bg-white rounded-none sm:rounded-2xl border-0 sm:border border-slate-200 shadow-2xl w-full h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col overflow-hidden transition-all duration-200 ${
+          viewHtml || viewPreview ? 'max-w-6xl sm:h-[88dvh]' : 'max-w-3xl'
         }`}
       >
         {/* Modal Header (Always Fixed at Top) */}
-        <div className="px-4 sm:px-6 py-3 bg-gradient-to-r from-slate-900 to-indigo-950 flex items-center justify-between gap-2 text-white shrink-0 border-b border-slate-800">
+        <div className="px-3 sm:px-6 py-2.5 sm:py-3 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3 bg-gradient-to-r from-slate-900 to-indigo-950 flex items-center justify-between gap-2 text-white shrink-0 border-b border-slate-800">
           <div className="flex items-center gap-2.5 min-w-0">
             <Truck className="h-5 w-5 text-indigo-400 shrink-0" />
             <div className="min-w-0">

@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Package } from 'lucide-react';
 
@@ -25,36 +26,37 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
 
   const resolvedPriceLabel = priceLabel || (isTr ? "Satış Fiyatı" : "Selling Price");
 
-  return (
+  const modalNode = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-[1050] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+          className="absolute inset-0 bg-slate-950/65 backdrop-blur-xs"
           onClick={onClose}
         />
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-md max-h-[92vh] overflow-y-auto bg-white rounded-2xl shadow-xl border border-slate-200"
+          exit={{ opacity: 0, scale: 0.96, y: 12 }}
+          className="relative w-full max-w-md max-h-[96dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200"
         >
-          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-            <h3 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <Package className="h-5 w-5 text-indigo-600" />
-              {isTr ? "Hızlı Ürün Ekle" : "Quick Add Product"}
+          <div className="flex items-center justify-between px-4 py-3 bg-slate-900 text-white border-b border-slate-800 shrink-0">
+            <h3 className="text-sm sm:text-base font-semibold text-white flex items-center gap-2 truncate">
+              <Package className="h-4 w-4 sm:h-5 sm:w-5 text-indigo-400 shrink-0" />
+              <span className="truncate">{isTr ? "Hızlı Ürün Ekle" : "Quick Add Product"}</span>
             </h3>
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
             >
-              <X className="h-5 w-5" />
+              <X className="h-3.5 w-3.5" />
+              <span>{isTr ? "Kapat" : "Close"}</span>
             </button>
           </div>
-          <form onSubmit={handleQuickProductSubmit} className="p-5 space-y-3.5">
+          <form onSubmit={handleQuickProductSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3">
             <div>
               <label className="text-xs font-semibold text-slate-700 block mb-1">{isTr ? "Ürün Adı" : "Product Name"} *</label>
               <input
@@ -160,4 +162,6 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
       </div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Building2, User } from 'lucide-react';
 
@@ -67,35 +68,37 @@ export const QuickCariModal: React.FC<QuickCariModalProps> = ({
     setDeliveryAddress("");
   };
 
-  return (
+  const modalNode = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[125] flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-[1050] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+          className="absolute inset-0 bg-slate-950/65 backdrop-blur-xs"
           onClick={onClose}
         />
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          initial={{ opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className="relative w-full max-w-md bg-white rounded-2xl shadow-xl overflow-hidden"
+          exit={{ opacity: 0, scale: 0.96, y: 12 }}
+          className="relative w-full max-w-md h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col bg-white rounded-none sm:rounded-2xl shadow-2xl overflow-hidden"
         >
-          <div className="flex items-center justify-between p-6 border-b border-slate-100 bg-slate-900 text-white">
-            <h3 className="text-base font-medium uppercase tracking-wider flex items-center gap-2">
-              <Building2 className="h-5 w-5 text-rose-500 animate-pulse" />
-              {isTr ? "Hızlı Cari Kart Oluştur" : "Quick Add Cari Account"}
+          <div className="flex items-center justify-between px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-3 border-b border-slate-800 bg-slate-900 text-white shrink-0 gap-2">
+            <h3 className="text-sm sm:text-base font-semibold uppercase tracking-wider flex items-center gap-2 truncate min-w-0">
+              <Building2 className="h-4 w-4 sm:h-5 sm:w-5 text-rose-400 shrink-0" />
+              <span className="truncate">{isTr ? "Hızlı Cari Kart Oluştur" : "Quick Add Cari Account"}</span>
             </h3>
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-white rounded-xl transition-colors"
+              className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
             >
-              <X className="h-5 w-5" />
+              <X className="h-3.5 w-3.5" />
+              <span>{isTr ? "Kapat" : "Close"}</span>
             </button>
           </div>
-          <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+          <form onSubmit={handleSubmit} className="flex-1 min-h-0 p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3.5 overflow-y-auto overscroll-contain">
             {/* Cari Type Selector */}
             <div>
               <label className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block mb-1.5">{isTr ? "Cari Türü" : "Cari Type"}</label>
@@ -248,4 +251,6 @@ export const QuickCariModal: React.FC<QuickCariModalProps> = ({
       </div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

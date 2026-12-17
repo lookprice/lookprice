@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { X } from "lucide-react";
 import { formatDateTR } from "../../../utils/formatUtils";
@@ -20,29 +21,31 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
 }) => {
   if (!showPurchaseInvoiceDetailsModal || !selectedPurchaseInvoice) return null;
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+  const modalNode = (
+    <div className="fixed inset-0 z-[999] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-hidden">
       <motion.div 
-        initial={{ opacity: 0, scale: 0.95 }}
+        initial={{ opacity: 0, scale: 0.97 }}
         animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden"
+        exit={{ opacity: 0, scale: 0.97 }}
+        className="bg-white rounded-none sm:rounded-3xl shadow-2xl w-full max-w-2xl h-[100dvh] max-h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col overflow-hidden"
       >
-        <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-          <div>
-            <h3 className="text-xl font-medium text-gray-900">{t.purchaseDetails || "Alış Faturası Detayları"}</h3>
-            <p className="text-xs text-gray-400 font-medium uppercase tracking-widest mt-1">
+        <div className="px-3 py-2.5 sm:px-5 sm:py-3.5 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3.5 border-b border-slate-800 flex justify-between items-center gap-2 bg-slate-900 text-white shrink-0">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm sm:text-base font-semibold text-white truncate">{t.purchaseDetails || "Alış Faturası Detayları"}</h3>
+            <p className="text-[10px] sm:text-xs text-slate-300 font-medium uppercase tracking-wider mt-0.5 truncate">
               #{selectedPurchaseInvoice.invoice_number || selectedPurchaseInvoice.id} • {formatDateTR(selectedPurchaseInvoice.created_at)}
             </p>
           </div>
           <button 
+            type="button"
             onClick={() => setShowPurchaseInvoiceDetailsModal(false)}
-            className="p-2 hover:bg-gray-200 rounded-full transition-colors cursor-pointer"
+            className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0 shadow-xs"
           >
-            <X className="h-5 w-5 text-gray-400" />
+            <X className="h-4 w-4 shrink-0" />
+            <span>{lang === 'tr' ? 'Kapat' : 'Close'}</span>
           </button>
         </div>
-        <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+        <div className="flex-1 min-h-0 p-3 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-6 overflow-y-auto overscroll-contain">
           <div className="p-4 bg-slate-900 rounded-2xl text-white">
             <div className="flex justify-between items-center">
               <span className="text-xs font-medium opacity-80 uppercase tracking-widest">{t.total?.toUpperCase() || 'TOTAL'}</span>
@@ -75,4 +78,6 @@ export const PurchaseInvoiceDetailsModal: React.FC<PurchaseInvoiceDetailsModalPr
       </motion.div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 };

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { X, Search, Plus, Trash2, FileText, ChevronRight, CheckCircle2, ShieldCheck, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -113,36 +114,36 @@ export const QuotationModal = ({
   const totalLinesAmount = quotationItems?.reduce((sum, item) => sum + Number(item.total_price || 0), 0) || 0;
   const currencySymbol = branding?.default_currency || "TRY";
 
-  return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-950/80 backdrop-blur-md">
+  const modalNode = (
+    <div className="fixed inset-0 z-[999] operator-compact-layout operator-modal-portal flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 bg-slate-950/80 backdrop-blur-xs overflow-hidden">
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 8 }}
+        initial={{ opacity: 0, scale: 0.97, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: 8 }}
-        className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-6xl h-[88vh] max-h-[820px] min-h-[580px] flex flex-col overflow-hidden font-sans"
+        exit={{ opacity: 0, scale: 0.97, y: 8 }}
+        className="bg-white dark:bg-slate-900 border-0 sm:border border-slate-200/90 dark:border-slate-800 rounded-none sm:rounded-2xl shadow-2xl w-full max-w-6xl h-[100dvh] max-h-[100dvh] sm:h-[88dvh] sm:max-h-[840px] sm:min-h-[540px] flex flex-col overflow-hidden font-sans"
       >
         {/* Futuristic Minimalist Header */}
-        <div className="h-14 px-5 bg-slate-950 text-white border-b border-slate-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+        <div className="px-3 sm:px-5 py-2.5 sm:py-3 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-3 bg-slate-950 text-white border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
               <FileText className="h-4 w-4" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-medium tracking-tight text-white uppercase">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <h3 className="text-xs sm:text-sm font-semibold tracking-tight text-white uppercase truncate">
                   {editingQuotation ? (isTr ? "Teklifi Düzenle" : "Edit Quotation") : (isTr ? "Yeni Teklif Oluştur" : "Create New Quotation")}
                 </h3>
-                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-semibold tracking-wider">
-                  Lookprice Proforma
+                <span className="hidden sm:inline-block text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-semibold tracking-wider shrink-0">
+                  Proforma
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="hidden sm:block text-[11px] text-slate-400 truncate">
                 {isTr ? "Hızlı teklif oluşturma, cari eşleme ve anlık kalem yönetimi" : "Fast quotation engine, cari linking & live item dispatch"}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-900 border border-slate-800 text-xs">
               <span className="text-slate-400">{isTr ? "Kalem Sayısı:" : "Items:"}</span>
               <span className="font-mono font-medium text-indigo-400">{quotationItems?.length || 0}</span>
@@ -160,22 +161,23 @@ export const QuotationModal = ({
                 setEditingQuotation(null);
                 setQuotationItems([]);
               }}
-              className="p-1.5 hover:bg-slate-800 rounded-lg transition-colors text-slate-400 hover:text-white"
+              className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 rounded-lg transition-colors text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 shadow-xs"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4 shrink-0" />
+              <span>{isTr ? "Kapat" : "Close"}</span>
             </button>
           </div>
         </div>
 
-        {/* Form Grid - Single Screen Viewport Architecture */}
+        {/* Form Grid - Responsive Mobile Scroll / Desktop Split */}
         <form
           onSubmit={(e) => {
             if (handleAddQuotation) handleAddQuotation(e);
           }}
-          className="flex-1 grid grid-cols-12 overflow-hidden bg-slate-50/50 dark:bg-slate-950/40"
+          className="flex-1 min-h-0 grid grid-cols-12 overflow-y-auto lg:overflow-hidden overscroll-contain bg-slate-50/50 dark:bg-slate-950/40"
         >
           {/* Left Column (5 Cols) - Cari & Financial Parameters */}
-          <div className="col-span-12 lg:col-span-5 flex flex-col justify-between p-3.5 border-r border-slate-200/80 dark:border-slate-800/80 overflow-hidden space-y-2.5">
+          <div className="col-span-12 lg:col-span-5 flex flex-col justify-between p-2.5 sm:p-3.5 lg:border-r border-b lg:border-b-0 border-slate-200/80 dark:border-slate-800/80 lg:overflow-y-auto space-y-2.5">
             {/* Box 1: Cari & Müşteri */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-3 shadow-xs space-y-2">
               <div className="flex items-center justify-between">
@@ -410,7 +412,7 @@ export const QuotationModal = ({
           </div>
 
           {/* Right Column (7 Cols) - Quotation Items & Action Command Center */}
-          <div className="col-span-12 lg:col-span-7 flex flex-col justify-between p-3.5 overflow-hidden">
+          <div className="col-span-12 lg:col-span-7 flex flex-col justify-between p-2.5 sm:p-3.5 lg:overflow-hidden min-h-0">
             {/* Catalog Search & Fast Append Bar */}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
@@ -636,21 +638,21 @@ export const QuotationModal = ({
             </div>
 
             {/* Bottom Actions & Totals Cockpit */}
-            <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-4">
-              <div className="flex items-baseline gap-2">
+            <div className="pt-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-0 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 sm:gap-4 shrink-0">
+              <div className="flex items-baseline gap-1.5 sm:gap-2 flex-wrap">
                 <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                  {isTr ? "Teklif Genel Tutarı:" : "Total Quotation:"}
+                  {isTr ? "Toplam:" : "Total:"}
                 </span>
-                <span className="text-xl font-mono font-medium text-slate-900 dark:text-white leading-none">
+                <span className="text-base sm:text-xl font-mono font-medium text-slate-900 dark:text-white leading-none">
                   {totalLinesAmount.toLocaleString("tr-TR", { minimumFractionDigits: 2 })}
                   <span className="text-xs font-sans font-medium ml-1 text-indigo-600 dark:text-indigo-400">{currencySymbol}</span>
                 </span>
                 <span className="text-[10px] text-slate-400">
-                  {isTaxInclusive ? (isTr ? "(KDV Dahil)" : "(VAT Included)") : (isTr ? "(+ KDV)" : "(+ VAT)")}
+                  {isTaxInclusive ? (isTr ? "(KDV Dahil)" : "(VAT Incl.)") : (isTr ? "(+ KDV)" : "(+ VAT)")}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 ml-auto shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -658,18 +660,18 @@ export const QuotationModal = ({
                     setEditingQuotation(null);
                     setQuotationItems([]);
                   }}
-                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-medium text-xs transition-all cursor-pointer"
+                  className="px-3 py-2 sm:px-4 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-medium text-xs transition-all cursor-pointer"
                 >
                   {t.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={!quotationItems || quotationItems.length === 0}
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium text-xs transition-all flex items-center gap-2 shadow-lg shadow-indigo-600/20 disabled:opacity-50 disabled:pointer-events-none cursor-pointer group"
+                  className="px-3.5 py-2 sm:px-5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium text-xs transition-all flex items-center gap-1.5 sm:gap-2 shadow-lg shadow-indigo-600/20 disabled:opacity-50 disabled:pointer-events-none cursor-pointer group"
                 >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>{isTr ? "Teklifi Kaydet" : "Save Quotation"}</span>
-                  <ChevronRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  <CheckCircle2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  <span>{isTr ? "Kaydet" : "Save"}</span>
+                  <ChevronRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform hidden sm:inline" />
                 </button>
               </div>
             </div>
@@ -678,5 +680,7 @@ export const QuotationModal = ({
       </motion.div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 };
 
