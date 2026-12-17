@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Wrench,
@@ -10,9 +10,18 @@ import {
   User,
   Smartphone,
   Save,
+  Camera,
+  Upload,
+  Loader2,
+  X,
+  ZoomIn,
 } from "lucide-react";
+import { toast } from "sonner";
 import { AutocompleteSelect } from "../../../components/AutocompleteSelect";
 import { Product } from "../../../types";
+import { api } from "../../../services/api";
+import { compressImageToWebP, normalizeImageUrl } from "../../../utils/imageUtils";
+import { ServiceLiveCameraModal } from "./ServiceLiveCameraModal";
 import type { ServiceItem, ServiceRecord } from "./serviceTypesAndPdf";
 
 interface ServiceEditModalProps {
@@ -58,6 +67,104 @@ export const ServiceEditModal: React.FC<ServiceEditModalProps> = ({
   onOpenQuickCustomer,
   onOpenQuickProduct,
 }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [showLiveCamera, setShowLiveCamera] = useState(false);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
+
+  const devicePhotos = Array.isArray(editingRecord?.photos) ? editingRecord.photos : [];
+
+  const handleAppendPhotos = (newUrls: string[]) => {
+    if (!newUrls.length) return;
+    setEditingRecord((prev) => {
+      if (!prev) return prev;
+      const existing = Array.isArray(prev.photos) ? prev.photos : [];
+      const merged = [...existing];
+      for (const u of newUrls) {
+        if (u && !merged.includes(u) && merged.length < 20) {
+          merged.push(u);
+        }
+      }
+      return { ...prev, photos: merged };
+    });
+  };
+
+  const handleUploadFiles = async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    const fileArray = Array.from(files);
+    const remainingSlots = Math.max(0, 20 - devicePhotos.length);
+    if (remainingSlots === 0) {
+      toast.error(
+        isTr
+          ? "En fazla 20 adet cihaz fotoğrafı eklenebilir."
+          : "Maximum 20 device photos allowed."
+      );
+      return;
+    }
+
+    setIsUploadingPhotos(true);
+    const uploadedUrls: string[] = [];
+
+    try {
+      for (const rawFile of fileArray.slice(0, remainingSlots)) {
+        if (!rawFile.type.startsWith("image/") && !/\.(heic|heif|jpe?g|png|webp|bmp|gif)$/i.test(rawFile.name)) {
+          continue;
+        }
+        let fileToUpload = rawFile;
+        try {
+          fileToUpload = await compressImageToWebP(rawFile, 1600, 1600, 0.84);
+        } catch (err) {
+          console.warn("Service photo compression warning:", err);
+        }
+
+        if (fileToUpload.size > 10 * 1024 * 1024) {
+          toast.error(
+            isTr
+              ? `"${rawFile.name}" boyutu çok yüksek olduğu için yüklenemedi.`
+              : `"${rawFile.name}" is too large to upload.`
+          );
+          continue;
+        }
+
+        const formData = new FormData();
+        formData.append("file", fileToUpload);
+        const res = await api.uploadFile(formData);
+        if (res?.url) {
+          uploadedUrls.push(normalizeImageUrl(res.url) || res.url);
+        } else if (res?.error) {
+          toast.error(isTr ? `Yükleme hatası: ${res.error}` : `Upload error: ${res.error}`);
+        }
+      }
+
+      if (uploadedUrls.length > 0) {
+        handleAppendPhotos(uploadedUrls);
+        toast.success(
+          isTr
+            ? `${uploadedUrls.length} cihaz fotoğrafı eklendi.`
+            : `${uploadedUrls.length} device photo(s) added.`
+        );
+      }
+    } catch (err) {
+      console.error("Service photo upload error:", err);
+      toast.error(isTr ? "Fotoğraf yüklenirken hata oluştu." : "Failed to upload photos.");
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      setIsUploadingPhotos(false);
+    }
+  };
+
+  const handleRemovePhoto = (indexToRemove: number) => {
+    setEditingRecord((prev) => {
+      if (!prev) return prev;
+      const existing = Array.isArray(prev.photos) ? prev.photos : [];
+      return {
+        ...prev,
+        photos: existing.filter((_, idx) => idx !== indexToRemove),
+      };
+    });
+  };
+
   return (
     <AnimatePresence>
       {showModal && (
@@ -125,8 +232,8 @@ export const ServiceEditModal: React.FC<ServiceEditModalProps> = ({
 
             {/* Body - Single-Screen Viewport Architecture */}
             <div className="flex-1 grid grid-cols-12 overflow-hidden bg-slate-50/50 dark:bg-slate-950/40">
-              {/* Left Column (5 Cols) - Customer, Device & Diagnosis */}
-              <div className="col-span-12 lg:col-span-5 flex flex-col justify-between p-3.5 border-r border-slate-200/80 dark:border-slate-800/80 overflow-hidden space-y-2.5">
+              {/* Left Column (5 Cols) - Customer, Device, Diagnosis & Photos */}
+              <div className="col-span-12 lg:col-span-5 flex flex-col p-3.5 border-r border-slate-200/80 dark:border-slate-800/80 overflow-y-auto space-y-2.5">
                 {/* Box 1: Customer Info */}
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-3 shadow-xs space-y-2">
                   <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
@@ -314,6 +421,115 @@ export const ServiceEditModal: React.FC<ServiceEditModalProps> = ({
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* Box 4: Device Photos (File Upload + Live Camera) */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDraggingOver(true);
+                  }}
+                  onDragLeave={() => setIsDraggingOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDraggingOver(false);
+                    handleUploadFiles(e.dataTransfer.files);
+                  }}
+                  className={`bg-white dark:bg-slate-900 border rounded-xl p-2.5 shadow-xs space-y-2 transition-colors ${
+                    isDraggingOver
+                      ? "border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20"
+                      : "border-slate-200/90 dark:border-slate-800"
+                  }`}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => handleUploadFiles(e.target.files)}
+                  />
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Camera className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+                      <span className="text-[10px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-300 truncate">
+                        {isTr ? "Cihaz Fotoğrafları" : "Device Photos"}
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                        {devicePhotos.length}/20
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isUploadingPhotos || devicePhotos.length >= 20}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex items-center gap-1 px-2 py-1 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60 rounded-lg text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {isUploadingPhotos ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Upload className="w-3 h-3" />
+                        )}
+                        <span>{isTr ? "Dosyadan" : "From File"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isUploadingPhotos || devicePhotos.length >= 20}
+                        onClick={() => setShowLiveCamera(true)}
+                        className="flex items-center gap-1 px-2 py-1 bg-cyan-50 dark:bg-cyan-950/50 hover:bg-cyan-100 text-cyan-700 dark:text-cyan-300 border border-cyan-200/80 dark:border-cyan-800/60 rounded-lg text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Camera className="w-3 h-3" />
+                        <span>{isTr ? "Canlı Çek" : "Live Camera"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {devicePhotos.length > 0 ? (
+                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 pt-0.5">
+                      {devicePhotos.map((photoUrl, idx) => {
+                        const resolvedUrl = normalizeImageUrl(photoUrl) || photoUrl;
+                        return (
+                          <div
+                            key={`${photoUrl}-${idx}`}
+                            className="relative group aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800"
+                          >
+                            <img
+                              src={resolvedUrl}
+                              alt={`${isTr ? "Cihaz fotoğrafı" : "Device photo"} ${idx + 1}`}
+                              className="w-full h-full object-cover cursor-pointer"
+                              onClick={() => setPreviewPhotoUrl(resolvedUrl)}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPhotoUrl(resolvedUrl)}
+                              className="absolute bottom-1 left-1 p-1 rounded bg-slate-950/70 text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              title={isTr ? "Büyüt" : "Zoom"}
+                            >
+                              <ZoomIn className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePhoto(idx)}
+                              className="absolute top-1 right-1 p-0.5 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white shadow cursor-pointer"
+                              title={isTr ? "Fotoğrafı Kaldır" : "Remove Photo"}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400 dark:text-slate-500 leading-snug">
+                      {isTr
+                        ? "Dosyadan sürükleyip bırakabilir veya canlı kamera ile cihazın kabul fotoğraflarını ekleyebilirsiniz."
+                        : "Drag & drop files, pick from gallery, or capture live photos of the serviced device."}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -551,6 +767,35 @@ export const ServiceEditModal: React.FC<ServiceEditModalProps> = ({
               </div>
             </div>
           </motion.div>
+        </div>
+      )}
+
+      <ServiceLiveCameraModal
+        isOpen={showLiveCamera}
+        onClose={() => setShowLiveCamera(false)}
+        deviceLabel={editingRecord?.device_model || ""}
+        isTr={isTr}
+        onPhotoAdded={(url) => handleAppendPhotos([url])}
+      />
+
+      {previewPhotoUrl && (
+        <div
+          className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-sm"
+          onClick={() => setPreviewPhotoUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewPhotoUrl(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={previewPhotoUrl}
+            alt={isTr ? "Cihaz Fotoğrafı" : "Device Photo"}
+            className="max-w-full max-h-[88vh] rounded-xl shadow-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
     </AnimatePresence>

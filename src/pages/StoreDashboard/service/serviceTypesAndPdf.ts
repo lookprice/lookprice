@@ -39,6 +39,7 @@ export interface ServiceRecord {
   created_at: string;
   updated_at: string;
   items?: ServiceItem[];
+  photos?: string[];
 }
 
 export function getServiceStatusColor(status: ServiceRecord["status"]): string {

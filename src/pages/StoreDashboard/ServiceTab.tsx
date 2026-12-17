@@ -12,6 +12,7 @@ import {
   FileText,
   Loader2,
   Download,
+  Camera,
 } from "lucide-react";
 import { translations } from "../../translations";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -212,6 +213,7 @@ export const ServiceTab: React.FC<{
 
     const data = {
       ...editingRecord,
+      photos: Array.isArray(editingRecord.photos) ? editingRecord.photos : [],
       items: serviceItems.map((item) => ({
         ...item,
         quantity: Number(String(item.quantity).replace(",", ".")) || 0,
@@ -259,6 +261,7 @@ export const ServiceTab: React.FC<{
       setEditingRecord({
         ...fullRecord,
         currency: fullRecord.currency || storeInfo?.default_currency || "TRY",
+        photos: Array.isArray(fullRecord.photos) ? fullRecord.photos : [],
       });
       setServiceItems(
         (fullRecord.items || []).map((item: any) => ({
@@ -280,6 +283,7 @@ export const ServiceTab: React.FC<{
       const fullRecord = await api.getServiceRecord(record.id, storeId);
       setSelectedRecord({
         ...fullRecord,
+        photos: Array.isArray(fullRecord.photos) ? fullRecord.photos : [],
         items: (fullRecord.items || []).map((item: any) => ({
           ...item,
           quantity: Math.floor(Number(item.quantity) || 0),
@@ -433,6 +437,7 @@ export const ServiceTab: React.FC<{
                 setEditingRecord({
                   status: "received",
                   currency: storeInfo?.default_currency || "TRY",
+                  photos: [],
                 });
                 setServiceItems([]);
                 setShowModal(true);
@@ -517,7 +522,20 @@ export const ServiceTab: React.FC<{
                   <tr key={record.id} className="hover:bg-gray-50 transition-colors group">
                     <td className="px-6 py-4">
                       <div className="flex flex-col">
-                        <span className="font-medium text-gray-900">{record.device_model}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-medium text-gray-900">{record.device_model}</span>
+                          {Array.isArray(record.photos) && record.photos.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleViewDetails(record)}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200 text-[10px] font-medium hover:bg-cyan-100 transition-colors cursor-pointer"
+                              title={isTr ? "Cihaz fotoğraflarını görüntüle" : "View device photos"}
+                            >
+                              <Camera className="w-3 h-3" />
+                              <span>{record.photos.length}</span>
+                            </button>
+                          )}
+                        </div>
                         <span className="text-xs text-gray-500">{record.customer_name}</span>
                       </div>
                     </td>

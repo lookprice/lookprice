@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Wrench,
@@ -10,8 +10,14 @@ import {
   Loader2,
   Check,
   Download,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  ZoomIn,
 } from "lucide-react";
 import { formatDateTR } from "../../../utils/formatUtils";
+import { normalizeImageUrl } from "../../../utils/imageUtils";
 import type { ServiceRecord } from "./serviceTypesAndPdf";
 
 interface ServiceDetailsAndQuickModalsProps {
@@ -89,6 +95,9 @@ export const ServiceDetailsAndQuickModals: React.FC<ServiceDetailsAndQuickModals
   isSubmittingQuickProduct,
   onQuickProductSubmit,
 }) => {
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const recordPhotos = Array.isArray(selectedRecord?.photos) ? selectedRecord.photos : [];
+
   return (
     <>
       {/* Conversion Modal */}
@@ -306,6 +315,42 @@ export const ServiceDetailsAndQuickModals: React.FC<ServiceDetailsAndQuickModals
                   </div>
                 </div>
 
+                {/* Device Photos Gallery */}
+                {recordPhotos.length > 0 && (
+                  <div className="mb-4">
+                    <p className="font-medium border-b border-slate-900 pb-0.5 mb-2 text-[11px] flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>
+                        {isTr
+                          ? `CİHAZ FOTOĞRAFLARI (${recordPhotos.length})`
+                          : `DEVICE PHOTOS (${recordPhotos.length})`}
+                      </span>
+                    </p>
+                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+                      {recordPhotos.map((photoUrl, idx) => {
+                        const resolvedUrl = normalizeImageUrl(photoUrl) || photoUrl;
+                        return (
+                          <button
+                            key={`${photoUrl}-${idx}`}
+                            type="button"
+                            onClick={() => setLightboxIndex(idx)}
+                            className="relative group aspect-square rounded-lg overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          >
+                            <img
+                              src={resolvedUrl}
+                              alt={`${isTr ? "Cihaz fotoğrafı" : "Device photo"} ${idx + 1}`}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
+                            <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/30 transition-colors flex items-center justify-center print:hidden">
+                              <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Items Table */}
                 <table className="w-full border-collapse border border-slate-900 text-xs mb-4">
                   <thead>
@@ -423,6 +468,64 @@ export const ServiceDetailsAndQuickModals: React.FC<ServiceDetailsAndQuickModals
           </div>
         )}
       </AnimatePresence>
+
+      {/* Photo Lightbox Viewer */}
+      {lightboxIndex !== null && recordPhotos[lightboxIndex] && (
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-sm"
+          onClick={() => setLightboxIndex(null)}
+        >
+          <div className="absolute top-4 right-4 flex items-center gap-3">
+            <span className="text-xs font-mono text-white bg-slate-800/90 px-2.5 py-1 rounded-lg">
+              {lightboxIndex + 1} / {recordPhotos.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLightboxIndex(null)}
+              className="p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {recordPhotos.length > 1 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxIndex((prev) =>
+                  prev === null ? 0 : (prev - 1 + recordPhotos.length) % recordPhotos.length
+                );
+              }}
+              className="absolute left-3 sm:left-6 p-2.5 rounded-full bg-slate-800/90 hover:bg-slate-700 text-white cursor-pointer"
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
+          )}
+
+          <img
+            src={normalizeImageUrl(recordPhotos[lightboxIndex]) || recordPhotos[lightboxIndex]}
+            alt={`${isTr ? "Cihaz fotoğrafı" : "Device photo"} ${lightboxIndex + 1}`}
+            className="max-w-full max-h-[85vh] rounded-xl shadow-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+
+          {recordPhotos.length > 1 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxIndex((prev) =>
+                  prev === null ? 0 : (prev + 1) % recordPhotos.length
+                );
+              }}
+              className="absolute right-3 sm:right-6 p-2.5 rounded-full bg-slate-800/90 hover:bg-slate-700 text-white cursor-pointer"
+            >
+              <ChevronRight className="w-6 h-6" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Quick Add Customer Modal */}
       <AnimatePresence>

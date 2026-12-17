@@ -3,32 +3,131 @@ import { pool } from "../../models/db";
 
 const router = express.Router();
 
+let photosColumnEnsured = false;
+async function ensureServicePhotosColumn() {
+  if (photosColumnEnsured) return;
+  try {
+    await pool.query("ALTER TABLE service_records ADD COLUMN IF NOT EXISTS photos JSONB DEFAULT '[]'::jsonb");
+    photosColumnEnsured = true;
+  } catch (err) {
+    console.warn("ensureServicePhotosColumn warning:", err);
+  }
+}
+
+function isSafePhotoUrl(raw: unknown): raw is string {
+  if (typeof raw !== "string") return false;
+  const val = raw.trim();
+  if (!val || val.length > 2048 && !val.startsWith("data:image/")) return false;
+  if (val.length > 5 * 1024 * 1024) return false;
+  const lower = val.toLowerCase();
+  if (lower.startsWith("javascript:") || lower.startsWith("vbscript:") || lower.startsWith("data:text/")) {
+    return false;
+  }
+  return (
+    val.startsWith("/api/storage/") ||
+    val.startsWith("/uploads/") ||
+    val.startsWith("https://") ||
+    val.startsWith("http://") ||
+    /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val)
+  );
+}
+
+function sanitizePhotosInput(raw: unknown): string[] {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === "string" && raw.trim().startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+  }
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of list) {
+    if (isSafePhotoUrl(item)) {
+      const trimmed = item.trim();
+      if (!seen.has(trimmed)) {
+        seen.add(trimmed);
+        cleaned.push(trimmed);
+        if (cleaned.length >= 20) break;
+      }
+    }
+  }
+  return cleaned;
+}
+
+function parsePhotosColumn(raw: unknown): string[] {
+  return sanitizePhotosInput(raw);
+}
+
+function resolveStoreId(req: any): number | null {
+  const raw =
+    req.user?.role === "superadmin"
+      ? req.query?.storeId || req.body?.storeId
+      : req.user?.store_id;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 // --- Technical Service ---
 
 router.get("/records", async (req: any, res) => {
-  const storeId = req.user.role === "superadmin" ? req.query.storeId : req.user.store_id;
-  const result = await pool.query("SELECT * FROM service_records WHERE store_id = $1 ORDER BY created_at DESC", [storeId]);
-  res.json(result.rows);
+  try {
+    await ensureServicePhotosColumn();
+    const storeId = resolveStoreId(req);
+    if (!storeId) return res.status(400).json({ error: "Store ID is required" });
+    const result = await pool.query(
+      "SELECT * FROM service_records WHERE store_id = $1 ORDER BY created_at DESC",
+      [storeId]
+    );
+    res.json(
+      result.rows.map((row: any) => ({
+        ...row,
+        photos: parsePhotosColumn(row.photos),
+      }))
+    );
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 router.get("/records/:id", async (req: any, res) => {
-  const storeId = req.user.role === "superadmin" ? req.query.storeId : req.user.store_id;
-  const { id } = req.params;
-  const recordRes = await pool.query("SELECT * FROM service_records WHERE id = $1 AND store_id = $2", [id, storeId]);
-  if (recordRes.rows.length === 0) return res.status(404).json({ error: "Service record not found" });
-  const itemsRes = await pool.query("SELECT * FROM service_items WHERE service_id = $1", [id]);
-  res.json({ ...recordRes.rows[0], items: itemsRes.rows });
+  try {
+    await ensureServicePhotosColumn();
+    const storeId = resolveStoreId(req);
+    if (!storeId) return res.status(400).json({ error: "Store ID is required" });
+    const { id } = req.params;
+    const recordRes = await pool.query(
+      "SELECT * FROM service_records WHERE id = $1 AND store_id = $2",
+      [id, storeId]
+    );
+    if (recordRes.rows.length === 0) return res.status(404).json({ error: "Service record not found" });
+    const itemsRes = await pool.query("SELECT * FROM service_items WHERE service_id = $1", [id]);
+    res.json({
+      ...recordRes.rows[0],
+      photos: parsePhotosColumn(recordRes.rows[0].photos),
+      items: itemsRes.rows,
+    });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 router.post("/records", async (req: any, res) => {
-  const storeId = req.user.role === "superadmin" ? (req.query.storeId || req.body.storeId) : req.user.store_id;
-  const { customer_name, customer_phone, device_model, device_serial, issue_description, notes, items, currency } = req.body;
+  await ensureServicePhotosColumn();
+  const storeId = resolveStoreId(req);
+  if (!storeId) return res.status(400).json({ error: "Store ID is required" });
+  const { customer_name, customer_phone, device_model, device_serial, issue_description, notes, items, currency, photos } = req.body;
+  const sanitizedPhotos = sanitizePhotosInput(photos);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const recordRes = await client.query(
-      "INSERT INTO service_records (store_id, customer_name, customer_phone, device_model, device_serial, issue_description, notes, currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
-      [storeId, customer_name, customer_phone, device_model, device_serial, issue_description, notes, currency || 'TRY']
+      "INSERT INTO service_records (store_id, customer_name, customer_phone, device_model, device_serial, issue_description, notes, currency, photos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb) RETURNING id",
+      [storeId, customer_name, customer_phone, device_model, device_serial, issue_description, notes, currency || 'TRY', JSON.stringify(sanitizedPhotos)]
     );
     const serviceId = recordRes.rows[0].id;
     let totalAmount = 0;
@@ -53,16 +152,23 @@ router.post("/records", async (req: any, res) => {
 });
 
 router.put("/records/:id", async (req: any, res) => {
-  const storeId = req.user.role === "superadmin" ? (req.query.storeId || req.body.storeId) : req.user.store_id;
+  await ensureServicePhotosColumn();
+  const storeId = resolveStoreId(req);
+  if (!storeId) return res.status(400).json({ error: "Store ID is required" });
   const { id } = req.params;
-  const { customer_name, customer_phone, device_model, device_serial, issue_description, notes, status, items, currency } = req.body;
+  const { customer_name, customer_phone, device_model, device_serial, issue_description, notes, status, items, currency, photos } = req.body;
+  const photosJsonParam = photos !== undefined ? JSON.stringify(sanitizePhotosInput(photos)) : null;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      "UPDATE service_records SET customer_name = $1, customer_phone = $2, device_model = $3, device_serial = $4, issue_description = $5, notes = $6, status = $7, currency = $8, updated_at = CURRENT_TIMESTAMP WHERE id = $9 AND store_id = $10",
-      [customer_name, customer_phone, device_model, device_serial, issue_description, notes, status, currency || 'TRY', id, storeId]
+    const updateRes = await client.query(
+      "UPDATE service_records SET customer_name = $1, customer_phone = $2, device_model = $3, device_serial = $4, issue_description = $5, notes = $6, status = $7, currency = $8, photos = COALESCE($9::jsonb, photos), updated_at = CURRENT_TIMESTAMP WHERE id = $10 AND store_id = $11 RETURNING id",
+      [customer_name, customer_phone, device_model, device_serial, issue_description, notes, status, currency || 'TRY', photosJsonParam, id, storeId]
     );
+    if (updateRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Service record not found" });
+    }
     let totalAmount = 0;
     if (items && Array.isArray(items)) {
       await client.query("DELETE FROM service_items WHERE service_id = $1", [id]);
@@ -83,7 +189,7 @@ router.put("/records/:id", async (req: any, res) => {
       if (!service.quotation_id) {
         const quotRes = await client.query(
           "INSERT INTO quotations (store_id, customer_name, total_amount, currency, status, notes, service_id) VALUES ($1, $2, $3, $4, 'pending', $5, $6) RETURNING id",
-          [storeId, service.customer_name, totalAmount, service.currency || 'TRY', `Teknik Servis #\${id} - \${service.device_model}`, id]
+          [storeId, service.customer_name, totalAmount, service.currency || 'TRY', `Teknik Servis #${id} - ${service.device_model}`, id]
         );
         const quotationId = quotRes.rows[0].id;
 
@@ -110,9 +216,14 @@ router.put("/records/:id", async (req: any, res) => {
 });
 
 router.delete("/records/:id", async (req: any, res) => {
-  const storeId = req.user.role === "superadmin" ? req.query.storeId : req.user.store_id;
-  await pool.query("DELETE FROM service_records WHERE id = $1 AND store_id = $2", [req.params.id, storeId]);
-  res.json({ success: true });
+  try {
+    const storeId = resolveStoreId(req);
+    if (!storeId) return res.status(400).json({ error: "Store ID is required" });
+    await pool.query("DELETE FROM service_records WHERE id = $1 AND store_id = $2", [req.params.id, storeId]);
+    res.json({ success: true });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 export default router;

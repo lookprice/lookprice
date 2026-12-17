@@ -973,6 +973,7 @@ export async function initDb() {
         total_amount DECIMAL(12,2) DEFAULT 0,
         currency TEXT DEFAULT 'TRY',
         quotation_id INTEGER,
+        photos JSONB DEFAULT '[]'::jsonb,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
@@ -981,6 +982,7 @@ export async function initDb() {
       ALTER TABLE service_records ADD COLUMN IF NOT EXISTS quotation_id INTEGER;
       ALTER TABLE service_records ADD COLUMN IF NOT EXISTS is_converted_to_sale BOOLEAN DEFAULT FALSE;
       ALTER TABLE service_records ADD COLUMN IF NOT EXISTS currency TEXT DEFAULT 'TRY';
+      ALTER TABLE service_records ADD COLUMN IF NOT EXISTS photos JSONB DEFAULT '[]'::jsonb;
 
       -- Update service_records status check constraint
       DO $$ 
