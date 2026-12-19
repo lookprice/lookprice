@@ -53,6 +53,7 @@ interface ProductTableRowProps {
   totalRows?: number;
   onRefresh?: () => void;
   onToggleWebSale?: (product: any) => void;
+  onToggleDigitalMenu?: (product: any) => void;
 }
 
 export const ProductTableRowComponent: React.FC<ProductTableRowProps> = ({
@@ -101,6 +102,7 @@ export const ProductTableRowComponent: React.FC<ProductTableRowProps> = ({
   totalRows,
   onRefresh,
   onToggleWebSale,
+  onToggleDigitalMenu,
 }) => {
   const isNearBottom =
     totalRows !== undefined && rowIndex !== undefined && totalRows >= 4 && rowIndex >= totalRows - 2;
@@ -387,6 +389,7 @@ export const ProductTableRowComponent: React.FC<ProductTableRowProps> = ({
                   setMarketplaceModalTab={setMarketplaceModalTab}
                   setMarketplaceModalStatus={setMarketplaceModalStatus}
                   onToggleWebSale={onToggleWebSale}
+                  onToggleDigitalMenu={onToggleDigitalMenu}
                   lang={lang}
                 />
               )}
@@ -607,6 +610,7 @@ export const ProductTableRowComponent: React.FC<ProductTableRowProps> = ({
             onDelete={onDelete}
             onConvertToSingle={onConvertToSingle}
             onToggleWebSale={onToggleWebSale}
+            onToggleDigitalMenu={onToggleDigitalMenu}
             setRecipeProduct={setRecipeProduct}
             setSharingProduct={setSharingProduct}
             setSelectedProduct={setSelectedProduct}
@@ -626,6 +630,7 @@ export const ProductTableRow = React.memo(ProductTableRowComponent, (prevProps, 
     prevProps.product.name === nextProps.product.name &&
     prevProps.product.category === nextProps.product.category &&
     prevProps.product.sub_category === nextProps.product.sub_category &&
+    prevProps.product.is_digital_menu === nextProps.product.is_digital_menu &&
     prevProps.product.is_web_sale === nextProps.product.is_web_sale &&
     prevProps.product.is_sellable === nextProps.product.is_sellable &&
     prevProps.product.product_type === nextProps.product.product_type &&
@@ -653,6 +658,7 @@ export const ProductTableRow = React.memo(ProductTableRowComponent, (prevProps, 
     prevProps.currentStoreId === nextProps.currentStoreId &&
     prevProps.lang === nextProps.lang &&
     prevProps.onToggleWebSale === nextProps.onToggleWebSale &&
+    prevProps.onToggleDigitalMenu === nextProps.onToggleDigitalMenu &&
     prevProps.onOpenPlacement === nextProps.onOpenPlacement &&
     prevProps.selectedIds.includes(prevProps.product.id) ===
       nextProps.selectedIds.includes(nextProps.product.id) &&

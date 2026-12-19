@@ -581,10 +581,48 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     }
   };
 
-  // Single-row Showcase / Menu Toggle
+  // Single-row Digital Menu Toggle (HoReCaLP / Hotel only)
+  const handleToggleSingleDigitalMenu = async (product: any) => {
+    if (!product?.id || isViewer) return;
+    const isRawMat = String(product.product_type || "").toLowerCase() === "raw_material";
+    if (isRawMat) {
+      toast.error(
+        lang === "tr"
+          ? "Hammaddeler QR dijital menüde yayınlanamaz. Önce ürün tipini değiştirin."
+          : "Raw materials cannot be published to the QR digital menu."
+      );
+      return;
+    }
+    const nextState = product.is_digital_menu === false || product.is_sellable === false;
+    try {
+      const res = await api.bulkUpdateDigitalMenu([Number(product.id)], nextState, currentStoreId);
+      if (!res || res.error || Number(res.updatedCount || 0) === 0) {
+        throw new Error(
+          res?.error ||
+            (lang === "tr"
+              ? "QR menü görünürlüğü güncellenemedi."
+              : "QR menu visibility could not be updated.")
+        );
+      }
+      toast.success(
+        nextState
+          ? lang === "tr"
+            ? `"${product.name}" QR dijital menüde yayınlandı.`
+            : `"${product.name}" published on QR menu.`
+          : lang === "tr"
+          ? `"${product.name}" QR dijital menüden gizlendi.`
+          : `"${product.name}" hidden from QR menu.`
+      );
+      if (onRefresh) onRefresh();
+    } catch (err: any) {
+      toast.error(err?.message || (lang === "tr" ? "Güncelleme başarısız oldu." : "Update failed."));
+    }
+  };
+
+  // Single-row Showcase / Website Toggle (independent from QR menu on HoReCaLP)
   const handleToggleSingleWebSale = async (product: any) => {
     if (!product?.id || isViewer) return;
-    const nextState = product.is_web_sale === false || (isCafe && product.is_sellable === false);
+    const nextState = product.is_web_sale === false;
     try {
       if (onBulkWebSale) {
         await onBulkWebSale([Number(product.id)], nextState);
@@ -601,11 +639,11 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         toast.success(
           nextState
             ? lang === "tr"
-              ? `"${product.name}" ${isCafe ? "menüde yayınlandı." : "vitrinde yayınlandı."}`
-              : `"${product.name}" published.`
+              ? `"${product.name}" ${isCafe ? "web vitrininde yayınlandı." : "vitrinde yayınlandı."}`
+              : `"${product.name}" published on website.`
             : lang === "tr"
-            ? `"${product.name}" ${isCafe ? "menüden kaldırıldı." : "vitrinden kaldırıldı."}`
-            : `"${product.name}" hidden.`
+            ? `"${product.name}" ${isCafe ? "web vitrininden kaldırıldı." : "vitrinden kaldırıldı."}`
+            : `"${product.name}" hidden from website.`
         );
         if (onRefresh) onRefresh();
       }
@@ -1079,6 +1117,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         t={t}
         onRefresh={onRefresh}
         onToggleWebSale={hasShowcaseVisibility && !isViewer ? handleToggleSingleWebSale : undefined}
+        onToggleDigitalMenu={isCafe && !isViewer ? handleToggleSingleDigitalMenu : undefined}
       />
 
       {/* 4. Modals & Dialogs Container */}

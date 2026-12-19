@@ -1,21 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { api } from "../services/api";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import {
   X,
   AlertCircle,
-  Edit3,
   Search,
+  Menu,
+  ArrowLeft,
   Flame,
   UserCheck,
-  Smartphone,
-  ConciergeBell,
-  ReceiptText,
-  ChevronDown,
-  Check,
-  LayoutGrid,
   MapPin,
+  Edit3,
 } from "lucide-react";
 import { toast } from "sonner";
 import { translateText } from "../utils/translator";
@@ -26,7 +22,11 @@ import {
   buildCategoryVisibilityMeta,
   parseProductVariants,
 } from "./digitalMenu/digitalMenuHelpers";
+import { getOperatorCategoryMetaMap } from "./digitalMenu/digitalMenuCategoryAssets";
+import { DigitalMenuCommandDrawer } from "./digitalMenu/DigitalMenuCommandDrawer";
+import { DigitalMenuCategoryCards } from "./digitalMenu/DigitalMenuCategoryCards";
 import { DigitalMenuProductGrid } from "./digitalMenu/DigitalMenuProductGrid";
+import { DigitalMenuProductDetailSheet } from "./digitalMenu/DigitalMenuProductDetailSheet";
 import { DigitalMenuCartDrawer } from "./digitalMenu/DigitalMenuCartDrawer";
 import {
   DigitalMenuTableSelectorDrawer,
@@ -36,6 +36,14 @@ import {
   DigitalMenuVariantModal,
   DigitalMenuWaiterPinModal,
 } from "./digitalMenu/DigitalMenuModals";
+
+const isEligibleForDigitalMenu = (p: any): boolean => {
+  if (!p) return false;
+  if (String(p.product_type || "").toLowerCase() === "raw_material") return false;
+  if (p.is_sellable === false) return false;
+  if (p.is_digital_menu === false) return false;
+  return true;
+};
 
 export default function DigitalMenuPage() {
   const { storeId, tableId } = useParams();
@@ -51,14 +59,17 @@ export default function DigitalMenuPage() {
   const [cart, setCart] = useState<any[]>([]);
   const [showCart, setShowCart] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(false);
+
+  // Navigation & View State: Opens on rich editorial category cards!
+  const [viewMode, setViewMode] = useState<"categories" | "products">("categories");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>("all");
   const [productSearchQuery, setProductSearchQuery] = useState<string>("");
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [detailProduct, setDetailProduct] = useState<any | null>(null);
   const [variantModalProduct, setVariantModalProduct] = useState<any | null>(null);
-  const [flippedProductId, setFlippedProductId] = useState<string | number | null>(null);
-  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
-  const categoryDropdownRef = useRef<HTMLDivElement>(null);
-  const prefersReducedMotion = useReducedMotion();
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Waiter Terminal Modes & State
   const [isWaiterMode, setIsWaiterMode] = useState<boolean>(() => {
@@ -93,11 +104,25 @@ export default function DigitalMenuPage() {
     }
   }, [tableId]);
 
+  useEffect(() => {
+    if (searchOpen) {
+      const timer = setTimeout(() => searchInputRef.current?.focus(), 80);
+      return () => clearTimeout(timer);
+    }
+  }, [searchOpen]);
+
   const handleWaiterAuthenticated = (waiter: StaffWaiter) => {
     setIsWaiterMode(true);
     setActiveWaiter(waiter);
     localStorage.setItem(`digitalMenuWaiterMode_${storeId}`, "true");
     localStorage.setItem(`digitalMenuWaiterUser_${storeId}`, JSON.stringify(waiter));
+  };
+
+  const handleExitWaiterMode = () => {
+    setIsWaiterMode(false);
+    setActiveWaiter(null);
+    localStorage.removeItem(`digitalMenuWaiterMode_${storeId}`);
+    localStorage.removeItem(`digitalMenuWaiterUser_${storeId}`);
   };
 
   // URL Auto-Authentication for Waiters (WhatsApp Link Flow)
@@ -140,9 +165,7 @@ export default function DigitalMenuPage() {
         setStore(JSON.parse(cachedStore));
         const parsedCache = JSON.parse(cachedProducts);
         setProducts(
-          Array.isArray(parsedCache)
-            ? parsedCache.filter((p: any) => p.is_sellable !== false && p.is_web_sale !== false)
-            : []
+          Array.isArray(parsedCache) ? parsedCache.filter(isEligibleForDigitalMenu) : []
         );
         setLoading(false);
       } catch {}
@@ -163,16 +186,14 @@ export default function DigitalMenuPage() {
       }
 
       if (Array.isArray(productsRes)) {
-        const parsedProds = productsRes
-          .filter((p: any) => p.is_sellable !== false && p.is_web_sale !== false)
-          .map((p: any) => {
-            const { vars, hasVars } = parseProductVariants(p);
-            return {
-              ...p,
-              has_variants: hasVars,
-              variants: vars,
-            };
-          });
+        const parsedProds = productsRes.filter(isEligibleForDigitalMenu).map((p: any) => {
+          const { vars, hasVars } = parseProductVariants(p);
+          return {
+            ...p,
+            has_variants: hasVars,
+            variants: vars,
+          };
+        });
         setProducts(parsedProds);
         localStorage.setItem(`digitalMenuProducts_${storeId}`, JSON.stringify(parsedProds));
       } else {
@@ -210,23 +231,18 @@ export default function DigitalMenuPage() {
     };
   }, [storeId, fetchMenuData]);
 
-  const handleProductClick = (product: any) => {
-    const { vars, hasVars } = parseProductVariants(product);
-    if (hasVars && vars.length > 0) {
-      setVariantModalProduct({ ...product, variants: vars });
-    } else {
-      addToCart(product);
-    }
-  };
+  const addToCart = (product: any, selectedVariant?: any, addQty = 1, noteText = "") => {
+    const cleanQty = Math.max(1, Number(addQty) || 1);
+    const cleanNote = String(noteText || "").trim();
 
-  const addToCart = (product: any, selectedVariant?: any) => {
     setCart((prev) => {
       const variantName = selectedVariant ? selectedVariant.name : null;
       const existingIndex = prev.findIndex(
         (item) =>
           item.id === product.id &&
           ((!item.selectedVariant && !variantName) ||
-            (item.selectedVariant && item.selectedVariant.name === variantName))
+            (item.selectedVariant && item.selectedVariant.name === variantName)) &&
+          String(item.note || "").trim() === cleanNote
       );
 
       const rawPrice =
@@ -240,7 +256,7 @@ export default function DigitalMenuPage() {
 
       if (existingIndex > -1) {
         return prev.map((item, idx) =>
-          idx === existingIndex ? { ...item, quantity: item.quantity + 1 } : item
+          idx === existingIndex ? { ...item, quantity: item.quantity + cleanQty } : item
         );
       }
       return [
@@ -249,13 +265,22 @@ export default function DigitalMenuPage() {
           ...product,
           name: displayName,
           price: rawPrice,
-          quantity: 1,
-          note: "",
+          quantity: cleanQty,
+          note: cleanNote,
           selectedVariant: selectedVariant || null,
           selected_variant_name: selectedVariant ? selectedVariant.name : null,
         },
       ];
     });
+  };
+
+  const handleProductClick = (product: any) => {
+    const { vars, hasVars } = parseProductVariants(product);
+    if (hasVars && vars.length > 0) {
+      setVariantModalProduct({ ...product, variants: vars });
+    } else {
+      addToCart(product);
+    }
   };
 
   const updateQuantity = (index: number, delta: number) => {
@@ -359,12 +384,10 @@ export default function DigitalMenuPage() {
 
   const totalCartPrice = cart.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
 
-  const categoryVisibilityMeta = React.useMemo(
-    () => buildCategoryVisibilityMeta(store),
-    [store]
-  );
+  const categoryVisibilityMeta = useMemo(() => buildCategoryVisibilityMeta(store), [store]);
+  const operatorCategoryMetaMap = useMemo(() => getOperatorCategoryMetaMap(store), [store]);
 
-  const isPairVisible = React.useCallback(
+  const isPairVisible = useCallback(
     (cat?: string, sub?: string) => {
       const cleanCat = (cat || "").trim();
       if (!cleanCat) return true;
@@ -380,9 +403,10 @@ export default function DigitalMenuPage() {
     [categoryVisibilityMeta]
   );
 
-  const visibleProducts = React.useMemo(() => {
+  // Digital menu shows ALL eligible sellable items (NOT filtered by is_web_sale!)
+  const visibleProducts = useMemo(() => {
     return products.filter((p) => {
-      if (p.is_web_sale === false) return false;
+      if (!isEligibleForDigitalMenu(p)) return false;
       const hasPrimary = Boolean(p.category && p.category.trim());
       const hasSecondary = Boolean(p.category_2 && p.category_2.trim());
       if (!hasPrimary && !hasSecondary) return true;
@@ -392,8 +416,8 @@ export default function DigitalMenuPage() {
     });
   }, [products, isPairVisible]);
 
-  // Group products by category dynamically respecting operator_categories order & visibility
-  const categories = React.useMemo(() => {
+  // Ordered categories respecting operator_categories config
+  const categories = useMemo(() => {
     const prodCatsMap = new Map<string, string>();
     visibleProducts.forEach((p) => {
       if (p.category && p.category.trim() && isPairVisible(p.category, p.sub_category)) {
@@ -429,8 +453,31 @@ export default function DigitalMenuPage() {
     return ordered;
   }, [visibleProducts, categoryVisibilityMeta, isPairVisible]);
 
-  // Group subcategories dynamically respecting operator_categories sub_categories order & visibility
-  const subcategoriesMap = React.useMemo(() => {
+  const productsByCategory = useMemo(() => {
+    const map = new Map<string, any[]>();
+    const norm = (val?: string) => String(val || "").trim().toLocaleLowerCase("tr-TR");
+    categories.forEach((cat) => {
+      const catKey = norm(cat);
+      const list = visibleProducts.filter(
+        (p) =>
+          (norm(p.category) === catKey && isPairVisible(p.category, p.sub_category)) ||
+          (norm(p.category_2) === catKey && isPairVisible(p.category_2, p.sub_category_2))
+      );
+      map.set(catKey, list);
+    });
+    return map;
+  }, [categories, visibleProducts, isPairVisible]);
+
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    categories.forEach((cat) => {
+      const catKey = cat.trim().toLocaleLowerCase("tr-TR");
+      map.set(cat, (productsByCategory.get(catKey) || []).length);
+    });
+    return map;
+  }, [categories, productsByCategory]);
+
+  const subcategoriesMap = useMemo(() => {
     const rawMap = new Map<string, string[]>();
     const rawSubSeen = new Map<string, Set<string>>();
     visibleProducts.forEach((p) => {
@@ -486,72 +533,30 @@ export default function DigitalMenuPage() {
     return orderedMap;
   }, [visibleProducts, categoryVisibilityMeta, isPairVisible]);
 
-  const availableSubCategories = React.useMemo(() => {
+  const distinctSubCategories = useMemo(() => {
     if (selectedCategory === "all" || selectedCategory === "bestsellers") return [];
-    return subcategoriesMap.get(selectedCategory.trim().toLocaleLowerCase("tr-TR")) || [];
-  }, [selectedCategory, subcategoriesMap]);
-
-  const distinctSubCategories = React.useMemo(() => {
-    if (availableSubCategories.length === 0) return [];
-    const catLower = selectedCategory.trim().toLocaleLowerCase("tr-TR");
-    if (
-      availableSubCategories.length === 1 &&
-      availableSubCategories[0].trim().toLocaleLowerCase("tr-TR") === catLower
-    ) {
+    const list = subcategoriesMap.get(selectedCategory.trim().toLocaleLowerCase("tr-TR")) || [];
+    if (list.length === 1 && list[0].trim().toLocaleLowerCase("tr-TR") === selectedCategory.trim().toLocaleLowerCase("tr-TR")) {
       return [];
     }
-    return availableSubCategories;
-  }, [availableSubCategories, selectedCategory]);
+    return list;
+  }, [selectedCategory, subcategoriesMap]);
 
-  const categoryCounts = React.useMemo(() => {
-    const map = new Map<string, number>();
-    const norm = (val?: string) => String(val || "").trim().toLocaleLowerCase("tr-TR");
-    categories.forEach((cat) => {
-      const catKey = norm(cat);
-      const count = visibleProducts.filter(
-        (p) =>
-          (norm(p.category) === catKey && isPairVisible(p.category, p.sub_category)) ||
-          (norm(p.category_2) === catKey && isPairVisible(p.category_2, p.sub_category_2))
-      ).length;
-      map.set(cat, count);
-    });
-    return map;
-  }, [categories, visibleProducts, isPairVisible]);
-
-  const bestsellerCount = React.useMemo(() => {
+  const bestsellerCount = useMemo(() => {
     const explicit = visibleProducts.filter((p) => p.is_bestseller);
     return explicit.length > 0 ? explicit.length : Math.min(visibleProducts.length, 6);
   }, [visibleProducts]);
 
-  useEffect(() => {
-    if (!categoryMenuOpen) return;
-    const handleOutsideClick = (e: PointerEvent) => {
-      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(e.target as Node)) {
-        setCategoryMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setCategoryMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", handleOutsideClick);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handleOutsideClick);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [categoryMenuOpen]);
-
-  const filteredProducts = React.useMemo(() => {
+  const filteredProducts = useMemo(() => {
     let list = [...visibleProducts];
-
     if (productSearchQuery.trim()) {
       return list.filter((p) => matchProductSearch(p, productSearchQuery));
     }
-
     if (selectedCategory === "bestsellers") {
-      const explicitBestsellers = list.filter((p) => p.is_bestseller);
-      return explicitBestsellers.length > 0 ? explicitBestsellers : list.slice(0, 6);
-    } else if (selectedCategory !== "all") {
+      const explicit = list.filter((p) => p.is_bestseller);
+      return explicit.length > 0 ? explicit : list.slice(0, 6);
+    }
+    if (selectedCategory !== "all") {
       const norm = (val?: string) => String(val || "").trim().toLocaleLowerCase("tr-TR");
       const selCatKey = norm(selectedCategory);
       list = list.filter(
@@ -568,9 +573,26 @@ export default function DigitalMenuPage() {
         );
       }
     }
-
     return list;
   }, [visibleProducts, productSearchQuery, selectedCategory, selectedSubCategory, isPairVisible]);
+
+  const openCategory = (cat: string) => {
+    setSelectedCategory(cat);
+    setSelectedSubCategory("all");
+    setProductSearchQuery("");
+    setViewMode("products");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const goBackToCategories = () => {
+    setProductSearchQuery("");
+    setSearchOpen(false);
+    setSelectedSubCategory("all");
+    setViewMode("categories");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const isShowingProducts = viewMode === "products" || Boolean(productSearchQuery.trim());
 
   if (loading) {
     return (
@@ -611,614 +633,450 @@ export default function DigitalMenuPage() {
   const isAmber = activeTheme === "warm_amber";
   const isEmerald = activeTheme === "fresh_emerald";
 
+  const storeName = String(store?.branding?.store_name || store?.name || "").trim();
+  const storeLogoUrl = String(store?.logo_url || store?.branding?.logo_url || "").trim();
+
+  const pageShellCls = isDark
+    ? "bg-slate-950 text-slate-100"
+    : isAmber
+      ? "bg-[#f3ece2] text-stone-900"
+      : isEmerald
+        ? "bg-[#f0f7f4] text-slate-900"
+        : "bg-slate-100 text-slate-900";
+
+  const surfaceBgCls = isDark
+    ? "bg-slate-900/95 border-slate-800"
+    : isAmber
+      ? "bg-[#f7f2eb]/95 border-amber-200/70"
+      : isEmerald
+        ? "bg-[#f7fbf9]/95 border-emerald-200/60"
+        : "bg-slate-50/95 border-slate-200/80";
+
+  const iconBtnCls = isDark
+    ? "hover:bg-slate-800 text-slate-100"
+    : isAmber
+      ? "hover:bg-amber-200/40 text-stone-800"
+      : isEmerald
+        ? "hover:bg-emerald-100/70 text-slate-800"
+        : "hover:bg-slate-200/70 text-slate-800";
+
+  const activeChipCls = isAmber
+    ? "bg-amber-600 text-white border-amber-600"
+    : isEmerald
+      ? "bg-emerald-600 text-white border-emerald-600"
+      : isDark
+        ? "bg-amber-500 text-slate-950 border-amber-500"
+        : "bg-slate-900 text-white border-slate-900";
+
+  const inactiveChipCls = isDark
+    ? "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700"
+    : isAmber
+      ? "bg-white text-stone-700 border-amber-200/90 hover:bg-amber-50"
+      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100";
+
+  const currentHeading = productSearchQuery.trim()
+    ? t("Arama Sonuçları", "Search Results", "Αποτελέσματα")
+    : selectedCategory === "all"
+      ? t("Tüm Menü", "Full Menu", "Πλήρες Μενού")
+      : selectedCategory === "bestsellers"
+        ? t("Trendler", "Trending", "Δημοφιλή")
+        : translateText(selectedCategory, lang);
+
   return (
-    <div
-      className={`min-h-screen flex justify-center py-0 md:py-8 digital-menu-compact transition-colors duration-300 ${
-        isDark
-          ? "bg-slate-950 text-slate-100"
-          : isAmber
-            ? "bg-stone-900 text-stone-900"
-            : isEmerald
-              ? "bg-emerald-950 text-slate-900"
-              : "bg-slate-100/60 text-slate-900"
-      }`}
-    >
-      <div
-        className={`w-full max-w-xl md:max-w-md min-h-screen md:min-h-0 p-3.5 pb-24 relative shadow-2xl md:border md:rounded-[2.5rem] overflow-hidden transition-colors duration-300 ${
-          isDark
-            ? "bg-slate-900 border-slate-800 text-slate-100"
-            : isAmber
-              ? "bg-stone-50 border-amber-200 text-stone-900"
-              : isEmerald
-                ? "bg-white border-emerald-100 text-slate-900"
-                : "bg-slate-50 border-slate-200 text-slate-900"
-        }`}
-      >
-        {/* Top Right Language Switcher */}
-        <div
-          className={`absolute top-3.5 right-3.5 z-30 flex items-center gap-0.5 p-0.5 rounded-xl shadow-sm border ${
-            isDark ? "bg-slate-800 border-slate-700" : "bg-white border-slate-200/90"
-          }`}
-        >
-          {(["tr", "en", "el"] as DigitalMenuLang[]).map((code) => (
+    <div className={`min-h-screen transition-colors duration-300 ${pageShellCls}`}>
+      {/* Sticky Minimal Top Header Bar (☰ Hamburger | Brand + Table | Search) */}
+      <header className={`sticky top-0 z-30 border-b backdrop-blur-md transition-colors ${surfaceBgCls}`}>
+        <div className="max-w-5xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
-              key={code}
-              onClick={() => setLang(code)}
-              className={`px-2 py-1 rounded-lg text-[10px] font-semibold tracking-wide transition-all cursor-pointer ${
-                lang === code
-                  ? isAmber
-                    ? "bg-amber-600 text-white"
-                    : isEmerald
-                      ? "bg-emerald-600 text-white"
-                      : "bg-indigo-600 text-white"
-                  : isDark
-                    ? "text-slate-300 hover:text-white"
-                    : "text-slate-600 hover:text-slate-900"
-              }`}
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label={t("Menüyü aç", "Open menu", "Άνοιγμα μενού")}
+              className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${iconBtnCls}`}
             >
-              {code.toUpperCase()}
+              <Menu className="w-5 h-5" />
             </button>
-          ))}
+
+            <button
+              type="button"
+              onClick={goBackToCategories}
+              className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+            >
+              {storeLogoUrl ? (
+                <img
+                  src={storeLogoUrl}
+                  alt={storeName}
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 rounded-xl object-cover border border-black/10 shrink-0"
+                />
+              ) : (
+                <div
+                  className={`h-9 w-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
+                    isDark
+                      ? "bg-amber-500 text-slate-950"
+                      : isAmber
+                        ? "bg-amber-700 text-white"
+                        : isEmerald
+                          ? "bg-emerald-700 text-white"
+                          : "bg-slate-900 text-white"
+                  }`}
+                >
+                  {storeName.substring(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <h1 className="text-[15px] font-semibold tracking-tight leading-tight truncate">
+                  {storeName}
+                </h1>
+                <p
+                  className={`text-[11px] leading-tight truncate ${
+                    isDark ? "text-slate-400" : isAmber ? "text-stone-600" : "text-slate-500"
+                  }`}
+                >
+                  {activeTableId
+                    ? `${t("Masa", "Table", "Τρ.")}: ${activeTableId}`
+                    : t("Dijital Menü", "Digital Menu", "Ψηφιακό Μενού")}
+                </p>
+              </div>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((prev) => {
+                const next = !prev;
+                if (!next) setProductSearchQuery("");
+                return next;
+              });
+            }}
+            aria-label={t("Menüde ara", "Search menu", "Αναζήτηση")}
+            className={`h-10 w-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 ${iconBtnCls}`}
+          >
+            {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+          </button>
         </div>
 
-        {/* Waiter Terminal Sticky HUD */}
-        {isWaiterMode && activeWaiter && (
-          <div className="mb-2.5 p-2.5 bg-indigo-950 text-indigo-100 rounded-2xl border border-indigo-500/50 shadow-lg flex items-center justify-between gap-2 animate-fade-in">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-[11px] font-semibold text-white flex items-center gap-1.5 truncate">
-                  <UserCheck className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                  <span>{activeWaiter.name}</span>
-                  <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-800/80 text-indigo-200 font-normal">
-                    {activeWaiter.section || "Saha"}
-                  </span>
-                </div>
-                <div className="text-[10px] text-indigo-200 font-medium flex items-center gap-1 truncate mt-0.5">
-                  <MapPin className="w-3 h-3 text-indigo-300 shrink-0" />
-                  <span className="truncate">
-                    {activeTableId
-                      ? `${t("Aktif Konum", "Active Location", "Θέση")}: ${activeTableId}`
-                      : t("Masa/Şezlong Seçiniz", "Select Table/Sunbed", "Επιλέξτε")}
-                  </span>
+        {/* Collapsible Search Row */}
+        <AnimatePresence>
+          {searchOpen && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="overflow-hidden"
+            >
+              <div className="max-w-5xl mx-auto px-3 sm:px-5 pb-3">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 opacity-50 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={productSearchQuery}
+                    onChange={(e) => setProductSearchQuery(e.target.value)}
+                    placeholder={t(
+                      "Ürün veya kategori ara...",
+                      "Search dish or category...",
+                      "Αναζήτηση πιάτου ή κατηγορίας..."
+                    )}
+                    className={`w-full pl-9 pr-9 py-2.5 rounded-xl text-[13.5px] border outline-none transition-colors ${
+                      isDark
+                        ? "bg-slate-800 border-slate-700 text-slate-100 placeholder-slate-400 focus:border-amber-400"
+                        : "bg-white border-slate-200 text-slate-900 placeholder-slate-400 focus:border-indigo-500"
+                    }`}
+                  />
+                  {productSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setProductSearchQuery("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full opacity-60 hover:opacity-100 cursor-pointer"
+                      aria-label={t("Temizle", "Clear", "Καθαρισμός")}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
-            </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </header>
 
+      {/* Main Content Container */}
+      <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-4 pb-28 space-y-4">
+        {/* Waiter Terminal Active HUD */}
+        {isWaiterMode && activeWaiter && (
+          <div className="p-2.5 px-3 bg-indigo-950 text-indigo-100 rounded-2xl border border-indigo-500/40 shadow-sm flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[12px] font-semibold text-white truncate">
+                  {activeWaiter.name}
+                  {activeWaiter.section ? ` · ${activeWaiter.section}` : ""}
+                </p>
+                <p className="text-[10.5px] text-indigo-200 flex items-center gap-1 truncate">
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {activeTableId || t("Masa/Şezlong seçilmedi", "No zone selected", "Χωρίς επιλογή")}
+                  </span>
+                </p>
+              </div>
+            </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowTableSelector(true)}
-                className="px-2 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[10.5px] font-semibold transition-all flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <Edit3 className="w-3 h-3" />
-                <span>{t("Alan Seç", "Pick Zone", "Επιλογή")}</span>
+                {t("Masa", "Table", "Τρ.")}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setIsWaiterMode(false);
-                  setActiveWaiter(null);
-                  localStorage.removeItem(`digitalMenuWaiterMode_${storeId}`);
-                  localStorage.removeItem(`digitalMenuWaiterUser_${storeId}`);
-                }}
-                className="p-1 text-indigo-300 hover:text-white hover:bg-indigo-900 rounded-md transition-all cursor-pointer"
+                onClick={handleExitWaiterMode}
+                className="p-1.5 text-indigo-300 hover:text-white rounded-lg cursor-pointer"
                 title={t("Garson Modundan Çık", "Exit Waiter Mode", "Έξοδος")}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
         )}
 
-        {/* Streamlined Compact Brand Header + Unified Search & Animated Action Row */}
-        <header
-          className={`p-2.5 sm:p-3 rounded-2xl shadow-2xs mb-2.5 border space-y-2 animate-fade-in transition-colors ${
-            isDark
-              ? "bg-slate-800/90 border-slate-700/80 text-white"
-              : isAmber
-                ? "bg-white border-amber-200/80 text-stone-900"
-                : isEmerald
-                  ? "bg-white border-emerald-100 text-slate-900"
-                  : "bg-white border-slate-200/80 text-slate-900"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 pr-24">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              {store.logo_url ? (
-                <img
-                  src={store.logo_url}
-                  alt={store.name}
-                  className="h-9 w-9 rounded-xl object-cover border border-slate-100 shrink-0 shadow-2xs"
-                />
-              ) : (
-                <div
-                  className={`h-9 w-9 rounded-xl flex items-center justify-center font-semibold text-sm shrink-0 ${
-                    isDark
-                      ? "bg-slate-700 text-amber-400"
-                      : isAmber
-                        ? "bg-amber-100 text-amber-800"
-                        : isEmerald
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-indigo-50 text-indigo-600"
-                  }`}
-                >
-                  {store.name?.substring(0, 2).toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <h1
-                  className={`text-[13.5px] font-semibold tracking-tight truncate leading-tight ${
-                    isDark ? "text-white" : "text-slate-900"
-                  }`}
-                >
-                  {store.name}
-                </h1>
-                <div className="flex items-center gap-1 mt-0.5 flex-wrap">
-                  {activeTableId ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualTableInput(activeTableId);
-                        setShowTableSelector(true);
-                      }}
-                      className="px-2 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-[10px] font-semibold border border-rose-200/60 transition-all flex items-center gap-1 cursor-pointer"
-                    >
-                      <span className="truncate max-w-[125px]">
-                        {t("Masa", "Table", "Τρ.")}: {activeTableId}
-                      </span>
-                      <Edit3 className="w-2.5 h-2.5 text-rose-500 shrink-0" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualTableInput("");
-                        setShowTableSelector(true);
-                      }}
-                      className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-[10px] font-semibold border border-amber-200/70 transition-all flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>{t("Masa Seç", "Pick Table", "Τραπέζι")}</span>
-                      <AlertCircle className="w-2.5 h-2.5 text-amber-600 shrink-0" />
-                    </button>
-                  )}
+        {/* VIEW 1: Editorial Photo-Blend Category Cards (Opening Screen) */}
+        {!isShowingProducts ? (
+          <DigitalMenuCategoryCards
+            categories={categories}
+            categoryCounts={categoryCounts}
+            productsByCategory={productsByCategory}
+            operatorCategoryMetaMap={operatorCategoryMetaMap}
+            totalVisibleCount={visibleProducts.length}
+            bestsellerCount={bestsellerCount}
+            storeLogoUrl={storeLogoUrl}
+            storeName={storeName}
+            lang={lang}
+            t={t}
+            theme={activeTheme}
+            onSelectCategory={openCategory}
+          />
+        ) : (
+          /* VIEW 2: Selected Category / Search Dish List */
+          <div className="space-y-3">
+            {/* Back + Heading Row */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={goBackToCategories}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12.5px] font-semibold transition-colors cursor-pointer min-h-[40px] ${inactiveChipCls}`}
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{t("Kategoriler", "Categories", "Κατηγορίες")}</span>
+              </button>
 
-                  {!isWaiterMode && (
-                    <button
-                      type="button"
-                      onClick={() => setShowWaiterModal(true)}
-                      className="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[10px] font-semibold border border-indigo-200/60 transition-all flex items-center gap-1 cursor-pointer"
-                    >
-                      <Smartphone className="w-2.5 h-2.5 text-indigo-600 shrink-0" />
-                      <span>{t("Garson", "Waiter", "Σερβ.")}</span>
-                    </button>
-                  )}
-                </div>
+              <div className="text-right min-w-0 flex-1">
+                <h2 className="text-[16px] sm:text-[18px] font-semibold tracking-tight truncate">
+                  {currentHeading}
+                </h2>
+                <p
+                  className={`text-[11px] tabular-nums ${
+                    isDark ? "text-slate-400" : isAmber ? "text-stone-600" : "text-slate-500"
+                  }`}
+                >
+                  {filteredProducts.length} {t("ürün", "items", "προϊόντα")}
+                </p>
               </div>
             </div>
-          </div>
 
-          {/* Single Row: Half-Width Search + Modern Animated Service Action Buttons */}
-          <div className="flex items-center gap-1.5">
-            <div className="relative w-[48%] sm:w-[50%] shrink-0">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-              <input
-                type="text"
-                value={productSearchQuery}
-                onChange={(e) => setProductSearchQuery(e.target.value)}
-                placeholder={t("Menüde ara...", "Search menu...", "Αναζήτηση...")}
-                className={`w-full pl-7 pr-6 py-1.5 rounded-xl text-[11.5px] font-medium outline-none transition-all border ${
-                  isDark
-                    ? "bg-slate-900/80 border-slate-700 text-slate-100 placeholder-slate-400 focus:border-indigo-400"
-                    : "bg-slate-50 border-slate-200/90 text-slate-700 placeholder-slate-400 focus:border-indigo-500 focus:bg-white"
-                }`}
-              />
-              {productSearchQuery && (
+            {/* Sibling Category Quick Switch Strip */}
+            {!productSearchQuery.trim() && (
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
                 <button
                   type="button"
-                  onClick={() => setProductSearchQuery("")}
-                  aria-label={t("Aramayı temizle", "Clear search", "Καθαρισμός")}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 hover:bg-slate-200 rounded-full text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex-1 min-w-0 flex items-center gap-1.5 justify-end">
-              <button
-                type="button"
-                onClick={() => handleTableCall("Garson Çağır")}
-                title={t("Garson Çağır", "Call Waiter", "Κλήση Σερβιτόρου")}
-                aria-label={t("Garson Çağır", "Call Waiter", "Κλήση Σερβιτόρου")}
-                className={`flex-1 min-w-0 flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl border text-[10.5px] font-semibold transition-all cursor-pointer active:scale-95 ${
-                  isDark
-                    ? "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/30"
-                    : "bg-amber-50/90 hover:bg-amber-100 text-amber-800 border-amber-200/80"
-                }`}
-              >
-                <motion.span
-                  className="inline-flex shrink-0 origin-bottom"
-                  animate={
-                    prefersReducedMotion
-                      ? undefined
-                      : { rotate: [0, -16, 16, -12, 12, 0], y: [0, -1, 0, -1, 0] }
-                  }
-                  transition={{ duration: 0.85, repeat: Infinity, repeatDelay: 3.6, ease: "easeInOut" }}
-                >
-                  <ConciergeBell className="w-3.5 h-3.5 text-amber-500" />
-                </motion.span>
-                <span className="truncate">{t("Garson Çağır", "Call Waiter", "Σερβιτόρος")}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleTableCall("Hesap İste")}
-                title={t("Hesap İste", "Request Bill", "Λογαριασμός")}
-                aria-label={t("Hesap İste", "Request Bill", "Λογαριασμός")}
-                className={`flex-1 min-w-0 flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl border text-[10.5px] font-semibold transition-all cursor-pointer active:scale-95 ${
-                  isDark
-                    ? "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30"
-                    : "bg-emerald-50/90 hover:bg-emerald-100 text-emerald-800 border-emerald-200/80"
-                }`}
-              >
-                <motion.span
-                  className="inline-flex shrink-0"
-                  animate={
-                    prefersReducedMotion
-                      ? undefined
-                      : { y: [0, -2, 0], rotate: [0, -5, 5, 0] }
-                  }
-                  transition={{ duration: 1.0, repeat: Infinity, repeatDelay: 4.8, ease: "easeInOut" }}
-                >
-                  <ReceiptText className="w-3.5 h-3.5 text-emerald-600" />
-                </motion.span>
-                <span className="truncate">{t("Hesap İste", "Bill", "Λογαριασμός")}</span>
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {/* Warning alert if no table is selected */}
-        {!activeTableId && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-2 mb-2.5 flex items-center justify-between shadow-2xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="p-1.5 bg-amber-100 text-amber-800 rounded-lg shrink-0">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold text-slate-800 text-[11.5px] leading-tight">
-                  {t("Masa Belirtilmedi", "No Table Specified", "Δεν έχει καθοριστεί τραπέζι")}
-                </p>
-                <p className="text-[10px] text-slate-500 font-medium leading-tight truncate">
-                  {t("Sipariş için masa seçin.", "Select a table for ordering.", "Επιλέξτε τραπέζι.")}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setManualTableInput("");
-                setShowTableSelector(true);
-              }}
-              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10.5px] font-semibold transition-all shadow-xs cursor-pointer shrink-0 ml-1.5"
-            >
-              {t("Masa Seç", "Select Table", "Επιλογή")}
-            </button>
-          </div>
-        )}
-
-        {/* Single-Row Collapsible Category Dropdown + Inline Subcategories (Zero Category Inflation) */}
-        <div className="mb-3 flex items-center gap-1.5 relative z-20">
-          <div ref={categoryDropdownRef} className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setCategoryMenuOpen((prev) => !prev)}
-              aria-expanded={categoryMenuOpen}
-              aria-haspopup="listbox"
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-semibold border shadow-2xs transition-all cursor-pointer max-w-[205px] ${
-                productSearchQuery.trim()
-                  ? isDark
-                    ? "bg-slate-800 text-slate-100 border-slate-700"
-                    : "bg-white text-slate-800 border-slate-200"
-                  : selectedCategory !== "all"
-                    ? isAmber
-                      ? "bg-amber-600 text-white border-amber-600 shadow-sm"
-                      : isEmerald
-                        ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                        : "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                    : isDark
-                      ? "bg-slate-800 text-white border-slate-700"
-                      : "bg-slate-900 text-white border-slate-900 shadow-sm"
-              }`}
-            >
-              {productSearchQuery.trim() ? (
-                <Search className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-              ) : selectedCategory === "bestsellers" ? (
-                <Flame className="w-3.5 h-3.5 text-orange-300 shrink-0" />
-              ) : (
-                <LayoutGrid className="w-3.5 h-3.5 opacity-90 shrink-0" />
-              )}
-              <span className="truncate">
-                {productSearchQuery.trim()
-                  ? t("Arama", "Search", "Αναζήτηση")
-                  : selectedCategory === "all"
-                    ? t("Tüm Menü", "Full Menu", "Πλήρες Μενού")
-                    : selectedCategory === "bestsellers"
-                      ? t("Trendler", "Trending", "Τάσεις")
-                      : translateText(selectedCategory, lang)}
-              </span>
-              <span className="text-[10.5px] opacity-80 font-medium tabular-nums shrink-0">
-                · {filteredProducts.length}
-              </span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 opacity-80 shrink-0 transition-transform duration-200 ${
-                  categoryMenuOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-
-            <AnimatePresence>
-              {categoryMenuOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                  transition={{ duration: 0.16, ease: "easeOut" }}
-                  role="listbox"
-                  className={`absolute left-0 top-full mt-1.5 w-60 max-w-[82vw] max-h-72 overflow-y-auto custom-scrollbar rounded-2xl shadow-xl border p-1.5 z-40 ${
-                    isDark
-                      ? "bg-slate-800 border-slate-700 text-slate-100"
-                      : "bg-white border-slate-200 text-slate-800"
+                  onClick={() => {
+                    setSelectedCategory("bestsellers");
+                    setSelectedSubCategory("all");
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-[12px] font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition-colors cursor-pointer min-h-[36px] ${
+                    selectedCategory === "bestsellers" ? activeChipCls : inactiveChipCls
                   }`}
                 >
+                  <Flame className="w-3.5 h-3.5 text-orange-500" />
+                  <span>{t("Trendler", "Trending", "Δημοφιλή")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory("all");
+                    setSelectedSubCategory("all");
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer min-h-[36px] ${
+                    selectedCategory === "all" ? activeChipCls : inactiveChipCls
+                  }`}
+                >
+                  {t("Tümü", "All", "Όλα")}
+                </button>
+                {categories.map((cat) => (
                   <button
+                    key={cat}
                     type="button"
-                    role="option"
-                    aria-selected={selectedCategory === "all" && !productSearchQuery}
                     onClick={() => {
-                      setSelectedCategory("all");
+                      setSelectedCategory(cat);
                       setSelectedSubCategory("all");
-                      setProductSearchQuery("");
-                      setCategoryMenuOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                      selectedCategory === "all" && !productSearchQuery
-                        ? isDark
-                          ? "bg-indigo-500/20 text-indigo-300"
-                          : "bg-indigo-50 text-indigo-700"
-                        : isDark
-                          ? "hover:bg-slate-700/70 text-slate-200"
-                          : "hover:bg-slate-50 text-slate-700"
+                    className={`px-3 py-1.5 rounded-xl border text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer min-h-[36px] ${
+                      selectedCategory === cat ? activeChipCls : inactiveChipCls
                     }`}
                   >
-                    <span className="flex items-center gap-2 truncate">
-                      <LayoutGrid className="w-3.5 h-3.5 opacity-75 shrink-0" />
-                      <span className="truncate">{t("Tüm Menü", "Full Menu", "Πλήρες Μενού")}</span>
-                    </span>
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10.5px] opacity-60 tabular-nums">{visibleProducts.length}</span>
-                      {selectedCategory === "all" && !productSearchQuery && (
-                        <Check className="w-3.5 h-3.5 text-indigo-500" />
-                      )}
-                    </span>
+                    {translateText(cat, lang)}
                   </button>
-
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={selectedCategory === "bestsellers" && !productSearchQuery}
-                    onClick={() => {
-                      setSelectedCategory("bestsellers");
-                      setSelectedSubCategory("all");
-                      setProductSearchQuery("");
-                      setCategoryMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                      selectedCategory === "bestsellers" && !productSearchQuery
-                        ? isDark
-                          ? "bg-orange-500/20 text-orange-300"
-                          : "bg-orange-50 text-orange-700"
-                        : isDark
-                          ? "hover:bg-slate-700/70 text-slate-200"
-                          : "hover:bg-slate-50 text-slate-700"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 truncate">
-                      <Flame className="w-3.5 h-3.5 text-orange-500 shrink-0" />
-                      <span className="truncate">{t("Trendler", "Trending", "Τάσεις")}</span>
-                    </span>
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10.5px] opacity-60 tabular-nums">{bestsellerCount}</span>
-                      {selectedCategory === "bestsellers" && !productSearchQuery && (
-                        <Check className="w-3.5 h-3.5 text-orange-500" />
-                      )}
-                    </span>
-                  </button>
-
-                  {categories.length > 0 && (
-                    <div
-                      className={`my-1 border-t ${
-                        isDark ? "border-slate-700/80" : "border-slate-100"
-                      }`}
-                    />
-                  )}
-
-                  {categories.map((cat) => {
-                    const isSelected = selectedCategory === cat && !productSearchQuery;
-                    const count = categoryCounts.get(cat) || 0;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          setSelectedCategory(cat);
-                          setSelectedSubCategory("all");
-                          setProductSearchQuery("");
-                          setCategoryMenuOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                          isSelected
-                            ? isDark
-                              ? "bg-indigo-500/20 text-indigo-300"
-                              : "bg-indigo-50 text-indigo-700"
-                            : isDark
-                              ? "hover:bg-slate-700/70 text-slate-200"
-                              : "hover:bg-slate-50 text-slate-700"
-                        }`}
-                      >
-                        <span className="truncate">{translateText(cat, lang)}</span>
-                        <span className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[10.5px] opacity-60 tabular-nums">{count}</span>
-                          {isSelected && <Check className="w-3.5 h-3.5 text-indigo-500" />}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Inline Subcategories / Search Status on the exact same horizontal line */}
-          <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-none py-0.5">
-            {productSearchQuery.trim() ? (
-              <button
-                type="button"
-                onClick={() => setProductSearchQuery("")}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  isDark
-                    ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-                    : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                }`}
-              >
-                <span className="truncate max-w-[140px]">"{productSearchQuery}"</span>
-                <X className="w-3 h-3 opacity-70" />
-              </button>
-            ) : (
-              distinctSubCategories.length > 0 && (
-                <>
-                  {distinctSubCategories.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedSubCategory("all")}
-                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                        selectedSubCategory === "all"
-                          ? isDark
-                            ? "bg-slate-200 text-slate-900"
-                            : "bg-slate-800 text-white"
-                          : isDark
-                            ? "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
-                            : "bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-100"
-                      }`}
-                    >
-                      {t("Tümü", "All", "Όλα")}
-                    </button>
-                  )}
-                  {distinctSubCategories.map((sub) => {
-                    const isSelected = selectedSubCategory === sub;
-                    return (
-                      <button
-                        key={sub}
-                        type="button"
-                        onClick={() =>
-                          setSelectedSubCategory(selectedSubCategory === sub ? "all" : sub)
-                        }
-                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                          isSelected
-                            ? isDark
-                              ? "bg-slate-200 text-slate-900"
-                              : "bg-slate-800 text-white"
-                            : isDark
-                              ? "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
-                              : "bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-100"
-                        }`}
-                      >
-                        {translateText(sub, lang)}
-                      </button>
-                    );
-                  })}
-                </>
-              )
+                ))}
+              </div>
             )}
+
+            {/* Subcategory Filter Chips (when category has >1 distinct sub) */}
+            {!productSearchQuery.trim() && distinctSubCategories.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                {distinctSubCategories.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubCategory("all")}
+                    className={`px-2.5 py-1 rounded-lg border text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      selectedSubCategory === "all" ? activeChipCls : inactiveChipCls
+                    }`}
+                  >
+                    {t("Tümü", "All", "Όλα")}
+                  </button>
+                )}
+                {distinctSubCategories.map((sub) => (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() =>
+                      setSelectedSubCategory(selectedSubCategory === sub ? "all" : sub)
+                    }
+                    className={`px-2.5 py-1 rounded-lg border text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      selectedSubCategory === sub ? activeChipCls : inactiveChipCls
+                    }`}
+                  >
+                    {translateText(sub, lang)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Clean Horizontal Dish List */}
+            <DigitalMenuProductGrid
+              filteredProducts={filteredProducts}
+              cart={cart}
+              lang={lang}
+              t={t}
+              onOpenDetail={(prod) => setDetailProduct(prod)}
+              handleProductClick={handleProductClick}
+              updateQuantity={updateQuantity}
+              removeFromCart={removeFromCart}
+              storeLogoUrl={storeLogoUrl}
+              storeName={storeName}
+              theme={activeTheme}
+            />
           </div>
-        </div>
+        )}
+      </main>
 
-        {/* 2-Column 3D Flip Product Grid */}
-        <DigitalMenuProductGrid
-          filteredProducts={filteredProducts}
-          cart={cart}
-          lang={lang}
-          t={t}
-          flippedProductId={flippedProductId}
-          setFlippedProductId={setFlippedProductId}
-          handleProductClick={handleProductClick}
-          updateQuantity={updateQuantity}
-          removeFromCart={removeFromCart}
-          storeLogoUrl={String(store?.logo_url || store?.branding?.logo_url || "").trim()}
-          storeName={String(store?.branding?.store_name || store?.name || "").trim()}
-          theme={activeTheme}
-        />
+      {/* Slide-over ☰ Hamburger Command Menu Drawer */}
+      <DigitalMenuCommandDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        store={store}
+        lang={lang}
+        setLang={setLang}
+        t={t}
+        theme={activeTheme}
+        activeTableId={activeTableId}
+        isWaiterMode={isWaiterMode}
+        activeWaiter={activeWaiter}
+        totalProductsCount={visibleProducts.length}
+        bestsellerCount={bestsellerCount}
+        onGoCategories={goBackToCategories}
+        onGoAllProducts={() => openCategory("all")}
+        onGoBestsellers={() => openCategory("bestsellers")}
+        onOpenTableSelector={() => {
+          setManualTableInput(activeTableId || "");
+          setShowTableSelector(true);
+        }}
+        onOpenWaiterModal={() => setShowWaiterModal(true)}
+        onExitWaiterMode={handleExitWaiterMode}
+        onTableCall={handleTableCall}
+      />
 
-        {/* Floating Cart Bar, Slide-up Cart Review Drawer & Order Success Banner */}
-        <DigitalMenuCartDrawer
-          cart={cart}
-          totalCartPrice={totalCartPrice}
-          showCart={showCart}
-          setShowCart={setShowCart}
-          orderSuccess={orderSuccess}
-          isWaiterMode={isWaiterMode}
-          lang={lang}
-          t={t}
-          updateQuantity={updateQuantity}
-          updateNote={updateNote}
-          removeFromCart={removeFromCart}
-          placeOrder={placeOrder}
-        />
+      {/* Full Product Detail Bottom Sheet (Allergens, Nutrition, Recipe, Gallery, Variants, Notes) */}
+      <DigitalMenuProductDetailSheet
+        product={detailProduct}
+        onClose={() => setDetailProduct(null)}
+        onAddToCart={addToCart}
+        storeLogoUrl={storeLogoUrl}
+        storeName={storeName}
+        lang={lang}
+        t={t}
+        theme={activeTheme}
+      />
 
-        {/* Table / Sunbed / VIP Zone Selector Drawer */}
-        <DigitalMenuTableSelectorDrawer
-          showTableSelector={showTableSelector}
-          setShowTableSelector={setShowTableSelector}
-          activeTableId={activeTableId}
-          setActiveTableId={setActiveTableId}
-          manualTableInput={manualTableInput}
-          setManualTableInput={setManualTableInput}
-          tableSearchQuery={tableSearchQuery}
-          setTableSearchQuery={setTableSearchQuery}
-          waiterZoneCategory={waiterZoneCategory}
-          setWaiterZoneCategory={setWaiterZoneCategory}
-          allTables={allTables}
-          t={t}
-        />
+      {/* Floating Cart Bar, Slide-up Cart Review Drawer & Order Success Banner */}
+      <DigitalMenuCartDrawer
+        cart={cart}
+        totalCartPrice={totalCartPrice}
+        showCart={showCart}
+        setShowCart={setShowCart}
+        orderSuccess={orderSuccess}
+        isWaiterMode={isWaiterMode}
+        lang={lang}
+        t={t}
+        updateQuantity={updateQuantity}
+        updateNote={updateNote}
+        removeFromCart={removeFromCart}
+        placeOrder={placeOrder}
+      />
 
-        {/* Variant Selection Modal */}
-        <DigitalMenuVariantModal
-          variantModalProduct={variantModalProduct}
-          setVariantModalProduct={setVariantModalProduct}
-          addToCart={addToCart}
-          lang={lang}
-          t={t}
-        />
+      {/* Table / Sunbed / VIP Zone Selector Drawer */}
+      <DigitalMenuTableSelectorDrawer
+        showTableSelector={showTableSelector}
+        setShowTableSelector={setShowTableSelector}
+        activeTableId={activeTableId}
+        setActiveTableId={setActiveTableId}
+        manualTableInput={manualTableInput}
+        setManualTableInput={setManualTableInput}
+        tableSearchQuery={tableSearchQuery}
+        setTableSearchQuery={setTableSearchQuery}
+        waiterZoneCategory={waiterZoneCategory}
+        setWaiterZoneCategory={setWaiterZoneCategory}
+        allTables={allTables}
+        t={t}
+      />
 
-        {/* Waiter Terminal PIN Login Modal */}
-        <DigitalMenuWaiterPinModal
-          showWaiterModal={showWaiterModal}
-          setShowWaiterModal={setShowWaiterModal}
-          store={store}
-          storeId={storeId}
-          waiterPinInput={waiterPinInput}
-          setWaiterPinInput={setWaiterPinInput}
-          waiterPinError={waiterPinError}
-          setWaiterPinError={setWaiterPinError}
-          selectedWaiterForPin={selectedWaiterForPin}
-          setSelectedWaiterForPin={setSelectedWaiterForPin}
-          onWaiterAuthenticated={handleWaiterAuthenticated}
-          t={t}
-        />
-      </div>
+      {/* Variant Selection Modal */}
+      <DigitalMenuVariantModal
+        variantModalProduct={variantModalProduct}
+        setVariantModalProduct={setVariantModalProduct}
+        addToCart={addToCart}
+        lang={lang}
+        t={t}
+      />
+
+      {/* Waiter Terminal PIN Login Modal */}
+      <DigitalMenuWaiterPinModal
+        showWaiterModal={showWaiterModal}
+        setShowWaiterModal={setShowWaiterModal}
+        store={store}
+        storeId={storeId}
+        waiterPinInput={waiterPinInput}
+        setWaiterPinInput={setWaiterPinInput}
+        waiterPinError={waiterPinError}
+        setWaiterPinError={setWaiterPinError}
+        selectedWaiterForPin={selectedWaiterForPin}
+        setSelectedWaiterForPin={setSelectedWaiterForPin}
+        onWaiterAuthenticated={handleWaiterAuthenticated}
+        t={t}
+      />
     </div>
   );
 }

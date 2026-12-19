@@ -61,6 +61,7 @@ interface ProductsTableProps {
   t: any;
   onRefresh?: () => void;
   onToggleWebSale?: (product: any) => void;
+  onToggleDigitalMenu?: (product: any) => void;
 }
 
 export const ProductsTable: React.FC<ProductsTableProps> = ({
@@ -122,6 +123,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
   t,
   onRefresh,
   onToggleWebSale,
+  onToggleDigitalMenu,
 }) => {
   return (
     <div className="os-panel overflow-hidden">
@@ -301,6 +303,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   t={t}
                   onRefresh={onRefresh}
                   onToggleWebSale={onToggleWebSale}
+                  onToggleDigitalMenu={onToggleDigitalMenu}
                 />
               ))
             )}

@@ -10,6 +10,7 @@ import {
   Tag,
   Globe,
   EyeOff,
+  QrCode,
 } from "lucide-react";
 import { BookstoreBadgePopover } from "../BookstoreBadgePopover";
 import { getSectorBadges } from "@/data/bookstoreBadges";
@@ -37,6 +38,7 @@ interface ProductRowInlineBadgesProps {
   setMarketplaceModalTab: (tab: any) => void;
   setMarketplaceModalStatus: (status: any) => void;
   onToggleWebSale?: (product: any) => void;
+  onToggleDigitalMenu?: (product: any) => void;
   lang: string;
 }
 
@@ -63,6 +65,7 @@ export const ProductRowInlineBadges: React.FC<ProductRowInlineBadgesProps> = ({
   setMarketplaceModalTab,
   setMarketplaceModalStatus,
   onToggleWebSale,
+  onToggleDigitalMenu,
   lang,
 }) => {
   return (
@@ -437,58 +440,101 @@ export const ProductRowInlineBadges: React.FC<ProductRowInlineBadgesProps> = ({
         );
       })()}
       {isShopLp || isCafe ? (
-        <button
-          type="button"
-          disabled={isViewer || !onToggleWebSale}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!isViewer && onToggleWebSale) onToggleWebSale(p);
-          }}
-          className={`text-[8.5px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 border transition-colors ${
-            isViewer || !onToggleWebSale ? "cursor-default" : "cursor-pointer"
-          } ${
-            isCafe && p.is_web_sale !== false && p.is_sellable === false
-              ? "text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-300"
-              : p.is_web_sale !== false
-              ? "text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200"
-              : "text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200"
-          }`}
-          title={
-            !isViewer
-              ? lang === "tr"
-                ? isCafe && p.is_web_sale !== false && p.is_sellable === false
-                  ? "POS satışı kapalı olduğu için dijital menüde gizli. Tıkla: İkisini de aktif et."
-                  : isCafe
-                  ? "Tıkla: Menüde Yayınla / Kaldır"
-                  : "Tıkla: Vitrinde Yayınla / Kaldır"
-                : "Click to toggle storefront visibility"
-              : undefined
-          }
-        >
-          {p.is_web_sale !== false && !(isCafe && p.is_sellable === false) ? (
-            <Globe className="w-2.5 h-2.5" />
-          ) : (
-            <EyeOff className="w-2.5 h-2.5" />
+        <>
+          {isCafe && (
+            (() => {
+              const isRawMat = String(p.product_type || "").toLowerCase() === "raw_material";
+              const isMenuOn = !isRawMat && p.is_digital_menu !== false && p.is_sellable !== false;
+              return (
+                <button
+                  type="button"
+                  disabled={isViewer || !onToggleDigitalMenu || isRawMat}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isViewer && onToggleDigitalMenu && !isRawMat) onToggleDigitalMenu(p);
+                  }}
+                  className={`text-[8.5px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 border transition-colors ${
+                    isViewer || !onToggleDigitalMenu || isRawMat ? "cursor-default" : "cursor-pointer"
+                  } ${
+                    isRawMat
+                      ? "text-slate-500 bg-slate-100 border-slate-200"
+                      : isMenuOn
+                      ? "text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200"
+                      : "text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200"
+                  }`}
+                  title={
+                    isRawMat
+                      ? lang === "tr"
+                        ? "Hammadde QR menüde yayınlanmaz"
+                        : "Raw materials are hidden from QR menu"
+                      : lang === "tr"
+                      ? "Tıkla: QR Dijital Menüde Yayınla / Gizle"
+                      : "Click to toggle QR Digital Menu visibility"
+                  }
+                >
+                  {isMenuOn ? <QrCode className="w-2.5 h-2.5" /> : <EyeOff className="w-2.5 h-2.5" />}
+                  <span>
+                    {isRawMat
+                      ? lang === "tr"
+                        ? "Hammadde"
+                        : "RAW"
+                      : isMenuOn
+                      ? lang === "tr"
+                        ? "QR Menü"
+                        : "QR ON"
+                      : lang === "tr"
+                      ? "QR Kapalı"
+                      : "QR OFF"}
+                  </span>
+                </button>
+              );
+            })()
           )}
-          <span>
-            {isCafe && p.is_web_sale !== false && p.is_sellable === false
-              ? lang === "tr"
-                ? "Satış Kapalı"
-                : "HIDDEN"
-              : p.is_web_sale !== false
-              ? lang === "tr"
+          <button
+            type="button"
+            disabled={isViewer || !onToggleWebSale}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!isViewer && onToggleWebSale) onToggleWebSale(p);
+            }}
+            className={`text-[8.5px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 border transition-colors ${
+              isViewer || !onToggleWebSale ? "cursor-default" : "cursor-pointer"
+            } ${
+              p.is_web_sale !== false
+                ? "text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border-indigo-200"
+                : "text-slate-600 bg-slate-100 hover:bg-slate-200 border-slate-200"
+            }`}
+            title={
+              !isViewer
+                ? lang === "tr"
+                  ? isCafe
+                    ? "Tıkla: Web Sitesi Vitrininde Göster / Gizle"
+                    : "Tıkla: Vitrinde Yayınla / Kaldır"
+                  : "Click to toggle website showcase visibility"
+                : undefined
+            }
+          >
+            {p.is_web_sale !== false ? (
+              <Globe className="w-2.5 h-2.5" />
+            ) : (
+              <EyeOff className="w-2.5 h-2.5" />
+            )}
+            <span>
+              {p.is_web_sale !== false
+                ? lang === "tr"
+                  ? isCafe
+                    ? "Web"
+                    : "Vitrinde"
+                  : "WEB"
+                : lang === "tr"
                 ? isCafe
-                  ? "Menüde"
-                  : "Vitrinde"
-                : "LIVE"
-              : lang === "tr"
-              ? isCafe
-                ? "Menü Kapalı"
-                : "Vitrin Kapalı"
-              : "HIDDEN"}
-          </span>
-        </button>
-      ) : p.is_web_sale === false || (isCafe && p.is_sellable === false) ? (
+                  ? "Web Kapalı"
+                  : "Vitrin Kapalı"
+                : "WEB OFF"}
+            </span>
+          </button>
+        </>
+      ) : p.is_web_sale === false || (isCafe && (p.is_digital_menu === false || p.is_sellable === false)) ? (
         <span className="text-[8px] font-medium text-rose-500 bg-rose-50 border border-rose-100 px-1 py-0.2 rounded uppercase">
           {lang === "tr" ? "KAPALI" : "OFFLINE"}
         </span>

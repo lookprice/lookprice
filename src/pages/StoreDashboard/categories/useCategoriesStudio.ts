@@ -857,7 +857,7 @@ export function useCategoriesStudio({
   };
 
   const handleToggleSingleProductWebSale = async (product: any) => {
-    const nextVal = product.is_web_sale === false || (isCafe && product.is_sellable === false);
+    const nextVal = product.is_web_sale === false;
     try {
       const res = await api.bulkUpdateWebSale([product.id], nextVal, currentStoreId);
       if (!res || res.error || Number(res.updatedCount || 0) === 0) {
@@ -867,7 +867,7 @@ export function useCategoriesStudio({
       if (onRefreshProducts) onRefreshProducts();
       toast.success(
         isTr
-          ? `"${product.name}" ${isCafe ? "menüde" : "vitrinde"} ${nextVal ? "aktif edildi" : "pasife alındı"}.`
+          ? `"${product.name}" ${isCafe ? "web vitrininde" : "vitrinde"} ${nextVal ? "aktif edildi" : "pasife alındı"}.`
           : `Updated showcase status.`
       );
     } catch (err: any) {

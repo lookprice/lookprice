@@ -62,6 +62,7 @@ export const ProductModal = ({
   const [productExtraImages, setProductExtraImages] = useState<string[]>([]);
   const [newExtraImageUrl, setNewExtraImageUrl] = useState("");
   const [productType, setProductType] = useState<string>("product");
+  const [isDigitalMenu, setIsDigitalMenu] = useState<boolean>(true);
   const [isWebSale, setIsWebSale] = useState<boolean>(true);
   const [isSellable, setIsSellable] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<"general" | "variants" | "placement" | "marketplaces">("general");
@@ -435,6 +436,11 @@ export const ProductModal = ({
         : editingProduct;
       const resolvedInitialType = freshProd?.product_type || (isCafeRestaurant ? "menu_item" : "product");
       setProductType(resolvedInitialType);
+      setIsDigitalMenu(
+        freshProd
+          ? freshProd.is_digital_menu !== false && String(freshProd.product_type || "").toLowerCase() !== "raw_material"
+          : resolvedInitialType !== "raw_material"
+      );
       setIsWebSale(
         freshProd
           ? freshProd.is_web_sale !== false
@@ -511,6 +517,7 @@ export const ProductModal = ({
       setProductExtraImages([]);
       setNewExtraImageUrl("");
       setProductType(isCafeRestaurant ? "menu_item" : "product");
+      setIsDigitalMenu(true);
       setIsWebSale(true);
       setIsSellable(true);
       setSelectedCategory("");
@@ -562,28 +569,33 @@ export const ProductModal = ({
     setProductType(nextType);
     if (isCafeRestaurant) {
       if (nextType === "raw_material") {
+        setIsDigitalMenu(false);
         setIsWebSale(false);
         setIsSellable(false);
       } else if (nextType === "menu_item") {
-        setIsWebSale(true);
+        setIsDigitalMenu(true);
         setIsSellable(true);
       } else if (nextType === "product" && prevType === "raw_material") {
+        setIsDigitalMenu(true);
         setIsSellable(true);
-        setIsWebSale(true);
       } else if (nextType === "product" || nextType === "service") {
         setIsSellable(true);
       }
     }
   };
 
-  const handleWebSaleChange = (checked: boolean) => {
-    setIsWebSale(checked);
+  const handleDigitalMenuChange = (checked: boolean) => {
+    setIsDigitalMenu(checked);
     if (isCafeRestaurant && checked) {
       setIsSellable(true);
       if (productType === "raw_material") {
         setProductType("product");
       }
     }
+  };
+
+  const handleWebSaleChange = (checked: boolean) => {
+    setIsWebSale(checked);
   };
 
   const toggleBookBadge = (badgeId: string) => {
@@ -992,6 +1004,8 @@ export const ProductModal = ({
                   isBookstore={isBookstore}
                   isCafeRestaurant={isCafeRestaurant}
                   productType={productType}
+                  isDigitalMenu={isDigitalMenu}
+                  setIsDigitalMenu={handleDigitalMenuChange}
                   isWebSale={isWebSale}
                   setIsWebSale={handleWebSaleChange}
                   isSellable={isSellable}

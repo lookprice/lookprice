@@ -217,9 +217,22 @@ export const useProductActions = (
 
     const domainIdForSave = resolveDomainId(branding);
     const isCafeOrHotelSave = domainIdForSave === 'HORECA' || domainIdForSave === 'HOTEL';
+    const nextProductTypeSave = String(rawData.product_type || 'product').toLowerCase();
     const parsedIsWebSale = rawData.is_web_sale === 'on' || rawData.is_web_sale === 'true';
+    const hasExplicitDigitalMenu = rawData.is_digital_menu !== undefined;
+    const parsedIsDigitalMenu = hasExplicitDigitalMenu
+      ? (rawData.is_digital_menu === 'on' || rawData.is_digital_menu === 'true')
+      : (editingProduct?.is_digital_menu !== undefined
+          ? editingProduct.is_digital_menu !== false
+          : nextProductTypeSave !== 'raw_material');
     const parsedIsSellable = rawData.is_sellable === 'on' || rawData.is_sellable === 'true';
-    const effectiveIsSellableSave = isCafeOrHotelSave && parsedIsWebSale ? true : parsedIsSellable;
+    const effectiveIsDigitalMenuSave = nextProductTypeSave === 'raw_material' ? false : parsedIsDigitalMenu;
+    const effectiveIsSellableSave =
+      nextProductTypeSave === 'raw_material'
+        ? false
+        : isCafeOrHotelSave && effectiveIsDigitalMenuSave
+        ? true
+        : parsedIsSellable;
 
     const data: any = { 
       ...rawData,
@@ -230,7 +243,8 @@ export const useProductActions = (
       category_2: rawData.category_2 || '',
       sub_category_2: rawData.sub_category_2 || '',
       labels: typeof rawData.labels === 'string' ? rawData.labels.split(',').map(s => s.trim()).filter(Boolean) : (rawData.labels || []),
-      is_web_sale: parsedIsWebSale,
+      is_digital_menu: effectiveIsDigitalMenuSave,
+      is_web_sale: nextProductTypeSave === 'raw_material' ? false : parsedIsWebSale,
       is_bestseller: rawData.is_bestseller === 'on' || rawData.is_bestseller === 'true',
       is_sellable: effectiveIsSellableSave,
       has_variants: isVariantsActive,

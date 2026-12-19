@@ -280,6 +280,82 @@ router.post("/bulk-web-sale", async (req: any, res) => {
   }
 });
 
+// POST /products/bulk-digital-menu - Seçili ürünlerin QR Dijital Menü yayın durumunu web vitrinden bağımsız güncelle
+router.post("/bulk-digital-menu", async (req: any, res) => {
+  try {
+    const requestedId = req.query.storeId || req.body.storeId;
+    const storeId = await getAuthorizedStoreId(req, requestedId);
+    if (storeId === null) return res.status(403).json({ error: "Store ID unauthorized" });
+
+    const { ids, is_digital_menu } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: "En az bir ürün seçilmelidir." });
+    }
+    const numericIds = ids.map((x: any) => Number(x)).filter((n: number) => !isNaN(n) && n > 0);
+    if (numericIds.length === 0) {
+      return res.status(400).json({ error: "Geçerli ürün ID listesi gereklidir." });
+    }
+
+    const targetDigitalMenu = is_digital_menu === true || is_digital_menu === "true" || is_digital_menu === "on";
+    const result = targetDigitalMenu
+      ? await pool.query(
+          `UPDATE products
+           SET is_digital_menu = TRUE,
+               is_sellable = TRUE,
+               product_type = CASE WHEN LOWER(COALESCE(product_type, '')) = 'raw_material' THEN 'product' ELSE product_type END,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ANY($1::int[])
+             AND (store_id = $2 OR store_id IN (SELECT id FROM stores WHERE parent_id = $2))
+           RETURNING id, store_id, product_type, is_sellable, is_web_sale, is_digital_menu`,
+          [numericIds, storeId]
+        )
+      : await pool.query(
+          `UPDATE products
+           SET is_digital_menu = FALSE, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ANY($1::int[])
+             AND (store_id = $2 OR store_id IN (SELECT id FROM stores WHERE parent_id = $2))
+           RETURNING id, store_id, product_type, is_sellable, is_web_sale, is_digital_menu`,
+          [numericIds, storeId]
+        );
+
+    if ((result.rowCount || 0) === 0) {
+      return res.status(404).json({
+        error: "Ürün bulunamadı veya bu mağazada güncelleme yetkiniz yok.",
+        updatedCount: 0,
+      });
+    }
+
+    const affectedStoreIds = Array.from(
+      new Set<number>([storeId, ...result.rows.map((r: any) => Number(r.store_id)).filter((n: number) => n > 0)])
+    );
+    for (const sid of affectedStoreIds) {
+      invalidateStoreProductsCache(sid);
+      await clearPublicStoreCache(sid);
+    }
+
+    await logAction(
+      storeId,
+      req.user.id,
+      "product_bulk_digital_menu",
+      "product",
+      null,
+      `${result.rowCount || 0} ürünün QR Dijital Menü yayın durumu "${targetDigitalMenu ? "Aktif" : "Pasif"}" olarak güncellendi.`,
+      { ids: numericIds, is_digital_menu: targetDigitalMenu },
+      { updatedCount: result.rowCount || 0 }
+    );
+
+    res.json({
+      success: true,
+      updatedCount: result.rowCount || 0,
+      is_digital_menu: targetDigitalMenu,
+      products: result.rows,
+    });
+  } catch (e: any) {
+    console.error("Bulk digital menu update error:", e);
+    res.status(500).json({ error: e.message || "Toplu dijital menü güncelleme hatası" });
+  }
+});
+
 // POST /products/bulk-product-type - Seçili ürünlerin tipini toplu güncelle (Menü / Hazır Ürün / Hammadde / Hizmet)
 router.post("/bulk-product-type", async (req: any, res) => {
   try {
@@ -304,28 +380,19 @@ router.post("/bulk-product-type", async (req: any, res) => {
 
     let result;
     if (updateVisibility && normalizedType === "raw_material") {
-      // Hammaddeler varsayılan olarak QR Menü ve Hızlı POS satış ekranından gizlenir
+      // Hammaddeler QR Menü, Web Vitrin ve Hızlı POS satış ekranından gizlenir
       result = await pool.query(
         `UPDATE products
-         SET product_type = $1, is_web_sale = false, is_sellable = false, updated_at = CURRENT_TIMESTAMP
+         SET product_type = $1, is_web_sale = false, is_digital_menu = false, is_sellable = false, updated_at = CURRENT_TIMESTAMP
          WHERE id = ANY($2::int[])
            AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))`,
         [normalizedType, numericIds, storeId]
       );
-    } else if (updateVisibility && normalizedType === "menu_item") {
-      // Kendi üretimi menü kalemleri satışa ve menüye açılır
+    } else if (updateVisibility && (normalizedType === "menu_item" || normalizedType === "product")) {
+      // Kendi üretimi ve hazır/stoklu ürünler otomatik QR Dijital Menüye ve POS satışına açılır; Web Vitrin bağımsız kalır
       result = await pool.query(
         `UPDATE products
-         SET product_type = $1, is_web_sale = true, is_sellable = true, updated_at = CURRENT_TIMESTAMP
-         WHERE id = ANY($2::int[])
-           AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))`,
-        [normalizedType, numericIds, storeId]
-      );
-    } else if (updateVisibility && normalizedType === "product") {
-      // Hazır / ticari ürünler POS satışına açık hale getirilir; menüde görünürlük operatör tercihine bırakılır
-      result = await pool.query(
-        `UPDATE products
-         SET product_type = $1, is_sellable = true, updated_at = CURRENT_TIMESTAMP
+         SET product_type = $1, is_digital_menu = true, is_sellable = true, updated_at = CURRENT_TIMESTAMP
          WHERE id = ANY($2::int[])
            AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))`,
         [normalizedType, numericIds, storeId]

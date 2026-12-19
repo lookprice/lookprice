@@ -25,6 +25,8 @@ interface ProductMediaAndBadgesCardProps {
   isBookstore: boolean;
   isCafeRestaurant: boolean;
   productType?: string;
+  isDigitalMenu?: boolean;
+  setIsDigitalMenu?: (val: boolean) => void;
   isWebSale?: boolean;
   setIsWebSale?: (val: boolean) => void;
   isSellable?: boolean;
@@ -52,6 +54,8 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
   isBookstore,
   isCafeRestaurant,
   productType,
+  isDigitalMenu,
+  setIsDigitalMenu,
   isWebSale,
   setIsWebSale,
   isSellable,
@@ -353,22 +357,58 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
           )}
         </div>
 
-        {/* Vitrin ve Satış Durumu Anahtarları (Kompakt Tek Satır) */}
-        <div className="p-1.5 bg-slate-100/90 rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        {/* Vitrin, Dijital Menü ve Satış Durumu Anahtarları */}
+        <div className="p-2 bg-slate-100/90 rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <input type="hidden" name="is_digital_menu" value={isDigitalMenu ? "true" : "false"} />
           <input type="hidden" name="is_web_sale" value={isWebSale ? "true" : "false"} />
           <input type="hidden" name="is_sellable" value={isSellable ? "true" : "false"} />
-          <label htmlFor="prod_is_web_sale" className="flex items-center gap-1.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              id="prod_is_web_sale"
-              className="h-3.5 w-3.5 text-indigo-600 rounded cursor-pointer"
-              checked={typeof isWebSale === "boolean" ? isWebSale : editingProduct?.is_web_sale !== false}
-              onChange={setIsWebSale ? (e) => setIsWebSale(e.target.checked) : undefined}
-            />
-            <span className="text-[11px] font-medium text-slate-900">
-              {isTr ? (isCafeRestaurant ? "Menüde Yayınla" : "Vitrinde Yayınla") : "Showcase"}
-            </span>
-          </label>
+
+          {isCafeRestaurant ? (
+            <>
+              <label htmlFor="prod_is_digital_menu" className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  id="prod_is_digital_menu"
+                  className="h-3.5 w-3.5 text-emerald-600 rounded cursor-pointer"
+                  checked={
+                    typeof isDigitalMenu === "boolean"
+                      ? isDigitalMenu
+                      : editingProduct?.is_digital_menu !== false && String(editingProduct?.product_type || "").toLowerCase() !== "raw_material"
+                  }
+                  onChange={setIsDigitalMenu ? (e) => setIsDigitalMenu(e.target.checked) : undefined}
+                />
+                <span className="text-[11px] font-medium text-slate-900">
+                  {isTr ? "QR Dijital Menü" : "QR Digital Menu"}
+                </span>
+              </label>
+
+              <label htmlFor="prod_is_web_sale" className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  id="prod_is_web_sale"
+                  className="h-3.5 w-3.5 text-indigo-600 rounded cursor-pointer"
+                  checked={typeof isWebSale === "boolean" ? isWebSale : editingProduct?.is_web_sale !== false}
+                  onChange={setIsWebSale ? (e) => setIsWebSale(e.target.checked) : undefined}
+                />
+                <span className="text-[11px] font-medium text-slate-900">
+                  {isTr ? "Web Sitesi Vitrini" : "Website Showcase"}
+                </span>
+              </label>
+            </>
+          ) : (
+            <label htmlFor="prod_is_web_sale" className="flex items-center gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                id="prod_is_web_sale"
+                className="h-3.5 w-3.5 text-indigo-600 rounded cursor-pointer"
+                checked={typeof isWebSale === "boolean" ? isWebSale : editingProduct?.is_web_sale !== false}
+                onChange={setIsWebSale ? (e) => setIsWebSale(e.target.checked) : undefined}
+              />
+              <span className="text-[11px] font-medium text-slate-900">
+                {isTr ? "Vitrinde Yayınla" : "Showcase"}
+              </span>
+            </label>
+          )}
 
           <label htmlFor="prod_is_sellable" className="flex items-center gap-1.5 cursor-pointer select-none">
             <input
@@ -402,11 +442,11 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
             </label>
           )}
 
-          {isCafeRestaurant && isWebSale && !isSellable && (
+          {isCafeRestaurant && isDigitalMenu && !isSellable && (
             <p className="w-full text-[10.5px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
               {isTr
-                ? "Not: Dijital menüde yayınlanabilmesi için 'POS'ta Satılabilir' seçeneği açık olmalıdır (kayıtta otomatik eşitlenir)."
-                : "Note: 'Sellable' must be enabled for this item to appear on the Digital Menu (auto-synced on save)."}
+                ? "Not: QR dijital menüde yayınlanabilmesi için 'POS'ta Satılabilir' seçeneği açık olmalıdır (kayıtta otomatik eşitlenir)."
+                : "Note: 'Sellable' must be enabled for this item to appear on the QR Digital Menu (auto-synced on save)."}
             </p>
           )}
         </div>

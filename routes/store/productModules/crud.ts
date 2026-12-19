@@ -288,7 +288,7 @@ router.post("/", async (req: any, res) => {
     stock_quantity, min_stock_level, unit, category, sub_category, 
     category_2, sub_category_2, has_variants, variants,
     brand, author, color, warranty_months, warranty_type, origin_country, material,
-    labels, image_url, images, is_web_sale, is_bestseller, product_type, 
+    labels, image_url, images, is_web_sale, is_digital_menu, is_bestseller, product_type, 
     price_2, price_2_currency, tax_rate, volume_ml, allergens, calories, prep_time_min, portion_size,
     marketplace_data, sector_data
   } = req.body;
@@ -424,14 +424,22 @@ router.post("/", async (req: any, res) => {
     );
     const isWebSaleVal = is_web_sale === true || is_web_sale === 'true' || is_web_sale === 'on';
     const rawCreateProductType = product_type || (isCafeOrHotelCreate ? 'menu_item' : 'product');
+    const isDigitalMenuExplicitTrue = is_digital_menu !== undefined && parseMpBool(is_digital_menu, false) === true;
+    const isDigitalMenuVal = is_digital_menu !== undefined
+      ? parseMpBool(is_digital_menu, false)
+      : (isCafeOrHotelCreate ? String(rawCreateProductType).toLowerCase() !== 'raw_material' : isWebSaleVal);
     const effectiveCreateProductType =
-      isCafeOrHotelCreate && isWebSaleVal && String(rawCreateProductType).toLowerCase() === 'raw_material'
+      isCafeOrHotelCreate && isDigitalMenuExplicitTrue && String(rawCreateProductType).toLowerCase() === 'raw_material'
         ? 'product'
         : rawCreateProductType;
     const effectiveCreateIsSellable =
-      isCafeOrHotelCreate && isWebSaleVal
+      isCafeOrHotelCreate && isDigitalMenuExplicitTrue
         ? true
-        : parseMpBool(req.body.is_sellable, effectiveCreateProductType !== 'raw_material');
+        : parseMpBool(req.body.is_sellable, String(effectiveCreateProductType).toLowerCase() !== 'raw_material');
+    const finalCreateIsDigitalMenu =
+      isCafeOrHotelCreate && String(effectiveCreateProductType).toLowerCase() === 'raw_material'
+        ? false
+        : isDigitalMenuVal;
     const isBestsellerVal = is_bestseller === true || is_bestseller === 'true' || is_bestseller === 'on';
     const variantsVal = JSON.stringify(parsedVariants);
     const imagesVal = JSON.stringify(parsedImages);
@@ -472,9 +480,9 @@ router.post("/", async (req: any, res) => {
         has_variants, variants, brand, author, labels, image_url, images, is_web_sale, is_bestseller, 
         product_type, price_2, price_2_currency, tax_rate, shipping_profile_id, volume_ml, is_sellable,
         allergens, calories, prep_time_min, portion_size, marketplace_data, sector_data,
-        color, warranty_months, warranty_type, origin_country, material, updated_at
+        color, warranty_months, warranty_type, origin_country, material, is_digital_menu, updated_at
       ) 
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21, $22::jsonb, $23, $24::jsonb, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34::jsonb, $35, $36, $37, $38::jsonb, $39::jsonb, $40, $41, $42, $43, $44, CURRENT_TIMESTAMP)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21, $22::jsonb, $23, $24::jsonb, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34::jsonb, $35, $36, $37, $38::jsonb, $39::jsonb, $40, $41, $42, $43, $44, $45, CURRENT_TIMESTAMP)
       RETURNING *
     `, [
       storeId, finalBarcode, finalProductCode, finalProductCode, name, finalPrice, currency || 'TRY',  
@@ -502,7 +510,8 @@ router.post("/", async (req: any, res) => {
       finalCreateWarrantyMonths,
       finalCreateWarrantyType,
       finalCreateOrigin,
-      finalCreateMaterial
+      finalCreateMaterial,
+      finalCreateIsDigitalMenu
     ]);
 
     const linkedInvoiceItemId = req.body._purchaseInvoiceItemId || req.body.purchase_invoice_item_id;
@@ -824,7 +833,7 @@ router.put("/:id", async (req: any, res) => {
     stock_quantity, min_stock_level, unit, category, sub_category, 
     category_2, sub_category_2, has_variants, variants,
     brand, author, color, warranty_months, warranty_type, origin_country, material,
-    labels, image_url, images, is_web_sale, is_bestseller, product_type, 
+    labels, image_url, images, is_web_sale, is_digital_menu, is_bestseller, product_type, 
     price_2, price_2_currency, tax_rate, shipping_profile_id, sync_group, volume_ml, is_sellable,
     allergens, calories, prep_time_min, portion_size, marketplace_data, sector_data
   } = req.body;
@@ -1204,13 +1213,19 @@ router.put("/:id", async (req: any, res) => {
       parsedStoreBranding?.page_layout_settings?.sector === 'cafe_restaurant' ||
       parsedStoreBranding?.hotel_module_enabled === true
     );
-    const isWebSaleExplicitTrue = is_web_sale !== undefined && parseMpBool(is_web_sale, false) === true;
+    const isDigitalMenuExplicitTrue = is_digital_menu !== undefined && parseMpBool(is_digital_menu, false) === true;
     const rawFinalProductType = product_type || existing.product_type || 'product';
     const effectiveProductType =
-      isCafeOrHotelStore && isWebSaleExplicitTrue && String(rawFinalProductType).toLowerCase() === 'raw_material'
+      isCafeOrHotelStore && isDigitalMenuExplicitTrue && String(rawFinalProductType).toLowerCase() === 'raw_material'
         ? 'product'
         : rawFinalProductType;
-    const effectiveIsSellable = isCafeOrHotelStore && isWebSaleExplicitTrue ? true : finalIsSellable;
+    const effectiveIsSellable = isCafeOrHotelStore && isDigitalMenuExplicitTrue ? true : finalIsSellable;
+    const existingIsDigitalMenu = existing.is_digital_menu !== false;
+    const rawFinalIsDigitalMenu = parseMpBool(is_digital_menu, existingIsDigitalMenu);
+    const effectiveIsDigitalMenu =
+      isCafeOrHotelStore && String(effectiveProductType).toLowerCase() === 'raw_material'
+        ? false
+        : rawFinalIsDigitalMenu;
 
     await pool.query(`
       UPDATE products SET 
@@ -1227,8 +1242,9 @@ router.put("/:id", async (req: any, res) => {
         amazon_asin = $40, amazon_sku = $41, is_amazon_active = $42,
         hepsiburada_url = $43, amazon_url = $44,
         color = $45, warranty_months = $46, warranty_type = $47, origin_country = $48, material = $49,
+        is_digital_menu = $50,
         updated_at = CURRENT_TIMESTAMP 
-      WHERE id = $50 AND store_id = $51
+      WHERE id = $51 AND store_id = $52
     `, [
       finalBarcode, finalProductCode, finalName, finalPrice, currency || existing.currency || 'TRY', 
       finalCostPrice, finalCostCurrency, finalDescription, 
@@ -1255,6 +1271,7 @@ router.put("/:id", async (req: any, res) => {
       cleanValidAmzAsin || null, finalAmzSku, finalIsAmzActive,
       finalHbUrl, finalAmzUrl,
       finalColor, finalWarrantyMonths, finalWarrantyType, finalOriginCountry, finalMaterial,
+      effectiveIsDigitalMenu,
       id, targetProductStoreId
     ]);
 
@@ -1845,20 +1862,23 @@ router.post("/bulk-add", async (req: any, res) => {
       const price = p.price || 0;
       if (!name) continue;
 
-      const isBatchWebSale = p.is_web_sale !== false;
+      const isBatchWebSale = p.is_web_sale === true;
       const rawBatchType = p.product_type || (isCafeOrHotelBatch ? 'menu_item' : 'product');
+      const isBatchDigitalMenu = p.is_digital_menu !== undefined
+        ? Boolean(p.is_digital_menu)
+        : (String(rawBatchType).toLowerCase() !== 'raw_material');
       const effectiveBatchType =
-        isCafeOrHotelBatch && isBatchWebSale && String(rawBatchType).toLowerCase() === 'raw_material'
+        isCafeOrHotelBatch && isBatchDigitalMenu && String(rawBatchType).toLowerCase() === 'raw_material'
           ? 'product'
           : rawBatchType;
       const effectiveBatchSellable =
-        isCafeOrHotelBatch && isBatchWebSale
+        isCafeOrHotelBatch && isBatchDigitalMenu
           ? true
-          : (p.is_sellable !== undefined ? Boolean(p.is_sellable) : effectiveBatchType !== 'raw_material');
+          : (p.is_sellable !== undefined ? Boolean(p.is_sellable) : String(effectiveBatchType).toLowerCase() !== 'raw_material');
 
       const result = await pool.query(
-        `INSERT INTO products (store_id, barcode, name, price, currency, cost_price, cost_currency, description, stock_quantity, min_stock_level, unit, category, sub_category, brand, author, labels, image_url, is_web_sale, is_sellable, product_type, price_2, price_2_currency, tax_rate) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id`,
-        [storeId, String(barcode), name, price, p.currency || 'TRY', p.cost_price || 0, p.cost_currency || 'TRY', p.description || '', p.stock_quantity || 0, p.min_stock_level || 0, p.unit || 'Adet', p.category || '', p.sub_category || '', p.brand || '', p.author || '', p.labels || '', p.image_url || '', isBatchWebSale, effectiveBatchSellable, effectiveBatchType, p.price_2 || 0, p.price_2_currency || 'TRY', p.tax_rate ?? 20]
+        `INSERT INTO products (store_id, barcode, name, price, currency, cost_price, cost_currency, description, stock_quantity, min_stock_level, unit, category, sub_category, brand, author, labels, image_url, is_web_sale, is_digital_menu, is_sellable, product_type, price_2, price_2_currency, tax_rate) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id`,
+        [storeId, String(barcode), name, price, p.currency || 'TRY', p.cost_price || 0, p.cost_currency || 'TRY', p.description || '', p.stock_quantity || 0, p.min_stock_level || 0, p.unit || 'Adet', p.category || '', p.sub_category || '', p.brand || '', p.author || '', p.labels || '', p.image_url || '', isBatchWebSale, isBatchDigitalMenu, effectiveBatchSellable, effectiveBatchType, p.price_2 || 0, p.price_2_currency || 'TRY', p.tax_rate ?? 20]
       );
       insertedIds.push(result.rows[0].id);
     }

@@ -446,6 +446,7 @@ export async function initDb() {
 
       ALTER TABLE products ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';
       ALTER TABLE products ADD COLUMN IF NOT EXISTS is_sellable BOOLEAN DEFAULT TRUE;
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS is_digital_menu BOOLEAN DEFAULT TRUE;
       ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_price REAL DEFAULT 0;
       ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_currency TEXT DEFAULT 'TRY';
       ALTER TABLE products ADD COLUMN IF NOT EXISTS tax_rate REAL DEFAULT 20;
@@ -1872,6 +1873,9 @@ export async function initDb() {
         END IF;
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='is_sellable') THEN
           ALTER TABLE products ADD COLUMN is_sellable BOOLEAN DEFAULT TRUE;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='is_digital_menu') THEN
+          ALTER TABLE products ADD COLUMN is_digital_menu BOOLEAN DEFAULT TRUE;
         END IF;
 
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='purchase_invoice_items' AND column_name='system_quantity') THEN

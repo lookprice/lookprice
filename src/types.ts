@@ -100,6 +100,7 @@ export interface Product {
   sector_data?: any;
   is_active?: boolean;
   is_web_sale?: boolean;
+  is_digital_menu?: boolean;
   is_bestseller?: boolean;
   is_sellable?: boolean;
   hepsiburada_url?: string;

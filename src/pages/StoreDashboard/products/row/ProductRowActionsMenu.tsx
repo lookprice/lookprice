@@ -10,6 +10,7 @@ import {
   Globe,
   EyeOff,
   MapPin,
+  QrCode,
 } from "lucide-react";
 
 interface ProductRowActionsMenuProps {
@@ -26,6 +27,7 @@ interface ProductRowActionsMenuProps {
   onDelete: (id: number) => void;
   onConvertToSingle?: (product: any) => void;
   onToggleWebSale?: (product: any) => void;
+  onToggleDigitalMenu?: (product: any) => void;
   setRecipeProduct: (p: any) => void;
   setSharingProduct: (p: any) => void;
   setSelectedProduct: (p: any) => void;
@@ -47,6 +49,7 @@ export const ProductRowActionsMenu: React.FC<ProductRowActionsMenuProps> = ({
   onDelete,
   onConvertToSingle,
   onToggleWebSale,
+  onToggleDigitalMenu,
   setRecipeProduct,
   setSharingProduct,
   setSelectedProduct,
@@ -140,6 +143,33 @@ export const ProductRowActionsMenu: React.FC<ProductRowActionsMenuProps> = ({
                     </button>
                   )}
 
+                  {isCafe && !isViewer && onToggleDigitalMenu && String(p.product_type || "").toLowerCase() !== "raw_material" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenActionMenuId(null);
+                        onToggleDigitalMenu(p);
+                      }}
+                      className={`w-full px-3 py-1.5 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                        p.is_digital_menu !== false && p.is_sellable !== false
+                          ? "text-slate-700 hover:bg-rose-50 hover:text-rose-700"
+                          : "text-emerald-700 hover:bg-emerald-50"
+                      }`}
+                    >
+                      {p.is_digital_menu !== false && p.is_sellable !== false ? (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                          <span>{lang === "tr" ? "QR Menüden Gizle" : "Hide from QR Menu"}</span>
+                        </>
+                      ) : (
+                        <>
+                          <QrCode className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>{lang === "tr" ? "QR Menüde Yayınla" : "Show on QR Menu"}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
                   {(isShopLp || isCafe) && !isViewer && onToggleWebSale && (
                     <button
                       type="button"
@@ -148,31 +178,31 @@ export const ProductRowActionsMenu: React.FC<ProductRowActionsMenuProps> = ({
                         onToggleWebSale(p);
                       }}
                       className={`w-full px-3 py-1.5 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
-                        p.is_web_sale !== false && !(isCafe && p.is_sellable === false)
+                        p.is_web_sale !== false
                           ? "text-slate-700 hover:bg-rose-50 hover:text-rose-700"
-                          : "text-emerald-700 hover:bg-emerald-50"
+                          : "text-indigo-700 hover:bg-indigo-50"
                       }`}
                     >
-                      {p.is_web_sale !== false && !(isCafe && p.is_sellable === false) ? (
+                      {p.is_web_sale !== false ? (
                         <>
                           <EyeOff className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                           <span>
                             {lang === "tr"
                               ? isCafe
-                                ? "Menüden Kaldır (Pasif)"
+                                ? "Web Vitrininden Kaldır"
                                 : "Vitrinden Kaldır (Pasif)"
-                              : "Hide from Storefront"}
+                              : "Hide from Website"}
                           </span>
                         </>
                       ) : (
                         <>
-                          <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <Globe className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                           <span>
                             {lang === "tr"
                               ? isCafe
-                                ? "Menüde Yayınla (Aktif)"
+                                ? "Web Vitrininde Göster"
                                 : "Vitrinde Yayınla (Aktif)"
-                              : "Publish to Storefront"}
+                              : "Publish to Website"}
                           </span>
                         </>
                       )}
