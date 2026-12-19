@@ -35,6 +35,7 @@ import {
   isStoreCurrencyConverterEnabled,
   getLocalizedStoreText
 } from "../utils/storefrontTranslation";
+import { resolveDomainId } from "../utils/sectorCapability";
 
 export { type BookingChildGuest, calculateGuestAgeInfo };
 
@@ -53,7 +54,11 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
   lang,
 }) => {
   const isTr = lang === "tr";
-  const isHotelModuleActive = Boolean(store.hotel_module_enabled || store.branding?.hotel_module_enabled);
+  const isHotelModuleActive = Boolean(
+    store.hotel_module_enabled ||
+    store.branding?.hotel_module_enabled ||
+    resolveDomainId(store) === "HOTEL"
+  );
   const converterEnabled = isStoreCurrencyConverterEnabled(store);
   const { formatConvertedPrice } = useVisitorCurrency(
     store?.default_currency || store?.currency || "TRY",
@@ -286,7 +291,7 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
 
   const visibleMenuProducts = useMemo(() => {
     return products.filter((p) => {
-      if (p.is_web_sale === false) return false;
+      if (p.is_web_sale === false || p.is_sellable === false) return false;
       const hasPrimary = Boolean(p.category && p.category.trim());
       const hasSecondary = Boolean((p as any).category_2 && String((p as any).category_2).trim());
       if (!hasPrimary && !hasSecondary) return true;
@@ -337,10 +342,12 @@ export const ModernCafeRestaurantLayout: React.FC<ModernCafeRestaurantLayoutProp
       return explicit.length > 0 ? explicit : visibleMenuProducts.slice(0, 6);
     }
     if (selectedCategory === "all") return visibleMenuProducts;
+    const norm = (val?: string) => String(val || "").trim().toLocaleLowerCase("tr-TR");
+    const selKey = norm(selectedCategory);
     return visibleMenuProducts.filter(
       (p) =>
-        (p.category === selectedCategory && isCatPairVisible(p.category, p.sub_category)) ||
-        ((p as any).category_2 === selectedCategory && isCatPairVisible((p as any).category_2, (p as any).sub_category_2))
+        (norm(p.category) === selKey && isCatPairVisible(p.category, p.sub_category)) ||
+        (norm((p as any).category_2) === selKey && isCatPairVisible((p as any).category_2, (p as any).sub_category_2))
     );
   }, [visibleMenuProducts, selectedCategory, isCatPairVisible]);
 

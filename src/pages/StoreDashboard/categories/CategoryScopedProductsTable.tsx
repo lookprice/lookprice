@@ -199,7 +199,8 @@ export const CategoryScopedProductsTable: React.FC<CategoryScopedProductsTablePr
               </tr>
             ) : (
               scopedProducts.map((p) => {
-                const isWebActive = p.is_web_sale !== false;
+                const isSellableBlocked = isCafe && p.is_web_sale !== false && p.is_sellable === false;
+                const isWebActive = p.is_web_sale !== false && !isSellableBlocked;
                 const prodOverride: HorecaStationValue | "default" =
                   (isCafe && horecaPrinterConfig?.product_stations?.[String(p.id)]) || "default";
                 const catStationInfo = isCafe ? getCategoryStationInfo(p.category || "") : null;
@@ -295,13 +296,17 @@ export const CategoryScopedProductsTable: React.FC<CategoryScopedProductsTablePr
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold border transition-colors ${
                             isViewer ? "opacity-75 cursor-default" : "cursor-pointer"
                           } ${
-                            isWebActive
+                            isSellableBlocked
+                              ? "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                              : isWebActive
                               ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
                               : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
                           }`}
                           title={
                             isTr
-                              ? isCafe
+                              ? isSellableBlocked
+                                ? "POS satışı kapalı olduğu için dijital menüde gizli. Tıkla: İkisini de aktif et."
+                                : isCafe
                                 ? "Tıkla: Menü durumunu değiştir"
                                 : "Tıkla: Vitrin durumunu değiştir"
                               : "Click to toggle showcase status"
@@ -309,7 +314,11 @@ export const CategoryScopedProductsTable: React.FC<CategoryScopedProductsTablePr
                         >
                           {isWebActive ? <Globe className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
                           <span>
-                            {isWebActive
+                            {isSellableBlocked
+                              ? isTr
+                                ? "Satış Kapalı"
+                                : "Hidden"
+                              : isWebActive
                               ? isTr
                                 ? isCafe
                                   ? "Menüde Aktif"

@@ -361,7 +361,7 @@ router.post("/", async (req: any, res) => {
     }
 
     const storeRes = await pool.query(
-      "SELECT default_tax_rate, store_type, bookstore_module_enabled, page_layout_settings, branding FROM stores WHERE id = $1",
+      "SELECT default_tax_rate, store_type, hotel_module_enabled, bookstore_module_enabled, page_layout_settings, branding FROM stores WHERE id = $1",
       [storeId]
     );
     const stRow = storeRes.rows[0] || {};
@@ -415,7 +415,23 @@ router.post("/", async (req: any, res) => {
       }
     }
 
+    const isCafeOrHotelCreate = Boolean(
+      stRow.store_type === 'cafe_restaurant' ||
+      stRow.hotel_module_enabled === true ||
+      stPageLayout?.sector === 'cafe_restaurant' ||
+      stBranding?.page_layout_settings?.sector === 'cafe_restaurant' ||
+      stBranding?.hotel_module_enabled === true
+    );
     const isWebSaleVal = is_web_sale === true || is_web_sale === 'true' || is_web_sale === 'on';
+    const rawCreateProductType = product_type || (isCafeOrHotelCreate ? 'menu_item' : 'product');
+    const effectiveCreateProductType =
+      isCafeOrHotelCreate && isWebSaleVal && String(rawCreateProductType).toLowerCase() === 'raw_material'
+        ? 'product'
+        : rawCreateProductType;
+    const effectiveCreateIsSellable =
+      isCafeOrHotelCreate && isWebSaleVal
+        ? true
+        : parseMpBool(req.body.is_sellable, effectiveCreateProductType !== 'raw_material');
     const isBestsellerVal = is_bestseller === true || is_bestseller === 'true' || is_bestseller === 'on';
     const variantsVal = JSON.stringify(parsedVariants);
     const imagesVal = JSON.stringify(parsedImages);
@@ -469,13 +485,13 @@ router.post("/", async (req: any, res) => {
       JSON.stringify(Array.isArray(labels) ? labels : []), cleanMainImage, imagesVal,
       isWebSaleVal,
       isBestsellerVal,
-      product_type || 'product',
+      effectiveCreateProductType,
       parseFloat(price_2) || 0,
       price_2_currency || 'TRY',
       (tax_rate !== undefined && tax_rate !== null && tax_rate !== "") ? parseFloat(tax_rate) : defaultTaxRate,
       req.body.shipping_profile_id || null,
       parseFloat(volume_ml) || 0,
-      parseMpBool(req.body.is_sellable, (product_type || 'product') !== 'raw_material'),
+      effectiveCreateIsSellable,
       allergensVal,
       parseFloat(calories) || 0,
       parseFloat(prep_time_min) || 0,
@@ -629,10 +645,8 @@ router.post("/", async (req: any, res) => {
       }
     }
 
-    try {
-      const { invalidateStorePublicCache } = await import("../../public.js");
-      await invalidateStorePublicCache(storeId);
-    } catch {}
+    invalidateStoreProductsCache(storeId);
+    await clearPublicStoreCache(storeId);
 
     res.json(result.rows[0]);
   } catch (e: any) {
@@ -701,6 +715,9 @@ router.put("/bulk-update-price", async (req: any, res) => {
       { count: result.rowCount }
     );
 
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
+
     import("../../../src/services/cronJobs.js").then(({ syncMarketplacePricesOnRateChange }) => {
       syncMarketplacePricesOnRateChange(Number(storeId)).catch(() => {});
     }).catch(() => {});
@@ -745,6 +762,11 @@ router.put("/bulk-update-tax", async (req: any, res) => {
       { category, newTaxRate: taxRate, count: result.rowCount }
     );
 
+    for (const sid of storeIds) {
+      invalidateStoreProductsCache(Number(sid));
+      await clearPublicStoreCache(Number(sid));
+    }
+
     res.json({ success: true, count: result.rowCount });
   } catch (e: any) {
     console.error("Bulk tax update error:", e);
@@ -778,6 +800,9 @@ router.put("/bulk-recalculate-price2", async (req: any, res) => {
       { affectedRows: result.rowCount },
       { count: result.rowCount }
     );
+
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
 
     res.json({ success: true, count: result.rowCount });
   } catch (e: any) {
@@ -1108,10 +1133,10 @@ router.put("/:id", async (req: any, res) => {
     const finalDescription = (description !== undefined && description !== null && String(description).trim() !== '') ? description : (existing.description || '');
     const finalMinStockLevel = min_stock_level !== undefined ? (parseFloat(min_stock_level) || 5) : (parseFloat(existing.min_stock_level) || 5);
     const finalUnit = (unit !== undefined && unit !== null && String(unit).trim() !== '') ? unit : (existing.unit || 'Adet');
-    const finalCategory = (category !== undefined && category !== null && String(category).trim() !== '') ? category : (existing.category || '');
-    const finalSubCategory = (sub_category !== undefined && sub_category !== null) ? sub_category : (existing.sub_category || '');
-    const finalCategory2 = (category_2 !== undefined && category_2 !== null) ? category_2 : (existing.category_2 || '');
-    const finalSubCategory2 = (sub_category_2 !== undefined && sub_category_2 !== null) ? sub_category_2 : (existing.sub_category_2 || '');
+    const finalCategory = (category !== undefined && category !== null) ? String(category).trim() : (existing.category || '');
+    const finalSubCategory = (sub_category !== undefined && sub_category !== null) ? String(sub_category).trim() : (existing.sub_category || '');
+    const finalCategory2 = (category_2 !== undefined && category_2 !== null) ? String(category_2).trim() : (existing.category_2 || '');
+    const finalSubCategory2 = (sub_category_2 !== undefined && sub_category_2 !== null) ? String(sub_category_2).trim() : (existing.sub_category_2 || '');
     const finalBrand = (brand !== undefined && brand !== null && String(brand).trim() !== '') ? brand : (existing.brand || '');
     const explicitAuthor = (author !== undefined && author !== null && String(author).trim() !== '') ? String(author).trim() : '';
     const finalAuthor = isBookstoreStore
@@ -1297,6 +1322,9 @@ router.put("/:id", async (req: any, res) => {
     }
     
     await clearPublicStoreCache(storeId);
+    if (targetProductStoreId && Number(targetProductStoreId) !== Number(storeId)) {
+      await clearPublicStoreCache(targetProductStoreId);
+    }
     
     await logAction(
       storeId, 
@@ -1534,6 +1562,8 @@ router.put("/:id/toggle-bestseller", async (req: any, res) => {
       "UPDATE products SET is_bestseller = NOT is_bestseller WHERE id = $1 AND store_id = $2",
       [id, storeId]
     );
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -1588,6 +1618,8 @@ router.post("/:id/recipe", async (req: any, res) => {
     }
 
     await client.query("COMMIT");
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
     res.json({ success: true, message: "Reçete başarıyla kaydedildi." });
   } catch (error: any) {
     await client.query("ROLLBACK");
@@ -1605,6 +1637,8 @@ router.delete("/all", async (req: any, res) => {
     if (storeId === undefined || storeId === null || storeId === "") return res.status(400).json({ error: "Store ID required" });
 
     await pool.query("DELETE FROM products WHERE store_id = $1", [storeId]);
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
     await logAction(storeId, req.user.id, "product_delete_all", "product", null, `Tüm ürünler silindi`, null, null);
     res.json({ success: true });
   } catch (e: any) {
@@ -1652,6 +1686,8 @@ router.post("/auto-image", async (req: any, res) => {
       results.push({ id: prod.id, status: 'found', url: imageUrl });
     }
 
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
     res.json({ success: true, results });
   } catch (e: any) {
     res.status(500).json({ error: e.message || "Görsel arama hatası" });
@@ -1667,8 +1703,10 @@ router.post("/bulk-delete", async (req: any, res) => {
     if (!Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: "No IDs provided" });
 
     await pool.query("DELETE FROM products WHERE store_id = $1 AND id = ANY($2::int[])", [storeId, ids]);
-    await logAction(storeId, req.user.id, "product_bulk_delete", "product", null, `\${ids.length} adet ürün toplu olarak silindi`, null, null);
-    res.json({ success: true, message: `\${ids.length} products deleted.` });
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
+    await logAction(storeId, req.user.id, "product_bulk_delete", "product", null, `${ids.length} adet ürün toplu olarak silindi`, null, null);
+    res.json({ success: true, message: `${ids.length} products deleted.` });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -1750,10 +1788,7 @@ router.post("/bulk-clear-variants", async (req: any, res) => {
       updatedIds.push(row.id);
     }
 
-    try {
-      const { invalidateStorePublicCache } = await import("../../public.js");
-      await invalidateStorePublicCache(storeId);
-    } catch {}
+    await clearPublicStoreCache(storeId);
 
     await logAction(
       storeId,
@@ -1784,22 +1819,54 @@ router.post("/bulk-add", async (req: any, res) => {
     const canAddBatch = await checkProductLimit(storeId, products.length);
     if (!canAddBatch) return res.status(400).json({ error: "Ürün limitine ulaşıldı. Lütfen planınızı yükseltin." });
 
+    const storeMetaRes = await pool.query(
+      "SELECT store_type, hotel_module_enabled, page_layout_settings, branding FROM stores WHERE id = $1",
+      [storeId]
+    );
+    const storeMeta = storeMetaRes.rows[0] || {};
+    const parsedMetaLayout = typeof storeMeta.page_layout_settings === "string"
+      ? (() => { try { return JSON.parse(storeMeta.page_layout_settings || "{}"); } catch { return {}; } })()
+      : (storeMeta.page_layout_settings || {});
+    const parsedMetaBranding = typeof storeMeta.branding === "string"
+      ? (() => { try { return JSON.parse(storeMeta.branding || "{}"); } catch { return {}; } })()
+      : (storeMeta.branding || {});
+    const isCafeOrHotelBatch = Boolean(
+      storeMeta.store_type === "cafe_restaurant" ||
+      storeMeta.hotel_module_enabled === true ||
+      parsedMetaLayout?.sector === "cafe_restaurant" ||
+      parsedMetaBranding?.page_layout_settings?.sector === "cafe_restaurant" ||
+      parsedMetaBranding?.hotel_module_enabled === true
+    );
+
     const insertedIds = [];
     for (const p of products) {
-      const barcode = p.barcode || `B-\${Date.now()}-\${Math.floor(Math.random() * 1000)}`;
+      const barcode = p.barcode || `B-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const name = p.name;
       const price = p.price || 0;
       if (!name) continue;
 
+      const isBatchWebSale = p.is_web_sale !== false;
+      const rawBatchType = p.product_type || (isCafeOrHotelBatch ? 'menu_item' : 'product');
+      const effectiveBatchType =
+        isCafeOrHotelBatch && isBatchWebSale && String(rawBatchType).toLowerCase() === 'raw_material'
+          ? 'product'
+          : rawBatchType;
+      const effectiveBatchSellable =
+        isCafeOrHotelBatch && isBatchWebSale
+          ? true
+          : (p.is_sellable !== undefined ? Boolean(p.is_sellable) : effectiveBatchType !== 'raw_material');
+
       const result = await pool.query(
-        `INSERT INTO products (store_id, barcode, name, price, currency, cost_price, cost_currency, description, stock_quantity, min_stock_level, unit, category, sub_category, brand, author, labels, image_url, is_web_sale, product_type, price_2, price_2_currency, tax_rate) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING id`,
-        [storeId, String(barcode), name, price, p.currency || 'TRY', p.cost_price || 0, p.cost_currency || 'TRY', p.description || '', p.stock_quantity || 0, p.min_stock_level || 0, p.unit || 'Adet', p.category || '', p.sub_category || '', p.brand || '', p.author || '', p.labels || '', p.image_url || '', p.is_web_sale !== false, p.product_type || 'standard', p.price_2 || 0, p.price_2_currency || 'TRY', p.tax_rate ?? 20]
+        `INSERT INTO products (store_id, barcode, name, price, currency, cost_price, cost_currency, description, stock_quantity, min_stock_level, unit, category, sub_category, brand, author, labels, image_url, is_web_sale, is_sellable, product_type, price_2, price_2_currency, tax_rate) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id`,
+        [storeId, String(barcode), name, price, p.currency || 'TRY', p.cost_price || 0, p.cost_currency || 'TRY', p.description || '', p.stock_quantity || 0, p.min_stock_level || 0, p.unit || 'Adet', p.category || '', p.sub_category || '', p.brand || '', p.author || '', p.labels || '', p.image_url || '', isBatchWebSale, effectiveBatchSellable, effectiveBatchType, p.price_2 || 0, p.price_2_currency || 'TRY', p.tax_rate ?? 20]
       );
       insertedIds.push(result.rows[0].id);
     }
 
-    await logAction(storeId, req.user.id, "product_bulk_add", "product", null, `\${products.length} adet ürün toplu olarak eklendi`, null, null);
-    res.json({ success: true, message: `\${products.length} products added.`, insertedIds });
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
+    await logAction(storeId, req.user.id, "product_bulk_add", "product", null, `${products.length} adet ürün toplu olarak eklendi`, null, null);
+    res.json({ success: true, message: `${products.length} products added.`, insertedIds });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -1819,8 +1886,10 @@ router.put("/bulk-rename", async (req: any, res) => {
       await pool.query("UPDATE products SET name = $1 WHERE store_id = $2 AND id = $3", [item.name, storeId, item.id]);
     }
 
-    await logAction(storeId, req.user.id, "product_bulk_rename", "product", null, `\${renames.length} adet ürün toplu olarak yeniden adlandırıldı`, null, null);
-    res.json({ success: true, message: `\${renames.length} products renamed.` });
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
+    await logAction(storeId, req.user.id, "product_bulk_rename", "product", null, `${renames.length} adet ürün toplu olarak yeniden adlandırıldı`, null, null);
+    res.json({ success: true, message: `${renames.length} products renamed.` });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -1841,6 +1910,13 @@ router.delete("/:id", async (req: any, res) => {
     }
 
     if (result.rowCount === 0) return res.status(404).json({ error: "Product not found or unauthorized" });
+    const deletedStoreId = Number(result.rows[0]?.store_id || storeId);
+    invalidateStoreProductsCache(Number(storeId));
+    await clearPublicStoreCache(Number(storeId));
+    if (deletedStoreId && deletedStoreId !== Number(storeId)) {
+      invalidateStoreProductsCache(deletedStoreId);
+      await clearPublicStoreCache(deletedStoreId);
+    }
     await logAction(storeId, req.user.id, "product_delete", "product", parseInt(id), `Ürün silindi (ID: ${id})`, null, null);
     res.json({ success: true });
   } catch (e: any) {

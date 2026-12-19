@@ -857,7 +857,7 @@ export function useCategoriesStudio({
   };
 
   const handleToggleSingleProductWebSale = async (product: any) => {
-    const nextVal = product.is_web_sale === false;
+    const nextVal = product.is_web_sale === false || (isCafe && product.is_sellable === false);
     try {
       const res = await api.bulkUpdateWebSale([product.id], nextVal, currentStoreId);
       if (!res || res.error || Number(res.updatedCount || 0) === 0) {

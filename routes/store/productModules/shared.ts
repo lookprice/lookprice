@@ -2,6 +2,7 @@ import { pool } from "../../../models/db";
 import { invalidateStoreProductsCache, isValidStandardBarcode } from "../invoiceMatching";
 import { isWarehouseEligibleStore } from "../../../src/services/backend/warehouseService";
 import { ensureProductMovements, recalculateProductStockFromLedger } from "./ledgerHelpers";
+import { invalidateStorePublicCache } from "../../publicModules/shared";
 
 export { ensureProductMovements, recalculateProductStockFromLedger };
 
@@ -578,9 +579,10 @@ export async function initProductSchema() {
 
 export async function clearPublicStoreCache(storeId?: number | null) {
   try {
-    const { invalidateStorePublicCache } = await import("../../public");
     await invalidateStorePublicCache(storeId ?? null);
-  } catch {}
+  } catch (err) {
+    console.error("[clearPublicStoreCache] Failed to invalidate public cache:", storeId, err);
+  }
 }
 
 export interface OperatorCategoryMeta {

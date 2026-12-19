@@ -148,12 +148,12 @@ export const ProductRowActionsMenu: React.FC<ProductRowActionsMenuProps> = ({
                         onToggleWebSale(p);
                       }}
                       className={`w-full px-3 py-1.5 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
-                        p.is_web_sale !== false
+                        p.is_web_sale !== false && !(isCafe && p.is_sellable === false)
                           ? "text-slate-700 hover:bg-rose-50 hover:text-rose-700"
                           : "text-emerald-700 hover:bg-emerald-50"
                       }`}
                     >
-                      {p.is_web_sale !== false ? (
+                      {p.is_web_sale !== false && !(isCafe && p.is_sellable === false) ? (
                         <>
                           <EyeOff className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                           <span>

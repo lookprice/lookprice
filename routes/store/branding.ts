@@ -2,7 +2,7 @@ import express from "express";
 import { pool } from "../../models/db";
 import { getAuthorizedStoreId } from "./utils";
 import { cleanDeepBase64, replaceAllBase64InString, normalizeStorageUrl, normalizeHotelRoomsMedia } from "../utils/imageStorage";
-import { publicApiCache } from "../public";
+import { publicApiCache, invalidateStorePublicCache } from "../publicModules/shared";
 
 const router = express.Router();
 
@@ -761,6 +761,7 @@ router.post("/", async (req: any, res) => {
     }
 
     try {
+      await invalidateStorePublicCache(Number(targetStoreId));
       const storeInfoRes = await pool.query("SELECT slug, store_code, name, custom_domain FROM stores WHERE id = $1", [targetStoreId]);
       const clearStoreCacheKeys = (slugVal?: string | null) => {
         if (!slugVal) return;
@@ -772,6 +773,7 @@ router.post("/", async (req: any, res) => {
         publicApiCache.del(`products_${lower}`);
         publicApiCache.del(`digital_menu_${lower}`);
         publicApiCache.del(`dm_info_${lower}`);
+        publicApiCache.del(`dm_products_${lower}`);
       };
 
       if (storeInfoRes.rows.length > 0) {
@@ -781,6 +783,7 @@ router.post("/", async (req: any, res) => {
         publicApiCache.del(`store_${targetStoreId}`);
         publicApiCache.del(`digital_menu_${targetStoreId}`);
         publicApiCache.del(`dm_info_${targetStoreId}`);
+        publicApiCache.del(`dm_products_${targetStoreId}`);
         clearStoreCacheKeys(sSlug);
         clearStoreCacheKeys(sCode);
         if (sCustomDomain) {
@@ -788,21 +791,11 @@ router.post("/", async (req: any, res) => {
         }
       }
       if (existingStore.parent_id) {
-        publicApiCache.del(`store_${existingStore.parent_id}`);
-        const parentSlugRes = await pool.query("SELECT slug, store_code, custom_domain FROM stores WHERE id = $1", [existingStore.parent_id]);
-        if (parentSlugRes.rows.length > 0) {
-          clearStoreCacheKeys(parentSlugRes.rows[0].slug);
-          clearStoreCacheKeys(parentSlugRes.rows[0].store_code);
-          const pDomain = parentSlugRes.rows[0].custom_domain;
-          if (pDomain) publicApiCache.del(`domain_${pDomain.toLowerCase()}`);
-        }
+        await invalidateStorePublicCache(Number(existingStore.parent_id));
       } else {
-        const childRes = await pool.query("SELECT id, slug, store_code, custom_domain FROM stores WHERE parent_id = $1", [targetStoreId]);
+        const childRes = await pool.query("SELECT id FROM stores WHERE parent_id = $1", [targetStoreId]);
         for (const ch of childRes.rows) {
-          publicApiCache.del(`store_${ch.id}`);
-          clearStoreCacheKeys(ch.slug);
-          clearStoreCacheKeys(ch.store_code);
-          if (ch.custom_domain) publicApiCache.del(`domain_${ch.custom_domain.toLowerCase()}`);
+          await invalidateStorePublicCache(Number(ch.id));
         }
       }
       publicApiCache.del("enrakipsiz_portal");

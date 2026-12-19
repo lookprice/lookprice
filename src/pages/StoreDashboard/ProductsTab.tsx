@@ -584,7 +584,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
   // Single-row Showcase / Menu Toggle
   const handleToggleSingleWebSale = async (product: any) => {
     if (!product?.id || isViewer) return;
-    const nextState = product.is_web_sale === false;
+    const nextState = product.is_web_sale === false || (isCafe && product.is_sellable === false);
     try {
       if (onBulkWebSale) {
         await onBulkWebSale([Number(product.id)], nextState);

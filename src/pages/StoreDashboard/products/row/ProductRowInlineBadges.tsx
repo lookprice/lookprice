@@ -447,27 +447,35 @@ export const ProductRowInlineBadges: React.FC<ProductRowInlineBadgesProps> = ({
           className={`text-[8.5px] font-semibold px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 border transition-colors ${
             isViewer || !onToggleWebSale ? "cursor-default" : "cursor-pointer"
           } ${
-            p.is_web_sale !== false
+            isCafe && p.is_web_sale !== false && p.is_sellable === false
+              ? "text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-300"
+              : p.is_web_sale !== false
               ? "text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200"
               : "text-rose-700 bg-rose-50 hover:bg-rose-100 border-rose-200"
           }`}
           title={
             !isViewer
               ? lang === "tr"
-                ? isCafe
+                ? isCafe && p.is_web_sale !== false && p.is_sellable === false
+                  ? "POS satışı kapalı olduğu için dijital menüde gizli. Tıkla: İkisini de aktif et."
+                  : isCafe
                   ? "Tıkla: Menüde Yayınla / Kaldır"
                   : "Tıkla: Vitrinde Yayınla / Kaldır"
                 : "Click to toggle storefront visibility"
               : undefined
           }
         >
-          {p.is_web_sale !== false ? (
+          {p.is_web_sale !== false && !(isCafe && p.is_sellable === false) ? (
             <Globe className="w-2.5 h-2.5" />
           ) : (
             <EyeOff className="w-2.5 h-2.5" />
           )}
           <span>
-            {p.is_web_sale !== false
+            {isCafe && p.is_web_sale !== false && p.is_sellable === false
+              ? lang === "tr"
+                ? "Satış Kapalı"
+                : "HIDDEN"
+              : p.is_web_sale !== false
               ? lang === "tr"
                 ? isCafe
                   ? "Menüde"
@@ -480,7 +488,7 @@ export const ProductRowInlineBadges: React.FC<ProductRowInlineBadgesProps> = ({
               : "HIDDEN"}
           </span>
         </button>
-      ) : p.is_web_sale === false ? (
+      ) : p.is_web_sale === false || (isCafe && p.is_sellable === false) ? (
         <span className="text-[8px] font-medium text-rose-500 bg-rose-50 border border-rose-100 px-1 py-0.2 rounded uppercase">
           {lang === "tr" ? "KAPALI" : "OFFLINE"}
         </span>

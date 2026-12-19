@@ -2,7 +2,7 @@ import express from "express";
 import { pool } from "../../models/db";
 import { getAuthorizedStoreId } from "./utils";
 import { cleanDeepBase64, normalizeHotelRoomsMedia } from "../utils/imageStorage";
-import { publicApiCache } from "../public";
+import { invalidateStorePublicCache } from "../publicModules/shared";
 
 const router = express.Router();
 
@@ -91,17 +91,7 @@ router.post("/", async (req: any, res) => {
 
     // Invalidate public caches immediately
     try {
-      const sSlug = storeRes.rows[0].slug;
-      const sCustomDomain = storeRes.rows[0].custom_domain;
-      publicApiCache.del(`store_${targetStoreId}`);
-      if (sSlug) {
-        publicApiCache.del(`store_${sSlug.toLowerCase()}`);
-        publicApiCache.del(`products_${sSlug.toLowerCase()}`);
-      }
-      if (sCustomDomain) {
-        publicApiCache.del(`domain_${sCustomDomain.toLowerCase()}`);
-      }
-      publicApiCache.del("enrakipsiz_portal");
+      await invalidateStorePublicCache(Number(targetStoreId), storeRes.rows[0]?.slug || null);
     } catch (cacheErr) {
       console.warn("Failed to invalidate cache for hotel rooms:", cacheErr);
     }

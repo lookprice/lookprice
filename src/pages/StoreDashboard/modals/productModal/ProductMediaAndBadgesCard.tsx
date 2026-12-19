@@ -401,6 +401,14 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
               </span>
             </label>
           )}
+
+          {isCafeRestaurant && isWebSale && !isSellable && (
+            <p className="w-full text-[10.5px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">
+              {isTr
+                ? "Not: Dijital menüde yayınlanabilmesi için 'POS'ta Satılabilir' seçeneği açık olmalıdır (kayıtta otomatik eşitlenir)."
+                : "Note: 'Sellable' must be enabled for this item to appear on the Digital Menu (auto-synced on save)."}
+            </p>
+          )}
         </div>
       </div>
 

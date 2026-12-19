@@ -260,7 +260,13 @@ const SettingsTab = ({
 
   const isPortfolio = !isGapStore && !isCorporateWebsite && !isDeveloperProject && (branding?.store_type === 'real_estate' || branding?.store_type === 'motor_vehicle' || branding?.store_type === 'portfolio' || branding?.page_layout_settings?.sector === 'real_estate' || branding?.page_layout_settings?.sector === 'automotive');
   const isAutomotive = !isCorporateWebsite && !isDeveloperProject && (branding?.store_type === 'motor_vehicle' || branding?.page_layout_settings?.sector === 'automotive');
-  const isCafeRestaurant = !isCorporateWebsite && !isDeveloperProject && (branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'cafe_restaurant');
+  const isCafeRestaurant = !isCorporateWebsite && !isDeveloperProject && (
+    resolveDomainId(branding) === 'HORECA' ||
+    resolveDomainId(branding) === 'HOTEL' ||
+    branding?.store_type === 'cafe_restaurant' ||
+    branding?.page_layout_settings?.sector === 'cafe_restaurant' ||
+    Boolean(branding?.hotel_module_enabled)
+  );
   const isBranchStore = Boolean(branding?.parent_id);
 
   React.useEffect(() => {

@@ -33,12 +33,16 @@ export const api = {
     try {
       const token = getToken(url);
       const isPublic = url.includes('/api/public/');
+      const isLiveMenuOrCatalog =
+        url.includes('/api/public/digital-menu/') ||
+        /\/api\/public\/store\/[^/?]+\/products(?:\?|$)/.test(url);
       const separator = url.includes('?') ? '&' : '?';
-      // Only cache bust if it's NOT a public request
-      const finalUrl = isPublic ? url : `${url}${separator}_t=${Date.now()}`;
+      // Bypass browser HTTP cache for authenticated endpoints and live digital menu/catalog feeds
+      const shouldBypassCache = !isPublic || isLiveMenuOrCatalog;
+      const finalUrl = shouldBypassCache ? `${url}${separator}_t=${Date.now()}` : url;
       const res = await fetch(finalUrl, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
-        ...(!isPublic ? { cache: 'no-store' } : {}),
+        ...(shouldBypassCache ? { cache: 'no-store' } : {}),
       });
       return await handleResponse(res);
     } catch (err: any) {

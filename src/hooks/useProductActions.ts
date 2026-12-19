@@ -215,6 +215,12 @@ export const useProductActions = (
     const finalCategory = String(rawData.category !== undefined ? rawData.category : (editingProduct?.category || '')).trim();
     const finalSubCategory = String(rawData.sub_category !== undefined ? rawData.sub_category : (editingProduct?.sub_category || '')).trim();
 
+    const domainIdForSave = resolveDomainId(branding);
+    const isCafeOrHotelSave = domainIdForSave === 'HORECA' || domainIdForSave === 'HOTEL';
+    const parsedIsWebSale = rawData.is_web_sale === 'on' || rawData.is_web_sale === 'true';
+    const parsedIsSellable = rawData.is_sellable === 'on' || rawData.is_sellable === 'true';
+    const effectiveIsSellableSave = isCafeOrHotelSave && parsedIsWebSale ? true : parsedIsSellable;
+
     const data: any = { 
       ...rawData,
       category: finalCategory,
@@ -224,9 +230,9 @@ export const useProductActions = (
       category_2: rawData.category_2 || '',
       sub_category_2: rawData.sub_category_2 || '',
       labels: typeof rawData.labels === 'string' ? rawData.labels.split(',').map(s => s.trim()).filter(Boolean) : (rawData.labels || []),
-      is_web_sale: rawData.is_web_sale === 'on' || rawData.is_web_sale === 'true',
+      is_web_sale: parsedIsWebSale,
       is_bestseller: rawData.is_bestseller === 'on' || rawData.is_bestseller === 'true',
-      is_sellable: rawData.is_sellable === 'on' || rawData.is_sellable === 'true',
+      is_sellable: effectiveIsSellableSave,
       has_variants: isVariantsActive,
       variants: isVariantsActive ? parsedVariants : [],
       allergens: parsedAllergens,
@@ -358,7 +364,7 @@ export const useProductActions = (
       }
     }
 
-    const isCafeRestaurant = branding?.store_type === 'cafe_restaurant' || branding?.page_layout_settings?.sector === 'cafe_restaurant';
+    const isCafeRestaurant = isCafeOrHotelSave;
     let barcode = String(data.barcode || '').trim();
     if (!data.has_variants && (!barcode || barcode.startsWith('VAR-')) && Array.isArray(editingProduct?.variants) && editingProduct.variants.length === 1 && editingProduct.variants[0]?.barcode) {
       barcode = String(editingProduct.variants[0].barcode).trim().replace(/-1$/, '');
@@ -595,7 +601,11 @@ export const useProductActions = (
     if (setProducts) {
       const idSet = new Set(ids.map(Number));
       setProducts((prev: Product[]) =>
-        prev.map((p) => (idSet.has(Number(p.id)) ? { ...p, is_web_sale: isWebSale } : p))
+        prev.map((p) => (
+          idSet.has(Number(p.id))
+            ? { ...p, is_web_sale: isWebSale, ...(isWebSale ? { is_sellable: true } : {}) }
+            : p
+        ))
       );
     }
 

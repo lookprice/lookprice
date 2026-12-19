@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { api } from "../services/api";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
@@ -129,38 +129,41 @@ export default function DigitalMenuPage() {
     }
   }, [store, searchParams, storeId, isWaiterMode]);
 
-  useEffect(() => {
-    const fetchData = async () => {
-      if (!storeId) return;
+  const fetchMenuData = useCallback(async (isSilentRefresh = false) => {
+    if (!storeId) return;
 
-      const cachedStore = localStorage.getItem(`digitalMenuStore_${storeId}`);
-      const cachedProducts = localStorage.getItem(`digitalMenuProducts_${storeId}`);
+    const cachedStore = localStorage.getItem(`digitalMenuStore_${storeId}`);
+    const cachedProducts = localStorage.getItem(`digitalMenuProducts_${storeId}`);
 
-      if (cachedStore && cachedProducts) {
-        try {
-          setStore(JSON.parse(cachedStore));
-          const parsedCache = JSON.parse(cachedProducts);
-          setProducts(
-            Array.isArray(parsedCache)
-              ? parsedCache.filter((p: any) => p.is_sellable !== false && p.is_web_sale !== false)
-              : []
-          );
-          setLoading(false);
-        } catch {}
-      }
-
+    if (!isSilentRefresh && cachedStore && cachedProducts) {
       try {
-        const [storeRes, productsRes, tablesRes] = await Promise.all([
-          api.getPublicDigitalMenuInfo(storeId),
-          api.getPublicDigitalMenuProducts(storeId),
-          api.getPublicDigitalMenuTables(storeId).catch(() => []),
-        ]);
+        setStore(JSON.parse(cachedStore));
+        const parsedCache = JSON.parse(cachedProducts);
+        setProducts(
+          Array.isArray(parsedCache)
+            ? parsedCache.filter((p: any) => p.is_sellable !== false && p.is_web_sale !== false)
+            : []
+        );
+        setLoading(false);
+      } catch {}
+    }
 
+    try {
+      const [storeRes, productsRes, tablesRes] = await Promise.all([
+        api.getPublicDigitalMenuInfo(storeId),
+        api.getPublicDigitalMenuProducts(storeId),
+        api.getPublicDigitalMenuTables(storeId).catch(() => []),
+      ]);
+
+      if (storeRes && !storeRes.error && storeRes.id) {
         setStore(storeRes);
         localStorage.setItem(`digitalMenuStore_${storeId}`, JSON.stringify(storeRes));
+      } else if (storeRes?.error) {
+        console.error("Digital menu store info error:", storeRes.error);
+      }
 
-        const rawProds = Array.isArray(productsRes) ? productsRes : [];
-        const parsedProds = rawProds
+      if (Array.isArray(productsRes)) {
+        const parsedProds = productsRes
           .filter((p: any) => p.is_sellable !== false && p.is_web_sale !== false)
           .map((p: any) => {
             const { vars, hasVars } = parseProductVariants(p);
@@ -172,18 +175,40 @@ export default function DigitalMenuPage() {
           });
         setProducts(parsedProds);
         localStorage.setItem(`digitalMenuProducts_${storeId}`, JSON.stringify(parsedProds));
+      } else {
+        console.error("Digital menu products fetch failed:", productsRes);
+      }
 
-        setAllTables(Array.isArray(tablesRes) ? tablesRes : []);
+      if (Array.isArray(tablesRes)) {
+        setAllTables(tablesRes);
+      }
+      setLoading(false);
+    } catch (error) {
+      console.error("Fetch digital menu error:", error);
+      if (!isSilentRefresh && !cachedStore) {
         setLoading(false);
-      } catch (error) {
-        console.error("Fetch digital menu error:", error);
-        if (!cachedStore) {
-          setLoading(false);
-        }
+      }
+    }
+  }, [storeId]);
+
+  useEffect(() => {
+    fetchMenuData(false);
+  }, [fetchMenuData]);
+
+  useEffect(() => {
+    if (!storeId) return;
+    const handleFocusRefresh = () => {
+      if (document.visibilityState === "visible") {
+        fetchMenuData(true);
       }
     };
-    fetchData();
-  }, [storeId]);
+    window.addEventListener("focus", handleFocusRefresh);
+    document.addEventListener("visibilitychange", handleFocusRefresh);
+    return () => {
+      window.removeEventListener("focus", handleFocusRefresh);
+      document.removeEventListener("visibilitychange", handleFocusRefresh);
+    };
+  }, [storeId, fetchMenuData]);
 
   const handleProductClick = (product: any) => {
     const { vars, hasVars } = parseProductVariants(product);
@@ -264,9 +289,10 @@ export default function DigitalMenuPage() {
       return;
     }
     try {
+      const resolvedStoreId = Number(store?.id || storeId);
       const isPaidOnSpot = isWaiterMode && waiterPaymentChoice !== "open";
       const orderData = {
-        storeId: Number(storeId),
+        storeId: resolvedStoreId,
         tableNumber: activeTableId,
         customerName: activeTableId
           ? `${activeTableId}`
@@ -294,7 +320,7 @@ export default function DigitalMenuPage() {
         total: cart.reduce((sum, p) => sum + Number(p.price) * p.quantity, 0),
         status: isPaidOnSpot ? "completed" : "pending",
       };
-      await api.createPublicPosSale(orderData, Number(storeId));
+      await api.createPublicPosSale(orderData, resolvedStoreId);
       setCart([]);
       setShowCart(false);
       setOrderSuccess(true);
@@ -406,16 +432,23 @@ export default function DigitalMenuPage() {
   // Group subcategories dynamically respecting operator_categories sub_categories order & visibility
   const subcategoriesMap = React.useMemo(() => {
     const rawMap = new Map<string, string[]>();
+    const rawSubSeen = new Map<string, Set<string>>();
     visibleProducts.forEach((p) => {
       const addSub = (cat: string, sub: string) => {
         if (!cat || !sub) return;
         const trimmedCat = cat.trim();
         const trimmedSub = sub.trim();
+        if (!trimmedCat || !trimmedSub) return;
         if (!isPairVisible(trimmedCat, trimmedSub)) return;
-        const subs = rawMap.get(trimmedCat) || [];
-        if (!subs.includes(trimmedSub)) {
+        const catKey = trimmedCat.toLocaleLowerCase("tr-TR");
+        const subKey = trimmedSub.toLocaleLowerCase("tr-TR");
+        const subs = rawMap.get(catKey) || [];
+        const seen = rawSubSeen.get(catKey) || new Set<string>();
+        if (!seen.has(subKey)) {
+          seen.add(subKey);
           subs.push(trimmedSub);
-          rawMap.set(trimmedCat, subs);
+          rawMap.set(catKey, subs);
+          rawSubSeen.set(catKey, seen);
         }
       };
       if (p.category && p.sub_category) addSub(p.category, p.sub_category);
@@ -423,9 +456,8 @@ export default function DigitalMenuPage() {
     });
 
     const orderedMap = new Map<string, string[]>();
-    rawMap.forEach((subs, catName) => {
-      const opSubs =
-        categoryVisibilityMeta.subOrderByCat.get(catName.toLocaleLowerCase("tr-TR")) || [];
+    rawMap.forEach((subs, catKey) => {
+      const opSubs = categoryVisibilityMeta.subOrderByCat.get(catKey) || [];
       const subByLower = new Map<string, string>();
       subs.forEach((s) => {
         const k = s.toLocaleLowerCase("tr-TR");
@@ -448,7 +480,7 @@ export default function DigitalMenuPage() {
           finalSubs.push(s);
         }
       });
-      orderedMap.set(catName, finalSubs);
+      orderedMap.set(catKey, finalSubs);
     });
 
     return orderedMap;
@@ -456,12 +488,12 @@ export default function DigitalMenuPage() {
 
   const availableSubCategories = React.useMemo(() => {
     if (selectedCategory === "all" || selectedCategory === "bestsellers") return [];
-    return subcategoriesMap.get(selectedCategory) || [];
+    return subcategoriesMap.get(selectedCategory.trim().toLocaleLowerCase("tr-TR")) || [];
   }, [selectedCategory, subcategoriesMap]);
 
   const distinctSubCategories = React.useMemo(() => {
     if (availableSubCategories.length === 0) return [];
-    const catLower = selectedCategory.toLocaleLowerCase("tr-TR");
+    const catLower = selectedCategory.trim().toLocaleLowerCase("tr-TR");
     if (
       availableSubCategories.length === 1 &&
       availableSubCategories[0].trim().toLocaleLowerCase("tr-TR") === catLower
@@ -473,11 +505,13 @@ export default function DigitalMenuPage() {
 
   const categoryCounts = React.useMemo(() => {
     const map = new Map<string, number>();
+    const norm = (val?: string) => String(val || "").trim().toLocaleLowerCase("tr-TR");
     categories.forEach((cat) => {
+      const catKey = norm(cat);
       const count = visibleProducts.filter(
         (p) =>
-          (p.category === cat && isPairVisible(p.category, p.sub_category)) ||
-          (p.category_2 === cat && isPairVisible(p.category_2, p.sub_category_2))
+          (norm(p.category) === catKey && isPairVisible(p.category, p.sub_category)) ||
+          (norm(p.category_2) === catKey && isPairVisible(p.category_2, p.sub_category_2))
       ).length;
       map.set(cat, count);
     });
@@ -518,16 +552,19 @@ export default function DigitalMenuPage() {
       const explicitBestsellers = list.filter((p) => p.is_bestseller);
       return explicitBestsellers.length > 0 ? explicitBestsellers : list.slice(0, 6);
     } else if (selectedCategory !== "all") {
+      const norm = (val?: string) => String(val || "").trim().toLocaleLowerCase("tr-TR");
+      const selCatKey = norm(selectedCategory);
       list = list.filter(
         (p) =>
-          (p.category === selectedCategory && isPairVisible(p.category, p.sub_category)) ||
-          (p.category_2 === selectedCategory && isPairVisible(p.category_2, p.sub_category_2))
+          (norm(p.category) === selCatKey && isPairVisible(p.category, p.sub_category)) ||
+          (norm(p.category_2) === selCatKey && isPairVisible(p.category_2, p.sub_category_2))
       );
       if (selectedSubCategory !== "all") {
+        const selSubKey = norm(selectedSubCategory);
         list = list.filter(
           (p) =>
-            (p.category === selectedCategory && p.sub_category === selectedSubCategory) ||
-            (p.category_2 === selectedCategory && p.sub_category_2 === selectedSubCategory)
+            (norm(p.category) === selCatKey && norm(p.sub_category) === selSubKey) ||
+            (norm(p.category_2) === selCatKey && norm(p.sub_category_2) === selSubKey)
         );
       }
     }

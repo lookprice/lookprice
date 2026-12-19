@@ -1226,7 +1226,7 @@ router.get("/digital-menu/:storeIdentifier/info", async (req, res) => {
     const cacheKey = `dm_info_${String(storeIdentifier).toLowerCase()}`;
     const cached = publicApiCache.get(cacheKey);
     if (cached) {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', PUBLIC_CACHE_CONTROL);
       return res.json(cached);
     }
 
@@ -1262,10 +1262,11 @@ router.get("/digital-menu/:storeIdentifier/info", async (req, res) => {
       branding: branding || {},
       digital_menu_settings: branding?.digital_menu_settings || {},
       theme: branding?.digital_menu_settings?.theme || branding?.theme || 'modern_light',
-      store_type: store.store_type
+      store_type: store.store_type,
+      hotel_module_enabled: Boolean(store.hotel_module_enabled || branding?.hotel_module_enabled)
     };
     publicApiCache.set(cacheKey, payload, 300);
-    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    res.setHeader('Cache-Control', PUBLIC_CACHE_CONTROL);
     res.json(payload);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -1279,7 +1280,7 @@ router.get("/digital-menu/:storeIdentifier/products", async (req, res) => {
     const cacheKey = `dm_products_${String(storeIdentifier).toLowerCase()}`;
     const cached = publicApiCache.get(cacheKey);
     if (cached) {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', PUBLIC_CACHE_CONTROL);
       return res.json(cached);
     }
 
@@ -1317,7 +1318,7 @@ router.get("/digital-menu/:storeIdentifier/products", async (req, res) => {
     const normalizedProducts = productsRes.rows.map((p: any) => normalizeProductMedia(p, store.id));
 
     publicApiCache.set(cacheKey, normalizedProducts, 300);
-    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    res.setHeader('Cache-Control', PUBLIC_CACHE_CONTROL);
     res.json(normalizedProducts);
   } catch (error: any) {
     res.status(500).json({ error: error.message });

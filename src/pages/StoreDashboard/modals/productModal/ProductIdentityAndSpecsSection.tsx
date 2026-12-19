@@ -328,7 +328,7 @@ export const ProductIdentityAndSpecsSection: React.FC<ProductIdentityAndSpecsSec
                 onChange={(e) => handleCategoryChange(e.target.value)}
                 className="w-full px-2 py-0.5 bg-white border border-slate-200 rounded-lg focus:border-indigo-600 font-medium text-slate-900 text-xs h-7.5 shadow-2xs outline-none cursor-pointer"
               >
-                <option value="">{isTr ? "-- Kategori Seçin --" : "-- Select --"}</option>
+                <option value="">{isTr ? "-- Kategorisiz --" : "-- Uncategorized --"}</option>
                 {categoriesList.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
