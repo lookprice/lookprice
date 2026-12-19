@@ -67,7 +67,7 @@ export const ProductPricingAndStockColumn: React.FC<ProductPricingAndStockColumn
                 required={!hasVariants}
                 placeholder={hasVariants ? (isTr ? "Varyantta" : "In variants") : "0.00"}
                 className="flex-1 min-w-0 px-2.5 py-1 bg-white border border-r-0 border-slate-200 rounded-l-lg focus:border-indigo-600 font-medium text-emerald-700 text-xs sm:text-sm h-7.5 shadow-2xs outline-none"
-                defaultValue={editingProduct?.price || ""}
+                defaultValue={editingProduct?.price !== undefined && editingProduct?.price !== null && String(editingProduct.price).trim() !== "" ? String(editingProduct.price) : ""}
               />
               <select
                 name="currency"

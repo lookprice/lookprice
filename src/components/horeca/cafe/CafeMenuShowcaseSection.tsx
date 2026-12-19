@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Utensils, Flame, AlertCircle } from "lucide-react";
 import { Store, Product } from "../../../types";
@@ -9,6 +9,71 @@ import {
   translateStoreCategory,
   translateStoreBadge
 } from "../../../utils/storefrontTranslation";
+
+const CafeMenuThumb: React.FC<{
+  src?: string;
+  alt: string;
+  storeLogoUrl?: string;
+  storeName?: string;
+  isLightTheme: boolean;
+  isAmberTheme: boolean;
+  isEmeraldTheme: boolean;
+}> = ({ src, alt, storeLogoUrl, storeName, isLightTheme, isAmberTheme, isEmeraldTheme }) => {
+  const [failed, setFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [storeLogoUrl]);
+
+  const cleanSrc = typeof src === "string" && src.trim() && !src.includes("undefined") && !src.includes("null") ? src.trim() : "";
+
+  if (cleanSrc && !failed) {
+    return (
+      <img
+        src={cleanSrc}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="w-full h-full object-cover opacity-100 filter brightness-100"
+      />
+    );
+  }
+
+  if (storeLogoUrl && !logoFailed) {
+    const bgClass = !isLightTheme && !isAmberTheme && !isEmeraldTheme
+      ? "from-slate-800 via-slate-900 to-slate-800"
+      : isAmberTheme
+        ? "from-amber-50/90 via-stone-50 to-orange-50/70"
+        : isEmeraldTheme
+          ? "from-emerald-50/85 via-white to-teal-50/60"
+          : "from-slate-50 via-white to-indigo-50/50";
+
+    return (
+      <div className={`w-full h-full bg-gradient-to-br ${bgClass} flex items-center justify-center p-2`}>
+        <div className="px-2 py-1.5 rounded-lg bg-white/95 border border-black/5 shadow-2xs flex items-center justify-center max-w-[88%] max-h-[80%]">
+          <img
+            src={storeLogoUrl}
+            alt={storeName || alt}
+            referrerPolicy="no-referrer"
+            onError={() => setLogoFailed(true)}
+            className="max-h-12 max-w-full w-auto h-auto object-contain rounded-sm"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`w-full h-full flex items-center justify-center ${isLightTheme ? "text-slate-400" : "text-slate-600"}`}>
+      <Utensils className="w-6 h-6" />
+    </div>
+  );
+};
 
 interface CafeMenuShowcaseSectionProps {
   store: Store;
@@ -41,6 +106,8 @@ export const CafeMenuShowcaseSection: React.FC<CafeMenuShowcaseSectionProps> = (
   converterEnabled,
   formatConvertedPrice
 }) => {
+  const storeLogoUrl = String(store?.logo_url || store?.branding?.logo_url || "").trim();
+  const storeDisplayName = String(store?.branding?.store_name || store?.name || "").trim();
   return (
     <section id="menu" className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12 transition-colors">
       <div className="text-center max-w-xl mx-auto space-y-1.5 mb-8">
@@ -122,17 +189,15 @@ export const CafeMenuShowcaseSection: React.FC<CafeMenuShowcaseSectionProps> = (
                 <div className={`relative h-22 w-22 sm:h-24 sm:w-24 shrink-0 rounded-xl overflow-hidden border ${
                   isLightTheme ? "bg-slate-100 border-slate-200" : "bg-slate-950 border-slate-800"
                 }`}>
-                  {product.image_url ? (
-                    <img
-                      src={product.image_url}
-                      alt={localizedName}
-                      className="w-full h-full object-cover opacity-100 filter brightness-100"
-                    />
-                  ) : (
-                    <div className={`w-full h-full flex items-center justify-center ${isLightTheme ? "text-slate-400" : "text-slate-600"}`}>
-                      <Utensils className="w-6 h-6" />
-                    </div>
-                  )}
+                  <CafeMenuThumb
+                    src={product.image_url}
+                    alt={localizedName}
+                    storeLogoUrl={storeLogoUrl}
+                    storeName={storeDisplayName}
+                    isLightTheme={isLightTheme}
+                    isAmberTheme={isAmberTheme}
+                    isEmeraldTheme={isEmeraldTheme}
+                  />
                   {product.is_bestseller && (
                     <div className="absolute top-1 left-1 bg-slate-950/90 text-amber-400 text-[8px] font-black uppercase px-1.5 py-0.5 rounded border border-slate-800 flex items-center gap-0.5 z-10">
                       <Flame className="w-2 h-2 text-amber-400 fill-amber-400" />

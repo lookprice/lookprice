@@ -41,62 +41,29 @@ export function getRecipeItems(prod: any) {
 }
 
 export function getProductImage(prod: any): string {
-  if (
-    prod.image_url &&
-    typeof prod.image_url === "string" &&
-    prod.image_url.trim() !== "" &&
-    !prod.image_url.includes("undefined") &&
-    !prod.image_url.includes("null")
-  ) {
-    return prod.image_url;
+  const isValidUrl = (val: any): val is string =>
+    typeof val === "string" &&
+    val.trim() !== "" &&
+    !val.includes("undefined") &&
+    !val.includes("null");
+
+  if (isValidUrl(prod?.image_url)) {
+    return prod.image_url.trim();
   }
-  const name = (prod.name || "").toLowerCase();
-  const cat = (prod.category || "").toLowerCase();
-  if (
-    name.includes("kahve") ||
-    name.includes("coffee") ||
-    name.includes("espresso") ||
-    name.includes("latte") ||
-    name.includes("cappuccino") ||
-    name.includes("americano")
-  ) {
-    return "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80";
+
+  let imgs: any[] = [];
+  if (Array.isArray(prod?.images)) {
+    imgs = prod.images;
+  } else if (typeof prod?.images === "string" && prod.images.trim()) {
+    try {
+      const parsed = JSON.parse(prod.images);
+      if (Array.isArray(parsed)) imgs = parsed;
+    } catch {
+      imgs = [];
+    }
   }
-  if (
-    name.includes("cocktail") ||
-    name.includes("kokteyl") ||
-    name.includes("drink") ||
-    name.includes("içecek") ||
-    name.includes("mojito") ||
-    name.includes("bira") ||
-    name.includes("beer")
-  ) {
-    return "https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=600&q=80";
-  }
-  if (name.includes("pizza") || name.includes("pide") || name.includes("lahmacun")) {
-    return "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=600&q=80";
-  }
-  if (
-    name.includes("burger") ||
-    name.includes("hamburger") ||
-    name.includes("sandwich") ||
-    name.includes("tost")
-  ) {
-    return "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=600&q=80";
-  }
-  if (
-    name.includes("tatlı") ||
-    name.includes("dessert") ||
-    name.includes("cake") ||
-    name.includes("pasta") ||
-    name.includes("waffle")
-  ) {
-    return "https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=600&q=80";
-  }
-  if (cat.includes("kahve") || cat.includes("içecek") || cat.includes("bar")) {
-    return "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=600&q=80";
-  }
-  return "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=600&q=80";
+  const firstValid = imgs.find(isValidUrl);
+  return firstValid ? firstValid.trim() : "";
 }
 
 export function parseProductVariants(product: any): { vars: any[]; hasVars: boolean } {

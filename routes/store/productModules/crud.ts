@@ -458,7 +458,7 @@ router.post("/", async (req: any, res) => {
         allergens, calories, prep_time_min, portion_size, marketplace_data, sector_data,
         color, warranty_months, warranty_type, origin_country, material, updated_at
       ) 
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21, $22, $23, $24::jsonb, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34::jsonb, $35, $36, $37, $38::jsonb, $39::jsonb, $40, $41, $42, $43, $44, CURRENT_TIMESTAMP)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21, $22::jsonb, $23, $24::jsonb, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34::jsonb, $35, $36, $37, $38::jsonb, $39::jsonb, $40, $41, $42, $43, $44, CURRENT_TIMESTAMP)
       RETURNING *
     `, [
       storeId, finalBarcode, finalProductCode, finalProductCode, name, finalPrice, currency || 'TRY',  
@@ -466,7 +466,7 @@ router.post("/", async (req: any, res) => {
       parseFloat(stock_quantity) || 0, parseFloat(min_stock_level) || 5, unit || 'Adet', 
       category || '', sub_category || '', category_2 || '', sub_category_2 || '',
       hasVariantsVal, variantsVal, brand || '', finalPostAuthor, 
-      JSON.stringify(labels || []), cleanMainImage, imagesVal,
+      JSON.stringify(Array.isArray(labels) ? labels : []), cleanMainImage, imagesVal,
       isWebSaleVal,
       isBestsellerVal,
       product_type || 'product',
@@ -475,7 +475,7 @@ router.post("/", async (req: any, res) => {
       (tax_rate !== undefined && tax_rate !== null && tax_rate !== "") ? parseFloat(tax_rate) : defaultTaxRate,
       req.body.shipping_profile_id || null,
       parseFloat(volume_ml) || 0,
-      req.body.is_sellable !== undefined ? req.body.is_sellable : true,
+      parseMpBool(req.body.is_sellable, (product_type || 'product') !== 'raw_material'),
       allergensVal,
       parseFloat(calories) || 0,
       parseFloat(prep_time_min) || 0,
@@ -816,14 +816,24 @@ router.put("/:id", async (req: any, res) => {
 
     if (!Array.isArray(existingLabels)) existingLabels = [];
     
-    let updatedLabels = labels !== undefined ? labels : existingLabels;
-    if (Array.isArray(updatedLabels)) {
-       updatedLabels = updatedLabels.filter((l: string) => l !== "yeni_fatura_urunu");
+    let updatedLabels: string[] = [];
+    if (Array.isArray(labels)) {
+      updatedLabels = labels.map((l: any) => String(l || '').trim()).filter(Boolean);
+    } else if (typeof labels === 'string') {
+      try {
+        const parsedL = JSON.parse(labels);
+        updatedLabels = Array.isArray(parsedL) ? parsedL.map((l: any) => String(l || '').trim()).filter(Boolean) : labels.split(',').map((l: string) => l.trim()).filter(Boolean);
+      } catch {
+        updatedLabels = labels.split(',').map((l: string) => l.trim()).filter(Boolean);
+      }
+    } else {
+      updatedLabels = existingLabels.map((l: any) => String(l || '').trim()).filter(Boolean);
     }
+    updatedLabels = updatedLabels.filter((l: string) => l !== "yeni_fatura_urunu");
 
-    const finalIsSellable = is_sellable !== undefined ? is_sellable : existingIsSellable;
-    const finalIsWebSale = is_web_sale !== undefined ? (is_web_sale === true || is_web_sale === 'true' || is_web_sale === 'on') : (existing.is_web_sale !== false);
-    const finalIsBestseller = is_bestseller !== undefined ? (is_bestseller === true || is_bestseller === 'true' || is_bestseller === 'on') : existingIsBestseller;
+    const finalIsSellable = parseMpBool(is_sellable, existingIsSellable);
+    const finalIsWebSale = parseMpBool(is_web_sale, existing.is_web_sale !== false);
+    const finalIsBestseller = parseMpBool(is_bestseller, existingIsBestseller);
     let parsedVariants: any[] = [];
     const hasExplicitFalseVariantFlag = has_variants === false || has_variants === 'false' || has_variants === 'off';
     if (variants !== undefined) {
@@ -1165,7 +1175,7 @@ router.put("/:id", async (req: any, res) => {
         stock_quantity = $9, min_stock_level = $10, unit = $11, 
         category = $12, sub_category = $13, category_2 = $14, sub_category_2 = $15,
         has_variants = $16, variants = $17::jsonb, brand = $18, author = $19, 
-        labels = $20, image_url = $21, images = $22::jsonb, is_web_sale = $23, is_bestseller = $24, product_type = $25,
+        labels = $20::jsonb, image_url = $21, images = $22::jsonb, is_web_sale = $23, is_bestseller = $24, product_type = $25,
         price_2 = $26, price_2_currency = $27, tax_rate = $28, shipping_profile_id = $29, volume_ml = $30, is_sellable = $31,
         allergens = $32::jsonb, calories = $33, prep_time_min = $34, portion_size = $35,
         marketplace_data = $36::jsonb, sector_data = $37::jsonb,
@@ -1242,11 +1252,11 @@ router.put("/:id", async (req: any, res) => {
               name = $1, price = $2, currency = $3, 
               description = $4, unit = $5, category = $6, 
               sub_category = $7, brand = $8, author = $9, 
-              image_url = $10, images = $11::jsonb, labels = $12, product_type = $13, 
+              image_url = $10, images = $11::jsonb, labels = $12::jsonb, product_type = $13, 
               tax_rate = $14, updated_at = CURRENT_TIMESTAMP 
             WHERE id = $15
           `, [
-            name, parseFloat(price), currency || 'TRY', 
+            name, parseFloat(price) || 0, currency || 'TRY', 
             description || '', unit || 'Adet', category || '', 
             sub_category || '', brand || '', author || '', 
             cleanMainImage, finalImagesVal, JSON.stringify(updatedLabels), product_type || 'product', 
@@ -1255,9 +1265,9 @@ router.put("/:id", async (req: any, res) => {
         } else {
           await pool.query(`
             INSERT INTO products (store_id, barcode, name, price, currency, description, unit, category, sub_category, brand, author, image_url, images, labels, product_type, tax_rate, stock_quantity, is_web_sale, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15, $16, 0, false, CURRENT_TIMESTAMP)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::jsonb, $15, $16, 0, false, CURRENT_TIMESTAMP)
           `, [
-            bId, String(barcode), name, parseFloat(price), currency || 'TRY', 
+            bId, String(barcode), name, parseFloat(price) || 0, currency || 'TRY', 
             description || '', unit || 'Adet', category || '', 
             sub_category || '', brand || '', author || '', 
             cleanMainImage, finalImagesVal, JSON.stringify(updatedLabels), product_type || 'product', 
@@ -1267,10 +1277,7 @@ router.put("/:id", async (req: any, res) => {
       }
     }
     
-    try {
-      const { invalidateStorePublicCache } = await import("../../public.js");
-      await invalidateStorePublicCache(storeId);
-    } catch {}
+    await clearPublicStoreCache(storeId);
     
     await logAction(
       storeId, 
@@ -1488,8 +1495,9 @@ router.put("/:id", async (req: any, res) => {
     );
     invalidateStoreProductsCache(storeId);
     await clearPublicStoreCache(storeId);
-    res.json({ success: true, product: updatedProdRes.rows[0] });
+    res.json({ success: true, product: normalizeProductMedia(updatedProdRes.rows[0], storeId) });
   } catch (e: any) {
+    console.error("PUT /products/:id error:", e);
     res.status(400).json({ error: e.message });
   }
 });

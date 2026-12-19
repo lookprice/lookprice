@@ -355,14 +355,14 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
 
         {/* Vitrin ve Satış Durumu Anahtarları (Kompakt Tek Satır) */}
         <div className="p-1.5 bg-slate-100/90 rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <input type="hidden" name="is_web_sale" value={isWebSale ? "true" : "false"} />
+          <input type="hidden" name="is_sellable" value={isSellable ? "true" : "false"} />
           <label htmlFor="prod_is_web_sale" className="flex items-center gap-1.5 cursor-pointer select-none">
             <input
               type="checkbox"
-              name="is_web_sale"
               id="prod_is_web_sale"
               className="h-3.5 w-3.5 text-indigo-600 rounded cursor-pointer"
-              checked={typeof isWebSale === "boolean" ? isWebSale : undefined}
-              defaultChecked={typeof isWebSale === "boolean" ? undefined : editingProduct?.is_web_sale !== false}
+              checked={typeof isWebSale === "boolean" ? isWebSale : editingProduct?.is_web_sale !== false}
               onChange={setIsWebSale ? (e) => setIsWebSale(e.target.checked) : undefined}
             />
             <span className="text-[11px] font-medium text-slate-900">
@@ -373,11 +373,9 @@ export const ProductMediaAndBadgesCard: React.FC<ProductMediaAndBadgesCardProps>
           <label htmlFor="prod_is_sellable" className="flex items-center gap-1.5 cursor-pointer select-none">
             <input
               type="checkbox"
-              name="is_sellable"
               id="prod_is_sellable"
               className="h-3.5 w-3.5 text-amber-500 rounded cursor-pointer"
-              checked={typeof isSellable === "boolean" ? isSellable : undefined}
-              defaultChecked={typeof isSellable === "boolean" ? undefined : editingProduct?.is_sellable !== false}
+              checked={typeof isSellable === "boolean" ? isSellable : editingProduct?.is_sellable !== false}
               onChange={setIsSellable ? (e) => setIsSellable(e.target.checked) : undefined}
             />
             <span className="text-[11px] font-medium text-slate-900">

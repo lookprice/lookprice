@@ -573,6 +573,16 @@ export const ProductModal = ({
     }
   };
 
+  const handleWebSaleChange = (checked: boolean) => {
+    setIsWebSale(checked);
+    if (isCafeRestaurant && checked) {
+      setIsSellable(true);
+      if (productType === "raw_material") {
+        setProductType("product");
+      }
+    }
+  };
+
   const toggleBookBadge = (badgeId: string) => {
     setSelectedBookBadges((prev) => {
       const exists = prev.some((b) => b.toLowerCase() === badgeId.toLowerCase());
@@ -951,7 +961,7 @@ export const ProductModal = ({
                   isCafeRestaurant={isCafeRestaurant}
                   productType={productType}
                   isWebSale={isWebSale}
-                  setIsWebSale={setIsWebSale}
+                  setIsWebSale={handleWebSaleChange}
                   isSellable={isSellable}
                   setIsSellable={setIsSellable}
                   productImageUrl={productImageUrl}

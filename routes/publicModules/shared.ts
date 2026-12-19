@@ -162,6 +162,7 @@ export async function invalidateStorePublicCache(storeId?: number | null, slug?:
       publicApiCache.del(`store_${sid}`);
       publicApiCache.del(`digital_menu_${sid}`);
       publicApiCache.del(`dm_info_${sid}`);
+      publicApiCache.del(`dm_products_${sid}`);
       const sRes = await pool.query(
         "SELECT id, slug, custom_domain, parent_id FROM stores WHERE id = $1 OR parent_id = $1",
         [sid]
@@ -176,6 +177,7 @@ export async function invalidateStorePublicCache(storeId?: number | null, slug?:
         publicApiCache.del(`store_${row.id}`);
         publicApiCache.del(`digital_menu_${row.id}`);
         publicApiCache.del(`dm_info_${row.id}`);
+        publicApiCache.del(`dm_products_${row.id}`);
       }
       const parentId = sRes.rows.find((r: any) => Number(r.id) === sid)?.parent_id;
       if (parentId) {
@@ -186,6 +188,9 @@ export async function invalidateStorePublicCache(storeId?: number | null, slug?:
             publicApiCache.del(`domain_${String(pr.custom_domain).toLowerCase()}`);
           }
           publicApiCache.del(`store_${pr.id}`);
+          publicApiCache.del(`digital_menu_${pr.id}`);
+          publicApiCache.del(`dm_info_${pr.id}`);
+          publicApiCache.del(`dm_products_${pr.id}`);
         }
       }
     }
@@ -196,6 +201,7 @@ export async function invalidateStorePublicCache(storeId?: number | null, slug?:
       publicApiCache.del(`products_${s}`);
       publicApiCache.del(`digital_menu_${s}`);
       publicApiCache.del(`dm_info_${s}`);
+      publicApiCache.del(`dm_products_${s}`);
     }
     publicApiCache.del("marketplace_listings");
     publicApiCache.del("enrakipsiz_portal");

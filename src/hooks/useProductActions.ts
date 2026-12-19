@@ -408,6 +408,10 @@ export const useProductActions = (
         res = await api.addProduct(data, targetStoreId);
       }
 
+      if (!res || res.error) {
+        throw new Error(res?.error || (lang === 'tr' ? "Ürün kaydedilemedi" : "Failed to save product"));
+      }
+
       const returnedProduct = res?.product || res?.data?.product || (res?.id ? res : null);
       const productId = editingProductId || returnedProduct?.id || res?.id || res?.data?.id;
 
@@ -463,24 +467,25 @@ export const useProductActions = (
       }
 
       fetchData(true);
+
+      setShowProductModal(false);
+      setEditingProduct(null);
+      setShowDescription(false);
+
+      if (typeof window !== 'undefined' && sessionStorage.getItem('returnToMarketplaceModal') === 'true') {
+        sessionStorage.removeItem('returnToMarketplaceModal');
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('reopenMarketplaceModal'));
+        }, 50);
+      }
+
       return res;
     })();
-
-    setShowProductModal(false);
-    setEditingProduct(null);
-    setShowDescription(false);
-
-    if (typeof window !== 'undefined' && sessionStorage.getItem('returnToMarketplaceModal') === 'true') {
-      sessionStorage.removeItem('returnToMarketplaceModal');
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('reopenMarketplaceModal'));
-      }, 50);
-    }
 
     toast.promise(savePromise, {
       loading: lang === 'tr' ? "Ürün kaydediliyor..." : "Saving product...",
       success: lang === 'tr' ? "Ürün başarıyla kaydedildi" : "Product saved successfully",
-      error: lang === 'tr' ? "Ürün kaydedilemedi" : "Failed to save product"
+      error: (err: any) => err?.message || (lang === 'tr' ? "Ürün kaydedilemedi" : "Failed to save product")
     });
   };
 
@@ -596,6 +601,10 @@ export const useProductActions = (
 
     const promise = (async () => {
       const res = await api.bulkUpdateWebSale(ids, isWebSale, targetStoreId);
+      if (!res || res.error) {
+        fetchData(true);
+        throw new Error(res?.error || (lang === 'tr' ? "Vitrin durumu güncellenemedi" : "Failed to update showcase status"));
+      }
       fetchData(true);
       return res;
     })();
@@ -607,7 +616,7 @@ export const useProductActions = (
       success: lang === 'tr'
         ? `${ids.length} ürün vitrinde ${isWebSale ? 'aktif edildi (yayınlandı)' : 'pasife alındı (kaldırıldı)'}`
         : `${ids.length} products ${isWebSale ? 'published to' : 'hidden from'} showcase`,
-      error: lang === 'tr' ? "Vitrin durumu güncellenemedi" : "Failed to update showcase status"
+      error: (err: any) => err?.message || (lang === 'tr' ? "Vitrin durumu güncellenemedi" : "Failed to update showcase status")
     });
 
     return promise;

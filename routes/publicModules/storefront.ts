@@ -1265,7 +1265,7 @@ router.get("/digital-menu/:storeIdentifier/info", async (req, res) => {
       store_type: store.store_type
     };
     publicApiCache.set(cacheKey, payload, 300);
-    res.setHeader('Cache-Control', 'public, max-age=180');
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.json(payload);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -1279,7 +1279,7 @@ router.get("/digital-menu/:storeIdentifier/products", async (req, res) => {
     const cacheKey = `dm_products_${String(storeIdentifier).toLowerCase()}`;
     const cached = publicApiCache.get(cacheKey);
     if (cached) {
-      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       return res.json(cached);
     }
 
@@ -1289,7 +1289,7 @@ router.get("/digital-menu/:storeIdentifier/products", async (req, res) => {
     const productsRes = await pool.query(`
       SELECT p.id, p.store_id, p.barcode, p.name, p.price, p.currency, p.cost_price, 
              p.tax_rate, p.description, p.stock_quantity, p.unit, p.category, 
-             p.sub_category, p.image_url, p.is_bestseller, p.product_type, p.is_web_sale,
+             p.sub_category, p.image_url, p.images, p.is_bestseller, p.product_type, p.is_web_sale,
              p.has_variants, p.variants, p.category_2, p.sub_category_2, p.is_sellable,
              p.author, p.brand, p.sector_data,
              p.allergens, p.calories, p.prep_time_min, p.portion_size,
@@ -1309,7 +1309,7 @@ router.get("/digital-menu/:storeIdentifier/products", async (req, res) => {
       LEFT JOIN stores s ON p.store_id = s.id
       WHERE (p.store_id = $1 OR s.parent_id = $1)
         AND (p.is_sellable IS TRUE OR p.is_sellable IS NULL)
-        AND (p.is_web_sale = true OR p.is_web_sale IS NULL)
+        AND (p.is_web_sale IS TRUE OR p.is_web_sale IS NULL)
       ORDER BY COALESCE(p.is_bestseller, false) DESC, p.category ASC, p.name ASC
     `, [store.id]);
 
@@ -1317,7 +1317,7 @@ router.get("/digital-menu/:storeIdentifier/products", async (req, res) => {
     const normalizedProducts = productsRes.rows.map((p: any) => normalizeProductMedia(p, store.id));
 
     publicApiCache.set(cacheKey, normalizedProducts, 300);
-    res.setHeader('Cache-Control', 'public, max-age=180');
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     res.json(normalizedProducts);
   } catch (error: any) {
     res.status(500).json({ error: error.message });

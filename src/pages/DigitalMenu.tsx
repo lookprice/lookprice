@@ -1120,6 +1120,9 @@ export default function DigitalMenuPage() {
           handleProductClick={handleProductClick}
           updateQuantity={updateQuantity}
           removeFromCart={removeFromCart}
+          storeLogoUrl={String(store?.logo_url || store?.branding?.logo_url || "").trim()}
+          storeName={String(store?.branding?.store_name || store?.name || "").trim()}
+          theme={activeTheme}
         />
 
         {/* Floating Cart Bar, Slide-up Cart Review Drawer & Order Success Banner */}

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import {
   Plus,
@@ -22,10 +22,56 @@ import {
   parseProductVariants,
 } from "./digitalMenuHelpers";
 
-const ProductThumbnail: React.FC<{ src: string; alt: string }> = ({ src, alt }) => {
+const ProductThumbnail: React.FC<{
+  src: string;
+  alt: string;
+  storeLogoUrl?: string;
+  storeName?: string;
+  theme?: string;
+}> = ({ src, alt, storeLogoUrl, storeName, theme }) => {
   const [failed, setFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [storeLogoUrl]);
 
   if (!src || failed) {
+    if (storeLogoUrl && !logoFailed) {
+      const containerTheme =
+        theme === "dark_bistro"
+          ? "from-slate-800 via-slate-900 to-slate-800 border-slate-700/80"
+          : theme === "warm_amber"
+            ? "from-amber-50/90 via-stone-50 to-orange-50/70 border-amber-200/70"
+            : theme === "fresh_emerald"
+              ? "from-emerald-50/85 via-white to-teal-50/60 border-emerald-100"
+              : "from-slate-50 via-white to-indigo-50/60 border-slate-200/80";
+
+      return (
+        <div
+          className={`w-full h-[88px] rounded-xl bg-gradient-to-br ${containerTheme} border relative overflow-hidden flex items-center justify-center p-2`}
+        >
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.65)_0%,transparent_72%)] pointer-events-none"
+          />
+          <div className="relative px-2.5 py-1.5 rounded-xl bg-white/95 border border-black/5 shadow-2xs flex items-center justify-center max-w-[82%] max-h-[64px]">
+            <img
+              src={storeLogoUrl}
+              alt={storeName || alt}
+              referrerPolicy="no-referrer"
+              onError={() => setLogoFailed(true)}
+              className="max-h-[46px] max-w-full w-auto h-auto object-contain rounded-md"
+            />
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="w-full h-[88px] rounded-xl bg-gradient-to-br from-slate-100 to-slate-50 border border-slate-100 flex items-center justify-center text-slate-300">
         <Utensils className="w-6 h-6" />
@@ -37,6 +83,7 @@ const ProductThumbnail: React.FC<{ src: string; alt: string }> = ({ src, alt }) 
     <img
       src={src}
       alt={alt}
+      referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className="w-full h-[88px] object-cover rounded-xl shadow-2xs filter contrast-105 saturate-105"
     />
@@ -53,6 +100,9 @@ interface DigitalMenuProductGridProps {
   handleProductClick: (product: any) => void;
   updateQuantity: (index: number, delta: number) => void;
   removeFromCart: (index: number) => void;
+  storeLogoUrl?: string;
+  storeName?: string;
+  theme?: string;
 }
 
 export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
@@ -65,6 +115,9 @@ export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
   handleProductClick,
   updateQuantity,
   removeFromCart,
+  storeLogoUrl,
+  storeName,
+  theme,
 }) => {
   const prefersReducedMotion = useReducedMotion();
 
@@ -152,6 +205,9 @@ export const DigitalMenuProductGrid: React.FC<DigitalMenuProductGridProps> = ({
                   <ProductThumbnail
                     src={getProductImage(product)}
                     alt={translateText(product.name, lang)}
+                    storeLogoUrl={storeLogoUrl}
+                    storeName={storeName}
+                    theme={theme}
                   />
 
                   {Number(product.calories) > 0 && (
