@@ -123,10 +123,10 @@ export const PosQuickKeysBar: React.FC<PosQuickKeysBarProps> = ({
       }
     >
       <div
-        className={`flex flex-wrap items-center gap-1.5 w-full max-w-full min-w-0 ${
+        className={`flex flex-wrap items-center gap-1 sm:gap-1.5 w-full max-w-full min-w-0 ${
           compact
-            ? "max-h-[68px] overflow-y-auto custom-scrollbar pr-0.5"
-            : "max-h-24 overflow-y-auto custom-scrollbar pr-0.5"
+            ? "max-h-[54px] sm:max-h-[68px] overflow-y-auto custom-scrollbar pr-0.5"
+            : "max-h-20 sm:max-h-24 overflow-y-auto custom-scrollbar pr-0.5"
         }`}
       >
         {quickKeys.map((qk) => {
@@ -137,19 +137,21 @@ export const PosQuickKeysBar: React.FC<PosQuickKeysBarProps> = ({
               type="button"
               onClick={() => onTriggerKey(qk)}
               className={`${
-                compact ? "px-2 py-1 rounded-lg" : "px-2.5 py-1.5 rounded-xl"
-              } border ${theme.bg} ${theme.hover} ${theme.border} ${theme.text} flex items-center gap-1.5 text-left transition-all active:scale-95 cursor-pointer shadow-2xs max-w-full min-w-0`}
+                compact
+                  ? "px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-md sm:rounded-lg"
+                  : "px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl"
+              } border ${theme.bg} ${theme.hover} ${theme.border} ${theme.text} flex items-center gap-1 sm:gap-1.5 text-left transition-all active:scale-95 cursor-pointer shadow-2xs max-w-full min-w-0`}
             >
               <span
                 className={`${
-                  compact ? "text-[11px]" : "text-xs"
-                } font-semibold leading-none truncate max-w-[130px]`}
+                  compact ? "text-[10px] sm:text-[11px]" : "text-[11px] sm:text-xs"
+                } font-semibold leading-none truncate max-w-[110px] sm:max-w-[130px]`}
               >
                 {qk.label}
               </span>
               <span
-                className={`px-1.5 py-0.5 rounded-md ${
-                  compact ? "text-[9.5px]" : "text-[10px]"
+                className={`px-1 sm:px-1.5 py-0.5 rounded-md ${
+                  compact ? "text-[9px] sm:text-[9.5px]" : "text-[9.5px] sm:text-[10px]"
                 } font-semibold leading-none tabular-nums shrink-0 ${theme.badge}`}
               >
                 {qk.askPrice ? (lang === "tr" ? "Tutar Sor" : "Ask ₺") : `${Number(qk.price || 0).toFixed(2)} ₺`}
@@ -163,8 +165,10 @@ export const PosQuickKeysBar: React.FC<PosQuickKeysBarProps> = ({
           onClick={onOpenManager}
           title={lang === "tr" ? "Hızlı Tuşları Yönet & Konumu Ayarla" : "Manage Quick Keys"}
           className={`${
+            quickKeys.length > 0 ? "hidden sm:flex" : "flex"
+          } ${
             compact ? "px-1.5 py-1 rounded-lg" : "px-2 py-1.5 rounded-xl"
-          } bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-all shrink-0`}
+          } bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-semibold items-center gap-1 cursor-pointer transition-all shrink-0`}
         >
           {quickKeys.length === 0 ? (
             <>

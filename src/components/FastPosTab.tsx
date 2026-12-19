@@ -1735,7 +1735,7 @@ const FastPosTab = ({
   };
 
   return (
-    <div className="flex flex-col space-y-1.5 h-[calc(100dvh-74px)] min-h-[480px]">
+    <div className="flex flex-col space-y-1 sm:space-y-1.5 h-[calc(100dvh-64px)] lg:h-[calc(100dvh-74px)] min-h-[420px] lg:min-h-[480px]">
       {/* Customer Table Service Calls Notification Banner */}
       <PosServiceCallsBanner
         storeTableCalls={storeTableCalls}
@@ -1746,10 +1746,10 @@ const FastPosTab = ({
         handleResolveTableCall={handleResolveTableCall}
       />
 
-      {/* Main High-Density Touch-First Split Layout: Balanced Left Catalog + Roomy Right Adisyon/Cart */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_445px] gap-2.5 flex-1 min-h-0 overflow-hidden">
+      {/* Main High-Density Touch-First Split Layout: Scrollable stacked flex on mobile, Balanced Split Grid on Desktop */}
+      <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_445px] gap-1.5 sm:gap-2.5 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden overscroll-contain">
         {/* Left Column: Tables or Product Selection */}
-        <div className="min-w-0 flex flex-col space-y-1.5 h-full min-h-0 overflow-hidden">
+        <div className="min-w-0 flex flex-col space-y-1 sm:space-y-1.5 shrink-0 lg:shrink lg:h-full lg:min-h-0 lg:overflow-hidden">
           {/* Sleek Ultra-Compact Header Bar */}
           <PosHeaderToolbar
             lang={lang}
@@ -1844,7 +1844,7 @@ const FastPosTab = ({
         </div>
 
         {/* Right Side: Cart or Open Bills Live Panel */}
-        <div className="min-w-0 flex flex-col h-full min-h-0 overflow-hidden">
+        <div className="min-w-0 flex flex-col flex-1 lg:h-full lg:min-h-0 lg:overflow-hidden">
           {isCafeRestaurant && selectedTable === null ? (
             <PosOpenBillsPanel
               lang={lang}

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ShoppingCart,
   Trash2,
@@ -159,10 +160,27 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
 
   const cartScrollRef = useRef<HTMLDivElement | null>(null);
   const currencyMenuRef = useRef<HTMLDivElement | null>(null);
+  const currencyButtonRef = useRef<HTMLButtonElement | null>(null);
+  const currencyPortalRef = useRef<HTMLDivElement | null>(null);
   const [cartScrollState, setCartScrollState] = useState({ canUp: false, canDown: false });
   const [expandedNoteIndex, setExpandedNoteIndex] = useState<number | null>(null);
   const [currencyDropdownOpen, setCurrencyDropdownOpen] = useState(false);
+  const [currencyMenuPos, setCurrencyMenuPos] = useState<{
+    bottom: number;
+    left: number;
+  } | null>(null);
   const [showRateDrawer, setShowRateDrawer] = useState(false);
+
+  const updateCurrencyMenuPos = useCallback(() => {
+    const btn = currencyButtonRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const left = Math.max(8, Math.min(rect.left, viewportW - 168));
+    const bottom = Math.max(8, viewportH - rect.top + 4);
+    setCurrencyMenuPos({ bottom, left });
+  }, []);
 
   const syncCartScrollState = useCallback(() => {
     const el = cartScrollRef.current;
@@ -191,24 +209,30 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
 
   useEffect(() => {
     if (!currencyDropdownOpen) return;
+    updateCurrencyMenuPos();
     const handleOutside = (event: MouseEvent) => {
-      if (
-        currencyMenuRef.current &&
-        !currencyMenuRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node;
+      const inTrigger = currencyMenuRef.current?.contains(target);
+      const inPortal = currencyPortalRef.current?.contains(target);
+      if (!inTrigger && !inPortal) {
         setCurrencyDropdownOpen(false);
       }
     };
     const handleEsc = (event: KeyboardEvent) => {
       if (event.key === "Escape") setCurrencyDropdownOpen(false);
     };
+    const handleReposition = () => updateCurrencyMenuPos();
     document.addEventListener("mousedown", handleOutside);
     document.addEventListener("keydown", handleEsc);
+    window.addEventListener("resize", handleReposition);
+    window.addEventListener("scroll", handleReposition, true);
     return () => {
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleEsc);
+      window.removeEventListener("resize", handleReposition);
+      window.removeEventListener("scroll", handleReposition, true);
     };
-  }, [currencyDropdownOpen]);
+  }, [currencyDropdownOpen, updateCurrencyMenuPos]);
 
   const scrollCartBy = (direction: -1 | 1) => {
     const el = cartScrollRef.current;
@@ -227,12 +251,12 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
       : `Card (${paymentCurrency})`;
 
   return (
-    <div className="flex-1 min-w-0 w-full bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
+    <div className="flex-1 min-w-0 w-full bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col lg:h-full lg:min-h-0 overflow-hidden">
       {/* Header */}
-      <div className="px-2.5 py-1.5 border-b border-slate-100 flex items-center justify-between gap-1.5 bg-slate-50/80 shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <ShoppingCart className="h-4 w-4 text-indigo-600 shrink-0" />
-          <h3 className="font-bold text-xs sm:text-sm text-slate-800 truncate">
+      <div className="px-2 py-1 sm:px-2.5 sm:py-1.5 border-b border-slate-100 flex items-center justify-between gap-1 sm:gap-1.5 bg-slate-50/80 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+          <ShoppingCart className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-indigo-600 shrink-0" />
+          <h3 className="font-bold text-[11px] sm:text-sm text-slate-800 truncate">
             {isCafeRestaurant && selectedTable !== null
               ? `${selectedTable} ${lang === "tr" ? "Adisyonu" : "Bill"}`
               : lang === "tr"
@@ -242,7 +266,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
         </div>
         <div className="flex items-center gap-1 flex-nowrap justify-end shrink-0">
           {(cartScrollState.canUp || cartScrollState.canDown) && (
-            <div className="flex items-center gap-0.5 mr-0.5">
+            <div className="hidden lg:flex items-center gap-0.5 mr-0.5">
               <button
                 type="button"
                 onClick={() => scrollCartBy(-1)}
@@ -269,7 +293,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
             <button
               type="button"
               onClick={onOpenParkedCarts}
-              className="text-[11px] font-black bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="text-[10.5px] sm:text-[11px] font-black bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
               title={lang === "tr" ? "Askıdaki müşteri sepetlerini aç" : "Open parked carts"}
             >
               <PauseCircle className="w-3 h-3 text-amber-700" />
@@ -288,17 +312,19 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       ? "Müşteriyi beklet (Sepeti park et ve yeni satışa geç)"
                       : "Park customer cart"
                   }
+                  aria-label={lang === "tr" ? "Beklet" : "Park"}
                 >
-                  <PauseCircle className="w-3 h-3 text-sky-700" />
-                  <span>{lang === "tr" ? "Beklet" : "Park"}</span>
+                  <PauseCircle className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-sky-700" />
+                  <span className="hidden sm:inline">{lang === "tr" ? "Beklet" : "Park"}</span>
                 </button>
               )}
               {isCafeRestaurant && (
                 <button
                   type="button"
                   onClick={markCartAsIkram}
-                  className="text-[11px] font-bold text-amber-600 hover:text-amber-700 hover:bg-amber-50 px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  className="text-[11px] font-bold text-amber-600 hover:text-amber-700 hover:bg-amber-50 px-1 sm:px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
                   title={lang === "tr" ? "Tüm Sepeti İkram Yap" : "Mark Cart as Complimentary"}
+                  aria-label={lang === "tr" ? "İkram" : "Gift"}
                 >
                   <Gift className="w-3.5 h-3.5" />
                   <span className="hidden xl:inline">{lang === "tr" ? "İkram" : "Gift"}</span>
@@ -307,22 +333,24 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setCart([])}
-                className="text-[11px] font-bold text-rose-500 hover:text-rose-700 hover:bg-rose-50 px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="text-[11px] font-bold text-rose-500 hover:text-rose-700 hover:bg-rose-50 px-1 sm:px-1.5 py-0.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 title={lang === "tr" ? "Sepeti Temizle" : "Clear Cart"}
+                aria-label={lang === "tr" ? "Temizle" : "Clear"}
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span className="hidden xl:inline">{lang === "tr" ? "Temizle" : "Clear"}</span>
               </button>
             </>
           )}
-          <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded-md text-[11px] font-bold whitespace-nowrap tabular-nums">
-            {cart.length} {lang === "tr" ? "Kalem" : "Items"}
+          <span className="px-1.5 sm:px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded-md text-[10px] sm:text-[11px] font-bold whitespace-nowrap tabular-nums">
+            {cart.length}
+            <span className="hidden sm:inline"> {lang === "tr" ? "Kalem" : "Items"}</span>
           </span>
         </div>
       </div>
 
       {quickKeysSlot && (
-        <div className="w-full max-w-full min-w-0 px-1.5 py-1 border-b border-slate-100 bg-slate-50/40 shrink-0 overflow-hidden">
+        <div className="w-full max-w-full min-w-0 px-1 sm:px-1.5 py-0.5 sm:py-1 border-b border-slate-100 bg-slate-50/40 shrink-0 overflow-hidden">
           {quickKeysSlot}
         </div>
       )}
@@ -331,7 +359,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
       <div
         ref={cartScrollRef}
         onScroll={syncCartScrollState}
-        className="flex-1 overflow-y-auto pos-touch-scrollbar p-1.5 space-y-1 min-h-0"
+        className="flex-1 overflow-y-auto pos-touch-scrollbar p-1 sm:p-1.5 space-y-1 min-h-[84px] max-h-[28dvh] lg:max-h-none lg:min-h-0"
       >
         <AnimatePresence initial={false}>
           {cart.map((item, index) => {
@@ -348,16 +376,16 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, x: -16 }}
-                className="px-2 py-1.5 bg-slate-50/90 border border-slate-200/80 rounded-xl flex flex-col gap-1 shadow-2xs"
+                className="px-1.5 py-1 sm:px-2 sm:py-1.5 bg-slate-50/90 border border-slate-200/80 rounded-lg sm:rounded-xl flex flex-col gap-1 shadow-2xs"
               >
-                <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center justify-between gap-1 sm:gap-1.5">
                   {/* Product Title + Unit Price */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1">
-                      <p className="text-xs font-bold text-slate-800 truncate leading-tight">
+                      <p className="text-[11px] sm:text-xs font-bold text-slate-800 truncate leading-tight">
                         {translateText(item.name, lang as any)}
                       </p>
-                      <span className="text-[11px] font-black text-indigo-700 font-mono tabular-nums shrink-0">
+                      <span className="text-[10.5px] sm:text-[11px] font-black text-indigo-700 font-mono tabular-nums shrink-0">
                         {lineSubtotal.toFixed(2)} {baseCurrSym}
                       </span>
                     </div>
@@ -385,7 +413,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                             }
                           }}
                           onChange={(e) => updatePrice(index, e.target.value)}
-                          className={`w-16 text-[11px] font-bold text-slate-800 px-1.5 py-0.5 outline-none font-mono tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                          className={`w-14 sm:w-16 text-[10.5px] sm:text-[11px] font-bold text-slate-800 px-1 sm:px-1.5 py-0.5 outline-none font-mono tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
                             touchNumpadEnabled && onOpenNumpad
                               ? "cursor-pointer hover:bg-indigo-50/60"
                               : ""
@@ -405,7 +433,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                                 onConfirm: (val) => updatePrice(index, val),
                               })
                             }
-                            className="px-1 py-0.5 text-indigo-600 hover:bg-indigo-50 border-l border-slate-200 cursor-pointer"
+                            className="hidden sm:inline-flex px-1 py-0.5 text-indigo-600 hover:bg-indigo-50 border-l border-slate-200 cursor-pointer"
                             title={
                               lang === "tr"
                                 ? "Numpad ile Fiyat Gir"
@@ -416,19 +444,19 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                           </button>
                         )}
                       </div>
-                      <span className="text-[10px] font-semibold text-slate-400">
+                      <span className="hidden sm:inline text-[10px] font-semibold text-slate-400">
                         {item.currency || "TRY"}
                       </span>
                     </div>
                   </div>
 
                   {/* Stepper + Note Toggle + Ikram + Remove */}
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                     <div className="flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden shadow-2xs">
                       <button
                         type="button"
                         onClick={() => updateQuantity(index, -1)}
-                        className="p-1.5 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer touch-manipulation"
+                        className="p-1 sm:p-1.5 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer touch-manipulation"
                       >
                         <Minus className="h-3 w-3" />
                       </button>
@@ -462,7 +490,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                             });
                           }
                         }}
-                        className="min-w-[1.8rem] px-1 text-center text-xs font-black text-slate-900 hover:bg-indigo-50 hover:text-indigo-700 transition-colors cursor-pointer touch-manipulation tabular-nums"
+                        className="min-w-[1.5rem] sm:min-w-[1.8rem] px-0.5 sm:px-1 text-center text-[11px] sm:text-xs font-black text-slate-900 hover:bg-indigo-50 hover:text-indigo-700 transition-colors cursor-pointer touch-manipulation tabular-nums"
                         title={
                           lang === "tr"
                             ? "Miktarı Numpad ile değiştirmek için dokunun"
@@ -474,7 +502,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => updateQuantity(index, 1)}
-                        className="p-1.5 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer touch-manipulation"
+                        className="p-1 sm:p-1.5 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer touch-manipulation"
                       >
                         <Plus className="h-3 w-3" />
                       </button>
@@ -485,7 +513,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       onClick={() =>
                         setExpandedNoteIndex((prev) => (prev === index ? null : index))
                       }
-                      className={`p-1.5 rounded-lg transition-all cursor-pointer touch-manipulation ${
+                      className={`p-1 sm:p-1.5 rounded-lg transition-all cursor-pointer touch-manipulation ${
                         isNoteVisible
                           ? "bg-indigo-100 text-indigo-700"
                           : "text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
@@ -507,7 +535,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => markAsIkram(index)}
-                        className="p-1.5 text-amber-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all cursor-pointer touch-manipulation"
+                        className="p-1 sm:p-1.5 text-amber-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all cursor-pointer touch-manipulation"
                         title={
                           lang === "tr" ? "İkram Olarak İşaretle" : "Mark as Complimentary"
                         }
@@ -519,7 +547,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => removeFromCart(index)}
-                      className="p-1.5 text-rose-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer touch-manipulation"
+                      className="p-1 sm:p-1.5 text-rose-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer touch-manipulation"
                       title={lang === "tr" ? "Ürünü Kaldır" : "Remove Item"}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -570,24 +598,24 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
       </div>
 
       {/* Compact Checkout Footer Pinned at Bottom */}
-      <div className="p-2 bg-slate-50 border-t border-slate-200 space-y-1.5 shrink-0">
+      <div className="p-1.5 sm:p-2 bg-slate-50 border-t border-slate-200 space-y-1 sm:space-y-1.5 shrink-0">
         {/* Total Amount & Payment Method Selection (Single Clean Line) */}
-        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 pb-1 sm:pb-1.5 border-b border-slate-200/70">
           <div className="min-w-0">
-            <span className="text-[9.5px] font-black text-slate-500 uppercase tracking-wider block leading-none">
+            <span className="text-[8.5px] sm:text-[9.5px] font-black text-slate-500 uppercase tracking-wider block leading-none">
               {lang === "tr" ? "TOPLAM TUTAR" : "TOTAL"}
             </span>
-            <span className="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-tight font-mono tabular-nums whitespace-nowrap">
+            <span className="text-sm sm:text-lg font-black text-slate-900 tracking-tight leading-tight font-mono tabular-nums whitespace-nowrap">
               {total.toFixed(2)} {baseCurrSym}
             </span>
           </div>
 
           {activeStaffRole !== "waiter" && (
-            <div className="flex items-center gap-1 p-0.5 bg-slate-900 rounded-xl shadow-inner shrink-0">
+            <div className="flex items-center gap-0.5 sm:gap-1 p-0.5 bg-slate-900 rounded-xl shadow-inner shrink-0">
               <button
                 type="button"
                 onClick={() => setPaymentMethod("cash")}
-                className={`flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-95 min-h-[34px] touch-manipulation whitespace-nowrap ${
+                className={`flex items-center justify-center gap-1 py-1 px-2 sm:py-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer active:scale-95 min-h-[28px] sm:min-h-[34px] touch-manipulation whitespace-nowrap ${
                   paymentMethod === "cash"
                     ? "bg-emerald-700 hover:bg-emerald-600 text-white border border-emerald-300 shadow-sm"
                     : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
@@ -603,7 +631,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setPaymentMethod("credit_card")}
-                className={`flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-95 min-h-[34px] touch-manipulation whitespace-nowrap ${
+                className={`flex items-center justify-center gap-1 py-1 px-2 sm:py-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer active:scale-95 min-h-[28px] sm:min-h-[34px] touch-manipulation whitespace-nowrap ${
                   paymentMethod === "credit_card"
                     ? "bg-blue-800 hover:bg-blue-700 text-white border border-sky-300 shadow-sm"
                     : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
@@ -623,7 +651,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                     setPaymentMethod("room");
                     setShowRoomTransferModal(true);
                   }}
-                  className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-95 min-h-[34px] touch-manipulation whitespace-nowrap ${
+                  className={`flex items-center justify-center gap-1 py-1 px-2 sm:py-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer active:scale-95 min-h-[28px] sm:min-h-[34px] touch-manipulation whitespace-nowrap ${
                     paymentMethod === "room"
                       ? "bg-amber-700 hover:bg-amber-600 text-white border border-amber-300 shadow-sm"
                       : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
@@ -633,13 +661,14 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       ? "Masa adisyonunu otele / odaya aktar"
                       : "Transfer to hotel room"
                   }
+                  aria-label={lang === "tr" ? "Odaya" : "Room"}
                 >
                   <Building2
                     className={`h-3.5 w-3.5 ${
                       paymentMethod === "room" ? "text-amber-100" : "text-amber-400"
                     }`}
                   />
-                  <span>{lang === "tr" ? "Odaya" : "Room"}</span>
+                  <span className="hidden sm:inline">{lang === "tr" ? "Odaya" : "Room"}</span>
                 </button>
               )}
             </div>
@@ -652,7 +681,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
           availableCashCurrencies.length > 1 &&
           onChangePaymentCurrency && (
             <div
-              className={`bg-white rounded-xl border px-2 py-1 shadow-2xs space-y-1.5 ${
+              className={`bg-white rounded-xl border px-1.5 sm:px-2 py-0.5 sm:py-1 shadow-2xs space-y-1 sm:space-y-1.5 ${
                 paymentMethod === "credit_card"
                   ? "border-sky-200/90"
                   : "border-emerald-200/90"
@@ -660,20 +689,29 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
             >
               <div className="flex items-center justify-between gap-1.5">
                 {/* Collapsible Currency Dropdown */}
-                <div className="relative flex items-center gap-1.5" ref={currencyMenuRef}>
+                <div className="relative flex items-center gap-1 sm:gap-1.5" ref={currencyMenuRef}>
                   <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider flex items-center gap-1 whitespace-nowrap">
                     {paymentMethod === "credit_card" ? (
                       <CreditCard className="w-3 h-3 text-blue-600" />
                     ) : (
                       <Wallet className="w-3 h-3 text-emerald-600" />
                     )}
-                    {lang === "tr" ? "Tahsilat:" : "Currency:"}
+                    <span className="hidden sm:inline">
+                      {lang === "tr" ? "Tahsilat:" : "Currency:"}
+                    </span>
                   </span>
 
                   <button
+                    ref={currencyButtonRef}
                     type="button"
-                    onClick={() => setCurrencyDropdownOpen((prev) => !prev)}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-black border flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
+                    onClick={() => {
+                      setCurrencyDropdownOpen((prev) => {
+                        const next = !prev;
+                        if (next) updateCurrencyMenuPos();
+                        return next;
+                      });
+                    }}
+                    className={`px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-lg text-[10.5px] sm:text-[11px] font-black border flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
                       isForeignPayment
                         ? paymentMethod === "credit_card"
                           ? "bg-blue-700 text-white border-blue-800"
@@ -691,43 +729,55 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                     />
                   </button>
 
-                  {currencyDropdownOpen && (
-                    <div className="absolute left-0 bottom-full mb-1 w-40 bg-white rounded-xl border border-slate-200 shadow-xl p-1 z-50 space-y-0.5">
-                      {availableCashCurrencies.map((curr) => {
-                        const isActive = paymentCurrency === curr;
-                        const sym = getCurrencySymbol(curr);
-                        return (
-                          <button
-                            key={curr}
-                            type="button"
-                            onClick={() => {
-                              onChangePaymentCurrency(curr);
-                              setCurrencyDropdownOpen(false);
-                            }}
-                            className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between cursor-pointer text-left transition-colors ${
-                              isActive
-                                ? paymentMethod === "credit_card"
-                                  ? "bg-blue-600 text-white"
-                                  : "bg-emerald-700 text-white"
-                                : "text-slate-700 hover:bg-slate-100"
-                            }`}
-                          >
-                            <span>
-                              {sym} {curr}
-                            </span>
-                            {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {currencyDropdownOpen &&
+                    currencyMenuPos &&
+                    typeof document !== "undefined" &&
+                    createPortal(
+                      <div
+                        ref={currencyPortalRef}
+                        style={{
+                          position: "fixed",
+                          bottom: currencyMenuPos.bottom,
+                          left: currencyMenuPos.left,
+                        }}
+                        className="w-40 bg-white rounded-xl border border-slate-200 shadow-2xl p-1 z-[999] space-y-0.5"
+                      >
+                        {availableCashCurrencies.map((curr) => {
+                          const isActive = paymentCurrency === curr;
+                          const sym = getCurrencySymbol(curr);
+                          return (
+                            <button
+                              key={curr}
+                              type="button"
+                              onClick={() => {
+                                onChangePaymentCurrency(curr);
+                                setCurrencyDropdownOpen(false);
+                              }}
+                              className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between cursor-pointer text-left transition-colors ${
+                                isActive
+                                  ? paymentMethod === "credit_card"
+                                    ? "bg-blue-600 text-white"
+                                    : "bg-emerald-700 text-white"
+                                  : "text-slate-700 hover:bg-slate-100"
+                              }`}
+                            >
+                              <span>
+                                {sym} {curr}
+                              </span>
+                              {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>,
+                      document.body
+                    )}
                 </div>
 
                 {/* Compact Right Status: Foreign Net Amount + Collapsible Rate/Vault Toggle */}
                 <div className="flex items-center gap-1.5 min-w-0">
                   {isForeignPayment ? (
                     <>
-                      <span className="text-[11px] font-black text-emerald-700 font-mono tabular-nums whitespace-nowrap">
+                      <span className="text-[10.5px] sm:text-[11px] font-black text-emerald-700 font-mono tabular-nums whitespace-nowrap">
                         {displayNetAmount.toLocaleString(
                           lang === "tr" ? "tr-TR" : "en-US",
                           {
@@ -771,7 +821,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                           e.target.value ? Number(e.target.value) : null
                         )
                       }
-                      className="max-w-[140px] bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] font-bold text-slate-800 outline-none focus:border-emerald-500"
+                      className="max-w-[125px] sm:max-w-[140px] bg-slate-50 border border-slate-200 rounded-lg px-1.5 sm:px-2 py-0.5 text-[10px] font-bold text-slate-800 outline-none focus:border-emerald-500"
                     >
                       {matchingCashAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
@@ -780,7 +830,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                       ))}
                     </select>
                   ) : (
-                    <span className="text-[10px] font-semibold text-slate-500 truncate max-w-[145px]">
+                    <span className="hidden sm:inline text-[10px] font-semibold text-slate-500 truncate max-w-[145px]">
                       {activeVaultLabel}
                     </span>
                   )}
@@ -933,7 +983,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
           </div>
         ) : (
           <>
-            {/* Action Row (Kaydet, Fiş Yaz, Masa Değiş, Parçalı, Odaya Aktar) */}
+            {/* Action Row (Kaydet keeps text as primary active action; Fiş Yaz, Masa, Parçalı, Odaya are icon-only on mobile) */}
             {isCafeRestaurant && selectedTable !== null ? (
               <div
                 className={`grid ${
@@ -944,10 +994,10 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                   type="button"
                   disabled={cart.length === 0 || completing}
                   onClick={handleSaveToTable}
-                  className="py-1.5 px-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 rounded-xl font-bold text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 whitespace-nowrap"
+                  className="py-1.5 px-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 rounded-lg sm:rounded-xl font-bold text-[10px] sm:text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 whitespace-nowrap"
                   title={lang === "tr" ? "Siparişi masaya kaydet (Açık tut)" : "Save to table"}
                 >
-                  <Coffee className="h-3 w-3 text-emerald-600 shrink-0" />
+                  <Coffee className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-emerald-600 shrink-0" />
                   <span>{lang === "tr" ? "Kaydet" : "Save"}</span>
                 </button>
 
@@ -955,41 +1005,44 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                   type="button"
                   disabled={cart.length === 0 || completing}
                   onClick={() => handlePrintReceipt()}
-                  className="py-1.5 px-1 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 rounded-xl font-bold text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 whitespace-nowrap"
+                  className="py-1.5 px-1 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200/80 rounded-lg sm:rounded-xl font-bold text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 whitespace-nowrap"
                   title={
                     lang === "tr"
                       ? "Termal adisyon (ön hesap) fişi yazdır"
                       : "Print thermal adisyon bill slip"
                   }
+                  aria-label={lang === "tr" ? "Fiş Yaz" : "Print"}
                 >
-                  <Printer className="h-3 w-3 text-slate-600 shrink-0" />
-                  <span>{lang === "tr" ? "Fiş Yaz" : "Print"}</span>
+                  <Printer className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-slate-600 shrink-0" />
+                  <span className="hidden sm:inline">{lang === "tr" ? "Fiş Yaz" : "Print"}</span>
                 </button>
 
                 <button
                   type="button"
                   disabled={activeSaleId === null || completing}
                   onClick={() => setIsChangingTable(true)}
-                  className="py-1.5 px-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 rounded-xl font-bold text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 whitespace-nowrap"
+                  className="py-1.5 px-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 rounded-lg sm:rounded-xl font-bold text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 whitespace-nowrap"
                   title={
                     lang === "tr"
                       ? "Masa değiştir / siparişi başka masaya aktar"
                       : "Transfer table"
                   }
+                  aria-label={lang === "tr" ? "Masa Değiştir" : "Transfer Table"}
                 >
-                  <ArrowLeftRight className="h-3 w-3 text-indigo-600 shrink-0" />
-                  <span>{lang === "tr" ? "Masa" : "Table"}</span>
+                  <ArrowLeftRight className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-indigo-600 shrink-0" />
+                  <span className="hidden sm:inline">{lang === "tr" ? "Masa" : "Table"}</span>
                 </button>
 
                 <button
                   type="button"
                   disabled={cart.length === 0 || completing}
                   onClick={() => executeWithIkramCheck(openSplitPaymentModal)}
-                  className="py-1.5 px-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 rounded-xl font-bold text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 whitespace-nowrap"
+                  className="py-1.5 px-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 rounded-lg sm:rounded-xl font-bold text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 whitespace-nowrap"
                   title={lang === "tr" ? "Alman usulü veya parçalı ödeme yap" : "Split payment"}
+                  aria-label={lang === "tr" ? "Parçalı Ödeme" : "Split Payment"}
                 >
-                  <Split className="h-3 w-3 text-amber-600 shrink-0" />
-                  <span>{lang === "tr" ? "Parçalı" : "Split"}</span>
+                  <Split className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-amber-600 shrink-0" />
+                  <span className="hidden sm:inline">{lang === "tr" ? "Parçalı" : "Split"}</span>
                 </button>
 
                 {isHotelActive && (
@@ -999,15 +1052,16 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
                     onClick={() =>
                       executeWithIkramCheck(() => setShowRoomTransferModal(true))
                     }
-                    className="py-1.5 px-1 bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-500 hover:to-yellow-500 text-slate-950 border border-amber-500/80 rounded-xl font-black text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 shadow-2xs whitespace-nowrap"
+                    className="py-1.5 px-1 bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-500 hover:to-yellow-500 text-slate-950 border border-amber-500/80 rounded-lg sm:rounded-xl font-black text-[10.5px] transition-all flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer active:scale-95 shadow-2xs whitespace-nowrap"
                     title={
                       lang === "tr"
                         ? "Masa adisyonunu otele / odaya aktar"
                         : "Transfer table bill to hotel room"
                     }
+                    aria-label={lang === "tr" ? "Odaya Aktar" : "Transfer to Room"}
                   >
-                    <Building2 className="h-3 w-3 text-slate-950 shrink-0" />
-                    <span>{lang === "tr" ? "Odaya" : "Room"}</span>
+                    <Building2 className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-slate-950 shrink-0" />
+                    <span className="hidden sm:inline">{lang === "tr" ? "Odaya" : "Room"}</span>
                   </button>
                 )}
               </div>
@@ -1083,7 +1137,7 @@ export const PosCartPanel: React.FC<PosCartPanelProps> = ({
               type="button"
               disabled={cart.length === 0 || completing}
               onClick={handleFinalizeSale}
-              className="w-full py-2 bg-slate-900 text-white rounded-xl font-bold text-xs sm:text-sm hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-md shadow-slate-900/10 flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+              className="w-full py-1.5 sm:py-2 bg-slate-900 text-white rounded-xl font-bold text-xs sm:text-sm hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-md shadow-slate-900/10 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer active:scale-98"
             >
               {completing ? (
                 <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />

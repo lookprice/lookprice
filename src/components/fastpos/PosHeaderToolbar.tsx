@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   ShoppingCart,
@@ -13,6 +14,7 @@ import {
   Zap,
   ChevronDown,
   Wrench,
+  MoreVertical,
 } from "lucide-react";
 
 export interface PosHeaderToolbarProps {
@@ -85,32 +87,55 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
   onOpenHorecaPrintQueue,
 }) => {
   const actionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const actionsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const actionsPortalRef = useRef<HTMLDivElement | null>(null);
+  const [actionsMenuPos, setActionsMenuPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
+
+  const updateActionsMenuPos = useCallback(() => {
+    const btn = actionsButtonRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const viewportW = window.innerWidth;
+    const menuWidth = Math.min(240, viewportW - 16);
+    const left = Math.max(8, Math.min(rect.right - menuWidth, viewportW - menuWidth - 8));
+    setActionsMenuPos({ top: rect.bottom + 6, left, width: menuWidth });
+  }, []);
 
   useEffect(() => {
     if (!showCafeTools) return;
+    updateActionsMenuPos();
     const handleOutsideClick = (event: MouseEvent) => {
-      if (
-        actionsMenuRef.current &&
-        !actionsMenuRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node;
+      const inTrigger = actionsMenuRef.current?.contains(target);
+      const inPortal = actionsPortalRef.current?.contains(target);
+      if (!inTrigger && !inPortal) {
         setShowCafeTools(false);
       }
     };
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setShowCafeTools(false);
     };
+    const handleReposition = () => updateActionsMenuPos();
     document.addEventListener("mousedown", handleOutsideClick);
     document.addEventListener("keydown", handleEscape);
+    window.addEventListener("resize", handleReposition);
+    window.addEventListener("scroll", handleReposition, true);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
       document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("resize", handleReposition);
+      window.removeEventListener("scroll", handleReposition, true);
     };
-  }, [showCafeTools, setShowCafeTools]);
+  }, [showCafeTools, setShowCafeTools, updateActionsMenuPos]);
 
   return (
-    <div className="bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-2 shrink-0 min-w-0">
+    <div className="bg-white px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 min-w-0">
       {/* Left: Back + Active Table / Store Title */}
-      <div className="flex items-center gap-2 min-w-0 flex-1">
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
         {isCafeRestaurant && selectedTable !== null && (
           <button
             type="button"
@@ -126,7 +151,11 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
             <ArrowLeft className="h-3.5 w-3.5" />
           </button>
         )}
-        <div className="h-7 w-7 bg-indigo-50 rounded-lg flex items-center justify-center text-indigo-600 border border-indigo-100 shrink-0">
+        <div
+          className={`h-7 w-7 bg-indigo-50 rounded-lg items-center justify-center text-indigo-600 border border-indigo-100 shrink-0 ${
+            isCafeRestaurant && selectedTable !== null ? "hidden sm:flex" : "flex"
+          }`}
+        >
           {isCafeRestaurant && selectedTable !== null ? (
             <Coffee className="h-3.5 w-3.5 text-rose-500" />
           ) : (
@@ -134,17 +163,23 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <h2 className="text-xs font-black text-slate-800 uppercase tracking-tight leading-tight truncate">
-              {isCafeRestaurant && selectedTable !== null
-                ? `${selectedTable} ${
-                    activeSaleId !== null
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+            <h2 className="text-[11px] sm:text-xs font-black text-slate-800 uppercase tracking-tight leading-tight truncate">
+              {isCafeRestaurant && selectedTable !== null ? (
+                <>
+                  {selectedTable}
+                  <span className="hidden sm:inline">
+                    {" "}
+                    {activeSaleId !== null
                       ? `(${lang === "tr" ? "Açık Adisyon" : "Open Bill"})`
-                      : `(${lang === "tr" ? "Yeni Sipariş" : "New Order"})`
-                  }`
-                : branding?.store_name ||
-                  branding?.name ||
-                  (lang === "tr" ? "Seçkin Mağaza" : "Premium Store")}
+                      : `(${lang === "tr" ? "Yeni Sipariş" : "New Order"})`}
+                  </span>
+                </>
+              ) : (
+                branding?.store_name ||
+                branding?.name ||
+                (lang === "tr" ? "Seçkin Mağaza" : "Premium Store")
+              )}
             </h2>
 
             {isCafeRestaurant &&
@@ -170,17 +205,27 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
                         ? "Masa Takma Adı / Müşteri Notu Düzenle"
                         : "Edit Table Nickname / Note"
                     }
+                    aria-label={
+                      lang === "tr"
+                        ? "Masa Takma Adı / Müşteri Notu"
+                        : "Table Nickname / Note"
+                    }
                   >
-                    <Tag className="h-2.5 w-2.5 text-amber-600 shrink-0" />
-                    <span className="max-w-[90px] truncate">
-                      {nick ||
-                        (lang === "tr" ? "+ Not" : "+ Note")}
+                    <Tag className="h-3 w-3 sm:h-2.5 sm:w-2.5 text-amber-600 shrink-0" />
+                    <span
+                      className={
+                        nick
+                          ? "max-w-[68px] sm:max-w-[90px] truncate"
+                          : "hidden sm:inline max-w-[90px] truncate"
+                      }
+                    >
+                      {nick || (lang === "tr" ? "+ Not" : "+ Note")}
                     </span>
                   </button>
                 );
               })()}
           </div>
-          <p className="text-[10px] text-slate-400 font-medium leading-none mt-0.5 truncate">
+          <p className="hidden sm:block text-[10px] text-slate-400 font-medium leading-none mt-0.5 truncate">
             {isCafeRestaurant && selectedTable !== null
               ? branding?.store_name ||
                 branding?.name ||
@@ -193,7 +238,7 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
       </div>
 
       {/* Right: Single-Row Controls (Askıda + Günlük Kasa Raporu [icon only] + İşlemler dropdown) */}
-      <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-nowrap">
         {/* Bridge / OKC Compact Status Indicator */}
         {(branding?.pos_bridge_enabled || branding?.fiscal_active) &&
           (() => {
@@ -212,7 +257,7 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
                   setPrinterDiagStep("idle");
                   setShowPrinterDiagnosticModal(true);
                 }}
-                className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                className={`hidden sm:flex px-2 py-1 rounded-lg border text-[10px] font-bold items-center gap-1 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                   isPaperOut
                     ? "bg-amber-50 border-amber-200 text-amber-800"
                     : isReady
@@ -259,12 +304,12 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
             );
           })()}
 
-        {/* Parked / Held Customer Carts (Always Outside) */}
+        {/* Parked / Held Customer Carts (Icon-only on mobile, full on desktop) */}
         {onOpenParkedCarts && (
           <button
             type="button"
             onClick={onOpenParkedCarts}
-            className={`px-2 py-1.5 rounded-lg border text-xs font-black transition-all shadow-2xs active:scale-95 cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
+            className={`h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg border text-xs font-black transition-all shadow-2xs active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap shrink-0 ${
               parkedCount > 0
                 ? "bg-amber-100 hover:bg-amber-200 text-amber-950 border-amber-300"
                 : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
@@ -274,15 +319,16 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
                 ? "Askıya alınan müşteri sepetlerini aç"
                 : "Open parked carts"
             }
+            aria-label={lang === "tr" ? "Askıda" : "Parked"}
           >
             <PauseCircle
               className={`h-3.5 w-3.5 shrink-0 ${
                 parkedCount > 0 ? "text-amber-700" : "text-slate-500"
               }`}
             />
-            <span>{lang === "tr" ? "Askıda" : "Parked"}</span>
+            <span className="hidden sm:inline">{lang === "tr" ? "Askıda" : "Parked"}</span>
             {parkedCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-black leading-tight">
+              <span className="px-1 sm:px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[9.5px] sm:text-[10px] font-black leading-tight">
                 {parkedCount}
               </span>
             )}
@@ -293,7 +339,7 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
         <button
           type="button"
           onClick={() => setShowReportModal(true)}
-          className="h-8 w-8 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg border border-indigo-500 transition-all shadow-xs active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
+          className="h-7 w-7 sm:h-8 sm:w-8 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg border border-indigo-500 transition-all shadow-xs active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
           title={
             lang === "tr"
               ? "Günlük Kasa Raporu (Z-Raporu)"
@@ -305,36 +351,55 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
               : "Daily Cash Report (Z-Report)"
           }
         >
-          <Calendar className="h-4 w-4" />
+          <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
         </button>
 
-        {/* "İşlemler" Dropdown Menu (Contains Hızlı Tuşlar, Numpad, Mutfak/Bar, QR, Yazıcı Tanı, Happy Hour) */}
+        {/* "İşlemler" Dropdown Menu (Icon-only on mobile, portaled to body so never clipped) */}
         <div className="relative shrink-0" ref={actionsMenuRef}>
           <button
+            ref={actionsButtonRef}
             type="button"
-            onClick={() => setShowCafeTools(!showCafeTools)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-all shadow-2xs active:scale-95 cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+            onClick={() => {
+              const next = !showCafeTools;
+              if (next) updateActionsMenuPos();
+              setShowCafeTools(next);
+            }}
+            className={`h-7 sm:h-8 px-1.5 sm:px-2.5 rounded-lg border text-xs font-bold transition-all shadow-2xs active:scale-95 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
               showCafeTools
                 ? "bg-slate-900 text-white border-slate-900"
                 : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
             }`}
             title={lang === "tr" ? "İşlemler ve Araçlar" : "Actions & Tools"}
+            aria-label={lang === "tr" ? "İşlemler ve Araçlar" : "Actions & Tools"}
           >
-            <span>{lang === "tr" ? "İşlemler" : "Actions"}</span>
+            <MoreVertical className="h-3.5 w-3.5 sm:hidden shrink-0" />
+            <span className="hidden sm:inline">{lang === "tr" ? "İşlemler" : "Actions"}</span>
             {isCafeRestaurant && horecaPrintAlertCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black leading-tight">
+              <span className="px-1 sm:px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[9.5px] sm:text-[10px] font-black leading-tight">
                 {horecaPrintAlertCount}
               </span>
             )}
             <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform duration-150 ${
+              className={`hidden sm:inline h-3.5 w-3.5 transition-transform duration-150 ${
                 showCafeTools ? "rotate-180" : ""
               }`}
             />
           </button>
 
-          {showCafeTools && (
-            <div className="absolute right-0 top-full mt-1.5 w-60 bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 z-50 space-y-0.5">
+          {showCafeTools &&
+            actionsMenuPos &&
+            typeof document !== "undefined" &&
+            createPortal(
+              <div
+                ref={actionsPortalRef}
+                style={{
+                  position: "fixed",
+                  top: actionsMenuPos.top,
+                  left: actionsMenuPos.left,
+                  width: actionsMenuPos.width,
+                }}
+                className="bg-white rounded-xl border border-slate-200 shadow-2xl p-1.5 z-[999] space-y-0.5"
+              >
               {onOpenQuickKeysManager && (
                 <button
                   type="button"
@@ -475,8 +540,9 @@ export const PosHeaderToolbar: React.FC<PosHeaderToolbarProps> = ({
                   )}
                 </button>
               )}
-            </div>
-          )}
+              </div>,
+              document.body
+            )}
         </div>
       </div>
     </div>
