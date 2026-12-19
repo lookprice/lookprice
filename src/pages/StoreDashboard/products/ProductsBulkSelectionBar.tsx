@@ -1,5 +1,5 @@
 import React from "react";
-import { Globe, EyeOff, FolderTree, CheckSquare, X, Loader2, UtensilsCrossed, Package, Boxes } from "lucide-react";
+import { Globe, EyeOff, FolderTree, CheckSquare, X, Loader2, UtensilsCrossed, Package, Boxes, QrCode } from "lucide-react";
 
 interface ProductsBulkSelectionBarProps {
   selectedIds: number[];
@@ -11,6 +11,7 @@ interface ProductsBulkSelectionBarProps {
   isBulkTypeLoading?: boolean;
   onSelectAllFiltered: () => void;
   onClearSelection: () => void;
+  onBulkDigitalMenu?: (isDigitalMenu: boolean) => void;
   onBulkWebSale: (isWebSale: boolean) => void;
   onBulkProductType?: (productType: "menu_item" | "product" | "raw_material" | "service") => void;
   onOpenBulkCategoryModal: () => void;
@@ -26,6 +27,7 @@ export const ProductsBulkSelectionBar: React.FC<ProductsBulkSelectionBarProps> =
   isBulkTypeLoading = false,
   onSelectAllFiltered,
   onClearSelection,
+  onBulkDigitalMenu,
   onBulkWebSale,
   onBulkProductType,
   onOpenBulkCategoryModal,
@@ -121,13 +123,46 @@ export const ProductsBulkSelectionBar: React.FC<ProductsBulkSelectionBarProps> =
           </div>
         )}
 
+        {isCafe && onBulkDigitalMenu && (
+          <div className="flex items-center gap-1 pr-1.5 mr-0.5 border-r border-slate-700">
+            <button
+              type="button"
+              disabled={isBulkVitrinLoading}
+              onClick={() => onBulkDigitalMenu(true)}
+              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              {isBulkVitrinLoading ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <QrCode className="w-3 h-3" />
+              )}
+              <span>{lang === "tr" ? "QR Menüde Yayınla" : "QR Show"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={isBulkVitrinLoading}
+              onClick={() => onBulkDigitalMenu(false)}
+              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              {isBulkVitrinLoading ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <EyeOff className="w-3 h-3" />
+              )}
+              <span>{lang === "tr" ? "QR'dan Gizle" : "QR Hide"}</span>
+            </button>
+          </div>
+        )}
+
         {hasShowcaseVisibility && (
           <>
             <button
               type="button"
               disabled={isBulkVitrinLoading}
               onClick={() => onBulkWebSale(true)}
-              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              className={`px-2.5 py-1 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                isCafe ? "bg-indigo-600 hover:bg-indigo-500" : "bg-emerald-600 hover:bg-emerald-500"
+              }`}
             >
               {isBulkVitrinLoading ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -137,7 +172,7 @@ export const ProductsBulkSelectionBar: React.FC<ProductsBulkSelectionBarProps> =
               <span>
                 {lang === "tr"
                   ? isCafe
-                    ? "Menüde Yayınla (Aktif)"
+                    ? "Web'de Yayınla"
                     : "Vitrinde Yayınla (Aktif)"
                   : "Publish to Web"}
               </span>
@@ -146,7 +181,9 @@ export const ProductsBulkSelectionBar: React.FC<ProductsBulkSelectionBarProps> =
               type="button"
               disabled={isBulkVitrinLoading}
               onClick={() => onBulkWebSale(false)}
-              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              className={`px-2.5 py-1 disabled:opacity-50 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                isCafe ? "bg-slate-700 hover:bg-slate-600" : "bg-rose-600 hover:bg-rose-500"
+              }`}
             >
               {isBulkVitrinLoading ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -156,7 +193,7 @@ export const ProductsBulkSelectionBar: React.FC<ProductsBulkSelectionBarProps> =
               <span>
                 {lang === "tr"
                   ? isCafe
-                    ? "Menüden Kaldır (Pasif)"
+                    ? "Web'den Kaldır"
                     : "Vitrinden Kaldır (Pasif)"
                   : "Hide from Web"}
               </span>

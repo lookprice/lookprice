@@ -617,7 +617,7 @@ export const useProductActions = (
       setProducts((prev: Product[]) =>
         prev.map((p) => (
           idSet.has(Number(p.id))
-            ? { ...p, is_web_sale: isWebSale, ...(isWebSale ? { is_sellable: true } : {}) }
+            ? { ...p, is_web_sale: isWebSale }
             : p
         ))
       );
@@ -658,12 +658,12 @@ export const useProductActions = (
 
     toast.promise(promise, {
       loading: lang === 'tr'
-        ? `${ids.length} ürünün vitrin/menü durumu güncelleniyor...`
-        : `Updating showcase status for ${ids.length} products...`,
+        ? `${ids.length} ürünün web vitrini durumu güncelleniyor...`
+        : `Updating website showcase status for ${ids.length} products...`,
       success: lang === 'tr'
-        ? `${ids.length} ürün ${isWebSale ? 'aktif edildi (yayınlandı)' : 'pasife alındı (kaldırıldı)'}`
-        : `${ids.length} products ${isWebSale ? 'published to' : 'hidden from'} showcase`,
-      error: (err: any) => err?.message || (lang === 'tr' ? "Vitrin/menü durumu güncellenemedi" : "Failed to update showcase status")
+        ? `${ids.length} ürün ${isWebSale ? "web vitrininde yayınlandı" : "web vitrininden kaldırıldı"}`
+        : `${ids.length} products ${isWebSale ? 'published to' : 'hidden from'} website showcase`,
+      error: (err: any) => err?.message || (lang === 'tr' ? "Web vitrini durumu güncellenemedi" : "Failed to update website showcase status")
     });
 
     return promise;

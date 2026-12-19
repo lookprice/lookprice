@@ -20,11 +20,12 @@ import {
   EyeOff,
   UtensilsCrossed,
   Package,
-  Boxes
+  Boxes,
+  QrCode
 } from "lucide-react";
 import { TableManager } from "@/components/common/TableManager";
 import { getSectorBadges } from "@/data/bookstoreBadges";
-import { HorecaItemTypeFilter, MarketplaceFilterType, MarketplaceModalTab, MarketplaceModalStatus, ShowcaseFilterType } from "./types";
+import { DigitalMenuFilterType, HorecaItemTypeFilter, MarketplaceFilterType, MarketplaceModalTab, MarketplaceModalStatus, ShowcaseFilterType } from "./types";
 
 interface ProductsFilterToolbarProps {
   search: string;
@@ -63,6 +64,10 @@ interface ProductsFilterToolbarProps {
   includeBranches?: boolean;
   onToggleIncludeBranches?: (val: boolean) => void;
   variantProductsCount?: number;
+  digitalMenuFilter?: DigitalMenuFilterType;
+  setDigitalMenuFilter?: (filter: DigitalMenuFilterType) => void;
+  qrActiveCount?: number;
+  qrPassiveCount?: number;
   showcaseFilter?: ShowcaseFilterType;
   setShowcaseFilter?: (filter: ShowcaseFilterType) => void;
   horecaTypeFilter?: HorecaItemTypeFilter;
@@ -112,6 +117,10 @@ export const ProductsFilterToolbar: React.FC<ProductsFilterToolbarProps> = ({
   includeBranches = false,
   onToggleIncludeBranches,
   variantProductsCount = 0,
+  digitalMenuFilter = 'all',
+  setDigitalMenuFilter,
+  qrActiveCount = 0,
+  qrPassiveCount = 0,
   showcaseFilter = 'all',
   setShowcaseFilter,
   horecaTypeFilter = 'all',
@@ -528,54 +537,115 @@ export const ProductsFilterToolbar: React.FC<ProductsFilterToolbarProps> = ({
             </div>
           )}
 
-          <span className="text-[11px] font-medium text-slate-400 mr-0.5 hidden sm:inline">
-            {lang === 'tr' ? 'Menü:' : 'Menu:'}
-          </span>
-          <button
-            type="button"
-            onClick={() => { setShowcaseFilter('all'); setPage(1); }}
-            className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 cursor-pointer ${
-              showcaseFilter === 'all'
-                ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {lang === 'tr' ? 'Tümü' : 'All'}
-          </button>
-          <button
-            type="button"
-            onClick={() => { setShowcaseFilter(showcaseFilter === 'web_active' ? 'all' : 'web_active'); setPage(1); }}
-            className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
-              showcaseFilter === 'web_active'
-                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
-            }`}
-          >
-            <Globe className="w-3 h-3" />
-            <span>{lang === 'tr' ? 'Menüde' : 'Live'}</span>
-            <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
-              showcaseFilter === 'web_active' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-900'
-            }`}>
-              {webActiveCount}
+          {/* Group 2: QR Digital Menu visibility (independent) */}
+          {setDigitalMenuFilter && (
+            <div className="flex items-center gap-1 pr-2 mr-1 border-r border-slate-200 shrink-0">
+              <span className="text-[11px] font-medium text-slate-400 mr-0.5 hidden sm:inline">
+                {lang === 'tr' ? 'QR Menü:' : 'QR Menu:'}
+              </span>
+              <button
+                type="button"
+                onClick={() => { setDigitalMenuFilter('all'); setPage(1); }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 cursor-pointer ${
+                  digitalMenuFilter === 'all'
+                    ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {lang === 'tr' ? 'Tümü' : 'All'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setDigitalMenuFilter(digitalMenuFilter === 'qr_active' ? 'all' : 'qr_active'); setPage(1); }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
+                  digitalMenuFilter === 'qr_active'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                    : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
+                }`}
+                title={lang === 'tr' ? 'QR dijital menüde canlı yayınlanan satılabilir ürünler' : 'Sellable items live on QR digital menu'}
+              >
+                <QrCode className="w-3 h-3" />
+                <span>{lang === 'tr' ? 'QR Menüde' : 'QR Live'}</span>
+                <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
+                  digitalMenuFilter === 'qr_active' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-900'
+                }`}>
+                  {qrActiveCount}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setDigitalMenuFilter(digitalMenuFilter === 'qr_passive' ? 'all' : 'qr_passive'); setPage(1); }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
+                  digitalMenuFilter === 'qr_passive'
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                }`}
+                title={lang === 'tr' ? 'QR dijital menüde gizli ürünler veya hammaddeler' : 'Hidden from QR digital menu or raw materials'}
+              >
+                <EyeOff className="w-3 h-3" />
+                <span>{lang === 'tr' ? 'QR Kapalı' : 'QR Off'}</span>
+                <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
+                  digitalMenuFilter === 'qr_passive' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                }`}>
+                  {qrPassiveCount}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* Group 3: Public Website showcase visibility (independent) */}
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="text-[11px] font-medium text-slate-400 mr-0.5 hidden sm:inline">
+              {lang === 'tr' ? 'Web:' : 'Web:'}
             </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => { setShowcaseFilter(showcaseFilter === 'web_passive' ? 'all' : 'web_passive'); setPage(1); }}
-            className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
-              showcaseFilter === 'web_passive'
-                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
-            }`}
-          >
-            <EyeOff className="w-3 h-3" />
-            <span>{lang === 'tr' ? 'Menü Kapalı' : 'Hidden'}</span>
-            <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
-              showcaseFilter === 'web_passive' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-            }`}>
-              {webPassiveCount}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => { setShowcaseFilter('all'); setPage(1); }}
+              className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 cursor-pointer ${
+                showcaseFilter === 'all'
+                  ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {lang === 'tr' ? 'Tümü' : 'All'}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowcaseFilter(showcaseFilter === 'web_active' ? 'all' : 'web_active'); setPage(1); }}
+              className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
+                showcaseFilter === 'web_active'
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                  : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-50'
+              }`}
+              title={lang === 'tr' ? 'Web sitesi vitrininde öne çıkarılan ürünler' : 'Featured items shown on public website'}
+            >
+              <Globe className="w-3 h-3" />
+              <span>{lang === 'tr' ? "Web'de" : 'Web Live'}</span>
+              <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
+                showcaseFilter === 'web_active' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-900'
+              }`}>
+                {webActiveCount}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowcaseFilter(showcaseFilter === 'web_passive' ? 'all' : 'web_passive'); setPage(1); }}
+              className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all border shrink-0 flex items-center gap-1 cursor-pointer ${
+                showcaseFilter === 'web_passive'
+                  ? 'bg-slate-700 text-white border-slate-700 shadow-xs'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+              title={lang === 'tr' ? 'Web sitesi vitrininde gizlenen ürünler' : 'Items hidden from public website'}
+            >
+              <EyeOff className="w-3 h-3" />
+              <span>{lang === 'tr' ? "Web'de Kapalı" : 'Web Off'}</span>
+              <span className={`px-1 py-0.2 rounded text-[9px] font-mono tabular-nums ${
+                showcaseFilter === 'web_passive' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+              }`}>
+                {webPassiveCount}
+              </span>
+            </button>
+          </div>
         </div>
       )}
 

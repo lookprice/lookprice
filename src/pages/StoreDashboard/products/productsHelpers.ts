@@ -1,6 +1,6 @@
 import { getConnectedMarketplaces } from "@/utils/marketplaceEStores";
 import { matchProductSearch } from "@/lib/searchUtils";
-import { HorecaItemTypeFilter, MarketplaceFilterType, ShowcaseFilterType } from "./types";
+import { DigitalMenuFilterType, HorecaItemTypeFilter, MarketplaceFilterType, ShowcaseFilterType } from "./types";
 
 export const calculateProfitMargin = (p: any) => {
   const price = Number(p.price) || 0;
@@ -236,12 +236,22 @@ export const computeMarketplaceCounts = (products: any[]) => {
   };
 };
 
+export const isProductLiveOnDigitalMenu = (p: any): boolean => {
+  if (!p) return false;
+  const pType = String(p?.product_type || "product").trim().toLowerCase();
+  if (pType === "raw_material") return false;
+  if (p.is_sellable === false) return false;
+  if (p.is_digital_menu === false) return false;
+  return true;
+};
+
 interface FilterProductsParams {
   products: any[];
   search: string;
   selectedCategory: string;
   includeZeroStock: boolean;
   showcaseFilter: ShowcaseFilterType;
+  digitalMenuFilter?: DigitalMenuFilterType;
   horecaTypeFilter?: HorecaItemTypeFilter;
   marketplaceFilter: MarketplaceFilterType;
   isCafe?: boolean;
@@ -258,6 +268,7 @@ export const filterProductsList = ({
   selectedCategory,
   includeZeroStock,
   showcaseFilter,
+  digitalMenuFilter = "all",
   horecaTypeFilter = "all",
   marketplaceFilter,
   isCafe = false,
@@ -311,6 +322,12 @@ export const filterProductsList = ({
       } else if (horecaTypeFilter === "tracked_product") {
         matchesHorecaType = !pType || pType === "product" || pType === "standard" || pType === "ready";
       }
+    }
+
+    let matchesDigitalMenu = true;
+    if (isCafe && digitalMenuFilter && digitalMenuFilter !== "all") {
+      const isLiveQr = isProductLiveOnDigitalMenu(p);
+      matchesDigitalMenu = digitalMenuFilter === "qr_active" ? isLiveQr : !isLiveQr;
     }
 
     let matchesShowcase = true;
@@ -372,6 +389,6 @@ export const filterProductsList = ({
       }
     }
 
-    return matchesSearch && matchesCategory && matchesStock && matchesHorecaType && matchesShowcase && matchesMarketplace;
+    return matchesSearch && matchesCategory && matchesStock && matchesHorecaType && matchesDigitalMenu && matchesShowcase && matchesMarketplace;
   });
 };

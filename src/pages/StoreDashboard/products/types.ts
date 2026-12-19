@@ -34,6 +34,7 @@ export interface ProductsTabProps {
 }
 
 export type ShowcaseFilterType = 'all' | 'web_active' | 'web_passive';
+export type DigitalMenuFilterType = 'all' | 'qr_active' | 'qr_passive';
 export type HorecaItemTypeFilter = 'all' | 'menu_item' | 'tracked_product' | 'raw_material' | 'service';
 export type MarketplaceFilterType = 'all' | 'listed' | 'hepsiburada' | 'trendyol' | 'n11' | 'amazon' | 'pazarama' | 'errors' | 'not_listed';
 export type MarketplaceModalTab = 'all' | 'hepsiburada' | 'trendyol' | 'n11' | 'amazon' | 'pazarama';

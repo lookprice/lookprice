@@ -16,6 +16,7 @@ import { getMarketplaceListingUrl } from "@/utils/marketplaceUrls";
 // Vertical Slices
 import {
   ProductsTabProps,
+  DigitalMenuFilterType,
   HorecaItemTypeFilter,
   MarketplaceFilterType,
   MarketplaceModalTab,
@@ -38,6 +39,7 @@ import {
   computeStoreStockCounts,
   computeMarketplaceCounts,
   filterProductsList,
+  isProductLiveOnDigitalMenu,
 } from "./products/productsHelpers";
 import CategoriesTab from "./CategoriesTab";
 
@@ -141,6 +143,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
 
   // Marketplaces & showcase filtering & modal state
   const [marketplaceFilter, setMarketplaceFilter] = useState<MarketplaceFilterType>("all");
+  const [digitalMenuFilter, setDigitalMenuFilter] = useState<DigitalMenuFilterType>("all");
   const [showcaseFilter, setShowcaseFilter] = useState<ShowcaseFilterType>("all");
   const [horecaTypeFilter, setHorecaTypeFilter] = useState<HorecaItemTypeFilter>("all");
   const [driveConnected, setDriveConnected] = useState<boolean>(false);
@@ -504,7 +507,39 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     }
   };
 
-  // Bulk Showcase / Menu Visibility ("Vitrinde / Menüde Yayınla" Aktif / Pasif)
+  // Bulk QR Digital Menu Visibility (HoReCaLP / Hotel)
+  const handleBulkDigitalMenuSelected = async (isDigitalMenu: boolean) => {
+    if (selectedIds.length === 0 || isViewer) return;
+    setIsBulkVitrinLoading(true);
+    try {
+      const res = await api.bulkUpdateDigitalMenu(selectedIds, isDigitalMenu, currentStoreId);
+      if (!res || res.error || Number(res.updatedCount || 0) === 0) {
+        throw new Error(
+          res?.error ||
+            (lang === "tr"
+              ? "Seçili ürünlerin QR menü durumu güncellenemedi."
+              : "Selected products could not be updated.")
+        );
+      }
+      toast.success(
+        isDigitalMenu
+          ? lang === "tr"
+            ? `${selectedIds.length} ürün QR dijital menüde yayınlandı.`
+            : `${selectedIds.length} products published on QR menu.`
+          : lang === "tr"
+          ? `${selectedIds.length} ürün QR dijital menüden gizlendi.`
+          : `${selectedIds.length} products hidden from QR menu.`
+      );
+      if (onRefresh) onRefresh();
+      setSelectedIds([]);
+    } catch (err: any) {
+      toast.error(err?.message || (lang === "tr" ? "Güncelleme başarısız oldu." : "Update failed."));
+    } finally {
+      setIsBulkVitrinLoading(false);
+    }
+  };
+
+  // Bulk Showcase / Website Visibility ("Web'de Yayınla" Aktif / Pasif)
   const handleBulkWebSaleSelected = async (isWebSale: boolean) => {
     if (selectedIds.length === 0 || isViewer) return;
     setIsBulkVitrinLoading(true);
@@ -524,11 +559,11 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         toast.success(
           isWebSale
             ? lang === "tr"
-              ? `${selectedIds.length} ürün ${isCafe ? "menüde yayınlandı." : "vitrinde yayınlandı."}`
-              : `${selectedIds.length} products published.`
+              ? `${selectedIds.length} ürün ${isCafe ? "web vitrininde yayınlandı." : "vitrinde yayınlandı."}`
+              : `${selectedIds.length} products published on website.`
             : lang === "tr"
-            ? `${selectedIds.length} ürün ${isCafe ? "menüden kaldırıldı." : "vitrinden kaldırıldı."}`
-            : `${selectedIds.length} products hidden.`
+            ? `${selectedIds.length} ürün ${isCafe ? "web vitrininden kaldırıldı." : "vitrinden kaldırıldı."}`
+            : `${selectedIds.length} products hidden from website.`
         );
         if (onRefresh) onRefresh();
       }
@@ -772,8 +807,10 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     showStoreName || includeBranches || (branches && branches.length > 0)
   );
 
-  // Showcase, horeca type & uncategorized summary counts (scoped by branch toggle)
+  // Dynamic cross-aware summary counts (respecting active branch, search, category, stock & sibling filters)
   const {
+    qrActiveCount,
+    qrPassiveCount,
     webActiveCount,
     webPassiveCount,
     uncategorizedCount,
@@ -781,25 +818,73 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     trackedProductCount,
     rawMaterialCount,
   } = useMemo(() => {
-    let webOn = 0;
-    let webOff = 0;
     let uncat = 0;
-    let menuCnt = 0;
-    let trackedCnt = 0;
-    let rawCnt = 0;
     products.forEach((p) => {
       if (currentStoreId && p.store_id && Number(p.store_id) !== Number(currentStoreId) && !includeBranches) {
         return;
       }
       if (!p.category || !String(p.category).trim()) uncat++;
+    });
+
+    const baseArgs = {
+      products,
+      search,
+      selectedCategory,
+      includeZeroStock,
+      marketplaceFilter,
+      isCafe: Boolean(isCafe),
+      isShopLp,
+      hasShowcaseVisibility,
+      currentStoreId,
+      includeBranches,
+      hasProductBadgeLocal,
+    };
+
+    const forQrCounts = filterProductsList({
+      ...baseArgs,
+      horecaTypeFilter,
+      digitalMenuFilter: "all",
+      showcaseFilter,
+    });
+    let qrOn = 0;
+    let qrOff = 0;
+    forQrCounts.forEach((p) => {
+      if (isProductLiveOnDigitalMenu(p)) qrOn++;
+      else qrOff++;
+    });
+
+    const forWebCounts = filterProductsList({
+      ...baseArgs,
+      horecaTypeFilter,
+      digitalMenuFilter: isCafe ? digitalMenuFilter : "all",
+      showcaseFilter: "all",
+    });
+    let webOn = 0;
+    let webOff = 0;
+    forWebCounts.forEach((p) => {
       if (p.is_web_sale === false) webOff++;
       else webOn++;
+    });
+
+    const forTypeCounts = filterProductsList({
+      ...baseArgs,
+      horecaTypeFilter: "all",
+      digitalMenuFilter: isCafe ? digitalMenuFilter : "all",
+      showcaseFilter,
+    });
+    let menuCnt = 0;
+    let trackedCnt = 0;
+    let rawCnt = 0;
+    forTypeCounts.forEach((p) => {
       const pType = String(p.product_type || "product").trim().toLowerCase();
       if (pType === "menu_item") menuCnt++;
       else if (pType === "raw_material") rawCnt++;
       else if (!pType || pType === "product" || pType === "standard" || pType === "ready") trackedCnt++;
     });
+
     return {
+      qrActiveCount: qrOn,
+      qrPassiveCount: qrOff,
       webActiveCount: webOn,
       webPassiveCount: webOff,
       uncategorizedCount: uncat,
@@ -807,7 +892,22 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
       trackedProductCount: trackedCnt,
       rawMaterialCount: rawCnt,
     };
-  }, [products, currentStoreId, includeBranches]);
+  }, [
+    products,
+    search,
+    selectedCategory,
+    includeZeroStock,
+    marketplaceFilter,
+    horecaTypeFilter,
+    digitalMenuFilter,
+    showcaseFilter,
+    isCafe,
+    isShopLp,
+    hasShowcaseVisibility,
+    currentStoreId,
+    includeBranches,
+    optimisticBadges,
+  ]);
 
   // Filtered products calculation
   const filteredProducts = useMemo(
@@ -818,6 +918,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         selectedCategory,
         includeZeroStock,
         showcaseFilter,
+        digitalMenuFilter: isCafe ? digitalMenuFilter : "all",
         horecaTypeFilter,
         marketplaceFilter,
         isCafe: Boolean(isCafe),
@@ -833,6 +934,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
       selectedCategory,
       includeZeroStock,
       showcaseFilter,
+      digitalMenuFilter,
       horecaTypeFilter,
       marketplaceFilter,
       isCafe,
@@ -899,6 +1001,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
       search.trim() ||
       selectedCategory !== "all" ||
       marketplaceFilter !== "all" ||
+      digitalMenuFilter !== "all" ||
       showcaseFilter !== "all" ||
       horecaTypeFilter !== "all" ||
       !includeZeroStock
@@ -909,6 +1012,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
     setSearch("");
     setSelectedCategory("all");
     setMarketplaceFilter("all");
+    setDigitalMenuFilter("all");
     setShowcaseFilter("all");
     setHorecaTypeFilter("all");
     setIncludeZeroStock(true);
@@ -1013,6 +1117,10 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         includeBranches={includeBranches}
         onToggleIncludeBranches={setIncludeBranches}
         variantProductsCount={variantProductsCount}
+        digitalMenuFilter={digitalMenuFilter}
+        setDigitalMenuFilter={setDigitalMenuFilter}
+        qrActiveCount={qrActiveCount}
+        qrPassiveCount={qrPassiveCount}
         showcaseFilter={showcaseFilter}
         setShowcaseFilter={setShowcaseFilter}
         horecaTypeFilter={horecaTypeFilter}
@@ -1037,6 +1145,7 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
           isBulkTypeLoading={isBulkTypeLoading}
           onSelectAllFiltered={() => setSelectedIds(filteredProducts.map((p) => p.id))}
           onClearSelection={() => setSelectedIds([])}
+          onBulkDigitalMenu={isCafe ? handleBulkDigitalMenuSelected : undefined}
           onBulkWebSale={handleBulkWebSaleSelected}
           onBulkProductType={isCafe ? handleBulkProductTypeSelected : undefined}
           onOpenBulkCategoryModal={() => {
