@@ -1226,7 +1226,7 @@ router.get("/digital-menu/:storeIdentifier/info", async (req, res) => {
     const cacheKey = `dm_info_${String(storeIdentifier).toLowerCase()}`;
     const cached = publicApiCache.get(cacheKey);
     if (cached) {
-      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       return res.json(cached);
     }
 

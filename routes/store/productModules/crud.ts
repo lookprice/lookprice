@@ -805,9 +805,13 @@ router.put("/:id", async (req: any, res) => {
   } = req.body;
 
   try {
-    const existingProductRes = await pool.query("SELECT * FROM products WHERE id = $1 AND store_id = $2", [id, storeId]);
+    const existingProductRes = await pool.query(
+      "SELECT * FROM products WHERE id = $1 AND (store_id = $2 OR store_id IN (SELECT id FROM stores WHERE parent_id = $2))",
+      [id, storeId]
+    );
     if (existingProductRes.rows.length === 0) return res.status(404).json({ error: "Product not found" });
     const existing = existingProductRes.rows[0];
+    const targetProductStoreId = Number(existing.store_id || storeId);
     const oldStock = parseFloat(existing.stock_quantity || '0');
     let existingLabels = existing.labels || [];
     let existingIsSellable = existing.is_sellable;
@@ -948,8 +952,8 @@ router.put("/:id", async (req: any, res) => {
 
     // Sector Isolation: Purge book-exclusive keys only if store is genuinely not a bookstore
     const storeRowRes = await pool.query(
-      "SELECT store_type, bookstore_module_enabled, page_layout_settings, branding FROM stores WHERE id = $1",
-      [storeId]
+      "SELECT store_type, hotel_module_enabled, bookstore_module_enabled, page_layout_settings, branding FROM stores WHERE id = $1",
+      [targetProductStoreId]
     );
     const storeRowData = storeRowRes.rows[0] || {};
     const storeBranding = storeRowData.branding || {};
@@ -1168,6 +1172,21 @@ router.put("/:id", async (req: any, res) => {
       finalMarketplaceData.attributes.Materyal = finalMaterial;
     }
 
+    const isCafeOrHotelStore = Boolean(
+      storeRowData.store_type === 'cafe_restaurant' ||
+      storeRowData.hotel_module_enabled === true ||
+      parsedPageLayout?.sector === 'cafe_restaurant' ||
+      parsedStoreBranding?.page_layout_settings?.sector === 'cafe_restaurant' ||
+      parsedStoreBranding?.hotel_module_enabled === true
+    );
+    const isWebSaleExplicitTrue = is_web_sale !== undefined && parseMpBool(is_web_sale, false) === true;
+    const rawFinalProductType = product_type || existing.product_type || 'product';
+    const effectiveProductType =
+      isCafeOrHotelStore && isWebSaleExplicitTrue && String(rawFinalProductType).toLowerCase() === 'raw_material'
+        ? 'product'
+        : rawFinalProductType;
+    const effectiveIsSellable = isCafeOrHotelStore && isWebSaleExplicitTrue ? true : finalIsSellable;
+
     await pool.query(`
       UPDATE products SET 
         barcode = $1, product_code = $2, sku = $2, name = $3, price = $4, currency = $5, 
@@ -1194,13 +1213,13 @@ router.put("/:id", async (req: any, res) => {
       JSON.stringify(updatedLabels), cleanMainImage, finalImagesVal,
       finalIsWebSale,
       finalIsBestseller,
-      product_type || existing.product_type || 'product',
+      effectiveProductType,
       finalPrice2,
       finalPrice2Currency,
       finalTaxRate,
       finalShippingProfileId,
       finalVolumeMl,
-      finalIsSellable,
+      effectiveIsSellable,
       finalAllergens,
       calories !== undefined ? (parseFloat(calories) || 0) : (existing.calories || 0),
       prep_time_min !== undefined ? (parseFloat(prep_time_min) || 0) : (existing.prep_time_min || 0),
@@ -1211,7 +1230,7 @@ router.put("/:id", async (req: any, res) => {
       cleanValidAmzAsin || null, finalAmzSku, finalIsAmzActive,
       finalHbUrl, finalAmzUrl,
       finalColor, finalWarrantyMonths, finalWarrantyType, finalOriginCountry, finalMaterial,
-      id, storeId
+      id, targetProductStoreId
     ]);
 
     const newStock = finalStockQuantity;
@@ -1495,7 +1514,11 @@ router.put("/:id", async (req: any, res) => {
     );
     invalidateStoreProductsCache(storeId);
     await clearPublicStoreCache(storeId);
-    res.json({ success: true, product: normalizeProductMedia(updatedProdRes.rows[0], storeId) });
+    if (targetProductStoreId !== storeId) {
+      invalidateStoreProductsCache(targetProductStoreId);
+      await clearPublicStoreCache(targetProductStoreId);
+    }
+    res.json({ success: true, product: normalizeProductMedia(updatedProdRes.rows[0], targetProductStoreId) });
   } catch (e: any) {
     console.error("PUT /products/:id error:", e);
     res.status(400).json({ error: e.message });

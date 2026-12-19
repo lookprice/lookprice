@@ -512,7 +512,15 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
       if (onBulkWebSale) {
         await onBulkWebSale(selectedIds, isWebSale);
       } else {
-        await api.bulkUpdateWebSale(selectedIds, isWebSale, currentStoreId);
+        const res = await api.bulkUpdateWebSale(selectedIds, isWebSale, currentStoreId);
+        if (!res || res.error || Number(res.updatedCount || 0) === 0) {
+          throw new Error(
+            res?.error ||
+              (lang === "tr"
+                ? "Seçili ürünler güncellenemedi."
+                : "Selected products could not be updated.")
+          );
+        }
         toast.success(
           isWebSale
             ? lang === "tr"
@@ -525,8 +533,10 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         if (onRefresh) onRefresh();
       }
       setSelectedIds([]);
-    } catch {
-      // handled in hook / toast
+    } catch (err: any) {
+      if (!onBulkWebSale) {
+        toast.error(err?.message || (lang === "tr" ? "Güncelleme başarısız oldu." : "Update failed."));
+      }
     } finally {
       setIsBulkVitrinLoading(false);
     }
@@ -579,7 +589,15 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
       if (onBulkWebSale) {
         await onBulkWebSale([Number(product.id)], nextState);
       } else {
-        await api.bulkUpdateWebSale([Number(product.id)], nextState, currentStoreId);
+        const res = await api.bulkUpdateWebSale([Number(product.id)], nextState, currentStoreId);
+        if (!res || res.error || Number(res.updatedCount || 0) === 0) {
+          throw new Error(
+            res?.error ||
+              (lang === "tr"
+                ? "Ürün görünürlüğü güncellenemedi."
+                : "Product visibility could not be updated.")
+          );
+        }
         toast.success(
           nextState
             ? lang === "tr"
@@ -591,8 +609,10 @@ export const ProductsTab: React.FC<ProductsTabProps> = ({
         );
         if (onRefresh) onRefresh();
       }
-    } catch {
-      // handled by hook
+    } catch (err: any) {
+      if (!onBulkWebSale) {
+        toast.error(err?.message || (lang === "tr" ? "Güncelleme başarısız oldu." : "Update failed."));
+      }
     }
   };
 

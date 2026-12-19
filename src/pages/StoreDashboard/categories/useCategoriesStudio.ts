@@ -632,13 +632,20 @@ export function useCategoriesStudio({
           : { category: selectedTarget.category, subCategory: selectedTarget.subCategory, is_web_sale: isWebSale };
 
       const res = await api.bulkCategoryWebSale(payload, currentStoreId);
+      if (!res || res.error) {
+        throw new Error(res?.error || (isTr ? "Görünürlük güncellemesi başarısız." : "Failed to update showcase."));
+      }
       await fetchStudioData();
       if (onRefreshProducts) onRefreshProducts();
-      toast.success(
-        isTr
-          ? `${res?.updatedCount ?? 0} ürün ${isCafe ? "menüde" : "vitrinde"} ${isWebSale ? "yayına alındı (Aktif)" : "kaldırıldı (Pasif)"}.`
-          : `${res?.updatedCount ?? 0} products updated.`
-      );
+      if (Number(res.updatedCount || 0) === 0) {
+        toast.info(isTr ? "Bu kapsamda güncellenecek ürün bulunamadı." : "No products found to update in this scope.");
+      } else {
+        toast.success(
+          isTr
+            ? `${res.updatedCount} ürün ${isCafe ? "menüde" : "vitrinde"} ${isWebSale ? "yayına alındı (Aktif)" : "kaldırıldı (Pasif)"}.`
+            : `${res.updatedCount} products updated.`
+        );
+      }
     } catch (err: any) {
       toast.error(err?.message || (isTr ? "Görünürlük güncellemesi başarısız." : "Failed to update showcase."));
     } finally {
@@ -778,13 +785,17 @@ export function useCategoriesStudio({
     if (selectedProdIds.length === 0) return;
     setIsBusyAction(true);
     try {
-      await api.bulkUpdateWebSale(selectedProdIds, isWebSale, currentStoreId);
+      const res = await api.bulkUpdateWebSale(selectedProdIds, isWebSale, currentStoreId);
+      if (!res || res.error || Number(res.updatedCount || 0) === 0) {
+        throw new Error(res?.error || (isTr ? "Ürünler güncellenemedi." : "Failed to update products."));
+      }
+      const updatedCount = Number(res.updatedCount);
       setSelectedProdIds([]);
       await fetchStudioData();
       if (onRefreshProducts) onRefreshProducts();
       toast.success(
         isTr
-          ? `${selectedProdIds.length} ürün ${isCafe ? "menüde" : "vitrinde"} ${isWebSale ? "yayına alındı" : "pasife alındı"}.`
+          ? `${updatedCount} ürün ${isCafe ? "menüde" : "vitrinde"} ${isWebSale ? "yayına alındı" : "pasife alındı"}.`
           : `Updated showcase status.`
       );
     } catch (err: any) {
@@ -848,7 +859,10 @@ export function useCategoriesStudio({
   const handleToggleSingleProductWebSale = async (product: any) => {
     const nextVal = product.is_web_sale === false;
     try {
-      await api.bulkUpdateWebSale([product.id], nextVal, currentStoreId);
+      const res = await api.bulkUpdateWebSale([product.id], nextVal, currentStoreId);
+      if (!res || res.error || Number(res.updatedCount || 0) === 0) {
+        throw new Error(res?.error || (isTr ? "Ürün güncellenemedi." : "Failed to update product."));
+      }
       await fetchStudioData();
       if (onRefreshProducts) onRefreshProducts();
       toast.success(

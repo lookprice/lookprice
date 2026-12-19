@@ -528,6 +528,7 @@ export async function initProductSchema() {
   try {
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_sellable BOOLEAN DEFAULT TRUE;`);
+    await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_web_sale BOOLEAN DEFAULT TRUE;`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS category_2 VARCHAR(255) DEFAULT '';`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS sub_category_2 VARCHAR(255) DEFAULT '';`);
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS has_variants BOOLEAN DEFAULT FALSE;`);

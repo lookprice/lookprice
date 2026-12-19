@@ -199,16 +199,62 @@ router.post("/bulk-web-sale", async (req: any, res) => {
     }
 
     const targetWebSale = is_web_sale === true || is_web_sale === "true" || is_web_sale === "on";
-    const result = await pool.query(
-      `UPDATE products
-       SET is_web_sale = $1, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ANY($2::int[])
-         AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))`,
-      [targetWebSale, numericIds, storeId]
+
+    const storeMetaRes = await pool.query(
+      `SELECT store_type, hotel_module_enabled, page_layout_settings, branding FROM stores WHERE id = $1`,
+      [storeId]
+    );
+    const storeMeta = storeMetaRes.rows[0] || {};
+    const parsedLayout = typeof storeMeta.page_layout_settings === "string"
+      ? (() => { try { return JSON.parse(storeMeta.page_layout_settings || "{}"); } catch { return {}; } })()
+      : (storeMeta.page_layout_settings || {});
+    const parsedBranding = typeof storeMeta.branding === "string"
+      ? (() => { try { return JSON.parse(storeMeta.branding || "{}"); } catch { return {}; } })()
+      : (storeMeta.branding || {});
+    const isCafeOrHotel = Boolean(
+      storeMeta.store_type === "cafe_restaurant" ||
+      storeMeta.hotel_module_enabled === true ||
+      parsedLayout?.sector === "cafe_restaurant" ||
+      parsedBranding?.page_layout_settings?.sector === "cafe_restaurant" ||
+      parsedBranding?.hotel_module_enabled === true
     );
 
-    invalidateStoreProductsCache(storeId);
-    await clearPublicStoreCache(storeId);
+    const syncSellableOnEnable = isCafeOrHotel && targetWebSale;
+    const result = syncSellableOnEnable
+      ? await pool.query(
+          `UPDATE products
+           SET is_web_sale = TRUE,
+               is_sellable = TRUE,
+               product_type = CASE WHEN LOWER(COALESCE(product_type, '')) = 'raw_material' THEN 'product' ELSE product_type END,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ANY($1::int[])
+             AND (store_id = $2 OR store_id IN (SELECT id FROM stores WHERE parent_id = $2))
+           RETURNING id, store_id, product_type, is_sellable, is_web_sale`,
+          [numericIds, storeId]
+        )
+      : await pool.query(
+          `UPDATE products
+           SET is_web_sale = $1, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ANY($2::int[])
+             AND (store_id = $3 OR store_id IN (SELECT id FROM stores WHERE parent_id = $3))
+           RETURNING id, store_id, product_type, is_sellable, is_web_sale`,
+          [targetWebSale, numericIds, storeId]
+        );
+
+    if ((result.rowCount || 0) === 0) {
+      return res.status(404).json({
+        error: "Ürün bulunamadı veya bu mağazada güncelleme yetkiniz yok.",
+        updatedCount: 0,
+      });
+    }
+
+    const affectedStoreIds = Array.from(
+      new Set<number>([storeId, ...result.rows.map((r: any) => Number(r.store_id)).filter((n: number) => n > 0)])
+    );
+    for (const sid of affectedStoreIds) {
+      invalidateStoreProductsCache(sid);
+      await clearPublicStoreCache(sid);
+    }
 
     await logAction(
       storeId,
@@ -216,8 +262,8 @@ router.post("/bulk-web-sale", async (req: any, res) => {
       "product_bulk_web_sale",
       "product",
       null,
-      `${result.rowCount || 0} ürünün vitrin yayın durumu "${targetWebSale ? "Aktif" : "Pasif"}" olarak güncellendi.`,
-      { ids: numericIds, is_web_sale: targetWebSale },
+      `${result.rowCount || 0} ürünün vitrin/menü yayın durumu "${targetWebSale ? "Aktif" : "Pasif"}" olarak güncellendi.`,
+      { ids: numericIds, is_web_sale: targetWebSale, is_sellable_synced: syncSellableOnEnable },
       { updatedCount: result.rowCount || 0 }
     );
 
@@ -225,6 +271,8 @@ router.post("/bulk-web-sale", async (req: any, res) => {
       success: true,
       updatedCount: result.rowCount || 0,
       is_web_sale: targetWebSale,
+      is_sellable_synced: syncSellableOnEnable,
+      products: result.rows,
     });
   } catch (e: any) {
     console.error("Bulk web sale update error:", e);
@@ -1220,29 +1268,84 @@ router.post("/categories/bulk-web-sale", async (req: any, res) => {
     const { category, subCategory, is_web_sale, includeUncategorized } = req.body;
     const targetWebSale = is_web_sale === true || is_web_sale === "true" || is_web_sale === "on";
 
+    const storeMetaRes = await pool.query(
+      `SELECT store_type, hotel_module_enabled, page_layout_settings, branding FROM stores WHERE id = $1`,
+      [storeId]
+    );
+    const storeMeta = storeMetaRes.rows[0] || {};
+    const parsedLayout = typeof storeMeta.page_layout_settings === "string"
+      ? (() => { try { return JSON.parse(storeMeta.page_layout_settings || "{}"); } catch { return {}; } })()
+      : (storeMeta.page_layout_settings || {});
+    const parsedBranding = typeof storeMeta.branding === "string"
+      ? (() => { try { return JSON.parse(storeMeta.branding || "{}"); } catch { return {}; } })()
+      : (storeMeta.branding || {});
+    const isCafeOrHotel = Boolean(
+      storeMeta.store_type === "cafe_restaurant" ||
+      storeMeta.hotel_module_enabled === true ||
+      parsedLayout?.sector === "cafe_restaurant" ||
+      parsedBranding?.page_layout_settings?.sector === "cafe_restaurant" ||
+      parsedBranding?.hotel_module_enabled === true
+    );
+
+    const setClause = isCafeOrHotel && targetWebSale
+      ? `is_web_sale = TRUE, is_sellable = TRUE, product_type = CASE WHEN LOWER(COALESCE(product_type, '')) = 'raw_material' THEN 'product' ELSE product_type END, updated_at = CURRENT_TIMESTAMP`
+      : `is_web_sale = $1, updated_at = CURRENT_TIMESTAMP`;
+
     let result;
     if (includeUncategorized) {
       result = await pool.query(
-        `UPDATE products SET is_web_sale = $1, updated_at = CURRENT_TIMESTAMP
-         WHERE store_id = $2 AND TRIM(COALESCE(category, '')) = ''`,
-        [targetWebSale, storeId]
+        isCafeOrHotel && targetWebSale
+          ? `UPDATE products SET ${setClause}
+             WHERE (store_id = $1 OR store_id IN (SELECT id FROM stores WHERE parent_id = $1))
+               AND TRIM(COALESCE(category, '')) = ''
+             RETURNING store_id`
+          : `UPDATE products SET ${setClause}
+             WHERE (store_id = $2 OR store_id IN (SELECT id FROM stores WHERE parent_id = $2))
+               AND TRIM(COALESCE(category, '')) = ''
+             RETURNING store_id`,
+        isCafeOrHotel && targetWebSale ? [storeId] : [targetWebSale, storeId]
       );
     } else if (subCategory) {
       result = await pool.query(
-        `UPDATE products SET is_web_sale = $1, updated_at = CURRENT_TIMESTAMP
-         WHERE store_id = $2 AND LOWER(TRIM(COALESCE(category, ''))) = LOWER($3) AND LOWER(TRIM(COALESCE(sub_category, ''))) = LOWER($4)`,
-        [targetWebSale, storeId, String(category || "").trim(), String(subCategory || "").trim()]
+        isCafeOrHotel && targetWebSale
+          ? `UPDATE products SET ${setClause}
+             WHERE (store_id = $1 OR store_id IN (SELECT id FROM stores WHERE parent_id = $1))
+               AND LOWER(TRIM(COALESCE(category, ''))) = LOWER($2)
+               AND LOWER(TRIM(COALESCE(sub_category, ''))) = LOWER($3)
+             RETURNING store_id`
+          : `UPDATE products SET ${setClause}
+             WHERE (store_id = $2 OR store_id IN (SELECT id FROM stores WHERE parent_id = $2))
+               AND LOWER(TRIM(COALESCE(category, ''))) = LOWER($3)
+               AND LOWER(TRIM(COALESCE(sub_category, ''))) = LOWER($4)
+             RETURNING store_id`,
+        isCafeOrHotel && targetWebSale
+          ? [storeId, String(category || "").trim(), String(subCategory || "").trim()]
+          : [targetWebSale, storeId, String(category || "").trim(), String(subCategory || "").trim()]
       );
     } else {
       result = await pool.query(
-        `UPDATE products SET is_web_sale = $1, updated_at = CURRENT_TIMESTAMP
-         WHERE store_id = $2 AND LOWER(TRIM(COALESCE(category, ''))) = LOWER($3)`,
-        [targetWebSale, storeId, String(category || "").trim()]
+        isCafeOrHotel && targetWebSale
+          ? `UPDATE products SET ${setClause}
+             WHERE (store_id = $1 OR store_id IN (SELECT id FROM stores WHERE parent_id = $1))
+               AND LOWER(TRIM(COALESCE(category, ''))) = LOWER($2)
+             RETURNING store_id`
+          : `UPDATE products SET ${setClause}
+             WHERE (store_id = $2 OR store_id IN (SELECT id FROM stores WHERE parent_id = $2))
+               AND LOWER(TRIM(COALESCE(category, ''))) = LOWER($3)
+             RETURNING store_id`,
+        isCafeOrHotel && targetWebSale
+          ? [storeId, String(category || "").trim()]
+          : [targetWebSale, storeId, String(category || "").trim()]
       );
     }
 
-    invalidateStoreProductsCache(storeId);
-    await clearPublicStoreCache(storeId);
+    const affectedStoreIds = Array.from(
+      new Set<number>([storeId, ...result.rows.map((r: any) => Number(r.store_id)).filter((n: number) => n > 0)])
+    );
+    for (const sid of affectedStoreIds) {
+      invalidateStoreProductsCache(sid);
+      await clearPublicStoreCache(sid);
+    }
 
     await logAction(
       storeId,
@@ -1250,7 +1353,7 @@ router.post("/categories/bulk-web-sale", async (req: any, res) => {
       "category_bulk_web_sale",
       "product",
       null,
-      `Kategori vitrin durumu güncellendi: "${includeUncategorized ? "Kategorisiz" : `${category}${subCategory ? ` > ${subCategory}` : ""}`}" -> ${targetWebSale ? "Aktif" : "Pasif"} (${result.rowCount || 0} ürün).`,
+      `Kategori vitrin/menü durumu güncellendi: "${includeUncategorized ? "Kategorisiz" : `${category}${subCategory ? ` > ${subCategory}` : ""}`}" -> ${targetWebSale ? "Aktif" : "Pasif"} (${result.rowCount || 0} ürün).`,
       { category, subCategory, includeUncategorized, is_web_sale: targetWebSale },
       { updatedCount: result.rowCount || 0 }
     );

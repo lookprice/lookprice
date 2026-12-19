@@ -601,9 +601,32 @@ export const useProductActions = (
 
     const promise = (async () => {
       const res = await api.bulkUpdateWebSale(ids, isWebSale, targetStoreId);
-      if (!res || res.error) {
+      if (!res || res.error || Number(res.updatedCount || 0) === 0) {
         fetchData(true);
-        throw new Error(res?.error || (lang === 'tr' ? "Vitrin durumu güncellenemedi" : "Failed to update showcase status"));
+        throw new Error(
+          res?.error ||
+            (lang === 'tr'
+              ? "Ürün güncellenemedi (kayıt bulunamadı veya yetki yok)."
+              : "Failed to update showcase status")
+        );
+      }
+      if (setProducts && Array.isArray(res.products) && res.products.length > 0) {
+        const updatedMap = new Map<number, any>(
+          res.products.map((rp: any) => [Number(rp.id), rp])
+        );
+        setProducts((prev: Product[]) =>
+          prev.map((p) => {
+            const updatedRow = updatedMap.get(Number(p.id));
+            return updatedRow
+              ? {
+                  ...p,
+                  is_web_sale: updatedRow.is_web_sale,
+                  is_sellable: updatedRow.is_sellable,
+                  product_type: updatedRow.product_type,
+                }
+              : p;
+          })
+        );
       }
       fetchData(true);
       return res;
@@ -611,12 +634,12 @@ export const useProductActions = (
 
     toast.promise(promise, {
       loading: lang === 'tr'
-        ? `${ids.length} ürünün vitrin durumu güncelleniyor...`
+        ? `${ids.length} ürünün vitrin/menü durumu güncelleniyor...`
         : `Updating showcase status for ${ids.length} products...`,
       success: lang === 'tr'
-        ? `${ids.length} ürün vitrinde ${isWebSale ? 'aktif edildi (yayınlandı)' : 'pasife alındı (kaldırıldı)'}`
+        ? `${ids.length} ürün ${isWebSale ? 'aktif edildi (yayınlandı)' : 'pasife alındı (kaldırıldı)'}`
         : `${ids.length} products ${isWebSale ? 'published to' : 'hidden from'} showcase`,
-      error: (err: any) => err?.message || (lang === 'tr' ? "Vitrin durumu güncellenemedi" : "Failed to update showcase status")
+      error: (err: any) => err?.message || (lang === 'tr' ? "Vitrin/menü durumu güncellenemedi" : "Failed to update showcase status")
     });
 
     return promise;

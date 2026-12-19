@@ -430,16 +430,19 @@ export const ProductModal = ({
         .filter((u: string) => Boolean(u) && u !== mainImg);
       setProductExtraImages(Array.from(new Set(extras)));
       setNewExtraImageUrl("");
-      const resolvedInitialType = editingProduct?.product_type || (isCafeRestaurant ? "menu_item" : "product");
+      const freshProd = editingProduct?.id
+        ? (products.find((p: any) => Number(p.id) === Number(editingProduct.id)) || editingProduct)
+        : editingProduct;
+      const resolvedInitialType = freshProd?.product_type || (isCafeRestaurant ? "menu_item" : "product");
       setProductType(resolvedInitialType);
       setIsWebSale(
-        editingProduct
-          ? editingProduct.is_web_sale !== false
+        freshProd
+          ? freshProd.is_web_sale !== false
           : resolvedInitialType !== "raw_material"
       );
       setIsSellable(
-        editingProduct
-          ? editingProduct.is_sellable !== false
+        freshProd
+          ? freshProd.is_sellable !== false
           : resolvedInitialType !== "raw_material"
       );
       const cat = editingProduct?.category || "";
@@ -773,6 +776,35 @@ export const ProductModal = ({
         <form
           ref={formRef}
           key={editingProduct?.id ? `product-form-${editingProduct.id}` : "product-form-new"}
+          onInvalid={(e) => {
+            const target = e.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+            if (!target) return;
+            const fieldName = target.getAttribute("name") || "";
+            const fieldLabels: Record<string, string> = isTr
+              ? {
+                  name: isBookstore ? "Eser Adı" : "Ürün Adı",
+                  price: "Satış Fiyatı",
+                  barcode: "Barkod / ISBN",
+                }
+              : {
+                  name: "Product Name",
+                  price: "Price",
+                  barcode: "Barcode",
+                };
+            const label = fieldLabels[fieldName] || fieldName || (isTr ? "Zorunlu alan" : "Required field");
+            if (activeTab !== "general") {
+              setActiveTab("general");
+            }
+            toast.error(
+              isTr
+                ? `Kaydetmeden önce lütfen "${label}" alanını doldurun.`
+                : `Please fill in "${label}" before saving.`
+            );
+            setTimeout(() => {
+              target.scrollIntoView({ behavior: "smooth", block: "center" });
+              target.focus?.();
+            }, 50);
+          }}
           onSubmit={(e) => {
             if (handleAddProduct) handleAddProduct(e);
           }}
