@@ -200,7 +200,11 @@ export default function App() {
         if (res?.user && !res?.error) {
           setUser(res.user);
           localStorage.setItem("user", JSON.stringify(res.user));
-        } else if (res?.error === "store_suspended") {
+        } else if (
+          res?.error === "store_suspended" ||
+          res?.error === "Invalid token" ||
+          res?.error === "Unauthorized"
+        ) {
           setToken(null);
           setUser(null);
           localStorage.removeItem("token");

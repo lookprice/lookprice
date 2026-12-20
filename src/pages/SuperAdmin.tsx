@@ -81,6 +81,9 @@ export default function SuperAdminDashboard({
   const { lang } = useLanguage();
   const st = translations[lang].superAdmin;
   const vm = useSuperAdminDashboard(lang);
+  const safeLeads = Array.isArray(vm.leads) ? vm.leads : [];
+  const safeRegistrations = Array.isArray(vm.registrationRequests) ? vm.registrationRequests : [];
+  const safeStores = Array.isArray(vm.stores) ? vm.stores : [];
 
   return (
     <ErrorBoundary lang={lang}>
@@ -88,7 +91,7 @@ export default function SuperAdminDashboard({
         <SuperAdminHeader
           activeTab={vm.activeTab}
           setActiveTab={vm.setActiveTab}
-          requestsBadgeCount={vm.leads.length + vm.registrationRequests.length}
+          requestsBadgeCount={safeLeads.length + safeRegistrations.length}
           registerNewStoreLabel={st.registerNewStore}
           onOpenAddStore={() => vm.setShowAdd(true)}
           onLogout={onLogout}
@@ -109,7 +112,7 @@ export default function SuperAdminDashboard({
               {vm.activeTab === "requests" ? (
                 <div className="space-y-4">
                   <SuperAdminRegistrations
-                    registrationRequests={vm.registrationRequests}
+                    registrationRequests={safeRegistrations}
                     st={st}
                     handleApproveRegistration={vm.handleApproveRegistration}
                     handleRejectRegistration={vm.handleRejectRegistration}
@@ -118,7 +121,7 @@ export default function SuperAdminDashboard({
                     }
                   />
                   <SuperAdminLeads
-                    leads={vm.leads}
+                    leads={safeLeads}
                     leadSearchTerm={vm.leadSearchTerm}
                     setLeadSearchTerm={vm.setLeadSearchTerm}
                     leadFilter={vm.leadFilter}
@@ -149,7 +152,7 @@ export default function SuperAdminDashboard({
                   setFeaturedSearchTerm={vm.setFeaturedSearchTerm}
                   showOnlySponsors={vm.showOnlySponsors}
                   setShowOnlySponsors={vm.setShowOnlySponsors}
-                  stores={vm.stores}
+                  stores={safeStores}
                 />
               ) : vm.activeTab === "videos" ? (
                 <SuperAdminVideosManager lang={lang} />
@@ -163,10 +166,10 @@ export default function SuperAdminDashboard({
                 <>
                   <SuperAdminStats
                     stats={vm.stats}
-                    stores={vm.stores}
-                    leadsCount={vm.leads.length}
+                    stores={safeStores}
+                    leadsCount={safeLeads.length}
                     pendingRegistrationsCount={
-                      vm.registrationRequests.filter(
+                      safeRegistrations.filter(
                         (r: any) => r.status === "pending"
                       ).length
                     }
@@ -185,7 +188,7 @@ export default function SuperAdminDashboard({
                     st={st}
                   />
                   <SuperAdminStoresTable
-                    stores={vm.stores}
+                    stores={safeStores}
                     storeSearchTerm={vm.storeSearchTerm}
                     setStoreSearchTerm={vm.setStoreSearchTerm}
                     storeFilter={vm.storeFilter}
@@ -236,7 +239,7 @@ export default function SuperAdminDashboard({
           store={vm.editingStore || {}}
           setStore={vm.setEditingStore}
           onSave={vm.handleUpdateStore}
-          stores={vm.stores}
+          stores={safeStores}
           st={st}
         />
         <StoreDetailsModal

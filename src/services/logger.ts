@@ -15,8 +15,8 @@ export const Logger = {
     
     console[type](`[RetailOS-${type.toUpperCase()}]:`, logEntry);
     
-    // Optional: Persist critical errors to backend
-    if (type === 'error') {
+    // Optional: Persist critical errors to backend only when authenticated
+    if (type === 'error' && typeof window !== 'undefined' && localStorage.getItem('token')) {
       api.logError(logEntry).catch(() => {});
     }
   },

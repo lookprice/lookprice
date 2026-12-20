@@ -6,14 +6,30 @@ const getToken = (url: string) => {
   return localStorage.getItem("token");
 };
 
+const notifyIfSessionExpired = (url: string, status: number, data: any) => {
+  if (status !== 401 || typeof window === "undefined") return;
+  const isCoreAuthRoute =
+    url.includes("/api/auth/me") ||
+    url.includes("/api/admin/") ||
+    url.includes("/api/google-drive/superadmin-status");
+  if (!isCoreAuthRoute) return;
+  const errCode = String(data?.error || "").trim();
+  if (errCode !== "Invalid token" && errCode !== "Unauthorized") return;
+  if (!localStorage.getItem("token")) return;
+  localStorage.removeItem("token");
+  localStorage.removeItem("user");
+  window.dispatchEvent(new Event("lookprice-auth-changed"));
+};
+
 // --- API Helper ---
-const handleResponse = async (res: Response) => {
+const handleResponse = async (res: Response, url = "") => {
   const contentType = res.headers.get("content-type");
   if (contentType && contentType.includes("application/json")) {
     const data = await res.json();
     if (!res.ok && !data.error) {
       data.error = `Sunucu hatası (${res.status})`;
     }
+    notifyIfSessionExpired(url, res.status, data);
     return data;
   }
   const text = await res.text();
@@ -25,7 +41,9 @@ const handleResponse = async (res: Response) => {
     }
   }
   console.warn("Non-JSON response received:", text);
-  return { error: text || `Sunucu yanıtı (${res.status})` };
+  const fallback = { error: text || `Sunucu yanıtı (${res.status})` };
+  notifyIfSessionExpired(url, res.status, fallback);
+  return fallback;
 };
 
 export const api = {
@@ -44,7 +62,7 @@ export const api = {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         ...(shouldBypassCache ? { cache: 'no-store' } : {}),
       });
-      return await handleResponse(res);
+      return await handleResponse(res, url);
     } catch (err: any) {
       console.warn(`API GET (${url}) failed:`, err?.message || err);
       return { error: err?.message || "Network error" };
@@ -61,7 +79,7 @@ export const api = {
         },
         body: JSON.stringify(body),
       });
-      return await handleResponse(res);
+      return await handleResponse(res, url);
     } catch (err: any) {
       console.warn(`API POST (${url}) failed:`, err?.message || err);
       return { error: err?.message || "Network error" };
@@ -78,7 +96,7 @@ export const api = {
         },
         body: JSON.stringify(body),
       });
-      return await handleResponse(res);
+      return await handleResponse(res, url);
     } catch (err: any) {
       console.warn(`API PUT (${url}) failed:`, err?.message || err);
       return { error: err?.message || "Network error" };
@@ -95,7 +113,7 @@ export const api = {
         },
         body: JSON.stringify(body),
       });
-      return await handleResponse(res);
+      return await handleResponse(res, url);
     } catch (err: any) {
       console.warn(`API PATCH (${url}) failed:`, err?.message || err);
       return { error: err?.message || "Network error" };
@@ -108,7 +126,7 @@ export const api = {
         method: "DELETE",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      return await handleResponse(res);
+      return await handleResponse(res, url);
     } catch (err: any) {
       console.warn(`API DELETE (${url}) failed:`, err?.message || err);
       return { error: err?.message || "Network error" };

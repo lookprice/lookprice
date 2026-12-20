@@ -292,7 +292,7 @@ export function useSuperAdminDashboard(lang: string) {
       });
       if (res && !res.error) {
         const updatedStores = await api.getStores();
-        setStores(updatedStores);
+        if (Array.isArray(updatedStores)) setStores(updatedStores);
         alert(
           lang === "tr"
             ? "Mağaza sponsor vitrin ayarları başarıyla kaydedildi!"
@@ -449,10 +449,37 @@ export function useSuperAdminDashboard(lang: string) {
           api.getStores(),
           api.getAdminStats(),
         ]);
-      if (leadsRes.status === "fulfilled") setLeads(leadsRes.value || []);
-      if (registrationRes.status === "fulfilled")
-        setRegistrationRequests(registrationRes.value || []);
-      if (storesRes.status === "fulfilled") setStores(storesRes.value || []);
+
+      const authFailed = [leadsRes, registrationRes, storesRes, statsRes].some(
+        (r) =>
+          r.status === "fulfilled" &&
+          (r.value?.error === "Invalid token" || r.value?.error === "Unauthorized")
+      );
+      if (authFailed) {
+        setLeads([]);
+        setRegistrationRequests([]);
+        setStores([]);
+        return;
+      }
+
+      if (leadsRes.status === "fulfilled" && Array.isArray(leadsRes.value)) {
+        setLeads(leadsRes.value);
+      } else {
+        setLeads([]);
+      }
+      if (
+        registrationRes.status === "fulfilled" &&
+        Array.isArray(registrationRes.value)
+      ) {
+        setRegistrationRequests(registrationRes.value);
+      } else {
+        setRegistrationRequests([]);
+      }
+      if (storesRes.status === "fulfilled" && Array.isArray(storesRes.value)) {
+        setStores(storesRes.value);
+      } else {
+        setStores([]);
+      }
       if (
         statsRes.status === "fulfilled" &&
         statsRes.value &&
