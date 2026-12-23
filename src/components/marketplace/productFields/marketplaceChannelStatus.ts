@@ -157,6 +157,33 @@ export interface UnifiedPoolAttribute {
   isExternalExtra: boolean;
 }
 
+export const normalizeAttributeScalar = (raw: any): string => {
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw === "string") return raw.trim();
+  if (typeof raw === "number" || typeof raw === "boolean") return String(raw);
+  if (typeof raw === "object") {
+    const candidate =
+      raw.name ?? raw.value ?? raw.label ?? raw.displayName ?? raw.title ?? raw.id ?? "";
+    if (candidate !== null && candidate !== undefined && typeof candidate !== "object") {
+      return String(candidate).trim();
+    }
+  }
+  return "";
+};
+
+export const normalizeAttributeOptionValues = (rawValues: any): string[] => {
+  if (!Array.isArray(rawValues)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of rawValues) {
+    const label = normalizeAttributeScalar(item);
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    out.push(label);
+  }
+  return out;
+};
+
 export const parseMarketplaceDataSafe = (product: any): Record<string, any> => {
   let mp = product?.marketplace_data;
   if (typeof mp === "string") {
@@ -576,8 +603,8 @@ export const resolveProductMarketplaceChannelStatus = (opts: {
     );
     if (!val) {
       missingRequiredAttrs.push({
-        id: String(attr.id),
-        name: String(attr.name || attr.id),
+        id: normalizeAttributeScalar(attr.id) || String(attr.id),
+        name: normalizeAttributeScalar(attr.name) || normalizeAttributeScalar(attr.id) || String(attr.id),
       });
     }
   }
@@ -619,12 +646,16 @@ export const buildUnifiedCategoryAttributePool = (opts: {
   const byLowerId = new Map<string, UnifiedPoolAttribute>();
 
   const registerAttr = (rawAttr: any, sourceChannel: CoreMarketplaceKey, isExternalExtra: boolean) => {
-    if (!rawAttr || !rawAttr.id) return;
-    const id = String(rawAttr.id).trim();
-    const name = String(rawAttr.name || id).trim();
+    if (!rawAttr || (rawAttr.id === undefined && rawAttr.name === undefined)) return;
+    const id = normalizeAttributeScalar(rawAttr.id) || normalizeAttributeScalar(rawAttr.name);
+    if (!id) return;
+    const name = normalizeAttributeScalar(rawAttr.name) || id;
     const lowerId = id.toLowerCase();
     const canonicalKey = getCanonicalKey(id) || getCanonicalKey(name) || lowerId;
     const isMand = Boolean(rawAttr.mandatory);
+    const normalizedValues = normalizeAttributeOptionValues(
+      rawAttr.values ?? rawAttr.attributeValues
+    );
 
     const existing = byCanon.get(canonicalKey) || byLowerId.get(lowerId);
     if (existing) {
@@ -638,10 +669,9 @@ export const buildUnifiedCategoryAttributePool = (opts: {
       // Enrich missing options list if sibling provides select values and hub doesn't
       if (
         (!existing.values || existing.values.length === 0) &&
-        Array.isArray(rawAttr.values) &&
-        rawAttr.values.length > 0
+        normalizedValues.length > 0
       ) {
-        existing.values = rawAttr.values;
+        existing.values = normalizedValues;
         existing.type = rawAttr.type || "select";
       }
       return;
@@ -651,10 +681,10 @@ export const buildUnifiedCategoryAttributePool = (opts: {
       id,
       name,
       mandatory: isMand,
-      type: rawAttr.type,
-      values: Array.isArray(rawAttr.values) ? rawAttr.values : undefined,
-      placeholder: rawAttr.placeholder,
-      defaultValue: rawAttr.defaultValue,
+      type: rawAttr.type || (normalizedValues.length > 0 ? "select" : "text"),
+      values: normalizedValues.length > 0 ? normalizedValues : undefined,
+      placeholder: normalizeAttributeScalar(rawAttr.placeholder) || undefined,
+      defaultValue: normalizeAttributeScalar(rawAttr.defaultValue) || undefined,
       canonicalKey,
       sourceChannel,
       requiredBy: isMand ? [sourceChannel] : [],

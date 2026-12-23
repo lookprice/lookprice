@@ -6,7 +6,12 @@ import {
   unwrapMarketplaceAttrValue,
 } from "@/services/crossMarketplaceAttributeMapper";
 import { resolveDynamicAttrValue } from "./marketplaceFieldHelpers";
-import { CHANNEL_META, CoreMarketplaceKey } from "./marketplaceChannelStatus";
+import {
+  CHANNEL_META,
+  CoreMarketplaceKey,
+  normalizeAttributeOptionValues,
+  normalizeAttributeScalar,
+} from "./marketplaceChannelStatus";
 
 export interface HepsiburadaCategoryAttributesGridProps {
   isTr: boolean;
@@ -74,20 +79,21 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
     const currentProductVal = isExplicitClear ? "" : unwrapMarketplaceAttrValue(rawCurrentVal);
     const autoSource = !isExplicitClear && !currentProductVal ? autoFilledFields[attr.id] : undefined;
 
+    const normalizedOpts = normalizeAttributeOptionValues(attr.values ?? attr.attributeValues);
     let effectiveVal = "";
     if (isExplicitClear) {
       effectiveVal = "";
     } else if (currentProductVal !== "") {
-      if (attr.values && attr.values.length > 0) {
-        const matchedOpt = attr.values.find(
-          (v: string) => String(v).toLowerCase() === currentProductVal.toLowerCase()
+      if (normalizedOpts.length > 0) {
+        const matchedOpt = normalizedOpts.find(
+          (v) => v.toLowerCase() === currentProductVal.toLowerCase()
         );
         effectiveVal = matchedOpt !== undefined ? matchedOpt : currentProductVal;
       } else {
         effectiveVal = currentProductVal;
       }
     } else {
-      effectiveVal = hydratedAttributes[attr.id] || "";
+      effectiveVal = normalizeAttributeScalar(hydratedAttributes[attr.id]);
       if (!effectiveVal && inheritedStoreRaw) {
         effectiveVal = resolveDynamicAttrValue(inheritedStoreRaw, product);
       }
@@ -227,15 +233,19 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {visibleAttrs.map(({ attr, state }) => {
                 const { effectiveVal, autoSource, isBrandAttr, isMissing } = state;
-                const hasSelectOptions = Array.isArray(attr.values) && attr.values.length > 0;
-                const optionValues: string[] = hasSelectOptions ? [...attr.values] : [];
+                const optionValues = normalizeAttributeOptionValues(attr.values ?? attr.attributeValues);
+                const hasSelectOptions = optionValues.length > 0;
+                const safeEffectiveVal = normalizeAttributeScalar(effectiveVal);
                 if (
                   hasSelectOptions &&
-                  effectiveVal &&
-                  !optionValues.some((v) => String(v) === String(effectiveVal))
+                  safeEffectiveVal &&
+                  !optionValues.some((v) => v === safeEffectiveVal)
                 ) {
-                  optionValues.unshift(String(effectiveVal));
+                  optionValues.unshift(safeEffectiveVal);
                 }
+                const safeAttrId = normalizeAttributeScalar(attr.id) || String(attr.id);
+                const safeAttrName = normalizeAttributeScalar(attr.name) || safeAttrId;
+                const safeAutoSource = normalizeAttributeScalar(autoSource);
 
                 const reqBy: CoreMarketplaceKey[] = Array.isArray(attr.requiredBy)
                   ? attr.requiredBy
@@ -250,15 +260,15 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
                 );
 
                 return (
-                  <div key={attr.id} className="space-y-0.5 min-w-0">
+                  <div key={safeAttrId} className="space-y-0.5 min-w-0">
                     <div className="flex items-start justify-between gap-1 text-[10px]">
                       <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1 flex-wrap leading-tight min-w-0">
-                        <span className="truncate">{attr.name}</span>
+                        <span className="truncate">{safeAttrName}</span>
                         {attr.mandatory && <span className="text-rose-600 font-black">*</span>}
-                        {autoSource && (
+                        {safeAutoSource && (
                           <span className="inline-flex items-center gap-0.5 text-[8px] text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300 px-1 rounded border border-emerald-200 dark:border-emerald-800 font-semibold">
                             <Zap className="h-2 w-2 text-emerald-600" />
-                            <span>{autoSource}</span>
+                            <span>{safeAutoSource}</span>
                           </span>
                         )}
                         {isBrandAttr && product?.brand && !autoSource && (
@@ -293,8 +303,8 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
 
                     {hasSelectOptions ? (
                       <select
-                        value={effectiveVal}
-                        onChange={(e) => onAttributeChange(attr.id, e.target.value)}
+                        value={safeEffectiveVal}
+                        onChange={(e) => onAttributeChange(safeAttrId, e.target.value)}
                         className={`w-full px-2 py-1 rounded-md text-[11px] font-medium text-slate-900 dark:text-slate-100 outline-none border ${
                           isMissing
                             ? "bg-rose-50/60 dark:bg-rose-950/20 border-rose-300 dark:border-rose-700 focus:border-rose-500"
@@ -309,9 +319,13 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
                     ) : (
                       <input
                         type={attr.type === "number" ? "number" : "text"}
-                        placeholder={attr.defaultValue || attr.placeholder || (isTr ? "Değer girin..." : "Enter value...")}
-                        value={effectiveVal}
-                        onChange={(e) => onAttributeChange(attr.id, e.target.value)}
+                        placeholder={
+                          normalizeAttributeScalar(attr.defaultValue) ||
+                          normalizeAttributeScalar(attr.placeholder) ||
+                          (isTr ? "Değer girin..." : "Enter value...")
+                        }
+                        value={safeEffectiveVal}
+                        onChange={(e) => onAttributeChange(safeAttrId, e.target.value)}
                         className={`w-full px-2 py-1 rounded-md text-[11px] font-medium text-slate-900 dark:text-slate-100 outline-none border ${
                           isMissing
                             ? "bg-rose-50/60 dark:bg-rose-950/20 border-rose-300 dark:border-rose-700 focus:border-rose-500"

@@ -35,6 +35,7 @@ import {
   resolveProductMarketplaceChannelStatus,
   buildUnifiedCategoryAttributePool,
   parseMarketplaceIdOrUrl,
+  normalizeAttributeOptionValues,
 } from "./productFields/marketplaceChannelStatus";
 import { UnifiedMarketplaceChannelList } from "./productFields/UnifiedMarketplaceChannelList";
 import { HepsiburadaCategoryAttributesGrid } from "./productFields/HepsiburadaCategoryAttributesGrid";
@@ -476,8 +477,9 @@ export const MarketplaceProductFields = ({
     for (const attr of nextAttrs) {
       const existingVal = prevAttrs[attr.id];
       if (existingVal !== undefined && existingVal !== "") {
-        if (attr.values && attr.values.length > 0) {
-          if (attr.values.some((v: string) => v.toLowerCase() === String(existingVal).toLowerCase())) {
+        const normalizedOpts = normalizeAttributeOptionValues(attr.values ?? attr.attributeValues);
+        if (normalizedOpts.length > 0) {
+          if (normalizedOpts.some((v) => v.toLowerCase() === String(existingVal).toLowerCase())) {
             cleanedAttrs[attr.id] = existingVal;
           }
         } else {
