@@ -291,24 +291,26 @@ export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps>
             <div className="md:col-span-6 space-y-2.5">
               <div
                 onClick={() => onViewProduct(primaryHeroProduct, heroFeaturedProducts)}
-                className="aspect-[16/10] rounded-2xl overflow-hidden bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 relative cursor-pointer flex items-center justify-center p-4"
+                className="aspect-[16/10] w-full rounded-2xl overflow-hidden bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 relative cursor-pointer"
               >
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={primaryHeroProduct.id}
-                    initial={{ opacity: 0, scale: 0.94, x: 16 }}
-                    animate={{ opacity: 1, scale: 1, x: 0 }}
-                    exit={{ opacity: 0, scale: 0.96, x: -16 }}
-                    transition={{ duration: 0.35, ease: "easeOut" }}
-                    className="w-full h-full flex items-center justify-center"
-                  >
-                    <ShopResilientImage
-                      src={resolveProductImage(primaryHeroProduct)}
-                      alt={resolvedHeroTitle}
-                      className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto"
-                    />
-                  </motion.div>
-                </AnimatePresence>
+                <div className="absolute inset-0 p-4 flex items-center justify-center">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={primaryHeroProduct.id}
+                      initial={{ opacity: 0, scale: 0.94, x: 16 }}
+                      animate={{ opacity: 1, scale: 1, x: 0 }}
+                      exit={{ opacity: 0, scale: 0.96, x: -16 }}
+                      transition={{ duration: 0.35, ease: "easeOut" }}
+                      className="w-full h-full flex items-center justify-center"
+                    >
+                      <ShopResilientImage
+                        src={resolveProductImage(primaryHeroProduct)}
+                        alt={resolvedHeroTitle}
+                        className="w-full h-full object-contain object-center"
+                      />
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
               </div>
 
               {heroFeaturedProducts.length > 1 && (
@@ -318,17 +320,19 @@ export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps>
                       key={hp.id}
                       type="button"
                       onClick={() => setHeroIndex(idx)}
-                      className={`aspect-square rounded-xl overflow-hidden bg-white dark:bg-slate-950 border-2 p-1 flex items-center justify-center cursor-pointer transition-all ${
+                      className={`relative w-full aspect-square rounded-xl overflow-hidden bg-white dark:bg-slate-950 border-2 cursor-pointer transition-all ${
                         idx === heroIndex
                           ? "border-slate-900 dark:border-white scale-[1.03] shadow-sm"
                           : "border-slate-200 dark:border-slate-800 opacity-70 hover:opacity-100"
                       }`}
                     >
-                      <ShopResilientImage
-                        src={resolveProductImage(hp)}
-                        alt={getLocalizedProductName(hp, lang)}
-                        className="max-w-full max-h-full object-contain"
-                      />
+                      <div className="absolute inset-0 p-1 flex items-center justify-center">
+                        <ShopResilientImage
+                          src={resolveProductImage(hp)}
+                          alt={getLocalizedProductName(hp, lang)}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -399,13 +403,15 @@ export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps>
                   onClick={() => onViewProduct(item, rail.items)}
                   className="w-[180px] sm:w-[210px] shrink-0 snap-start bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer hover:border-slate-400 transition-colors"
                 >
-                  <div className="aspect-square bg-white dark:bg-slate-950 p-2.5 flex items-center justify-center">
-                    <ShopResilientImage
-                      src={resolveProductImage(item)}
-                      alt={itemName}
-                      fallbackTitle={itemName}
-                      className="max-w-full max-h-full object-contain"
-                    />
+                  <div className="relative w-full aspect-square shrink-0 overflow-hidden bg-white dark:bg-slate-950">
+                    <div className="absolute inset-0 p-2.5 flex items-center justify-center">
+                      <ShopResilientImage
+                        src={resolveProductImage(item)}
+                        alt={itemName}
+                        fallbackTitle={itemName}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
                   </div>
                   <div className="p-2.5 space-y-1.5 border-t border-slate-100 dark:border-slate-800">
                     <h3 className="text-xs font-semibold line-clamp-1">{itemName}</h3>

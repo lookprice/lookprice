@@ -2106,6 +2106,8 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
           setQuickProductForm(buildEmptyQuickProductForm(""));
         }}
         isTr={isTr}
+        products={products}
+        branding={branding}
         quickProductForm={quickProductForm}
         setQuickProductForm={setQuickProductForm}
         handleQuickProductSubmit={handleQuickProductSubmit}

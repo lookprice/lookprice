@@ -1,7 +1,11 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Package } from 'lucide-react';
+import {
+  buildCategoriesList,
+  buildSubCategoriesMap,
+} from '../../../../pages/StoreDashboard/modals/productModal/productModalHelpers';
 
 interface QuickProductModalProps {
   isOpen: boolean;
@@ -11,6 +15,8 @@ interface QuickProductModalProps {
   setQuickProductForm: React.Dispatch<React.SetStateAction<any>>;
   handleQuickProductSubmit: (e: React.FormEvent) => void;
   priceLabel?: string;
+  products?: any[];
+  branding?: any;
 }
 
 export const QuickProductModal: React.FC<QuickProductModalProps> = ({
@@ -20,8 +26,54 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
   quickProductForm,
   setQuickProductForm,
   handleQuickProductSubmit,
-  priceLabel
+  priceLabel,
+  products = [],
+  branding,
 }) => {
+  const [isNewCategoryMode, setIsNewCategoryMode] = useState(false);
+  const [isNewSubCategoryMode, setIsNewSubCategoryMode] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsNewCategoryMode(false);
+      setIsNewSubCategoryMode(false);
+    }
+  }, [isOpen]);
+
+  const categoriesList = useMemo(
+    () => buildCategoriesList(branding, products, null),
+    [branding, products]
+  );
+
+  const subCategoriesMap = useMemo(
+    () => buildSubCategoriesMap(branding, products, null),
+    [branding, products]
+  );
+
+  const selectedCategory = String(quickProductForm?.category ?? "");
+  const selectedSubCategory = String(quickProductForm?.sub_category ?? "");
+
+  const availableSubCategories = useMemo(() => {
+    if (!selectedCategory) return [];
+    const set = subCategoriesMap.get(selectedCategory);
+    if (!set) return [];
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [subCategoriesMap, selectedCategory]);
+
+  const hasCustomCategory =
+    Boolean(selectedCategory) && !categoriesList.includes(selectedCategory);
+  const hasCustomSubCategory =
+    Boolean(selectedSubCategory) && !availableSubCategories.includes(selectedSubCategory);
+
+  const showCategoryInput =
+    isNewCategoryMode || categoriesList.length === 0 || hasCustomCategory;
+  const showSubCategoryInput =
+    isNewSubCategoryMode ||
+    showCategoryInput ||
+    !selectedCategory ||
+    availableSubCategories.length === 0 ||
+    hasCustomSubCategory;
+
   if (!isOpen) return null;
 
   const resolvedPriceLabel = priceLabel || (isTr ? "Satış Fiyatı" : "Selling Price");
@@ -71,24 +123,153 @@ export const QuickProductModal: React.FC<QuickProductModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">{isTr ? "Kategori" : "Category"}</label>
-                <input
-                  type="text"
-                  value={quickProductForm.category ?? ""}
-                  onChange={(e) => setQuickProductForm((prev: any) => ({ ...prev, category: e.target.value }))}
-                  placeholder={isTr ? "örn: İçecek" : "e.g. Beverage"}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    {isTr ? "Kategori" : "Category"}
+                  </label>
+                  {categoriesList.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (showCategoryInput) {
+                          setIsNewCategoryMode(false);
+                          setIsNewSubCategoryMode(false);
+                          if (hasCustomCategory) {
+                            setQuickProductForm((prev: any) => ({
+                              ...prev,
+                              category: "",
+                              sub_category: "",
+                            }));
+                          }
+                        } else {
+                          setIsNewCategoryMode(true);
+                          setIsNewSubCategoryMode(false);
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 cursor-pointer"
+                    >
+                      {showCategoryInput
+                        ? isTr
+                          ? "Listeden"
+                          : "From List"
+                        : isTr
+                        ? "+ Yeni"
+                        : "+ New"}
+                    </button>
+                  )}
+                </div>
+                {showCategoryInput ? (
+                  <input
+                    type="text"
+                    value={selectedCategory}
+                    onChange={(e) =>
+                      setQuickProductForm((prev: any) => ({
+                        ...prev,
+                        category: e.target.value,
+                      }))
+                    }
+                    placeholder={isTr ? "örn: İçecek" : "e.g. Beverage"}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                ) : (
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      const nextSubs = nextCat ? subCategoriesMap.get(nextCat) : undefined;
+                      setIsNewSubCategoryMode(false);
+                      setQuickProductForm((prev: any) => ({
+                        ...prev,
+                        category: nextCat,
+                        sub_category:
+                          prev?.sub_category && nextSubs?.has(String(prev.sub_category).trim())
+                            ? prev.sub_category
+                            : "",
+                      }));
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none cursor-pointer"
+                  >
+                    <option value="">
+                      {isTr ? "-- Kategorisiz --" : "-- Uncategorized --"}
+                    </option>
+                    {categoriesList.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
+
               <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">{isTr ? "Alt Kategori" : "Sub Category"}</label>
-                <input
-                  type="text"
-                  value={quickProductForm.sub_category ?? ""}
-                  onChange={(e) => setQuickProductForm((prev: any) => ({ ...prev, sub_category: e.target.value }))}
-                  placeholder={isTr ? "örn: Meşrubat" : "e.g. Soft Drink"}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    {isTr ? "Alt Kategori" : "Sub Category"}
+                  </label>
+                  {!showCategoryInput &&
+                    selectedCategory &&
+                    availableSubCategories.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (showSubCategoryInput) {
+                            setIsNewSubCategoryMode(false);
+                            if (hasCustomSubCategory) {
+                              setQuickProductForm((prev: any) => ({
+                                ...prev,
+                                sub_category: "",
+                              }));
+                            }
+                          } else {
+                            setIsNewSubCategoryMode(true);
+                          }
+                        }}
+                        className="text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 cursor-pointer"
+                      >
+                        {showSubCategoryInput
+                          ? isTr
+                            ? "Listeden"
+                            : "From List"
+                          : isTr
+                          ? "+ Yeni"
+                          : "+ New"}
+                      </button>
+                    )}
+                </div>
+                {showSubCategoryInput ? (
+                  <input
+                    type="text"
+                    value={selectedSubCategory}
+                    onChange={(e) =>
+                      setQuickProductForm((prev: any) => ({
+                        ...prev,
+                        sub_category: e.target.value,
+                      }))
+                    }
+                    placeholder={isTr ? "örn: Meşrubat" : "e.g. Soft Drink"}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                ) : (
+                  <select
+                    value={selectedSubCategory}
+                    onChange={(e) =>
+                      setQuickProductForm((prev: any) => ({
+                        ...prev,
+                        sub_category: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none cursor-pointer"
+                  >
+                    <option value="">
+                      {isTr ? "-- Alt Kategori --" : "-- Select --"}
+                    </option>
+                    {availableSubCategories.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 

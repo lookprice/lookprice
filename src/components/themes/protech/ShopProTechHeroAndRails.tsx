@@ -179,24 +179,26 @@ export const ShopProTechHeroAndRails: React.FC<ShopProTechHeroAndRailsProps> = (
           <div className="lg:col-span-5 space-y-2">
             <div
               onClick={() => onViewProduct(heroProduct, products)}
-              className="aspect-[16/10] rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 flex items-center justify-center cursor-pointer"
+              className="relative w-full aspect-[16/10] overflow-hidden rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 cursor-pointer"
             >
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={heroProduct.id}
-                  initial={{ opacity: 0, scale: 0.94, x: 16 }}
-                  animate={{ opacity: 1, scale: 1, x: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, x: -16 }}
-                  transition={{ duration: 0.35, ease: "easeOut" }}
-                  className="w-full h-full flex items-center justify-center"
-                >
-                  <ShopResilientImage
-                    src={resolveProductImage(heroProduct)}
-                    alt={getLocalizedProductName(heroProduct, lang)}
-                    className="max-w-full max-h-full object-contain"
-                  />
-                </motion.div>
-              </AnimatePresence>
+              <div className="absolute inset-0 p-3 flex items-center justify-center">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={heroProduct.id}
+                    initial={{ opacity: 0, scale: 0.94, x: 16 }}
+                    animate={{ opacity: 1, scale: 1, x: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, x: -16 }}
+                    transition={{ duration: 0.35, ease: "easeOut" }}
+                    className="w-full h-full flex items-center justify-center"
+                  >
+                    <ShopResilientImage
+                      src={resolveProductImage(heroProduct)}
+                      alt={getLocalizedProductName(heroProduct, lang)}
+                      className="w-full h-full object-contain"
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              </div>
             </div>
             {heroProducts.length > 1 && (
               <div className="flex items-center justify-center gap-1.5">
@@ -274,13 +276,15 @@ export const ShopProTechHeroAndRails: React.FC<ShopProTechHeroAndRailsProps> = (
                   onClick={() => onViewProduct(item, rail.items)}
                   className="w-[195px] sm:w-[225px] shrink-0 snap-start bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col justify-between cursor-pointer hover:border-slate-400 transition-colors"
                 >
-                  <div className="aspect-[4/3] bg-slate-50 dark:bg-slate-950 p-2.5 flex items-center justify-center">
-                    <ShopResilientImage
-                      src={resolveProductImage(item)}
-                      alt={itemName}
-                      fallbackTitle={itemName}
-                      className="max-w-full max-h-full object-contain"
-                    />
+                  <div className="relative w-full aspect-[4/3] shrink-0 overflow-hidden bg-slate-50 dark:bg-slate-950">
+                    <div className="absolute inset-0 p-2.5 flex items-center justify-center">
+                      <ShopResilientImage
+                        src={resolveProductImage(item)}
+                        alt={itemName}
+                        fallbackTitle={itemName}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
                   </div>
                   <div className="p-2.5 space-y-1 border-t border-slate-100 dark:border-slate-800">
                     <h3 className="text-xs font-semibold line-clamp-1">

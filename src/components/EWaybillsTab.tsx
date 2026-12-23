@@ -867,7 +867,7 @@ export default function EWaybillsTab({ storeId: propStoreId, lang, api, branding
 
       <QuickProductModal 
         isOpen={showQuickProductModal} onClose={() => { handleOpenQuickProductForWaybill(false); setQuickProductRowIdx(null); }}
-        isTr={isTr} quickProductForm={quickProductForm} setQuickProductForm={setQuickProductForm} handleQuickProductSubmit={handleQuickProductSubmit}
+        isTr={isTr} products={products} branding={branding} quickProductForm={quickProductForm} setQuickProductForm={setQuickProductForm} handleQuickProductSubmit={handleQuickProductSubmit}
       />
 
       <QuickCariModal isOpen={showQuickCariModal} onClose={() => setShowQuickCariModal(false)} isTr={isTr} initialValue={quickCariSearchInitial} onSubmit={handleQuickCariSubmit} />

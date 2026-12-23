@@ -84,13 +84,15 @@ export const ShopProTechProductCatalog: React.FC<
               onClick={() => onViewProduct(p, filteredProducts)}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row gap-4 items-stretch sm:items-center cursor-pointer hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
             >
-              <div className="w-full sm:w-32 h-36 sm:h-32 rounded-xl overflow-hidden bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-800 shrink-0 flex items-center justify-center p-2">
-                <ShopResilientImage
-                  src={resolveProductImage(p)}
-                  alt={name}
-                  fallbackTitle={name}
-                  className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto"
-                />
+              <div className="relative w-full sm:w-32 h-36 sm:h-32 rounded-xl overflow-hidden bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-800 shrink-0">
+                <div className="absolute inset-0 p-2 flex items-center justify-center">
+                  <ShopResilientImage
+                    src={resolveProductImage(p)}
+                    alt={name}
+                    fallbackTitle={name}
+                    className="w-full h-full object-contain object-center"
+                  />
+                </div>
               </div>
 
               <div className="flex-1 min-w-0 space-y-2">
@@ -195,13 +197,15 @@ export const ShopProTechProductCatalog: React.FC<
             onClick={() => onViewProduct(p, filteredProducts)}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer hover:border-slate-400 dark:hover:border-slate-600 transition-colors"
           >
-            <div className="relative aspect-[4/3] bg-slate-100 dark:bg-slate-950 p-3 flex items-center justify-center">
-              <ShopResilientImage
-                src={resolveProductImage(p)}
-                alt={name}
-                fallbackTitle={name}
-                className="max-w-full max-h-full object-contain"
-              />
+            <div className="relative w-full aspect-[4/3] shrink-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
+              <div className="absolute inset-0 p-3 flex items-center justify-center">
+                <ShopResilientImage
+                  src={resolveProductImage(p)}
+                  alt={name}
+                  fallbackTitle={name}
+                  className="w-full h-full object-contain"
+                />
+              </div>
               <button
                 type="button"
                 onClick={(e) => toggleCompare(p.id, e)}

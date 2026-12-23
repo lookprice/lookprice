@@ -2000,6 +2000,8 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
         }}
         isTr={isTr}
         priceLabel={isTr ? "Fiyatı" : "Price"}
+        products={products}
+        branding={branding}
         quickProductForm={quickProductForm}
         setQuickProductForm={setQuickProductForm}
         handleQuickProductSubmit={async (e) => {

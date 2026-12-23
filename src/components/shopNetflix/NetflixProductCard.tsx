@@ -81,15 +81,17 @@ export const NetflixProductCard: React.FC<NetflixProductCardProps> = ({
       className="group bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl sm:rounded-2xl overflow-hidden shadow-2xs hover:shadow-md dark:shadow-none flex flex-col justify-between w-full h-full cursor-pointer relative transition-all"
       onClick={() => onViewProduct(product, allProducts)}
     >
-      <div className="relative aspect-square overflow-hidden bg-white dark:bg-slate-950 flex items-center justify-center p-2 sm:p-2.5">
-        <img
-          src={coverImg}
-          alt={localizedName}
-          className="w-auto h-auto max-w-full max-h-full object-contain object-center mx-auto my-auto block filter group-hover:scale-105 transition-transform duration-500"
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={(e) => handleProductImageFallback(e, coverImg)}
-        />
+      <div className="relative w-full aspect-square shrink-0 overflow-hidden bg-white dark:bg-slate-950">
+        <div className="absolute inset-0 p-2 sm:p-2.5 flex items-center justify-center">
+          <img
+            src={coverImg}
+            alt={localizedName}
+            className="w-full h-full object-contain object-center block filter group-hover:scale-105 transition-transform duration-500"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={(e) => handleProductImageFallback(e, coverImg)}
+          />
+        </div>
 
         {showStockBadge && (
           <div className="absolute top-2 left-2 z-10 flex flex-col gap-1 pointer-events-none">

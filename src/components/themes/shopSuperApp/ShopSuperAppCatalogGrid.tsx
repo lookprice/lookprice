@@ -89,13 +89,15 @@ export const ShopSuperAppCatalogGrid: React.FC<ShopSuperAppCatalogGridProps> = (
                   onClick={() => onViewProduct(p, filteredProducts)}
                   className="group bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer hover:shadow-md transition-shadow"
                 >
-                  <div className="relative aspect-[4/5] bg-white dark:bg-slate-950 overflow-hidden flex items-center justify-center p-2.5">
-                    <ShopResilientImage
-                      src={resolveProductImage(p)}
-                      alt={name}
-                      fallbackTitle={name}
-                      className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto group-hover:scale-105 transition-transform duration-300"
-                    />
+                  <div className="relative w-full aspect-[4/5] shrink-0 bg-white dark:bg-slate-950 overflow-hidden">
+                    <div className="absolute inset-0 p-2.5 flex items-center justify-center">
+                      <ShopResilientImage
+                        src={resolveProductImage(p)}
+                        alt={name}
+                        fallbackTitle={name}
+                        className="w-full h-full object-contain object-center group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
 
                     {/* Single clean status tag */}
                     {isOut ? (

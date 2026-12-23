@@ -229,13 +229,15 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
           horizontal ? "w-[72vw] sm:w-[270px] shrink-0 snap-start" : "w-full"
         } group cursor-pointer space-y-3`}
       >
-        <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-stone-200/80 dark:border-zinc-800 flex items-center justify-center p-3">
-          <ShopResilientImage
-            src={displayImg}
-            alt={name}
-            fallbackTitle={name}
-            className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto group-hover:scale-[1.03] transition-transform duration-500"
-          />
+        <div className="relative w-full aspect-[4/5] shrink-0 rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-stone-200/80 dark:border-zinc-800">
+          <div className="absolute inset-0 p-3 flex items-center justify-center">
+            <ShopResilientImage
+              src={displayImg}
+              alt={name}
+              fallbackTitle={name}
+              className="w-full h-full object-contain object-center group-hover:scale-[1.03] transition-transform duration-500"
+            />
+          </div>
           <button
             type="button"
             onClick={(e) => {
@@ -660,25 +662,27 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
             {/* Right Animated Product Showcase Stage */}
             <div
               onClick={() => onViewProduct(heroProduct, products)}
-              className="lg:col-span-6 relative aspect-[4/3] lg:min-h-[340px] rounded-2xl overflow-hidden bg-stone-100 dark:bg-zinc-950 border border-stone-200/70 dark:border-zinc-800 cursor-pointer flex items-center justify-center p-5 group"
+              className="lg:col-span-6 relative w-full aspect-[4/3] lg:min-h-[340px] rounded-2xl overflow-hidden bg-stone-100 dark:bg-zinc-950 border border-stone-200/70 dark:border-zinc-800 cursor-pointer group"
             >
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={heroProduct.id}
-                  initial={{ opacity: 0, scale: 0.94, x: 18 }}
-                  animate={{ opacity: 1, scale: 1, x: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, x: -18 }}
-                  transition={{ duration: 0.4, ease: "easeOut" }}
-                  className="w-full h-full flex items-center justify-center"
-                >
-                  <ShopResilientImage
-                    src={resolveProductImage(heroProduct) || heroConfig.bannerUrl}
-                    alt={resolvedHeroTitle}
-                    loading="eager"
-                    className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto group-hover:scale-[1.04] transition-transform duration-700"
-                  />
-                </motion.div>
-              </AnimatePresence>
+              <div className="absolute inset-0 p-5 flex items-center justify-center">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={heroProduct.id}
+                    initial={{ opacity: 0, scale: 0.94, x: 18 }}
+                    animate={{ opacity: 1, scale: 1, x: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, x: -18 }}
+                    transition={{ duration: 0.4, ease: "easeOut" }}
+                    className="w-full h-full flex items-center justify-center"
+                  >
+                    <ShopResilientImage
+                      src={resolveProductImage(heroProduct) || heroConfig.bannerUrl}
+                      alt={resolvedHeroTitle}
+                      loading="eager"
+                      className="w-full h-full object-contain object-center group-hover:scale-[1.04] transition-transform duration-700"
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              </div>
 
               {/* Slide Progress Bar Pills on Image Bottom */}
               {heroProducts.length > 1 && (

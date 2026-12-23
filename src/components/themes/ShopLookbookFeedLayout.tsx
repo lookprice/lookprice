@@ -602,24 +602,26 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
               <div className="lg:col-span-6 space-y-2">
                 <div
                   onClick={() => onViewProduct(heroProduct, products)}
-                  className="aspect-[16/10] rounded-2xl bg-stone-100 dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800 p-4 flex items-center justify-center cursor-pointer"
+                  className="relative w-full aspect-[16/10] overflow-hidden rounded-2xl bg-stone-100 dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800 cursor-pointer"
                 >
-                  <AnimatePresence mode="wait">
-                    <motion.div
-                      key={heroProduct.id}
-                      initial={{ opacity: 0, scale: 0.94, x: 16 }}
-                      animate={{ opacity: 1, scale: 1, x: 0 }}
-                      exit={{ opacity: 0, scale: 0.96, x: -16 }}
-                      transition={{ duration: 0.38, ease: "easeOut" }}
-                      className="w-full h-full flex items-center justify-center"
-                    >
-                      <ShopResilientImage
-                        src={resolveProductImage(heroProduct)}
-                        alt={getLocalizedProductName(heroProduct, lang)}
-                        className="max-w-full max-h-full object-contain"
-                      />
-                    </motion.div>
-                  </AnimatePresence>
+                  <div className="absolute inset-0 p-4 flex items-center justify-center">
+                    <AnimatePresence mode="wait">
+                      <motion.div
+                        key={heroProduct.id}
+                        initial={{ opacity: 0, scale: 0.94, x: 16 }}
+                        animate={{ opacity: 1, scale: 1, x: 0 }}
+                        exit={{ opacity: 0, scale: 0.96, x: -16 }}
+                        transition={{ duration: 0.38, ease: "easeOut" }}
+                        className="w-full h-full flex items-center justify-center"
+                      >
+                        <ShopResilientImage
+                          src={resolveProductImage(heroProduct)}
+                          alt={getLocalizedProductName(heroProduct, lang)}
+                          className="w-full h-full object-contain"
+                        />
+                      </motion.div>
+                    </AnimatePresence>
+                  </div>
                 </div>
                 {heroProducts.length > 1 && (
                   <div className="flex items-center justify-center gap-1.5">
@@ -700,13 +702,15 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
                       onClick={() => onViewProduct(item, rail.items)}
                       className="w-[210px] sm:w-[240px] shrink-0 snap-start group cursor-pointer space-y-2"
                     >
-                      <div className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center p-3">
-                        <ShopResilientImage
-                          src={resolveProductImage(item)}
-                          alt={itemName}
-                          fallbackTitle={itemName}
-                          className="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform duration-500"
-                        />
+                      <div className="relative w-full aspect-[3/4] shrink-0 rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+                        <div className="absolute inset-0 p-3 flex items-center justify-center">
+                          <ShopResilientImage
+                            src={resolveProductImage(item)}
+                            alt={itemName}
+                            fallbackTitle={itemName}
+                            className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
+                          />
+                        </div>
                       </div>
                       <div className="px-0.5 space-y-0.5">
                         <h3 className="text-xs font-medium line-clamp-1">{itemName}</h3>
@@ -762,13 +766,15 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
                       onClick={() => onViewProduct(p, filteredProducts)}
                       className="group cursor-pointer space-y-2.5"
                     >
-                      <div className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center p-3">
-                        <ShopResilientImage
-                          src={showAlt ? secondaryImg : primaryImg}
-                          alt={name}
-                          fallbackTitle={name}
-                          className="max-w-full max-h-full w-auto h-auto object-contain object-center mx-auto my-auto group-hover:scale-105 transition-transform duration-500"
-                        />
+                      <div className="relative w-full aspect-[3/4] shrink-0 rounded-2xl overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+                        <div className="absolute inset-0 p-3 flex items-center justify-center">
+                          <ShopResilientImage
+                            src={showAlt ? secondaryImg : primaryImg}
+                            alt={name}
+                            fallbackTitle={name}
+                            className="w-full h-full object-contain object-center group-hover:scale-105 transition-transform duration-500"
+                          />
+                        </div>
                         <button
                           type="button"
                           onClick={(e) => {

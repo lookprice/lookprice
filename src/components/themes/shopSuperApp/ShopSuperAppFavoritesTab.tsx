@@ -65,12 +65,15 @@ export const ShopSuperAppFavoritesTab: React.FC<ShopSuperAppFavoritesTabProps> =
                 onClick={() => onViewProduct(p, wishlistProducts)}
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col cursor-pointer"
               >
-                <div className="relative aspect-[4/5] bg-slate-100 dark:bg-slate-950 overflow-hidden">
-                  <ShopResilientImage
-                    src={resolveProductImage(p)}
-                    alt={name}
-                    fallbackTitle={name}
-                  />
+                <div className="relative w-full aspect-[4/5] shrink-0 bg-white dark:bg-slate-950 overflow-hidden">
+                  <div className="absolute inset-0 p-2.5 flex items-center justify-center">
+                    <ShopResilientImage
+                      src={resolveProductImage(p)}
+                      alt={name}
+                      fallbackTitle={name}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={(e) => toggleWishlist(p.id, e)}

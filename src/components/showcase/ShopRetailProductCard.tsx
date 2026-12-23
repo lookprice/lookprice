@@ -216,55 +216,57 @@ export const ShopRetailProductCard: React.FC<ShopRetailProductCardProps> = ({
       onClick={() => onView(product)}
     >
       {/* 1. Image Canvas & Overlay Actions - Strictly bounded frame */}
-      <div className={`relative w-full ${aspectRatioClass} bg-white dark:bg-slate-900/50 overflow-hidden flex items-center justify-center p-2.5 sm:p-4 border-b border-slate-100 dark:border-slate-800/80`}>
-        {displayImage ? (
-          <motion.img
-            key={displayImage}
-            src={displayImage}
-            alt={product.name}
-            initial={{ opacity: 0.85 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.25 }}
-            drag={galleryImages.length > 1 ? "x" : false}
-            dragConstraints={{ left: 0, right: 0 }}
-            dragElastic={0.2}
-            onDragEnd={(e, { offset }) => {
-              if (galleryImages.length <= 1) return;
-              e.stopPropagation();
-              if (offset.x < -35) {
-                setSelectedVariant(null);
-                setCardImgIdx((prev) => (prev + 1) % galleryImages.length);
-              } else if (offset.x > 35) {
-                setSelectedVariant(null);
-                setCardImgIdx((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
-              }
-            }}
-            className="w-full h-full max-w-full max-h-full object-contain mix-blend-multiply dark:mix-blend-normal select-none touch-pan-y transition-transform duration-500 ease-out"
-            referrerPolicy="no-referrer"
-            loading="lazy"
-            onError={(e) => {
-              const target = e.currentTarget;
-              if (!target.dataset.fallback && displayImage) {
-                if (displayImage.startsWith('/api/storage/') || displayImage.startsWith('/uploads/') || displayImage.startsWith('uploads/')) {
-                  target.dataset.fallback = 'retry';
-                  const sep = displayImage.includes('?') ? '&' : '?';
-                  target.src = `${displayImage.startsWith('/') ? '' : '/'}${displayImage}${sep}r=1`;
-                  return;
+      <div className={`relative w-full ${aspectRatioClass} shrink-0 bg-white dark:bg-slate-900/50 overflow-hidden border-b border-slate-100 dark:border-slate-800/80`}>
+        <div className="absolute inset-0 p-2.5 sm:p-4 flex items-center justify-center">
+          {displayImage ? (
+            <motion.img
+              key={displayImage}
+              src={displayImage}
+              alt={product.name}
+              initial={{ opacity: 0.85 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.25 }}
+              drag={galleryImages.length > 1 ? "x" : false}
+              dragConstraints={{ left: 0, right: 0 }}
+              dragElastic={0.2}
+              onDragEnd={(e, { offset }) => {
+                if (galleryImages.length <= 1) return;
+                e.stopPropagation();
+                if (offset.x < -35) {
+                  setSelectedVariant(null);
+                  setCardImgIdx((prev) => (prev + 1) % galleryImages.length);
+                } else if (offset.x > 35) {
+                  setSelectedVariant(null);
+                  setCardImgIdx((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
                 }
-                if (displayImage.startsWith('http') && !displayImage.includes('/api/proxy-image')) {
-                  target.dataset.fallback = 'proxy';
-                  target.src = `/api/proxy-image?url=${encodeURIComponent(displayImage)}`;
-                  return;
+              }}
+              className="w-full h-full object-contain mix-blend-multiply dark:mix-blend-normal select-none touch-pan-y transition-transform duration-500 ease-out"
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              onError={(e) => {
+                const target = e.currentTarget;
+                if (!target.dataset.fallback && displayImage) {
+                  if (displayImage.startsWith('/api/storage/') || displayImage.startsWith('/uploads/') || displayImage.startsWith('uploads/')) {
+                    target.dataset.fallback = 'retry';
+                    const sep = displayImage.includes('?') ? '&' : '?';
+                    target.src = `${displayImage.startsWith('/') ? '' : '/'}${displayImage}${sep}r=1`;
+                    return;
+                  }
+                  if (displayImage.startsWith('http') && !displayImage.includes('/api/proxy-image')) {
+                    target.dataset.fallback = 'proxy';
+                    target.src = `/api/proxy-image?url=${encodeURIComponent(displayImage)}`;
+                    return;
+                  }
                 }
-              }
-              target.src = getProductFallbackSvg(product.name, product.category);
-            }}
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-slate-300 dark:text-slate-600">
-            <Package className="w-12 h-12 stroke-[1.5]" />
-          </div>
-        )}
+                target.src = getProductFallbackSvg(product.name, product.category);
+              }}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-slate-300 dark:text-slate-600">
+              <Package className="w-12 h-12 stroke-[1.5]" />
+            </div>
+          )}
+        </div>
 
         {/* Multi-Image Navigation Dots & Subtle Prev/Next Controls */}
         {galleryImages.length > 1 && (
