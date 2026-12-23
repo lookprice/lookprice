@@ -142,20 +142,20 @@ export async function runAmazonSyncForStore(storeId: number) {
         }
 
         const invoiceNumber = `AMZ-${order.AmazonOrderId}`;
-        const taxAmount = totalAmountFloat * 0.20;
-        const grandTotal = totalAmountFloat;
-        const subtotal = grandTotal - taxAmount;
+        const grandTotal = Math.round(totalAmountFloat * 100) / 100;
+        const subtotal = Math.round((grandTotal / 1.20) * 100) / 100;
+        const taxAmount = Math.round((grandTotal - subtotal) * 100) / 100;
 
         const invoiceRes = await client.query(
-          'INSERT INTO sales_invoices (store_id, sale_id, customer_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id',
-          [storeId, saleId, customerId, invoiceNumber, new Date(order.PurchaseDate || Date.now()), subtotal, taxAmount, grandTotal, order.OrderTotal?.CurrencyCode || 'TRY', 'Amazon Satış', `Amazon Siparişi: ${order.AmazonOrderId}`, 'marketplace', 'completed']
+          'INSERT INTO sales_invoices (store_id, sale_id, customer_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, is_tax_inclusive) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id',
+          [storeId, saleId, customerId, invoiceNumber, new Date(order.PurchaseDate || Date.now()), subtotal, taxAmount, grandTotal, order.OrderTotal?.CurrencyCode || 'TRY', 'Amazon Satış', `Amazon Siparişi: ${order.AmazonOrderId}`, 'marketplace', 'completed', true]
         );
         const salesInvoiceId = invoiceRes.rows[0].id;
 
         const mappedLines = orderItems.map((l: any) => ({
           name: l.Title || `Amazon Sipariş Kalemi (${order.AmazonOrderId})`,
           quantity: l.QuantityOrdered || 1,
-          price: l.ItemPrice?.Amount ? parseFloat(l.ItemPrice.Amount) / (l.QuantityOrdered || 1) : subtotal,
+          price: l.ItemPrice?.Amount ? parseFloat(l.ItemPrice.Amount) / (l.QuantityOrdered || 1) : grandTotal,
           barcode: l.SellerSKU,
           sku: l.SellerSKU,
           taxRate: 20

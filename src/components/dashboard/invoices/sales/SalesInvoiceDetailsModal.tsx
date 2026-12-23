@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Printer, Eye } from 'lucide-react';
 import { numberToTurkishWords } from '../../../../lib/invoiceUtils';
 import { formatDateTR } from '../../../../utils/formatUtils';
+import { resolveEffectiveTaxInclusive } from '../../../../utils/invoiceTaxGuard';
 
 interface SalesInvoiceDetailsModalProps {
   isOpen: boolean;
@@ -166,11 +167,20 @@ export const SalesInvoiceDetailsModal: React.FC<SalesInvoiceDetailsModalProps> =
                           {(() => {
                             const qty = Number(item.quantity) || 1;
                             const unitPrice = Number(item.unit_price) || 0;
+                            const taxRate = Number(item.tax_rate) || 0;
                             const totalPrice = Number(item.total_price) || 0;
                             const taxAmt = Number(item.tax_amount) || 0;
-                            const grossLine = Math.abs(totalPrice - (qty * unitPrice)) < 0.05 && invoice.is_tax_inclusive !== false
-                              ? totalPrice
-                              : totalPrice + taxAmt;
+                            const guard = resolveEffectiveTaxInclusive(invoice, invoice.items || []);
+                            let grossLine: number;
+                            if (guard.wasCorrectedFromDoubleStrip) {
+                              grossLine = (qty * unitPrice) * (1 + taxRate / 100);
+                            } else if (guard.effectiveIsTaxInclusive) {
+                              grossLine = qty * unitPrice;
+                            } else {
+                              grossLine = Math.abs(totalPrice - (qty * unitPrice)) < 0.05
+                                ? totalPrice + taxAmt
+                                : (qty * unitPrice) * (1 + taxRate / 100);
+                            }
                             return `${grossLine.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${invoice.currency}`;
                           })()}
                         </td>

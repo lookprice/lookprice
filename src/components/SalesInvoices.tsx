@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import React, { useState, useEffect, useDeferredValue, useRef, useCallback } from "react";
+import { resolveEffectiveTaxInclusive } from "../utils/invoiceTaxGuard";
 import { 
   Plus, 
   Search, 
@@ -1202,14 +1203,10 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
 
       // Guard against double tax deduction if is_tax_inclusive was true on an invoice whose item unit_price is already net Matrah
       const rawItems = Array.isArray(data.items) ? data.items : [];
-      const sumNetItems = rawItems.reduce((acc: number, it: any) => acc + (Number(it.quantity || 1) * Number(it.unit_price || 0)), 0);
-      const sumTaxItems = rawItems.reduce((acc: number, it: any) => acc + Number(it.tax_amount || 0), 0);
-      const invMatrah = Number(data.total_amount || 0);
-      const invGrand = Number(data.grand_total || 0);
-      const itemsAreAlreadyNetMatrah = rawItems.length > 0 && sumTaxItems > 0 && Math.abs(sumNetItems - invMatrah) < 0.1 && Math.abs((sumNetItems + sumTaxItems) - invGrand) < 0.1 && Math.abs(invGrand - invMatrah) > 0.05;
-      const effectiveIsTaxInclusive = itemsAreAlreadyNetMatrah
-        ? false
-        : (data.is_tax_inclusive !== undefined ? Boolean(data.is_tax_inclusive) : false);
+      const taxGuard = resolveEffectiveTaxInclusive(data, rawItems);
+      const effectiveIsTaxInclusive = data.is_tax_inclusive !== undefined
+        ? taxGuard.effectiveIsTaxInclusive
+        : false;
 
       setIsTaxInclusive(effectiveIsTaxInclusive);
       setItems(rawItems.map((item: any) => ({

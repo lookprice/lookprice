@@ -874,13 +874,7 @@ export const ProductModal = ({
 
                 {/* PAZARYERİ ENTEGRASYONU VE ZORUNLU ALANLAR (SADECE shopLP & FİZİKSEL ÜRÜNLER) */}
                 {isMarketplaceEnabled && productType !== "service" && (
-                  <div className="order-9 lg:order-none p-2 bg-slate-50/90 rounded-xl border border-slate-200 space-y-1.5">
-                    <div className="flex items-center gap-1.5 border-b border-slate-200 pb-1">
-                      <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                      <span className="text-[10px] font-medium text-slate-800 uppercase tracking-wider">
-                        {isTr ? "PAZARYERİ & NİTELİKLER" : "MARKETPLACE & ATTRIBUTES"}
-                      </span>
-                    </div>
+                  <div className="order-9 lg:order-none">
                     <MarketplaceProductFields
                       product={{
                         ...(editingProduct || {}),
@@ -904,19 +898,6 @@ export const ProductModal = ({
                       connectedMarketplaces={connectedMarketplaces}
                       branding={branding}
                     />
-                    {editingProduct?.id && connectedMarketplaces.hepsiburada && (
-                      <button
-                        type="button"
-                        onClick={handleDirectPublishToHb}
-                        disabled={isPublishingToHb}
-                        className="w-full py-1 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-lg font-medium text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer shadow-xs border-0"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>
-                          {isPublishingToHb ? "Hepsiburada'ya Gönderiliyor..." : "Hepsiburada'da Satışa Aç"}
-                        </span>
-                      </button>
-                    )}
                   </div>
                 )}
 

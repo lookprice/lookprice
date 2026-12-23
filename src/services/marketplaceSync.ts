@@ -227,23 +227,42 @@ export async function processMarketplaceOrderLines(
       }
     }
 
-    const quantity = line.quantity || 1;
-    const price = line.price || 0;
+    const quantity = Number(line.quantity) || 1;
+    const price = Number(line.price) || 0;
     const taxRate = line.taxRate !== undefined ? Number(line.taxRate) : 20;
-    const total = Math.round(price * quantity * 100) / 100;
-    const subtotal = Math.round((total / (1 + taxRate / 100)) * 100) / 100;
-    const taxAmount = Math.round((total - subtotal) * 100) / 100;
+    let saleUnitPrice: number;
+    let saleTotal: number;
+    let invoiceUnitPrice: number;
+    let subtotal: number;
+    let taxAmount: number;
+
+    if (line.isPriceNet) {
+      // Price is already KDV HARİÇ (net Matrah unit price): compute VAT forward, never strip VAT twice!
+      invoiceUnitPrice = price;
+      subtotal = Math.round(price * quantity * 100) / 100;
+      taxAmount = Math.round(subtotal * (taxRate / 100) * 100) / 100;
+      saleTotal = Math.round((subtotal + taxAmount) * 100) / 100;
+      saleUnitPrice = quantity > 0 ? Math.round((saleTotal / quantity) * 100) / 100 : saleTotal;
+    } else {
+      // Price is KDV DAHİL (gross unit price): extract net Matrah and VAT once
+      saleUnitPrice = price;
+      saleTotal = Math.round(price * quantity * 100) / 100;
+      subtotal = Math.round((saleTotal / (1 + taxRate / 100)) * 100) / 100;
+      taxAmount = Math.round((saleTotal - subtotal) * 100) / 100;
+      invoiceUnitPrice = price;
+    }
+
     const name = matchedName;
     const finalBarcode = matchedBarcode || line.barcode || '';
     
     await client.query(
       "INSERT INTO sale_items (sale_id, product_id, product_name, barcode, quantity, unit_price, total_price) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-      [saleId, productId, name, finalBarcode, quantity, price, total]
+      [saleId, productId, name, finalBarcode, quantity, saleUnitPrice, saleTotal]
     );
 
     await client.query(
       "INSERT INTO sales_invoice_items (sales_invoice_id, product_id, product_name, barcode, quantity, unit_price, tax_rate, tax_amount, total_price) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-      [salesInvoiceId, productId, name, finalBarcode, quantity, price, taxRate, taxAmount, subtotal]
+      [salesInvoiceId, productId, name, finalBarcode, quantity, invoiceUnitPrice, taxRate, taxAmount, subtotal]
     );
 
     if (productId) {
@@ -850,8 +869,8 @@ export async function syncStoreN11OrdersToDatabase(storeId: number, settings: an
                 const saleId = saleRes.rows[0].id;
 
                 const invoiceRes = await client.query(
-                    "INSERT INTO sales_invoices (store_id, sale_id, customer_id, customer_name, company_title, tax_number, tax_office, address, customer_email, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, waybill_carrier_name, waybill_tracking_number, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING id",
-                    [storeId, saleId, customerId, fullCustomerName, fullCustomerName, taxNumber, taxOffice, fullBillingAddressStr, customerEmail, invoiceNumber, n11OrderDate, subtotal, taxAmount, grandTotal, 'TRY', 'N11 Satış', orderNotes, 'marketplace', isN11Cancelled ? 'cancelled' : 'completed', shippingCarrier, shippingTrackingNumber, n11OrderDate]
+                    "INSERT INTO sales_invoices (store_id, sale_id, customer_id, customer_name, company_title, tax_number, tax_office, address, customer_email, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, waybill_carrier_name, waybill_tracking_number, is_tax_inclusive, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id",
+                    [storeId, saleId, customerId, fullCustomerName, fullCustomerName, taxNumber, taxOffice, fullBillingAddressStr, customerEmail, invoiceNumber, n11OrderDate, subtotal, taxAmount, grandTotal, 'TRY', 'N11 Satış', orderNotes, 'marketplace', isN11Cancelled ? 'cancelled' : 'completed', shippingCarrier, shippingTrackingNumber, true, n11OrderDate]
                 );
                 const salesInvoiceId = invoiceRes.rows[0].id;
 
@@ -912,7 +931,20 @@ export async function syncHepsiburadaOrders(client: any, storeId: number, settin
     return response.data.orders || [];
 }
 
-export async function syncTrendyolOrders(client: any, storeId: number, settings: any) {
+function parseTrendyolOrderDate(rawDate: any): Date {
+    if (rawDate === null || rawDate === undefined || rawDate === "") return new Date();
+    if (rawDate instanceof Date && !isNaN(rawDate.getTime())) return rawDate;
+    const num = Number(rawDate);
+    if (Number.isFinite(num) && num > 0) {
+        const ms = num < 10_000_000_000 ? num * 1000 : num;
+        const d = new Date(ms);
+        if (!isNaN(d.getTime())) return d;
+    }
+    const parsed = new Date(String(rawDate));
+    return isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+export async function syncTrendyolOrders(client: any, storeId: number, settings: any, days: number = 28) {
     const merchantId = String(settings?.merchantId || "").trim();
     const apiKey = String(settings?.apiKey || "").trim();
     const apiSecret = String(settings?.apiSecret || "").trim();
@@ -920,20 +952,519 @@ export async function syncTrendyolOrders(client: any, storeId: number, settings:
         ? String(settings.storeFrontCode).trim()
         : "TR").toUpperCase();
 
-    const response = await fetchWithRetry(async () => {
-        return await axios.get(`https://apigw.trendyol.com/integration/order/sellers/${merchantId}/v2/orders`, {
-            auth: { username: apiKey, password: apiSecret },
-            headers: {
-                "User-Agent": `${merchantId} - SelfIntegration`,
-                "Accept": "application/json",
-                "storeFrontCode": storeFrontCode
-            },
-            timeout: 30000
+    if (!merchantId || !apiKey || !apiSecret) {
+        throw new Error("Trendyol API bilgileri eksik (merchantId, apiKey veya apiSecret boş).");
+    }
+
+    const headers = {
+        "User-Agent": `${merchantId} - SelfIntegration`,
+        "Accept": "application/json",
+        "storeFrontCode": storeFrontCode
+    };
+    const auth = { username: apiKey, password: apiSecret };
+
+    // Trendyol Order V2 allows a maximum 14-day span per query (default is only 7 days if omitted)
+    const totalDays = Math.max(1, Math.min(Number(days) || 28, 90));
+    const windowMs = 14 * 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const startLimitMs = nowMs - totalDays * 24 * 60 * 60 * 1000;
+
+    const dedupMap = new Map<string, any>();
+    let useLegacyEndpoint = false;
+
+    for (let winEnd = nowMs; winEnd > startLimitMs; winEnd -= windowMs) {
+        const winStart = Math.max(startLimitMs, winEnd - windowMs);
+        let page = 0;
+        let totalPages = 1;
+        const maxPagesPerWindow = 10;
+
+        while (page < totalPages && page < maxPagesPerWindow) {
+            const buildUrl = (legacy: boolean) => {
+                const base = legacy
+                    ? `https://apigw.trendyol.com/integration/order/sellers/${merchantId}/orders`
+                    : `https://apigw.trendyol.com/integration/order/sellers/${merchantId}/v2/orders`;
+                const qs = new URLSearchParams({
+                    startDate: String(Math.floor(winStart)),
+                    endDate: String(Math.floor(winEnd)),
+                    size: "200",
+                    page: String(page),
+                    orderByField: "PackageLastModifiedDate",
+                    orderByDirection: "DESC"
+                });
+                return `${base}?${qs.toString()}`;
+            };
+
+            let response: any;
+            try {
+                response = await fetchWithRetry(async () => {
+                    return await axios.get(buildUrl(useLegacyEndpoint), { auth, headers, timeout: 30000 });
+                }, "Trendyol", storeId, 2, 1500);
+            } catch (err: any) {
+                const status = err?.response?.status;
+                // Fallback to legacy endpoint only if v2 endpoint specifically returns 404
+                if (!useLegacyEndpoint && status === 404) {
+                    useLegacyEndpoint = true;
+                    response = await fetchWithRetry(async () => {
+                        return await axios.get(buildUrl(true), { auth, headers, timeout: 30000 });
+                    }, "Trendyol", storeId, 2, 1500);
+                } else {
+                    throw err;
+                }
+            }
+
+            const data = response?.data || {};
+            const content = Array.isArray(data.content) ? data.content : [];
+            for (const pkg of content) {
+                const key = String(pkg?.shipmentPackageId || pkg?.id || pkg?.orderNumber || "").trim();
+                if (key) {
+                    dedupMap.set(key, pkg);
+                }
+            }
+
+            totalPages = Math.max(1, Number(data.totalPages || 1));
+            page++;
+            if (content.length < 200) break;
+        }
+    }
+
+    const allOrders = Array.from(dedupMap.values());
+    await logAction(storeId, null, "sync_trendyol", "marketplace_sync", null, `Trendyol Order Sync (${allOrders.length} paket)`, null, { count: allOrders.length, days: totalDays });
+    return allOrders;
+}
+
+export async function syncStoreTrendyolOrdersToDatabase(
+    storeId: number,
+    settings: any,
+    days: number = 28
+): Promise<{ syncedCount: number; newOrdersCount: number; totalFetched: number; errors: Array<{ orderId: string; error: string }> }> {
+    const tyOrders = await syncTrendyolOrders(pool, storeId, settings, days);
+    let syncedCount = 0;
+    let newOrdersCount = 0;
+    const errors: Array<{ orderId: string; error: string }> = [];
+
+    for (const order of tyOrders) {
+        const orderNumber = String(order.orderNumber || "").trim();
+        const packageId = String(order.shipmentPackageId || order.id || "").trim();
+        const trendyolOrderId = packageId || orderNumber;
+        if (!trendyolOrderId) continue;
+
+        const displayOrderNo = orderNumber || packageId;
+        const tyRawStatus = String(order.status || order.shipmentPackageStatus || "Created").trim();
+        const tyStatusLower = tyRawStatus.toLowerCase();
+        const isTyCancelled =
+            tyStatusLower.includes("cancel") ||
+            tyStatusLower.includes("iptal") ||
+            tyStatusLower.includes("return") ||
+            tyStatusLower.includes("iade") ||
+            tyStatusLower.includes("unsupplied") ||
+            tyStatusLower.includes("reject");
+
+        const tyOrderDate = parseTrendyolOrderDate(order.orderDate || order.originShipmentDate || order.createdDate || order.lastModifiedDate);
+
+        // Extract customer & billing details from Trendyol V2 fields (invoiceAddress / shipmentAddress / root)
+        const invAddr = order.invoiceAddress || {};
+        const shipAddr = order.shipmentAddress || {};
+
+        const firstName = String(invAddr.firstName || order.customerFirstName || shipAddr.firstName || "").trim();
+        const lastName = String(invAddr.lastName || order.customerLastName || shipAddr.lastName || "").trim();
+        const combinedName = `${firstName} ${lastName}`.trim();
+        const rawCustomerName = String(
+            invAddr.fullName ||
+            order.customer ||
+            combinedName ||
+            shipAddr.fullName ||
+            "Trendyol Müşterisi"
+        ).trim();
+
+        const companyName = String(invAddr.company || "").trim();
+        const companyTitle = companyName || rawCustomerName;
+
+        const nameParts = rawCustomerName.split(/\s+/).filter(Boolean);
+        const surnameVal = lastName || (nameParts.length > 1 ? nameParts.pop()! : "");
+        const firstNameVal = firstName || nameParts.join(" ") || rawCustomerName;
+
+        const rawEmail = String(order.customerEmail || order.email || "").trim();
+        const customerEmail = rawEmail || `ty-${trendyolOrderId}@trendyol.com`;
+        const customerPhone = String(invAddr.phone || shipAddr.phone || order.phone || "").trim();
+
+        const rawTaxNo = String(
+            invAddr.taxNumber ||
+            order.taxNumber ||
+            invAddr.tcIdentityNumber ||
+            order.tcIdentityNumber ||
+            ""
+        ).replace(/\D/g, "").trim();
+        const resolvedTaxNumber = (rawTaxNo.length === 10 || rawTaxNo.length === 11) ? rawTaxNo : "11111111111";
+        const isCorporate = resolvedTaxNumber.length === 10 || Boolean(companyName);
+        const taxOffice = String(invAddr.taxOffice || "").trim();
+
+        const billingAddress = String(invAddr.fullAddress || "").trim() ||
+            [invAddr.address1, invAddr.address2, invAddr.neighborhood, invAddr.district, invAddr.city]
+                .map((s) => String(s || "").trim())
+                .filter(Boolean)
+                .join(", ");
+        const shippingAddress = String(shipAddr.fullAddress || "").trim() ||
+            [shipAddr.address1, shipAddr.address2, shipAddr.neighborhood, shipAddr.district, shipAddr.city]
+                .map((s) => String(s || "").trim())
+                .filter(Boolean)
+                .join(", ");
+        const fullAddress = billingAddress || shippingAddress || "";
+        const customerCity = String(invAddr.city || shipAddr.city || "").trim();
+        const customerDistrict = String(invAddr.district || shipAddr.district || "").trim();
+
+        const cargoProvider = String(order.cargoProviderName || "").trim();
+        const cargoTracking = String(order.cargoTrackingNumber || "").trim();
+
+        // Parse V2 order lines (gross KDV-inclusive unit price)
+        const rawLines = Array.isArray(order.lines) ? order.lines : [];
+        const mappedLines = rawLines.map((l: any) => {
+            const qty = Math.max(1, Number(l.quantity) || 1);
+            const explicitUnitPrice = Number(l.price ?? l.lineUnitPrice ?? 0);
+            const explicitLineTotal = Number(l.lineTotalPrice ?? 0);
+            const rawAmount = Number(l.amount ?? l.lineGrossAmount ?? 0);
+            const rawDiscount = Number(l.discount ?? 0) + Number(l.tyDiscount ?? 0);
+
+            let grossUnitPrice = 0;
+            if (explicitUnitPrice > 0) {
+                grossUnitPrice = explicitUnitPrice;
+            } else if (explicitLineTotal > 0) {
+                grossUnitPrice = explicitLineTotal / qty;
+            } else if (rawAmount > 0) {
+                grossUnitPrice = Math.max(0, rawAmount - (rawDiscount / qty));
+            }
+            grossUnitPrice = Math.round(grossUnitPrice * 100) / 100;
+
+            const vatRate = Number(l.vatRate ?? l.taxRate ?? 20);
+            const barcode = String(l.barcode || l.stockCode || l.merchantSku || "").trim();
+            const sku = String(l.stockCode || l.merchantSku || l.sku || "").trim();
+            const prodName = String(
+                l.productName ||
+                l.title ||
+                sku ||
+                barcode ||
+                `Trendyol Sipariş Kalemi (#${displayOrderNo})`
+            ).trim();
+
+            return {
+                name: prodName,
+                quantity: qty,
+                price: grossUnitPrice,
+                barcode,
+                sku,
+                merchantSku: String(l.merchantSku || l.stockCode || "").trim(),
+                taxRate: Number.isFinite(vatRate) ? vatRate : 20,
+            };
         });
-    }, "Trendyol", storeId);
-    
-    await logAction(storeId, null, "sync_trendyol", "marketplace_sync", null, "Trendyol Order Sync", null, response.data);
-    return response.data?.content || [];
+
+        // Compute financials accurately (KDV dahil -> net matrah + KDV)
+        const rawRootTotal = parseFloat(
+            order.packageTotalPrice ??
+            order.totalPrice ??
+            order.total ??
+            order.packageGrossAmount ??
+            order.grossAmount ??
+            0
+        ) || 0;
+        const linesGrossSum = mappedLines.reduce((sum: number, ml: any) => sum + (ml.price * ml.quantity), 0);
+        const grandTotal = Math.round((rawRootTotal > 0 ? rawRootTotal : linesGrossSum) * 100) / 100;
+
+        let subtotal = 0;
+        let taxAmount = 0;
+        if (mappedLines.length > 0 && linesGrossSum > 0) {
+            for (const ml of mappedLines) {
+                const lineGross = ml.price * ml.quantity;
+                const lineNet = lineGross / (1 + ml.taxRate / 100);
+                subtotal += lineNet;
+                taxAmount += (lineGross - lineNet);
+            }
+            subtotal = Math.round(subtotal * 100) / 100;
+            taxAmount = Math.round((grandTotal - subtotal) * 100) / 100;
+        } else {
+            subtotal = Math.round((grandTotal / 1.20) * 100) / 100;
+            taxAmount = Math.round((grandTotal - subtotal) * 100) / 100;
+        }
+
+        const orderNotes = [
+            `Trendyol Sipariş No: #${displayOrderNo}${packageId && packageId !== displayOrderNo ? ` (Paket: ${packageId})` : ""}`,
+            cargoProvider || cargoTracking ? `Kargo: ${cargoProvider}${cargoTracking ? ` - Takip: ${cargoTracking}` : ""}` : "",
+            customerDistrict || customerCity ? `İlçe: ${customerDistrict} | İl: ${customerCity}` : ""
+        ].filter(Boolean).join("\n");
+
+        // Match existing record by shipmentPackageId OR orderNumber
+        const existing = await pool.query(
+            `SELECT id, trendyol_order_id, sale_id, sales_invoice_id, status
+             FROM trendyol_orders
+             WHERE store_id = $1 AND (trendyol_order_id = $2 OR ($3 <> '' AND trendyol_order_id = $3))
+             LIMIT 1`,
+            [storeId, trendyolOrderId, orderNumber]
+        );
+
+        if (existing.rows.length === 0) {
+            const client = await pool.connect();
+            try {
+                await client.query("BEGIN");
+
+                // Ensure unique invoice number even when one Trendyol order splits into multiple shipment packages
+                let invoiceNumber = `TY-${displayOrderNo}`;
+                const dupInvCheck = await client.query(
+                    "SELECT id FROM sales_invoices WHERE store_id = $1 AND invoice_number = $2 LIMIT 1",
+                    [storeId, invoiceNumber]
+                );
+                if (dupInvCheck.rows.length > 0 && packageId && packageId !== displayOrderNo) {
+                    invoiceNumber = `TY-${displayOrderNo}-${packageId}`;
+                }
+
+                let customerId: number | null = null;
+                const custRes = await client.query(
+                    "SELECT id FROM customers WHERE store_id = $1 AND email = $2",
+                    [storeId, customerEmail]
+                );
+                if (custRes.rows.length > 0) {
+                    customerId = custRes.rows[0].id;
+                    await client.query(
+                        `UPDATE customers SET
+                           full_name = COALESCE(NULLIF($1, ''), full_name),
+                           company_title = COALESCE(NULLIF($2, ''), company_title),
+                           name = COALESCE(NULLIF($3, ''), name),
+                           surname = COALESCE(NULLIF($4, ''), surname),
+                           phone = COALESCE(NULLIF($5, ''), phone),
+                           address = COALESCE(NULLIF($6, ''), address),
+                           city = COALESCE(NULLIF($7, ''), city),
+                           district = COALESCE(NULLIF($8, ''), district),
+                           tax_number = COALESCE(NULLIF($9, ''), tax_number),
+                           tax_office = COALESCE(NULLIF($10, ''), tax_office),
+                           is_corporate = $11
+                         WHERE id = $12`,
+                        [rawCustomerName, companyTitle, firstNameVal, surnameVal, customerPhone, fullAddress, customerCity, customerDistrict, resolvedTaxNumber !== "11111111111" ? resolvedTaxNumber : "", taxOffice, isCorporate, customerId]
+                    );
+                } else {
+                    const newCust = await client.query(
+                        `INSERT INTO customers (store_id, email, password, full_name, company_title, name, surname, phone, address, city, district, tax_number, tax_office, is_corporate)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                         ON CONFLICT (store_id, email) DO UPDATE SET
+                           full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), customers.full_name),
+                           company_title = COALESCE(NULLIF(EXCLUDED.company_title, ''), customers.company_title),
+                           name = COALESCE(NULLIF(EXCLUDED.name, ''), customers.name),
+                           surname = COALESCE(NULLIF(EXCLUDED.surname, ''), customers.surname),
+                           phone = COALESCE(NULLIF(EXCLUDED.phone, ''), customers.phone),
+                           address = COALESCE(NULLIF(EXCLUDED.address, ''), customers.address),
+                           city = COALESCE(NULLIF(EXCLUDED.city, ''), customers.city),
+                           district = COALESCE(NULLIF(EXCLUDED.district, ''), customers.district),
+                           tax_number = COALESCE(NULLIF(EXCLUDED.tax_number, ''), customers.tax_number),
+                           tax_office = COALESCE(NULLIF(EXCLUDED.tax_office, ''), customers.tax_office),
+                           is_corporate = EXCLUDED.is_corporate
+                         RETURNING id`,
+                        [storeId, customerEmail, "marketplace_user", rawCustomerName, companyTitle, firstNameVal, surnameVal, customerPhone, fullAddress, customerCity, customerDistrict, resolvedTaxNumber !== "11111111111" ? resolvedTaxNumber : "", taxOffice, isCorporate]
+                    );
+                    customerId = newCust.rows[0]?.id || null;
+                }
+
+                const saleRes = await client.query(
+                    `INSERT INTO sales (store_id, total_amount, currency, status, customer_name, customer_id, customer_phone, customer_address, shipping_carrier, tracking_number, payment_method, notes, created_at, source)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+                    [
+                        storeId,
+                        grandTotal,
+                        order.currencyCode || "TRY",
+                        isTyCancelled ? "cancelled" : "completed",
+                        rawCustomerName,
+                        customerId,
+                        customerPhone,
+                        shippingAddress || fullAddress,
+                        cargoProvider,
+                        cargoTracking,
+                        "Trendyol Satış",
+                        orderNotes,
+                        tyOrderDate,
+                        "trendyol"
+                    ]
+                );
+                const saleId = saleRes.rows[0].id;
+
+                const invoiceRes = await client.query(
+                    `INSERT INTO sales_invoices
+                      (store_id, sale_id, customer_id, customer_name, company_title, tax_number, tax_office, address, customer_district, customer_city, customer_email,
+                       invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status,
+                       is_tax_inclusive, invoice_profile, gi_invoice_type, waybill_carrier_name, waybill_tracking_number, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+                     RETURNING id`,
+                    [
+                        storeId,
+                        saleId,
+                        customerId,
+                        rawCustomerName,
+                        companyTitle,
+                        resolvedTaxNumber,
+                        taxOffice,
+                        fullAddress,
+                        customerDistrict,
+                        customerCity,
+                        customerEmail,
+                        invoiceNumber,
+                        tyOrderDate,
+                        subtotal,
+                        taxAmount,
+                        grandTotal,
+                        order.currencyCode || "TRY",
+                        "Trendyol Satış",
+                        orderNotes,
+                        "marketplace",
+                        isTyCancelled ? "cancelled" : "approved",
+                        true,
+                        isCorporate ? "TICARIFATURA" : "EARSIVFATURA",
+                        "SATIS",
+                        cargoProvider,
+                        cargoTracking,
+                        tyOrderDate
+                    ]
+                );
+                const salesInvoiceId = invoiceRes.rows[0].id;
+
+                if (mappedLines.length > 0 && !isTyCancelled) {
+                    await processMarketplaceOrderLines(
+                        client,
+                        storeId,
+                        saleId,
+                        salesInvoiceId,
+                        mappedLines,
+                        "Trendyol",
+                        displayOrderNo,
+                        rawCustomerName,
+                        invoiceNumber
+                    );
+                } else {
+                    await client.query(
+                        "INSERT INTO sales_invoice_items (sales_invoice_id, product_name, quantity, unit_price, tax_rate, tax_amount, total_price) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                        [salesInvoiceId, `Trendyol Sipariş Kalemi (#${displayOrderNo})`, 1, grandTotal, 20, taxAmount, subtotal]
+                    );
+                }
+
+                await client.query(
+                    "INSERT INTO trendyol_orders (store_id, trendyol_order_id, sale_id, sales_invoice_id, status, order_data, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                    [storeId, trendyolOrderId, saleId, salesInvoiceId, tyRawStatus, order, tyOrderDate]
+                );
+
+                await client.query("COMMIT");
+
+                try {
+                    await syncMarketplaceOrderTreasury(pool, {
+                        storeId,
+                        platform: "trendyol",
+                        salesInvoiceId,
+                        saleId,
+                        orderNumber: displayOrderNo,
+                        invoiceNumber,
+                        amount: grandTotal,
+                        currency: order.currencyCode || "TRY",
+                        customerName: rawCustomerName,
+                        date: tyOrderDate,
+                        status: isTyCancelled ? "cancelled" : "approved",
+                        notes: `Trendyol Siparişi: #${displayOrderNo}`,
+                    });
+                } catch (trErr: any) {
+                    console.warn(`[Trendyol Sync] Treasury sync warning for #${displayOrderNo}:`, trErr?.message || trErr);
+                }
+
+                syncedCount++;
+                newOrdersCount++;
+            } catch (e: any) {
+                await client.query("ROLLBACK");
+                console.error(`[Trendyol Sync] Order #${displayOrderNo} insert error:`, e?.message || e);
+                errors.push({ orderId: displayOrderNo, error: e?.message || String(e) });
+            } finally {
+                client.release();
+            }
+        } else {
+            const exRow = existing.rows[0];
+            const invoiceNumber = `TY-${displayOrderNo}`;
+            try {
+                await pool.query(
+                    "UPDATE trendyol_orders SET status = $1, order_data = $2 WHERE id = $3",
+                    [tyRawStatus, order, exRow.id]
+                );
+
+                if (exRow.sales_invoice_id) {
+                    const invCheck = await pool.query(
+                        "SELECT ettn, integration_status, customer_name, grand_total FROM sales_invoices WHERE id = $1",
+                        [exRow.sales_invoice_id]
+                    );
+                    const invMeta = invCheck.rows[0] || {};
+                    const intStUpper = String(invMeta.integration_status || "").toUpperCase();
+                    const alreadySentToGib = Boolean(invMeta.ettn) && ["APPROVED", "ONAYLANDI", "1300", "SUCCESS", "SENT", "GÖNDERİLDİ", "GONDERILDI", "QUEUED", "PROCESSING"].includes(intStUpper);
+
+                    if (!alreadySentToGib && (!invMeta.customer_name || Number(invMeta.grand_total || 0) === 0) && grandTotal > 0) {
+                        await pool.query(
+                            `UPDATE sales_invoices
+                             SET customer_name = COALESCE(NULLIF($1, ''), customer_name),
+                                 company_title = COALESCE(NULLIF($2, ''), company_title),
+                                 tax_number = COALESCE(NULLIF($3, ''), tax_number),
+                                 tax_office = COALESCE(NULLIF($4, ''), tax_office),
+                                 address = COALESCE(NULLIF($5, ''), address),
+                                 customer_district = COALESCE(NULLIF($6, ''), customer_district),
+                                 customer_city = COALESCE(NULLIF($7, ''), customer_city),
+                                 customer_email = COALESCE(NULLIF($8, ''), customer_email),
+                                 total_amount = $9, tax_amount = $10, grand_total = $11,
+                                 waybill_carrier_name = COALESCE(NULLIF($12, ''), waybill_carrier_name),
+                                 waybill_tracking_number = COALESCE(NULLIF($13, ''), waybill_tracking_number)
+                             WHERE id = $14`,
+                            [rawCustomerName, companyTitle, resolvedTaxNumber, taxOffice, fullAddress, customerDistrict, customerCity, customerEmail, subtotal, taxAmount, grandTotal, cargoProvider, cargoTracking, exRow.sales_invoice_id]
+                        );
+                    }
+                }
+
+                if (isTyCancelled) {
+                    if (exRow.sales_invoice_id) {
+                        await pool.query("UPDATE sales_invoices SET status = 'cancelled' WHERE id = $1 AND store_id = $2", [exRow.sales_invoice_id, storeId]);
+                    }
+                    if (exRow.sale_id) {
+                        const saleCheck = await pool.query("SELECT status FROM sales WHERE id = $1 AND store_id = $2", [exRow.sale_id, storeId]);
+                        const wasSaleCancelled = ["cancelled", "iptal", "canceled"].includes(String(saleCheck.rows[0]?.status || "").toLowerCase().trim());
+                        await pool.query(
+                            "UPDATE sales SET status = 'cancelled', cancellation_reason = COALESCE(cancellation_reason, 'Trendyol Sipariş İptali/İadesi') WHERE id = $1 AND store_id = $2",
+                            [exRow.sale_id, storeId]
+                        );
+                        if (!wasSaleCancelled) {
+                            const items = await pool.query("SELECT product_id, quantity FROM sale_items WHERE sale_id = $1", [exRow.sale_id]);
+                            for (const it of items.rows) {
+                                if (it.product_id && it.quantity > 0) {
+                                    await pool.query("UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 AND store_id = $3", [it.quantity, it.product_id, storeId]);
+                                }
+                            }
+                        }
+                    }
+                    await pool.query(
+                        "DELETE FROM stock_movements WHERE store_id = $1 AND (sale_id = $2 OR (invoice_id IS NOT NULL AND invoice_id = $3) OR invoice_number = $4)",
+                        [storeId, exRow.sale_id || -1, exRow.sales_invoice_id || -1, invoiceNumber]
+                    );
+                }
+
+                try {
+                    await syncMarketplaceOrderTreasury(pool, {
+                        storeId,
+                        platform: "trendyol",
+                        salesInvoiceId: exRow.sales_invoice_id,
+                        saleId: exRow.sale_id,
+                        orderNumber: displayOrderNo,
+                        invoiceNumber,
+                        amount: grandTotal,
+                        currency: order.currencyCode || "TRY",
+                        customerName: rawCustomerName,
+                        date: tyOrderDate,
+                        status: isTyCancelled ? "cancelled" : "approved",
+                        notes: `Trendyol Siparişi: #${displayOrderNo}`,
+                    });
+                } catch (trErr: any) {
+                    console.warn(`[Trendyol Sync] Treasury update warning for #${displayOrderNo}:`, trErr?.message || trErr);
+                }
+
+                syncedCount++;
+            } catch (updErr: any) {
+                console.warn(`[Trendyol Sync] Order #${displayOrderNo} update warning:`, updErr?.message || updErr);
+            }
+        }
+    }
+
+    return { syncedCount, newOrdersCount, totalFetched: tyOrders.length, errors };
 }
 
 export async function syncPazaramaOrders(client: any, storeId: number, settings: any) {

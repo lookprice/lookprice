@@ -6,6 +6,7 @@ import { IntegrationService } from "../../src/services/IntegrationService";
 import {
   processMarketplaceOrderLines,
   syncTrendyolOrders,
+  syncStoreTrendyolOrdersToDatabase,
   testTrendyolConnection,
   computeSellableStock,
 } from "../../src/services/marketplaceSync";
@@ -262,190 +263,46 @@ router.post("/trendyol/sync", authenticate, async (req: any, res) => {
       return res.json({ success: true, simulated: true, count: 0, message: "Demo mağaza simülasyonu: Trendyol siparişleri senkronize edildi." });
     }
 
-    const storeRes = await pool.query("SELECT trendyol_settings FROM stores WHERE id = $1", [storeId]);
-    const settings = storeRes.rows[0]?.trendyol_settings;
+    const storeRes = await pool.query("SELECT trendyol_settings, branding FROM stores WHERE id = $1", [storeId]);
+    let tyDb = storeRes.rows[0]?.trendyol_settings || {};
+    if (typeof tyDb === "string") { try { tyDb = JSON.parse(tyDb); } catch { tyDb = {}; } }
+    let br = storeRes.rows[0]?.branding || {};
+    if (typeof br === "string") { try { br = JSON.parse(br); } catch { br = {}; } }
+    const settings: any = { ...(br.trendyol_settings || {}), ...tyDb };
 
-    if (!settings || !settings.apiKey || !settings.apiSecret || !settings.merchantId) {
-      return res.status(400).json({ error: "Trendyol API bilgileri eksik" });
+    const merchantId = String(settings?.merchantId || "").trim();
+    const apiKey = String(settings?.apiKey || "").trim();
+    const apiSecret = String(settings?.apiSecret || "").trim();
+
+    if (!merchantId || !apiKey || !apiSecret) {
+      return res.status(400).json({ error: "Trendyol API bilgileri eksik (Satıcı ID, API Key veya API Secret)." });
     }
 
-    const tyOrders = await syncTrendyolOrders(pool, storeId, settings);
+    const days = Math.max(1, Math.min(Number(req.body?.days) || 28, 90));
+    const result = await syncStoreTrendyolOrdersToDatabase(storeId, { ...settings, merchantId, apiKey, apiSecret }, days);
 
-    let syncedCount = 0;
-    for (const order of tyOrders) {
-      const tyRawStatus = String(order.status || order.shipmentPackageStatus || "New").trim();
-      const tyStatusLower = tyRawStatus.toLowerCase();
-      const isTyCancelled =
-        tyStatusLower.includes("cancel") ||
-        tyStatusLower.includes("iptal") ||
-        tyStatusLower.includes("return") ||
-        tyStatusLower.includes("iade") ||
-        tyStatusLower.includes("unsupplied") ||
-        tyStatusLower.includes("reject");
-      const invoiceNumber = `TY-${order.id}`;
-      const tyOrderDate = parseMarketplaceOrderDate(order.orderDate || order.createdDate);
-      const totalAmount = parseFloat(order.total) || 0;
+    const newSettings = { ...settings, merchantId, apiKey, apiSecret, last_sync: new Date().toISOString() };
+    br.trendyol_settings = newSettings;
+    await pool.query("UPDATE stores SET trendyol_settings = $1, branding = $2 WHERE id = $3", [newSettings, br, storeId]);
 
-      const existing = await pool.query(
-        "SELECT id, sale_id, sales_invoice_id, status FROM trendyol_orders WHERE store_id = $1 AND trendyol_order_id = $2",
-        [storeId, order.id]
-      );
-      if (existing.rows.length === 0) {
-        const client = await pool.connect();
-        try {
-          await client.query("BEGIN");
-
-          let customerId = null;
-          const rawCustName3 = (order.customer || '').trim();
-          const nameParts3 = rawCustName3.split(' ');
-          const surname3 = nameParts3.length > 1 ? nameParts3.pop()! : '';
-          const firstName3 = nameParts3.join(' ') || rawCustName3;
-
-          const custRes = await client.query("SELECT id FROM customers WHERE store_id = $1 AND email = $2", [storeId, order.email]);
-          if (custRes.rows.length > 0) {
-            customerId = custRes.rows[0].id;
-          } else {
-            const newCust = await client.query(
-              `INSERT INTO customers (store_id, email, password, full_name, name, surname) 
-               VALUES ($1, $2, $3, $4, $5, $6) 
-               ON CONFLICT (store_id, email) DO UPDATE SET 
-                 full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), customers.full_name),
-                 name = COALESCE(NULLIF(EXCLUDED.name, ''), customers.name),
-                 surname = COALESCE(NULLIF(EXCLUDED.surname, ''), customers.surname)
-               RETURNING id`,
-              [storeId, order.email, 'marketplace_user', rawCustName3, firstName3, surname3]
-            );
-            customerId = newCust.rows[0]?.id;
-          }
-
-          const saleRes = await client.query(
-            "INSERT INTO sales (store_id, total_amount, currency, status, customer_name, customer_id, payment_method, notes, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
-            [storeId, totalAmount, 'TRY', isTyCancelled ? 'cancelled' : 'completed', order.customer, customerId, 'Trendyol Satış', `Trendyol Siparişi: ${order.id}`, tyOrderDate]
-          );
-          const saleId = saleRes.rows[0].id;
-
-          const grandTotal = totalAmount;
-          const subtotal = grandTotal / 1.20;
-          const taxAmount = grandTotal - subtotal;
-
-          const invoiceRes = await client.query(
-            "INSERT INTO sales_invoices (store_id, sale_id, customer_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
-            [storeId, saleId, customerId, invoiceNumber, tyOrderDate, subtotal, taxAmount, grandTotal, 'TRY', 'Trendyol Satış', `Trendyol Siparişi: ${order.id}`, 'marketplace', isTyCancelled ? 'cancelled' : 'completed', tyOrderDate]
-          );
-          const salesInvoiceId = invoiceRes.rows[0].id;
-
-          // Process order lines
-          const lines = order.lines || [];
-          const mappedLines = lines.map((l: any) => ({
-            name: l.productName,
-            quantity: l.quantity,
-            price: l.price,
-            barcode: l.barcode,
-            sku: l.merchantSku,
-            taxRate: 20
-          }));
-
-          if (mappedLines.length > 0 && !isTyCancelled) {
-            await processMarketplaceOrderLines(client, storeId, saleId, salesInvoiceId, mappedLines, 'Trendyol', order.id, rawCustName3, invoiceNumber);
-          } else {
-             await client.query(
-              "INSERT INTO sales_invoice_items (sales_invoice_id, product_name, quantity, unit_price, tax_rate, tax_amount, total_price) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-              [salesInvoiceId, `Trendyol Sipariş Kalemi (${order.id})`, 1, subtotal, 20, taxAmount, grandTotal]
-            );
-          }
-
-          await client.query(
-            "INSERT INTO trendyol_orders (store_id, trendyol_order_id, sale_id, sales_invoice_id, status, order_data) VALUES ($1, $2, $3, $4, $5, $6)",
-            [storeId, order.id, saleId, salesInvoiceId, tyRawStatus, order]
-          );
-
-          await client.query("COMMIT");
-          try {
-            await syncMarketplaceOrderTreasury(pool, {
-              storeId,
-              platform: "trendyol",
-              salesInvoiceId,
-              saleId,
-              orderNumber: String(order.id),
-              invoiceNumber,
-              amount: grandTotal,
-              currency: "TRY",
-              customerName: rawCustName3 || "Trendyol Müşterisi",
-              date: tyOrderDate,
-              status: isTyCancelled ? "cancelled" : "completed",
-              notes: `Trendyol Siparişi: ${order.id}`,
-            });
-          } catch (trErr: any) {
-            console.warn(`[Trendyol Sync] Treasury sync warning for #${order.id}:`, trErr?.message || trErr);
-          }
-          syncedCount++;
-        } catch (e) {
-          await client.query("ROLLBACK");
-          console.error("Trendyol Order Sync Error:", e);
-        } finally {
-          client.release();
-        }
-      } else {
-        const exRow = existing.rows[0];
-        await pool.query(
-          "UPDATE trendyol_orders SET status = $1, order_data = $2 WHERE id = $3",
-          [tyRawStatus, order, exRow.id]
-        );
-        if (isTyCancelled) {
-          if (exRow.sales_invoice_id) {
-            await pool.query("UPDATE sales_invoices SET status = 'cancelled' WHERE id = $1 AND store_id = $2", [exRow.sales_invoice_id, storeId]);
-          }
-          if (exRow.sale_id) {
-            const saleCheck = await pool.query("SELECT status FROM sales WHERE id = $1 AND store_id = $2", [exRow.sale_id, storeId]);
-            const wasSaleCancelled = ['cancelled', 'iptal', 'canceled'].includes(String(saleCheck.rows[0]?.status || '').toLowerCase().trim());
-            await pool.query(
-              "UPDATE sales SET status = 'cancelled', cancellation_reason = COALESCE(cancellation_reason, 'Trendyol Sipariş İptali/İadesi') WHERE id = $1 AND store_id = $2",
-              [exRow.sale_id, storeId]
-            );
-            if (!wasSaleCancelled) {
-              const items = await pool.query("SELECT product_id, quantity FROM sale_items WHERE sale_id = $1", [exRow.sale_id]);
-              for (const it of items.rows) {
-                if (it.product_id && it.quantity > 0) {
-                  await pool.query("UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 AND store_id = $3", [it.quantity, it.product_id, storeId]);
-                }
-              }
-            }
-          }
-          await pool.query(
-            "DELETE FROM stock_movements WHERE store_id = $1 AND (sale_id = $2 OR (invoice_id IS NOT NULL AND invoice_id = $3) OR invoice_number = $4)",
-            [storeId, exRow.sale_id || -1, exRow.sales_invoice_id || -1, invoiceNumber]
-          );
-        }
-        try {
-          await syncMarketplaceOrderTreasury(pool, {
-            storeId,
-            platform: "trendyol",
-            salesInvoiceId: exRow.sales_invoice_id,
-            saleId: exRow.sale_id,
-            orderNumber: String(order.id),
-            invoiceNumber,
-            amount: totalAmount,
-            currency: "TRY",
-            customerName: String(order.customer || "Trendyol Müşterisi").trim(),
-            date: tyOrderDate,
-            status: isTyCancelled ? "cancelled" : "completed",
-            notes: `Trendyol Siparişi: ${order.id}`,
-          });
-        } catch (trErr: any) {
-          console.warn(`[Trendyol Sync] Treasury update sync warning for #${order.id}:`, trErr?.message || trErr);
-        }
-      }
-    }
-    
-    const newSettings = { ...settings, last_sync: new Date().toISOString() };
-    await pool.query("UPDATE stores SET trendyol_settings = $1 WHERE id = $2", [newSettings, storeId]);
-    res.json({ success: true, count: syncedCount });
+    res.json({
+      success: true,
+      count: result.newOrdersCount,
+      syncedCount: result.syncedCount,
+      totalFetched: result.totalFetched,
+      errors: result.errors
+    });
   } catch (error: any) {
     if (await checkIsDemoStore(storeId)) {
       return res.json({ success: true, simulated: true, count: 0, message: "Demo mağaza simülasyonu: Trendyol siparişleri senkronize edildi." });
     }
     await IntegrationService.logIntegrationError(storeId, 'Trendyol', 'Sync All Orders', error);
-    res.status(500).json({ error: "Trendyol siparişleri senkronize edilemedi." });
+    const status = error?.response?.status;
+    const apiDetail = error?.response?.data?.errors?.[0]?.message || error?.response?.data?.message || error?.message || "";
+    const detailMsg = status === 401 || status === 403
+      ? `Trendyol API yetkilendirme hatası (${status}). Lütfen Satıcı ID, API Key ve API Secret bilgilerinizi kontrol edin.`
+      : `Trendyol siparişleri senkronize edilemedi.${apiDetail ? ` (${apiDetail})` : ""}`;
+    res.status(500).json({ error: detailMsg });
   }
 });
 

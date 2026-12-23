@@ -6,6 +6,7 @@ import { MySoftService } from "../src/services/backend/mysoftService";
 import { IntegrationService } from "../src/services/IntegrationService";
 import { UNIT_CODES, TAX_CODES } from "../src/lib/ubl-codes";
 import { numberToTurkishWords } from "../src/utils/formatUtils";
+import { resolveEffectiveTaxInclusive } from "../src/utils/invoiceTaxGuard";
 import { findMatchingProduct, findOrCreateProductForInvoiceItem, saveSupplierMapping, sanitizeInvoiceItemCodes, isValidStandardBarcode, resolveExpenseClassification, isShopLPStore, isNonStockFeeOrServiceItem, parseOfficialInvoiceLines } from "./store/invoiceMatching";
 
 const router = express.Router();
@@ -876,7 +877,38 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     const name = nameParts.join(' ') || (invoice.customer_name || "Müşteri");
 
     // LINES (mapped to invoiceDetail for MySoft)
-    const isTaxInclusive = !!invoice.is_tax_inclusive;
+    const taxGuard = resolveEffectiveTaxInclusive(invoice, items);
+    const isTaxInclusive = taxGuard.effectiveIsTaxInclusive;
+    if (taxGuard.wasCorrectedFromDoubleStrip) {
+      console.warn(
+        `[INVOICE-SEND] DOUBLE-VAT GUARD TRIGGERED for Invoice #${invoiceId} (${invoice.invoice_number || invoice.document_number || ''}): ` +
+        `DB had is_tax_inclusive=true, but item raw sum (${taxGuard.sumRawLines.toFixed(2)}) matches net Matrah (${taxGuard.invMatrah.toFixed(2)}) ` +
+        `and +KDV (${taxGuard.sumIfNetGross.toFixed(2)}) matches Grand Total (${taxGuard.invGrand.toFixed(2)}). ` +
+        `Overriding to KDV HARİÇ (isTaxInclusive=false) to prevent double VAT deduction.`
+      );
+      try {
+        await pool.query("UPDATE sales_invoices SET is_tax_inclusive = false WHERE id = $1", [invoiceId]);
+        invoice.is_tax_inclusive = false;
+        for (const it of items) {
+          if (!it.id) continue;
+          const q = Number(String(it.quantity).replace(',', '.')) || 1;
+          const p = Number(String(it.unit_price).replace(',', '.')) || 0;
+          const r = Number(String(it.tax_rate).replace(',', '.')) || 0;
+          const fixedSub = Math.round(q * p * 100) / 100;
+          const fixedTax = Math.round(fixedSub * (r / 100) * 100) / 100;
+          if (Math.abs(Number(it.total_price || 0) - fixedSub) > 0.05 || Math.abs(Number(it.tax_amount || 0) - fixedTax) > 0.05) {
+            await pool.query(
+              "UPDATE sales_invoice_items SET total_price = $1, tax_amount = $2 WHERE id = $3",
+              [fixedSub, fixedTax, it.id]
+            );
+            it.total_price = fixedSub;
+            it.tax_amount = fixedTax;
+          }
+        }
+      } catch (healErr: any) {
+        console.warn(`[INVOICE-SEND] Non-fatal self-heal warning for Invoice #${invoiceId}:`, healErr?.message || healErr);
+      }
+    }
     const InvoiceDetail = items.map((item, index) => {
       const qty = Number(String(item.quantity).replace(',', '.')) || 1;
       const price = Number(String(item.unit_price).replace(',', '.')) || 0;
@@ -1272,16 +1304,22 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
        connectorGuid: settings.connector_guid || undefined,
        eDocumentType: docType === 'E-FATURA' ? 'EFATURA' : 'EARSIVFATURA',
        profile: (() => {
-          if (giInvoiceType === 'IADE') {
-             return docType === 'E-ARSIV' ? 'EARSIVFATURA' : 'TEMELFATURA';
+          if (docType === 'E-ARSIV') {
+             return 'EARSIVFATURA';
           }
-          return docType === 'E-ARSIV' ? 'TEMELFATURA' : (invoice.invoice_profile || 'TEMELFATURA');
+          if (giInvoiceType === 'IADE') {
+             return 'TEMELFATURA';
+          }
+          return (invoice.invoice_profile && invoice.invoice_profile !== 'EARSIVFATURA') ? invoice.invoice_profile : 'TEMELFATURA';
        })(),
        invoiceProfileDescription: (() => {
-          if (giInvoiceType === 'IADE') {
-             return docType === 'E-ARSIV' ? 'EARSIVFATURA' : 'TEMELFATURA';
+          if (docType === 'E-ARSIV') {
+             return 'EARSIVFATURA';
           }
-          return docType === 'E-ARSIV' ? 'TEMELFATURA' : (invoice.invoice_profile || 'TEMELFATURA');
+          if (giInvoiceType === 'IADE') {
+             return 'TEMELFATURA';
+          }
+          return (invoice.invoice_profile && invoice.invoice_profile !== 'EARSIVFATURA') ? invoice.invoice_profile : 'TEMELFATURA';
        })(),
        invoiceType: giInvoiceType,
        documentTypeCode: giInvoiceType,
@@ -1593,7 +1631,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     // Sending
     let result;
     try {
-      console.log(`[INVOICE-SEND] Initiating sendInvoice with docType: ${docType}, documentNumber: ${documentNumber}`);
+      console.log(`[INVOICE-SEND] Initiating sendInvoice with docType: ${docType}, eDocumentType: ${ublData.eDocumentType}, profile: ${ublData.profile}, documentNumber: ${documentNumber}`);
       result = await service.sendInvoice(ublData);
     } catch (sendErr: any) {
       const errMsg = sendErr.message || "";
@@ -1670,7 +1708,14 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
 
         // Reconstruct fields for E-FATURA
         ublData.eDocumentType = 'EFATURA';
-        ublData.profile = giInvoiceType === 'IADE' ? 'TEMELFATURA' : (invoice.invoice_profile || 'TEMELFATURA');
+        const recoveredEfProfile =
+          giInvoiceType === 'IADE'
+            ? 'TEMELFATURA'
+            : (invoice.invoice_profile && invoice.invoice_profile !== 'EARSIVFATURA'
+                ? invoice.invoice_profile
+                : 'TEMELFATURA');
+        ublData.profile = recoveredEfProfile;
+        ublData.invoiceProfileDescription = recoveredEfProfile;
         ublData.docNo = documentNumber;
         ublData.pkAlias = pkAlias;
         ublData.ettn = ettn;
@@ -1734,7 +1779,8 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
 
         // Reconstruct fields for E-ARSIV
         ublData.eDocumentType = 'EARSIVFATURA';
-        ublData.profile = 'TEMELFATURA';
+        ublData.profile = 'EARSIVFATURA';
+        ublData.invoiceProfileDescription = 'EARSIVFATURA';
         ublData.docNo = documentNumber;
         ublData.pkAlias = undefined;
         ublData.ettn = ettn;
@@ -2738,6 +2784,8 @@ export async function generateLocalSalesInvoiceHtml(invoiceId: number, storeId: 
   let totalDiscount = 0;
   let totalVat = 0;
   const vatMap: Record<number, number> = {};
+  const previewTaxGuard = resolveEffectiveTaxInclusive(inv, items);
+  const previewIsTaxInclusive = previewTaxGuard.effectiveIsTaxInclusive;
 
   const itemsRows = items.map((item: any, idx: number) => {
     const qty = Number(item.quantity) || 1;
@@ -2748,12 +2796,12 @@ export async function generateLocalSalesInvoiceHtml(invoiceId: number, storeId: 
     let lineSubtotal = qty * price - disc;
     let lineVat = 0;
 
-    if (inv.is_tax_inclusive) {
+    if (previewIsTaxInclusive) {
       const lineNet = qty * price - disc;
       lineSubtotal = vatRate > 0 ? lineNet / (1 + vatRate / 100) : lineNet;
       lineVat = lineNet - lineSubtotal;
     } else {
-      if (item.tax_amount !== undefined && item.tax_amount !== null && Number(item.tax_amount) > 0) {
+      if (!previewTaxGuard.wasCorrectedFromDoubleStrip && item.tax_amount !== undefined && item.tax_amount !== null && Number(item.tax_amount) > 0) {
         lineVat = Number(item.tax_amount);
         if (vatRate === 0 && lineSubtotal > 0) {
           vatRate = Math.round((lineVat / lineSubtotal) * 100);
@@ -2771,7 +2819,9 @@ export async function generateLocalSalesInvoiceHtml(invoiceId: number, storeId: 
       lineVat = invTax;
     }
 
-    const lineTotal = item.total_price ? Number(item.total_price) : (lineSubtotal + lineVat);
+    const lineTotal = (!previewTaxGuard.wasCorrectedFromDoubleStrip && item.total_price && Math.abs(Number(item.total_price) - (lineSubtotal + lineVat)) <= 0.05)
+      ? Number(item.total_price)
+      : (lineSubtotal + lineVat);
 
     subtotal += lineSubtotal;
     totalDiscount += disc;

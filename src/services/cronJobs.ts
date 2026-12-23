@@ -6,7 +6,7 @@ import { HepsiburadaService } from './backend/hepsiburadaService';
 import { AmazonService } from './backend/amazonService';
 import { IntegrationService } from './IntegrationService';
 import { fetchTCMBRatesWithRetry } from '../utils/tcmbFetcher';
-import { syncStoreN11OrdersToDatabase, computeSellableStock } from './marketplaceSync';
+import { syncStoreN11OrdersToDatabase, syncStoreTrendyolOrdersToDatabase, computeSellableStock } from './marketplaceSync';
 import { runAutomatedSuperAdminDriveBackup, runSuperAdminArchiveAndSlimDB } from '../../routes/googleDrive';
 
 const activeCronJobs = new Set<string>();
@@ -43,13 +43,17 @@ export function startCronJobs() {
     withCronLock('amazon_orders', () => syncAmazonOrdersCron()).catch(err => {
       console.warn("[CRON] Initial Amazon order sync failed:", err.message);
     });
+    withCronLock('ty_orders', () => syncTrendyolOrdersCron()).catch(err => {
+      console.warn("[CRON] Initial Trendyol order sync failed:", err.message);
+    });
   }, 15000);
 
-  // Hepsiburada & N11 Order Sync (Every 10 minutes - optimized for low DB egress)
+  // Hepsiburada, N11 & Trendyol Order Sync (Every 10 minutes - optimized for low DB egress)
   cron.schedule('*/10 * * * *', async () => {
-    console.log("[CRON] Running Hepsiburada & N11 order sync (10-minute interval)...");
+    console.log("[CRON] Running Hepsiburada, N11 & Trendyol order sync (10-minute interval)...");
     await withCronLock('hb_orders', () => syncHepsiburadaOrdersCron());
     await withCronLock('n11_orders', () => syncN11OrdersCron());
+    await withCronLock('ty_orders', () => syncTrendyolOrdersCron());
   });
 
   // Hepsiburada Pending Approval & Listings Reconciliation (Every 30 minutes)
@@ -124,6 +128,7 @@ export function startCronJobs() {
 
 const n11AuthBackoffStores = new Map<number, number>();
 const hbAuthBackoffStores = new Map<number, number>();
+const tyAuthBackoffStores = new Map<number, number>();
 const HB_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -223,6 +228,57 @@ export async function syncN11OrdersCron() {
         if (errMsg.includes("403") || errMsg.includes("401") || errMsg.includes("Forbidden") || errMsg.includes("Unauthorized")) {
           // Back off for 60 minutes for stores with unauthorized/invalid N11 keys
           n11AuthBackoffStores.set(store.id, Date.now() + 60 * 60 * 1000);
+        }
+      }
+    }
+  } catch (err: any) {
+    // ignore background cron query issues
+  }
+}
+
+/**
+ * Periodically syncs Trendyol orders for all configured stores (Zero-Egress projection: no full branding blob)
+ */
+export async function syncTrendyolOrdersCron() {
+  try {
+    const storesRes = await pool.query(`
+      SELECT id, name,
+             trendyol_settings as col_ty_settings,
+             branding->'trendyol_settings' as br_ty_settings
+      FROM stores
+      WHERE COALESCE(branding->>'is_demo', 'false') != 'true'
+        AND (trendyol_settings IS NOT NULL OR branding->'trendyol_settings' IS NOT NULL)
+    `);
+    for (const store of storesRes.rows) {
+      try {
+        let colSet = store.col_ty_settings || {};
+        if (typeof colSet === 'string') { try { colSet = JSON.parse(colSet); } catch { colSet = {}; } }
+        let brSet = store.br_ty_settings || {};
+        if (typeof brSet === 'string') { try { brSet = JSON.parse(brSet); } catch { brSet = {}; } }
+        const settings = { ...brSet, ...colSet };
+
+        const backoffUntil = tyAuthBackoffStores.get(store.id);
+        if (backoffUntil && Date.now() < backoffUntil) continue;
+
+        const merchantId = String(settings?.merchantId || "").trim();
+        const apiKey = String(settings?.apiKey || "").trim();
+        const apiSecret = String(settings?.apiSecret || "").trim();
+
+        if (merchantId && apiKey && apiSecret) {
+          const cleanSettings = { ...settings, merchantId, apiKey, apiSecret };
+          const { syncedCount, newOrdersCount } = await syncStoreTrendyolOrdersToDatabase(store.id, cleanSettings, 14);
+          tyAuthBackoffStores.delete(store.id);
+          if (newOrdersCount > 0) {
+            console.log(`[CRON-TY-ORDERS] Store #${store.id} (${store.name}): ${newOrdersCount} yeni Trendyol siparişi (toplam ${syncedCount}) başarıyla çekildi ve sisteme işlendi.`);
+          }
+        }
+      } catch (storeErr: any) {
+        const status = storeErr?.response?.status;
+        const errMsg = String(storeErr?.message || storeErr || '');
+        if (status === 401 || status === 403 || errMsg.includes("401") || errMsg.includes("403") || errMsg.includes("Unauthorized") || errMsg.includes("Forbidden")) {
+          tyAuthBackoffStores.set(store.id, Date.now() + 60 * 60 * 1000);
+        } else {
+          console.warn(`[CRON-TY-ORDERS] Store #${store.id} (${store.name}) order sync error:`, errMsg);
         }
       }
     }

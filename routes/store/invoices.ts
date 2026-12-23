@@ -15,6 +15,7 @@ import {
 import { mergeProducts, recalculateProductStockFromLedger } from "./products";
 import { recalculateProductReservedStock, syncProductStockToMarketplaces } from "../../src/services/marketplaceSync";
 import { recordInboundToStore, reconcileProductDefaultLocation } from "../../src/services/backend/warehouseService";
+import { resolveEffectiveTaxInclusive } from "../../src/utils/invoiceTaxGuard";
 import {
   ensureTreasurySchema,
   isTermOrUnpaidMethod,
@@ -1479,6 +1480,29 @@ router.get("/sales/:id", async (req: any, res) => {
     invoice.company_title = resolvedCustomer;
     if (!invoice.tax_number || (invoice.tax_number.length !== 10 && invoice.tax_number.length !== 11)) {
       invoice.tax_number = '11111111111';
+    }
+
+    // Guard & self-heal legacy marketplace invoices whose items already hold net Matrah unit_price while is_tax_inclusive was true
+    const salesTaxGuard = resolveEffectiveTaxInclusive(invoice, invoice.items);
+    if (salesTaxGuard.wasCorrectedFromDoubleStrip) {
+      invoice.is_tax_inclusive = false;
+      const intStUpper = String(invoice.integration_status || "").toUpperCase();
+      const alreadySentToGib = Boolean(invoice.ettn) && ["APPROVED", "ONAYLANDI", "1300", "SUCCESS", "SENT", "GÖNDERİLDİ", "GONDERILDI", "QUEUED", "PROCESSING"].includes(intStUpper);
+      for (const it of invoice.items || []) {
+        const q = Number(String(it.quantity).replace(',', '.')) || 1;
+        const p = Number(String(it.unit_price).replace(',', '.')) || 0;
+        const r = Number(String(it.tax_rate).replace(',', '.')) || 0;
+        const fixedSub = Math.round(q * p * 100) / 100;
+        const fixedTax = Math.round(fixedSub * (r / 100) * 100) / 100;
+        it.total_price = fixedSub;
+        it.tax_amount = fixedTax;
+        if (!alreadySentToGib && it.id) {
+          pool.query("UPDATE sales_invoice_items SET total_price = $1, tax_amount = $2 WHERE id = $3", [fixedSub, fixedTax, it.id]).catch(() => {});
+        }
+      }
+      if (!alreadySentToGib) {
+        pool.query("UPDATE sales_invoices SET is_tax_inclusive = false WHERE id = $1", [invoice.id]).catch(() => {});
+      }
     }
     
     res.json(invoice);

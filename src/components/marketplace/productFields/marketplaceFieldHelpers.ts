@@ -124,7 +124,8 @@ export const buildFullMarketplacePayload = (
   product: any,
   hbSlice: any,
   amzSlice: any | undefined,
-  fallbackAmzData: any
+  fallbackAmzData: any,
+  extraChannelSlices?: Partial<Record<"trendyol" | "n11" | "pazarama", any>>
 ) => {
   let existingMp = product?.marketplace_data;
   if (typeof existingMp === "string") {
@@ -147,19 +148,22 @@ export const buildFullMarketplacePayload = (
     },
     trendyol: {
       ...(existingMp.trendyol || {}),
+      ...(extraChannelSlices?.trendyol || {}),
       attributes: cleanSiblingAttributesForTarget(existingMp.trendyol?.attributes, sharedAttributes),
     },
     n11: {
       ...(existingMp.n11 || {}),
+      ...(extraChannelSlices?.n11 || {}),
       attributes: cleanSiblingAttributesForTarget(existingMp.n11?.attributes, sharedAttributes),
     },
     amazon: {
       ...(existingMp.amazon || {}),
-      attributes: cleanSiblingAttributesForTarget(existingMp.amazon?.attributes, sharedAttributes),
       ...(amzSlice || fallbackAmzData),
+      attributes: cleanSiblingAttributesForTarget(existingMp.amazon?.attributes, sharedAttributes),
     },
     pazarama: {
       ...(existingMp.pazarama || {}),
+      ...(extraChannelSlices?.pazarama || {}),
       attributes: cleanSiblingAttributesForTarget(existingMp.pazarama?.attributes, sharedAttributes),
     },
   };

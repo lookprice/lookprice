@@ -252,6 +252,7 @@ export async function syncHepsiburadaOrdersToDatabase(
         name: pName,
         quantity: qty,
         price: netUnitPrice,
+        isPriceNet: true,
         barcode,
         sku,
         merchantSku: String(l.merchantSKU || l.merchantSku || "").trim(),
@@ -462,7 +463,7 @@ export async function syncHepsiburadaOrdersToDatabase(
             taxOffice,
             fullAddress,
             customerEmail,
-            true,
+            false,
             isCompany ? "TICARIFATURA" : "EARSIVFATURA",
             "SATIS",
           ]
@@ -595,17 +596,27 @@ export async function syncHepsiburadaOrdersToDatabase(
         try {
           await dbClient.query("BEGIN");
 
+          const invMetaRes = await dbClient.query(
+            "SELECT is_tax_inclusive, ettn, integration_status FROM sales_invoices WHERE id = $1",
+            [existingInvoiceId]
+          );
+          const invMeta = invMetaRes.rows[0] || {};
+          const intStUpper = String(invMeta.integration_status || "").toUpperCase();
+          const alreadySentToGib = Boolean(invMeta.ettn) && ["APPROVED", "ONAYLANDI", "1300", "SUCCESS", "SENT", "GÖNDERİLDİ", "GONDERILDI", "QUEUED", "PROCESSING"].includes(intStUpper);
+
           const currItemsRes = await dbClient.query(
-            "SELECT COUNT(*) as count, COUNT(product_id) as linked_count FROM sales_invoice_items WHERE sales_invoice_id = $1",
+            "SELECT COUNT(*) as count, COUNT(product_id) as linked_count, SUM(CASE WHEN ABS(COALESCE(total_price, 0) - (COALESCE(unit_price, 0) * COALESCE(quantity, 1))) > 0.05 THEN 1 ELSE 0 END) as mismatch_count FROM sales_invoice_items WHERE sales_invoice_id = $1",
             [existingInvoiceId]
           );
           const currCount = parseInt(currItemsRes.rows[0]?.count || 0);
           const linkedCount = parseInt(currItemsRes.rows[0]?.linked_count || 0);
+          const mismatchCount = parseInt(currItemsRes.rows[0]?.mismatch_count || 0);
+          const needsDoubleVatRepair = !alreadySentToGib && (Boolean(invMeta.is_tax_inclusive) || mismatchCount > 0);
 
-          if (currCount < mappedLines.length || (linkedCount === 0 && mappedLines.length > 0)) {
+          if (!alreadySentToGib && (currCount < mappedLines.length || (linkedCount === 0 && mappedLines.length > 0) || needsDoubleVatRepair)) {
             await dbClient.query(
               `UPDATE sales_invoices 
-               SET total_amount = $1, tax_amount = $2, grand_total = $3, notes = $4 
+               SET total_amount = $1, tax_amount = $2, grand_total = $3, notes = $4, is_tax_inclusive = false 
                WHERE id = $5`,
               [subtotal, taxAmount, grandTotal, `Hepsiburada Siparişi: #${orderNumber || orderId}`, existingInvoiceId]
             );

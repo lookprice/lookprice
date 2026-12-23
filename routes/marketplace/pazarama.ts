@@ -152,8 +152,12 @@ router.post("/pazarama/sync", authenticate, async (req: any, res) => {
       return res.json({ success: true, simulated: true, count: 0, message: "Demo mağaza simülasyonu: Pazarama siparişleri senkronize edildi." });
     }
 
-    const storeRes = await pool.query("SELECT pazarama_settings FROM stores WHERE id = $1", [storeId]);
-    const settings = storeRes.rows[0]?.pazarama_settings;
+    const storeRes = await pool.query("SELECT pazarama_settings, branding FROM stores WHERE id = $1", [storeId]);
+    let pzDb = storeRes.rows[0]?.pazarama_settings || {};
+    if (typeof pzDb === "string") { try { pzDb = JSON.parse(pzDb); } catch { pzDb = {}; } }
+    let br = storeRes.rows[0]?.branding || {};
+    if (typeof br === "string") { try { br = JSON.parse(br); } catch { br = {}; } }
+    const settings: any = { ...(br.pazarama_settings || {}), ...pzDb };
 
     if (!settings || !settings.apiKey || !settings.apiSecret) {
       return res.status(400).json({ error: "Pazarama API bilgileri eksik" });
@@ -220,32 +224,45 @@ router.post("/pazarama/sync", authenticate, async (req: any, res) => {
           );
           const saleId = saleRes.rows[0].id;
 
-          const grandTotal = totalAmount;
-          const subtotal = grandTotal / 1.20;
-          const taxAmount = grandTotal - subtotal;
-
-          const invoiceRes = await client.query(
-            "INSERT INTO sales_invoices (store_id, customer_id, sale_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
-            [storeId, customerId, saleId, invoiceNumber, pzOrderDate, subtotal, taxAmount, grandTotal, 'TRY', 'Pazarama Satış', `Pazarama Siparişi: ${orderId}`, 'marketplace', isPzCancelled ? 'cancelled' : 'completed', pzOrderDate]
-          );
-          const salesInvoiceId = invoiceRes.rows[0].id;
-
           const orderItems = order.orderItems || order.items || [];
           const mappedLines = orderItems.map((l: any) => ({
             name: l.productName,
-            quantity: l.quantity,
-            price: l.unitPrice || l.price,
+            quantity: Number(l.quantity) || 1,
+            price: Number(l.unitPrice || l.price) || 0,
             barcode: l.barcode,
             sku: l.merchantSku || l.sku,
-            taxRate: l.taxRate || 20
+            taxRate: Number(l.taxRate ?? l.vatRate ?? 20)
           }));
+
+          const grandTotal = Math.round(totalAmount * 100) / 100;
+          let subtotal = 0;
+          let taxAmount = 0;
+          if (mappedLines.length > 0) {
+            for (const ml of mappedLines) {
+              const lineGross = ml.price * ml.quantity;
+              const lineNet = lineGross / (1 + ml.taxRate / 100);
+              subtotal += lineNet;
+              taxAmount += (lineGross - lineNet);
+            }
+            subtotal = Math.round(subtotal * 100) / 100;
+            taxAmount = Math.round((grandTotal - subtotal) * 100) / 100;
+          } else {
+            subtotal = Math.round((grandTotal / 1.20) * 100) / 100;
+            taxAmount = Math.round((grandTotal - subtotal) * 100) / 100;
+          }
+
+          const invoiceRes = await client.query(
+            "INSERT INTO sales_invoices (store_id, customer_id, sale_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, is_tax_inclusive, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
+            [storeId, customerId, saleId, invoiceNumber, pzOrderDate, subtotal, taxAmount, grandTotal, 'TRY', 'Pazarama Satış', `Pazarama Siparişi: ${orderId}`, 'marketplace', isPzCancelled ? 'cancelled' : 'completed', true, pzOrderDate]
+          );
+          const salesInvoiceId = invoiceRes.rows[0].id;
 
           if (mappedLines.length > 0 && !isPzCancelled) {
             await processMarketplaceOrderLines(client, storeId, saleId, salesInvoiceId, mappedLines, 'Pazarama', orderId, customerName, invoiceNumber);
           } else {
             await client.query(
               "INSERT INTO sales_invoice_items (sales_invoice_id, product_name, quantity, unit_price, tax_rate, tax_amount, total_price) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-              [salesInvoiceId, `Pazarama Sipariş Kalemi (${orderId})`, 1, subtotal, 20, taxAmount, grandTotal]
+              [salesInvoiceId, `Pazarama Sipariş Kalemi (${orderId})`, 1, grandTotal, 20, taxAmount, subtotal]
             );
           }
 

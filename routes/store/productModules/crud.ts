@@ -1089,6 +1089,46 @@ router.put("/:id", async (req: any, res) => {
       finalMarketplaceData.amazon.productUrl = finalAmzUrl;
     }
 
+    // Sibling marketplaces (Trendyol, N11, Pazarama) ID/URL/active state sync
+    const rawTyId = cleanMpString(req.body.trendyol_id);
+    const existingTyId = cleanMpString(finalMarketplaceData?.trendyol?.contentId || finalMarketplaceData?.trendyol?.productContentId || existing.trendyol_id);
+    const finalTyId = req.body.trendyol_id !== undefined ? rawTyId : existingTyId;
+    const finalIsTyActive = isZeroStock
+      ? false
+      : (req.body.is_trendyol_active !== undefined
+          ? parseMpBool(req.body.is_trendyol_active)
+          : Boolean(existing.is_trendyol_active));
+    const rawTyUrl = cleanMpString(req.body.trendyol_url);
+    if (rawTyUrl && finalMarketplaceData?.trendyol) {
+      finalMarketplaceData.trendyol.productUrl = rawTyUrl;
+    }
+
+    const rawN11Id = cleanMpString(req.body.n11_id);
+    const existingN11Id = cleanMpString(finalMarketplaceData?.n11?.n11Id || finalMarketplaceData?.n11?.productId || existing.n11_id);
+    const finalN11Id = req.body.n11_id !== undefined ? rawN11Id : existingN11Id;
+    const finalIsN11Active = isZeroStock
+      ? false
+      : (req.body.is_n11_active !== undefined
+          ? parseMpBool(req.body.is_n11_active)
+          : Boolean(existing.is_n11_active));
+    const rawN11Url = cleanMpString(req.body.n11_url);
+    if (rawN11Url && finalMarketplaceData?.n11) {
+      finalMarketplaceData.n11.productUrl = rawN11Url;
+    }
+
+    const rawPzrId = cleanMpString(req.body.pazarama_id);
+    const existingPzrId = cleanMpString(finalMarketplaceData?.pazarama?.pazaramaId || finalMarketplaceData?.pazarama?.code || existing.pazarama_id);
+    const finalPzrId = req.body.pazarama_id !== undefined ? rawPzrId : existingPzrId;
+    const finalIsPzrActive = isZeroStock
+      ? false
+      : (req.body.is_pazarama_active !== undefined
+          ? parseMpBool(req.body.is_pazarama_active)
+          : Boolean(existing.is_pazarama_active));
+    const rawPzrUrl = cleanMpString(req.body.pazarama_url);
+    if (rawPzrUrl && finalMarketplaceData?.pazarama) {
+      finalMarketplaceData.pazarama.productUrl = rawPzrUrl;
+    }
+
     // Recalculate channel-specific marketplace prices whenever product price, currency, or category is saved
     if (finalPrice > 0) {
       try {
@@ -1241,10 +1281,13 @@ router.put("/:id", async (req: any, res) => {
         hepsiburada_sku = $38, is_hepsiburada_active = $39,
         amazon_asin = $40, amazon_sku = $41, is_amazon_active = $42,
         hepsiburada_url = $43, amazon_url = $44,
-        color = $45, warranty_months = $46, warranty_type = $47, origin_country = $48, material = $49,
-        is_digital_menu = $50,
+        trendyol_id = $45, is_trendyol_active = $46,
+        n11_id = $47, is_n11_active = $48,
+        pazarama_id = $49, is_pazarama_active = $50,
+        color = $51, warranty_months = $52, warranty_type = $53, origin_country = $54, material = $55,
+        is_digital_menu = $56,
         updated_at = CURRENT_TIMESTAMP 
-      WHERE id = $51 AND store_id = $52
+      WHERE id = $57 AND store_id = $58
     `, [
       finalBarcode, finalProductCode, finalName, finalPrice, currency || existing.currency || 'TRY', 
       finalCostPrice, finalCostCurrency, finalDescription, 
@@ -1270,6 +1313,9 @@ router.put("/:id", async (req: any, res) => {
       finalHbSku, finalIsHbActive,
       cleanValidAmzAsin || null, finalAmzSku, finalIsAmzActive,
       finalHbUrl, finalAmzUrl,
+      finalTyId || null, finalIsTyActive,
+      finalN11Id || null, finalIsN11Active,
+      finalPzrId || null, finalIsPzrActive,
       finalColor, finalWarrantyMonths, finalWarrantyType, finalOriginCountry, finalMaterial,
       effectiveIsDigitalMenu,
       id, targetProductStoreId
