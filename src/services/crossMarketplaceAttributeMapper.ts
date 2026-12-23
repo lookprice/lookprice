@@ -20,6 +20,13 @@ const CANONICAL_ATTRIBUTE_ALIASES: Record<string, string> = {
   // Color
   "renk": "color",
   "color": "color",
+  "webcolor": "color",
+  "renkcolor": "color",
+  "anarenk": "color",
+  "urunrengi": "color",
+  "urununrengi": "color",
+  "renksecenegi": "color",
+  "renkvariantproperty": "color",
   "kasa_rengi": "color",
   "kordon_rengi": "color",
 
@@ -43,20 +50,30 @@ const CANONICAL_ATTRIBUTE_ALIASES: Record<string, string> = {
 
   // Warranty
   "garantisuresi": "warranty_months",
+  "garantisuresiay": "warranty_months",
+  "garantiay": "warranty_months",
   "garanti_suresi": "warranty_months",
   "garanti süresi": "warranty_months",
   "warranty_length": "warranty_months",
+  "warrantymonths": "warranty_months",
+  "warrantyperiod": "warranty_months",
 
   // VAT Rate
   "tax_vat_rate": "vat_rate",
+  "taxvatrate": "vat_rate",
+  "kdv": "vat_rate",
+  "kdvorani": "vat_rate",
   "kdv_orani": "vat_rate",
   "kdv oranı (%)": "vat_rate",
   "vat_rate": "vat_rate",
 
   // Origin Country
   "mensei": "origin_country",
+  "menseiulke": "origin_country",
   "mensei_ulke": "origin_country",
   "menşei ülke": "origin_country",
+  "uretimyeri": "origin_country",
+  "countryoforigin": "origin_country",
   "origin_country": "origin_country",
 
   // Compatible Brand / Model
@@ -69,10 +86,31 @@ const CANONICAL_ATTRIBUTE_ALIASES: Record<string, string> = {
 
   // Connection / Interface
   "baglantitipi": "connection_type",
+  "baglantilar": "connection_type",
+  "baglantisekli": "connection_type",
+  "baglantituru": "connection_type",
+  "baglantiarayuzu": "connection_type",
   "baglanti": "connection_type",
+  "connectivity": "connection_type",
   "girisarabirimi": "input_interface",
   "cikisportlari": "output_ports",
   "portsayisi": "port_count",
+
+  // Keyboard & Peripherals
+  "dili": "keyboard_language",
+  "dil": "keyboard_language",
+  "klavyedili": "keyboard_language",
+  "klavyedil": "keyboard_language",
+  "tusduzeni": "keyboard_layout",
+  "klavyeduzeni": "keyboard_layout",
+  "multimedyatuslari": "multimedia_keys",
+  "multimedyatusu": "multimedia_keys",
+  "numeriktuslar": "numeric_keypad",
+  "sayisaltuslar": "numeric_keypad",
+  "rgb": "illumination",
+  "aydinlatma": "illumination",
+  "arkadanaydinlatma": "illumination",
+  "tusaydinlatma": "illumination",
 
   // Screen Size & Storage
   "ekranboyutu": "screen_size",
@@ -86,6 +124,7 @@ const CANONICAL_ATTRIBUTE_ALIASES: Record<string, string> = {
   "cinsiyet": "gender",
   "materyal": "material",
   "garantitipi": "warranty_type",
+  "garantituru": "warranty_type",
   "garanti_tipi": "warranty_type",
   "yasgrubu": "age_group",
   "yas_grubu": "age_group",
@@ -155,6 +194,41 @@ export function getCanonicalKey(rawKey: string): string {
   const transliterated = transliterateTurkish(String(rawKey).trim()).toLowerCase();
   const clean = transliterated.replace(/[^a-z0-9]/g, "");
   return CANONICAL_ATTRIBUTE_ALIASES[clean] || clean;
+}
+
+const isOpaqueAttrId = (rawId: string): boolean => {
+  const s = String(rawId || "").trim();
+  if (!s) return true;
+  if (/^\d+$/.test(s)) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s)) return true;
+  return false;
+};
+
+/**
+ * Resolves the semantic canonical key using BOTH attribute ID and display Name,
+ * avoiding numeric/UUID IDs (Trendyol, Pazarama, N11) shadowing the human-readable attribute name.
+ */
+export function resolveAttributeCanonicalKey(attrId?: string | number, attrName?: string): string {
+  const idStr = String(attrId ?? "").trim();
+  const nameStr = String(attrName ?? "").trim();
+
+  const cleanId = transliterateTurkish(idStr).toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (cleanId && CANONICAL_ATTRIBUTE_ALIASES[cleanId]) {
+    return CANONICAL_ATTRIBUTE_ALIASES[cleanId];
+  }
+
+  const cleanName = transliterateTurkish(nameStr).toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (cleanName && CANONICAL_ATTRIBUTE_ALIASES[cleanName]) {
+    return CANONICAL_ATTRIBUTE_ALIASES[cleanName];
+  }
+
+  if (idStr && !isOpaqueAttrId(idStr) && cleanId) {
+    return cleanId;
+  }
+  if (cleanName) {
+    return cleanName;
+  }
+  return cleanId;
 }
 
 /**
@@ -448,7 +522,30 @@ export function autoHydrateTargetAttributes(
 
   targetSchemaAttributes.forEach((attr) => {
     const attrId = attr.id || attr.name;
-    const rawExisting = hydratedAttributes[attrId];
+    let rawExisting = hydratedAttributes[attrId];
+
+    // Also inspect sibling aliases in existingTargetAttributes when unified key already holds the value
+    const canonicalKey = resolveAttributeCanonicalKey(attrId, attr.name);
+    const nameCanonicalKey = getCanonicalKey(attr.name || attrId);
+
+    if (rawExisting === undefined && existingTargetAttributes && typeof existingTargetAttributes === "object") {
+      const aliasList: string[] = Array.isArray(attr.aliasIds) ? attr.aliasIds : [];
+      for (const aliasId of aliasList) {
+        if (existingTargetAttributes[aliasId] !== undefined) {
+          rawExisting = existingTargetAttributes[aliasId];
+          break;
+        }
+      }
+      if (rawExisting === undefined) {
+        const matchedKey = Object.keys(existingTargetAttributes).find((k) => {
+          const kc = resolveAttributeCanonicalKey(k);
+          return k.toLowerCase() === String(attrId).toLowerCase() || (canonicalKey && kc === canonicalKey) || (nameCanonicalKey && kc === nameCanonicalKey);
+        });
+        if (matchedKey !== undefined) {
+          rawExisting = existingTargetAttributes[matchedKey];
+        }
+      }
+    }
 
     // Respect deliberate empty clear ("") as an explicit user override
     if (rawExisting === "") {
@@ -461,8 +558,6 @@ export function autoHydrateTargetAttributes(
       return;
     }
 
-    const canonicalKey = getCanonicalKey(attrId) || getCanonicalKey(attr.name || "");
-    const nameCanonicalKey = getCanonicalKey(attr.name || attrId);
     const poolEntry = masterPool[canonicalKey] || masterPool[nameCanonicalKey];
 
     if (poolEntry && poolEntry.value) {

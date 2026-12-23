@@ -109,6 +109,62 @@ export const getMappingForKeys = (
   return "";
 };
 
+export const isForeignMarketplaceAttrKey = (key: string): boolean => {
+  const k = String(key || "").trim();
+  if (!k) return true;
+  if (/^\d+$/.test(k)) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(k)) return true;
+  return false;
+};
+
+const HB_UNIVERSAL_SAFE_ATTR_KEYS = new Set([
+  "Marka",
+  "GarantiSuresi",
+  "tax_vat_rate",
+  "UrunAdi",
+  "UrunAciklamasi",
+  "Barcode",
+  "merchantSku",
+  "VaryantGroupID",
+  "kg",
+  "Video1",
+]);
+
+export const filterAttributesForHepsiburada = (
+  attrs: Record<string, any> | undefined,
+  hbAllowedAttrIds?: string[] | Set<string>
+): Record<string, any> => {
+  if (!attrs || typeof attrs !== "object") return {};
+  const allowedSet =
+    hbAllowedAttrIds instanceof Set
+      ? hbAllowedAttrIds
+      : Array.isArray(hbAllowedAttrIds) && hbAllowedAttrIds.length > 0
+      ? new Set(hbAllowedAttrIds.map((id) => String(id || "").trim()).filter(Boolean))
+      : null;
+  const allowedLower = allowedSet
+    ? new Set(Array.from(allowedSet).map((id) => id.toLowerCase()))
+    : null;
+
+  const filtered: Record<string, any> = {};
+  Object.entries(attrs).forEach(([k, v]) => {
+    if (v === undefined || v === null || v === "") return;
+    if (isForeignMarketplaceAttrKey(k)) {
+      if (allowedSet && allowedSet.has(k)) {
+        filtered[k] = v;
+      }
+      return;
+    }
+    if (allowedSet && allowedLower) {
+      if (HB_UNIVERSAL_SAFE_ATTR_KEYS.has(k) || allowedSet.has(k) || allowedLower.has(k.toLowerCase())) {
+        filtered[k] = v;
+      }
+      return;
+    }
+    filtered[k] = v;
+  });
+  return filtered;
+};
+
 export const cleanSiblingAttributesForTarget = (
   existingMpAttrs: Record<string, any> | undefined,
   sharedAttributes: Record<string, any>
@@ -125,7 +181,8 @@ export const buildFullMarketplacePayload = (
   hbSlice: any,
   amzSlice: any | undefined,
   fallbackAmzData: any,
-  extraChannelSlices?: Partial<Record<"trendyol" | "n11" | "pazarama", any>>
+  extraChannelSlices?: Partial<Record<"trendyol" | "n11" | "pazarama", any>>,
+  hbAllowedAttrIds?: string[] | Set<string>
 ) => {
   let existingMp = product?.marketplace_data;
   if (typeof existingMp === "string") {
@@ -137,6 +194,7 @@ export const buildFullMarketplacePayload = (
   }
   existingMp = typeof existingMp === "object" && existingMp !== null ? existingMp : {};
   const sharedAttributes = hbSlice.attributes || existingMp.attributes || {};
+  const sanitizedHbAttributes = filterAttributesForHepsiburada(sharedAttributes, hbAllowedAttrIds);
 
   return {
     ...existingMp,
@@ -144,7 +202,7 @@ export const buildFullMarketplacePayload = (
     hepsiburada: {
       ...(existingMp.hepsiburada || {}),
       ...hbSlice,
-      attributes: sharedAttributes,
+      attributes: sanitizedHbAttributes,
     },
     trendyol: {
       ...(existingMp.trendyol || {}),

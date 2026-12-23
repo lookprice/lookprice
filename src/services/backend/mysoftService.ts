@@ -274,7 +274,7 @@ export class MySoftService {
       
       const targetUrl = `${this.baseUrl}/InvoiceOutbox/invoiceOutbox`;
       console.log(`[MySoft] Sending Invoice to: ${targetUrl}`);
-      console.log(`[MySoft] Payload (summary): ETTN: ${invoiceData.ettn} | DocNo: ${invoiceData.docNo} | Tenant: ${invoiceData.tenantIdentifierNumber}`);
+      console.log(`[MySoft] Payload (summary): ETTN: ${invoiceData.ettn} | DocNo: ${invoiceData.docNo} | Type: ${invoiceData.eDocumentType} | Profile: ${invoiceData.profile} | InvType: ${invoiceData.invoiceType} | GenXsltFallback: ${Boolean(invoiceData.isSendWithGeneralXsltIfDefaultNotExists)} | Tenant: ${invoiceData.tenantIdentifierNumber}`);
       
       const response = await axios.post(targetUrl, invoiceData, config);
 
@@ -709,7 +709,8 @@ export class MySoftService {
         }
       };
       
-      if (eDocumentType === 'E-ARSIV' || eDocumentType === 'E-ARCHIVE') {
+      const normalizedCancelType = String(eDocumentType || '').trim().toLocaleUpperCase('tr-TR').replace(/Ş/g, 'S').replace(/İ/g, 'I');
+      if (normalizedCancelType === 'E-ARSIV' || normalizedCancelType === 'E-ARCHIVE' || normalizedCancelType === 'EARSIV' || normalizedCancelType === 'EARSIVFATURA') {
           console.log(`Cancelling MySoft E-Archive Invoice for ${ettn}`);
           const dateStr = new Date().toISOString().split('T')[0];
           const storeVkn = this.credentials.vkn;
@@ -821,7 +822,10 @@ export class MySoftService {
       const token = await this.authenticate();
       const tId = this.credentials.tenant_id;
       const storeVkn = this.credentials.vkn;
-      const mysoftDocType = docType === 'E-ARSIV' ? 'EARSIVFATURA' : (docType === 'E-FATURA' ? 'EFATURA' : undefined);
+      const normalizedDocType = String(docType || '').trim().toLocaleUpperCase('tr-TR').replace(/Ş/g, 'S').replace(/İ/g, 'I');
+      const isEArchive = normalizedDocType === 'E-ARSIV' || normalizedDocType === 'E-ARCHIVE' || normalizedDocType === 'EARSIV' || normalizedDocType === 'EARSIVFATURA';
+      const isEInvoice = normalizedDocType === 'E-FATURA' || normalizedDocType === 'EFATURA';
+      const mysoftDocType = isEArchive ? 'EARSIVFATURA' : (isEInvoice ? 'EFATURA' : undefined);
       
       const config: any = {
         headers: { 
@@ -857,7 +861,7 @@ export class MySoftService {
         addAttempt(`${this.baseUrl}/InvoiceInbox/GetInvoiceInboxHTML`, 'get', { invoiceETTN: ettn, tenantIdentifierNumber: storeVkn });
       } else {
         // Outgoing Sales Invoices
-        if (docType === 'E-ARSIV') {
+        if (isEArchive) {
           // Try Outbox Drafts first (for newly created drafts)
           addAttempt(`${this.baseUrl}/InvoiceOutbox/GetInvoiceOutboxDraftHTMLAsZip`, 'post', { InvoiceUuid: ettn, TenantIdentifierNumber: storeVkn });
           addAttempt(`${this.baseUrl}/InvoiceOutbox/GetInvoiceOutboxDraftHTMLAsZip`, 'post', { InvoiceUuid: ettn, TenantIdentifierNumber: tId });
@@ -897,7 +901,7 @@ export class MySoftService {
         { invoiceETTN: ettn, tenantIdentifierNumber: storeVkn },
         { invoiceETTN: ettn, InvoiceETTN: ettn },
         { invoiceUuidList: [ettn], tenantIdentifierNumber: storeVkn },
-        { InvoiceUuid: ettn, EDocumentType: docType === 'E-ARSIV' ? 2 : 1 }
+        { InvoiceUuid: ettn, EDocumentType: isEArchive ? 2 : 1 }
       ];
 
       if (invoiceNumber) {

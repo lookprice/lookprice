@@ -5,6 +5,7 @@ import { IntegrationService } from "../../src/services/IntegrationService";
 import { HepsiburadaService } from "../../src/services/backend/hepsiburadaService";
 import { HepsiburadaServiceV3 } from "../../src/services/backend/HepsiburadaServiceV3";
 import { isHepsiburadaMasterCatalogId, slugifyText, buildHepsiburadaProductUrl } from "../../src/utils/marketplaceUrls";
+import { getCanonicalKey } from "../../src/services/crossMarketplaceAttributeMapper";
 import {
   processMarketplaceOrderLines,
   syncHepsiburadaOrders,
@@ -619,14 +620,159 @@ async function resolveHepsiburadaCategoryIdForProduct(
   }
 }
 
-function buildHepsiburadaCatalogAttributes(
+export const HB_UNIVERSAL_BASE_FIELDS = new Set<string>([
+  "merchantSku",
+  "VaryantGroupID",
+  "Barcode",
+  "UrunAdi",
+  "UrunAciklamasi",
+  "Marka",
+  "GarantiSuresi",
+  "tax_vat_rate",
+  "price",
+  "stock",
+  "kg",
+  "Image1",
+  "Image2",
+  "Image3",
+  "Image4",
+  "Image5",
+  "Video1",
+]);
+
+const HB_PROTECTED_CORE_FIELDS = new Set<string>([
+  "merchantSku",
+  "VaryantGroupID",
+  "Barcode",
+  "UrunAdi",
+  "UrunAciklamasi",
+  "Marka",
+  "price",
+  "stock",
+  "Image1",
+]);
+
+const HB_OPTIONAL_COMMON_NON_UNIVERSAL_KEYS = new Set<string>([
+  "GarantiTipi",
+  "Mensei",
+  "Materyal",
+  "renk_variant_property",
+]);
+
+export interface LiveHbCategorySchema {
+  ids: Set<string>;
+  items: any[];
+}
+
+export function isForeignMarketplaceAttributeKey(key: string): boolean {
+  const k = String(key || "").trim();
+  if (!k) return true;
+  // Pure numeric IDs belong to Trendyol / N11 attribute IDs (e.g. 83, 268, 348, 789..793)
+  if (/^\d+$/.test(k)) return true;
+  // UUID IDs belong to Pazarama / external catalogs (e.g. 08b2020b-e519-405f-85e2-1fd712104097)
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k)) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(k)) return true;
+  return false;
+}
+
+export function extractSchemaIdsFromHbCategoryResponse(liveAttrs: any): LiveHbCategorySchema | null {
+  if (!liveAttrs) return null;
+  const dataObj = liveAttrs?.data || liveAttrs;
+  let rawList: any[] = [];
+
+  if (Array.isArray(liveAttrs)) {
+    rawList = liveAttrs;
+  } else if (Array.isArray(dataObj)) {
+    rawList = dataObj;
+  } else if (dataObj && typeof dataObj === "object") {
+    const base = Array.isArray(dataObj.baseAttributes) ? dataObj.baseAttributes : [];
+    const attrs = Array.isArray(dataObj.attributes) ? dataObj.attributes : [];
+    const variant = Array.isArray(dataObj.variantAttributes) ? dataObj.variantAttributes : [];
+    rawList = [...base, ...attrs, ...variant];
+  }
+
+  const ids = new Set<string>();
+  const items: any[] = [];
+  for (const attr of rawList) {
+    if (!attr || typeof attr !== "object") continue;
+    const id = String(attr.id || attr.attributeId || "").trim();
+    if (id && !ids.has(id)) {
+      ids.add(id);
+      items.push(attr);
+    }
+  }
+
+  return ids.size > 0 ? { ids, items } : null;
+}
+
+export async function resolveLiveHbCategorySchema(
+  hbService: HepsiburadaService,
+  categoryId: number | "" | undefined,
+  cache?: Map<number, LiveHbCategorySchema | null>
+): Promise<LiveHbCategorySchema | null> {
+  const numId = Number(categoryId || 0);
+  if (!Number.isFinite(numId) || numId <= 0) return null;
+  if (/^(10001\d\d|20001\d\d|20002\d\d)$/.test(String(numId))) return null;
+
+  if (cache && cache.has(numId)) {
+    return cache.get(numId) || null;
+  }
+
+  try {
+    const raw = await hbService.getCategoryAttributes(numId);
+    const parsed = extractSchemaIdsFromHbCategoryResponse(raw);
+    if (cache) cache.set(numId, parsed);
+    return parsed;
+  } catch {
+    if (cache) cache.set(numId, null);
+    return null;
+  }
+}
+
+export function parseIgnoredFieldsFromHbError(errMsg: string): string[] {
+  const msg = String(errMsg || "");
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const regex = /The\s+field\s+([^\s;,]+)\s+is\s+ignored/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(msg)) !== null) {
+    const cleanedField = String(match[1] || "").replace(/^['"`]+|['"`]+$/g, "").trim();
+    if (cleanedField && !seen.has(cleanedField)) {
+      seen.add(cleanedField);
+      found.push(cleanedField);
+    }
+  }
+  return found;
+}
+
+export function stripIgnoredFieldsFromHbAttributes(
+  attributes: Record<string, any>,
+  ignoredFields: string[]
+): { cleaned: Record<string, any>; removed: string[] } {
+  const cleaned: Record<string, any> = { ...attributes };
+  const removed: string[] = [];
+  const ignoredLower = new Set(ignoredFields.map((f) => f.toLowerCase()));
+
+  for (const key of Object.keys(cleaned)) {
+    if (HB_PROTECTED_CORE_FIELDS.has(key)) continue;
+    if (ignoredFields.includes(key) || ignoredLower.has(key.toLowerCase())) {
+      delete cleaned[key];
+      removed.push(key);
+    }
+  }
+
+  return { cleaned, removed };
+}
+
+export function buildHepsiburadaCatalogAttributes(
   p: any,
   mpData: any,
   hbData: any,
   categoryId: number | "",
   numericEffectivePrice: number,
   req: any,
-  settings?: any
+  settings?: any,
+  liveSchema?: LiveHbCategorySchema | null
 ): Record<string, any> {
   const catDefaultsRaw = categoryId
     ? resolveProductScopedCategoryAttrs(settings?.categoryAttributes, p, categoryId)
@@ -637,6 +783,13 @@ function buildHepsiburadaCatalogAttributes(
     if (resolved !== "") resolvedDefaults[k] = resolved;
   });
 
+  const explicitHbAttrs: Record<string, any> = {};
+  Object.entries(hbData?.attributes || {}).forEach(([k, v]) => {
+    if (v === "") return;
+    const resolved = resolveCategoryAttributeValue(v, p);
+    if (resolved !== "") explicitHbAttrs[k] = resolved;
+  });
+
   const mergedProductAttrs: Record<string, any> = {};
   Object.entries({ ...(mpData?.attributes || {}), ...(hbData?.attributes || {}) }).forEach(([k, v]) => {
     if (v === "") return; // deliberate clear
@@ -644,34 +797,52 @@ function buildHepsiburadaCatalogAttributes(
     if (resolved !== "") mergedProductAttrs[k] = resolved;
   });
 
-  const userAttrs = { ...resolvedDefaults, ...mergedProductAttrs };
+  const rawUserAttrs = { ...resolvedDefaults, ...mergedProductAttrs };
 
   // Hepsiburada MPOP officially supports up to 5 images: Image1 through Image5
   const hbImages = extractProductMarketplaceImages(p, req, {
     maxCount: 5,
-    userAttrs,
+    userAttrs: rawUserAttrs,
     mpData,
   });
 
-  // Remove any raw/unnormalized Image1..Image10 from userAttrs before setting clean Image1..Image5
+  // Remove any raw/unnormalized Image1..Image10 from rawUserAttrs before setting clean Image1..Image5
   for (let i = 1; i <= 10; i++) {
-    delete userAttrs[`Image${i}`];
+    delete rawUserAttrs[`Image${i}`];
   }
 
   const inferredHbBrand = String(
     p.brand ||
-    userAttrs.Marka ||
+    rawUserAttrs.Marka ||
     mpData?.n11?.attributes?.Marka ||
     (p.name ? String(p.name).trim().split(/\s+/)[0] : "") ||
     "Diğer"
   ).trim();
 
   const firstVarHb = Array.isArray(p?.variants) && p.variants.length > 0 ? p.variants[0] : null;
-  const resolvedHbWarranty = parseInt(String(userAttrs.GarantiSuresi || p.warranty_months || 24).replace(/[^0-9]/g, ""), 10);
-  const resolvedHbColor = String(userAttrs.Renk || userAttrs.renk || p.color || firstVarHb?.color_name || firstVarHb?.color || "").trim();
-  const resolvedHbOrigin = String(userAttrs.Mensei || userAttrs.mensei || p.origin_country || "TR").trim();
-  const resolvedHbWarrantyType = String(userAttrs.GarantiTipi || userAttrs.garanti_tipi || p.warranty_type || "Resmi Distribütör Garantili").trim();
-  const resolvedHbMaterial = String(userAttrs.Materyal || userAttrs.materyal || p.material || "").trim();
+  const resolvedHbWarranty = parseInt(String(rawUserAttrs.GarantiSuresi || p.warranty_months || 24).replace(/[^0-9]/g, ""), 10);
+  const resolvedHbColor = String(rawUserAttrs.Renk || rawUserAttrs.renk || p.color || firstVarHb?.color_name || firstVarHb?.color || "").trim();
+  const resolvedHbOrigin = String(rawUserAttrs.Mensei || rawUserAttrs.mensei || p.origin_country || "TR").trim();
+  const resolvedHbWarrantyType = String(rawUserAttrs.GarantiTipi || rawUserAttrs.garanti_tipi || p.warranty_type || "Resmi Distribütör Garantili").trim();
+  const resolvedHbMaterial = String(rawUserAttrs.Materyal || rawUserAttrs.materyal || p.material || "").trim();
+
+  // Build canonical pool (prioritizing non-foreign keys and explicit HB attributes) for schema-driven hydration
+  const canonicalPool = new Map<string, any>();
+  const recordCanonical = (k: string, v: any) => {
+    const ck = getCanonicalKey(k);
+    if (ck && v !== undefined && v !== null && String(v).trim() !== "") {
+      canonicalPool.set(ck, v);
+    }
+  };
+  Object.entries(rawUserAttrs).forEach(([k, v]) => {
+    if (isForeignMarketplaceAttributeKey(k)) recordCanonical(k, v);
+  });
+  Object.entries(rawUserAttrs).forEach(([k, v]) => {
+    if (!isForeignMarketplaceAttributeKey(k)) recordCanonical(k, v);
+  });
+  Object.entries(explicitHbAttrs).forEach(([k, v]) => {
+    if (!isForeignMarketplaceAttributeKey(k)) recordCanonical(k, v);
+  });
 
   const barcodeStr = String(p.barcode || p.sku || "").trim();
   const attributes: Record<string, any> = {
@@ -682,34 +853,85 @@ function buildHepsiburadaCatalogAttributes(
     UrunAciklamasi: `<p>${p.description || p.name}</p>`,
     Marka: inferredHbBrand,
     GarantiSuresi: !isNaN(resolvedHbWarranty) ? resolvedHbWarranty : 24,
-    GarantiTipi: resolvedHbWarrantyType,
-    Mensei: resolvedHbOrigin,
-    ...(resolvedHbColor ? { Renk: resolvedHbColor, renk_variant_property: resolvedHbColor } : {}),
-    ...(resolvedHbMaterial ? { Materyal: resolvedHbMaterial } : {}),
-    tax_vat_rate: String(p.tax_rate || userAttrs.tax_vat_rate || 20),
+    tax_vat_rate: String(p.tax_rate || rawUserAttrs.tax_vat_rate || 20),
     price: numericEffectivePrice,
     stock: computeSellableStock(p.stock_quantity, p.reserved_stock),
     kg: String(p.desi || 1),
-    ...userAttrs
   };
+
+  const hasLiveSchema = Boolean(liveSchema && liveSchema.ids.size > 0);
+  const protectedBaseKeys = new Set(["merchantSku", "VaryantGroupID", "Barcode", "price", "stock"]);
+
+  if (hasLiveSchema && liveSchema) {
+    const lowerToExactSchemaId = new Map<string, string>();
+    liveSchema.ids.forEach((id) => {
+      lowerToExactSchemaId.set(id.toLowerCase(), id);
+    });
+
+    // 1. Copy only attributes permitted by the live HB category schema (or universal base fields)
+    Object.entries(rawUserAttrs).forEach(([k, v]) => {
+      const exactId = liveSchema.ids.has(k)
+        ? k
+        : lowerToExactSchemaId.get(k.toLowerCase());
+      const targetKey = exactId || (HB_UNIVERSAL_BASE_FIELDS.has(k) ? k : "");
+      if (!targetKey || protectedBaseKeys.has(targetKey)) return;
+      attributes[targetKey] = v;
+    });
+
+    // 2. Hydrate missing live HB schema fields from canonical product/marketplace values
+    for (const item of liveSchema.items) {
+      const sid = String(item.id || item.attributeId || "").trim();
+      if (!sid || protectedBaseKeys.has(sid) || attributes[sid] !== undefined) continue;
+
+      const canon = getCanonicalKey(sid) || getCanonicalKey(String(item.name || ""));
+      if (sid === "Renk" || sid === "renk_variant_property" || canon === "color") {
+        if (resolvedHbColor) attributes[sid] = resolvedHbColor;
+      } else if (sid === "GarantiTipi" || canon === "warranty_type") {
+        if (resolvedHbWarrantyType) attributes[sid] = resolvedHbWarrantyType;
+      } else if (sid === "Mensei" || canon === "origin_country") {
+        if (resolvedHbOrigin) attributes[sid] = resolvedHbOrigin;
+      } else if (sid === "Materyal" || canon === "material") {
+        if (resolvedHbMaterial) attributes[sid] = resolvedHbMaterial;
+      } else if (canon && canonicalPool.has(canon)) {
+        attributes[sid] = canonicalPool.get(canon);
+      }
+    }
+  } else {
+    // Live schema unavailable: strictly filter out foreign channel keys (Trendyol numeric IDs, Pazarama UUIDs)
+    // and never unconditionally force GarantiTipi / Mensei / Materyal / renk_variant_property
+    Object.entries(rawUserAttrs).forEach(([k, v]) => {
+      if (protectedBaseKeys.has(k)) return;
+      if (isForeignMarketplaceAttributeKey(k)) return;
+      if (HB_OPTIONAL_COMMON_NON_UNIVERSAL_KEYS.has(k) && explicitHbAttrs[k] === undefined) return;
+      attributes[k] = v;
+    });
+  }
 
   hbImages.forEach((imgUrl, idx) => {
     attributes[`Image${idx + 1}`] = imgUrl;
   });
 
   if (Number(categoryId) === 970) {
-    if (!attributes.kapasite_) {
+    const canInclude970 = (key: string) => !hasLiveSchema || Boolean(liveSchema?.ids.has(key));
+    if (canInclude970("kapasite_") && !attributes.kapasite_) {
       const capMatch = String(p.name || "").match(/(\d+)\s*(gb|tb|mb)/i);
       attributes.kapasite_ = capMatch ? `${capMatch[1]} ${capMatch[2].toUpperCase()}` : "64 GB";
     }
-    if (!attributes.usb_3_0) {
+    if (canInclude970("usb_3_0") && !attributes.usb_3_0) {
       attributes.usb_3_0 = /3\.2/i.test(p.name) ? "Var (USB 3.2)" : (/3\.1/i.test(p.name) ? "Var (USB 3.1)" : "Var");
     }
-    if (!attributes["00000PGR"]) attributes["00000PGR"] = ["Type A", "USB 3.0"];
-    if (!attributes.okuma_hizi_) attributes.okuma_hizi_ = "100 MB/s";
-    if (!attributes.yazma_hizi) attributes.yazma_hizi = "10 MB/s";
-    if (!attributes.sifre_koruma) attributes.sifre_koruma = "Yok";
-    if (!attributes["000017ZC"]) attributes["000017ZC"] = ["Windows"];
+    if (canInclude970("00000PGR") && !attributes["00000PGR"]) attributes["00000PGR"] = ["Type A", "USB 3.0"];
+    if (canInclude970("okuma_hizi_") && !attributes.okuma_hizi_) attributes.okuma_hizi_ = "100 MB/s";
+    if (canInclude970("yazma_hizi") && !attributes.yazma_hizi) attributes.yazma_hizi = "10 MB/s";
+    if (canInclude970("sifre_koruma") && !attributes.sifre_koruma) attributes.sifre_koruma = "Yok";
+    if (canInclude970("000017ZC") && !attributes["000017ZC"]) attributes["000017ZC"] = ["Windows"];
+  }
+
+  // Final defensive pass: never let foreign marketplace keys leak out unless explicitly whitelisted by live schema
+  for (const key of Object.keys(attributes)) {
+    if (isForeignMarketplaceAttributeKey(key) && !liveSchema?.ids.has(key)) {
+      delete attributes[key];
+    }
   }
 
   return attributes;
@@ -1298,7 +1520,17 @@ router.post("/hepsiburada/publish", authenticate, async (req: any, res) => {
     }
 
     const { categoryId } = await resolveHepsiburadaCategoryIdForProduct(p, mpData, hbData, cleanSettings, storeId);
-    const attributes = buildHepsiburadaCatalogAttributes(p, mpData, hbData, categoryId, numericEffectivePrice, req, cleanSettings);
+    const liveSchema = await resolveLiveHbCategorySchema(hbService, categoryId);
+    let attributes = buildHepsiburadaCatalogAttributes(
+      p,
+      mpData,
+      hbData,
+      categoryId,
+      numericEffectivePrice,
+      req,
+      cleanSettings,
+      liveSchema
+    );
 
     // 1. If product does NOT yet exist in HB listings, we MUST submit a real Catalog Import with a valid leaf categoryId!
     let catalogTrackingId: string | undefined;
@@ -1335,29 +1567,55 @@ router.post("/hepsiburada/publish", authenticate, async (req: any, res) => {
         return res.status(400).json({ error: missingImgErr });
       }
 
-      // Do NOT swallow catalog import errors — surface exact HB rejections cleanly
-      const catRes = await hbService.importCatalogProducts([
-        {
-          categoryId: Number(categoryId),
-          attributes
-        }
-      ]);
-      catalogTrackingId = catRes.trackingId;
-      if (!catRes.success || !catalogTrackingId) {
-        throw new Error(catRes.message || "Hepsiburada katalog aktarımı başlatılamadı (trackingId dönmedi).");
-      }
+      // Do NOT swallow catalog import errors — auto-strip any rejected "The field X is ignored" keys once, otherwise surface exact HB rejections
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const catRes = await hbService.importCatalogProducts([
+            {
+              categoryId: Number(categoryId),
+              attributes
+            }
+          ]);
+          catalogTrackingId = catRes.trackingId;
+          if (!catRes.success || !catalogTrackingId) {
+            throw new Error(catRes.message || "Hepsiburada katalog aktarımı başlatılamadı (trackingId dönmedi).");
+          }
 
-      // Briefly poll catalog status (~1.5s) to catch immediate schema/attribute/brand rejections
-      await new Promise((r) => setTimeout(r, 1500));
-      try {
-        const immediateStatus = await hbService.checkCatalogStatus(catalogTrackingId);
-        const immediateErr = extractHbCatalogImportError(immediateStatus);
-        if (immediateErr) {
-          throw new Error(`Hepsiburada Katalog Reddi: ${immediateErr}`);
-        }
-      } catch (pollErr: any) {
-        if (String(pollErr?.message || "").startsWith("Hepsiburada Katalog Reddi:")) {
-          throw pollErr;
+          // Briefly poll catalog status (~1.5s) to catch immediate schema/attribute/brand rejections
+          await new Promise((r) => setTimeout(r, 1500));
+          let immediateErr: string | null = null;
+          try {
+            const immediateStatus = await hbService.checkCatalogStatus(catalogTrackingId);
+            immediateErr = extractHbCatalogImportError(immediateStatus);
+          } catch {
+            // non-blocking poll timeout/error
+          }
+
+          if (immediateErr) {
+            const ignoredFields = parseIgnoredFieldsFromHbError(immediateErr);
+            if (attempt === 1 && ignoredFields.length > 0) {
+              const { cleaned, removed } = stripIgnoredFieldsFromHbAttributes(attributes, ignoredFields);
+              if (removed.length > 0) {
+                console.warn(`[HB Publish] Stripped ignored fields (${removed.join(", ")}) for product ${productId} and retrying...`);
+                attributes = cleaned;
+                continue;
+              }
+            }
+            throw new Error(`Hepsiburada Katalog Reddi: ${immediateErr}`);
+          }
+          break;
+        } catch (attemptErr: any) {
+          const msg = String(attemptErr?.message || "");
+          const ignoredFields = parseIgnoredFieldsFromHbError(msg);
+          if (attempt === 1 && ignoredFields.length > 0) {
+            const { cleaned, removed } = stripIgnoredFieldsFromHbAttributes(attributes, ignoredFields);
+            if (removed.length > 0) {
+              console.warn(`[HB Publish] Retrying product ${productId} after stripping ignored fields (${removed.join(", ")})`);
+              attributes = cleaned;
+              continue;
+            }
+          }
+          throw attemptErr;
         }
       }
     } else {
@@ -1532,6 +1790,7 @@ router.post("/hepsiburada/bulk-publish", authenticate, async (req: any, res) => 
     const norm = (s: any) => String(s || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 
     let liveCategoriesCache: any[] | undefined = undefined;
+    const liveSchemaCache = new Map<number, LiveHbCategorySchema | null>();
     const inventoryItems: any[] = [];
     const catalogImportItems: any[] = [];
     const skippedItems: any[] = [];
@@ -1630,7 +1889,17 @@ router.post("/hepsiburada/bulk-publish", authenticate, async (req: any, res) => 
           continue;
         }
 
-        const attributes = buildHepsiburadaCatalogAttributes(p, mpData, hbData, categoryId, numericEffectivePrice, req, cleanSettings);
+        const liveSchema = await resolveLiveHbCategorySchema(hbService, categoryId, liveSchemaCache);
+        const attributes = buildHepsiburadaCatalogAttributes(
+          p,
+          mpData,
+          hbData,
+          categoryId,
+          numericEffectivePrice,
+          req,
+          cleanSettings,
+          liveSchema
+        );
         if (!attributes.Image1) {
           const reason = "Ürün görseli (Image1) eksik";
           skippedItems.push({ id: p.id, name: p.name, reason });
@@ -1796,6 +2065,7 @@ router.post("/hepsiburada/revise-catalog", authenticate, async (req: any, res) =
     }
 
     let liveCategoriesCache: any[] | undefined;
+    const liveSchemaCache = new Map<number, LiveHbCategorySchema | null>();
     const revisionItems: Array<{
       productId: number;
       name: string;
@@ -1857,7 +2127,17 @@ router.post("/hepsiburada/revise-catalog", authenticate, async (req: any, res) =
         continue;
       }
 
-      const attributes = buildHepsiburadaCatalogAttributes(p, mpData, hbData, categoryId, numericEffectivePrice, req, cleanSettings);
+      const liveSchema = await resolveLiveHbCategorySchema(hbService, categoryId, liveSchemaCache);
+      const attributes = buildHepsiburadaCatalogAttributes(
+        p,
+        mpData,
+        hbData,
+        categoryId,
+        numericEffectivePrice,
+        req,
+        cleanSettings,
+        liveSchema
+      );
       // Lock merchantSku to the product's actual live HB merchantSku so HB targets the existing listing card
       attributes.merchantSku = resolvedMerchantSku;
       if (p.barcode && String(p.barcode).trim()) {

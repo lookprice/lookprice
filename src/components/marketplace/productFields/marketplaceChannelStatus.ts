@@ -1,6 +1,7 @@
 import {
   autoHydrateTargetAttributes,
   getCanonicalKey,
+  resolveAttributeCanonicalKey,
   unwrapMarketplaceAttrValue,
 } from "@/services/crossMarketplaceAttributeMapper";
 import {
@@ -151,6 +152,7 @@ export interface UnifiedPoolAttribute {
   placeholder?: string;
   defaultValue?: string;
   canonicalKey: string;
+  aliasIds: string[];
   sourceChannel: CoreMarketplaceKey;
   requiredBy: CoreMarketplaceKey[];
   usedBy: CoreMarketplaceKey[];
@@ -381,14 +383,24 @@ const resolveAttrValueForReadiness = (
   product: any
 ): string => {
   const attrsMap = sharedAttributes || {};
+  const targetCanon = resolveAttributeCanonicalKey(attr.id, attr.name);
+  const nameCanon = getCanonicalKey(attr.name || attr.id || "");
   let rawVal: any = attrsMap[attr.id];
+  if (rawVal === undefined && Array.isArray(attr.aliasIds)) {
+    for (const aid of attr.aliasIds) {
+      if (attrsMap[aid] !== undefined) {
+        rawVal = attrsMap[aid];
+        break;
+      }
+    }
+  }
   if (rawVal === undefined) {
-    const targetCanon = getCanonicalKey(attr.id || attr.name || "");
-    const matchKey = Object.keys(attrsMap).find(
-      (k) =>
-        k.toLowerCase() === String(attr.id).toLowerCase() ||
-        (targetCanon && getCanonicalKey(k) === targetCanon)
-    );
+    const matchKey = Object.keys(attrsMap).find((k) => {
+      if (k.toLowerCase() === String(attr.id).toLowerCase()) return true;
+      if (attr.name && k.toLowerCase() === String(attr.name).toLowerCase()) return true;
+      const kc = resolveAttributeCanonicalKey(k);
+      return Boolean((targetCanon && kc === targetCanon) || (nameCanon && kc === nameCanon));
+    });
     if (matchKey !== undefined) rawVal = attrsMap[matchKey];
   }
   if (rawVal === "") return "";
@@ -398,10 +410,8 @@ const resolveAttrValueForReadiness = (
   if (hydratedAttributes?.[attr.id]) return String(hydratedAttributes[attr.id]).trim();
 
   // Check store-level scoped category attribute defaults
-  const targetCanon = getCanonicalKey(attr.id || attr.name || "");
-  const nameCanon = getCanonicalKey(attr.name || attr.id || "");
   for (const [k, v] of Object.entries(storeCategoryAttrs || {})) {
-    const kCanon = getCanonicalKey(k);
+    const kCanon = resolveAttributeCanonicalKey(k);
     if (
       k.toLowerCase() === String(attr.id).toLowerCase() ||
       (attr.name && k.toLowerCase() === String(attr.name).toLowerCase()) ||
@@ -628,12 +638,26 @@ export const resolveProductMarketplaceChannelStatus = (opts: {
   };
 };
 
+const CANONICAL_PREFERRED_LABEL_TR: Record<string, string> = {
+  color: "Renk",
+  brand: "Marka",
+  warranty_months: "Garanti Süresi",
+  warranty_type: "Garanti Tipi",
+  origin_country: "Menşei",
+  material: "Materyal",
+  connection_type: "Bağlantı",
+  vat_rate: "KDV",
+};
+
+const isNumericOrUuidKey = (raw: string): boolean =>
+  /^\d+$/.test(raw.trim()) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(raw.trim());
+
 /**
  * Hepsiburada-centered canonical attribute pool:
  * Starts with HB attributes as the primary source of truth, then merges any
  * mandatory attributes required by connected sibling marketplaces (Trendyol,
- * N11, Amazon TR, Pazarama) without duplicating canonical concepts like
- * Marka, Renk, GarantiSuresi, Mensei, or Materyal.
+ * N11, Amazon TR, Pazarama) into a single canonical field per concept while
+ * tracking every channel's raw attribute ID inside aliasIds.
  */
 export const buildUnifiedCategoryAttributePool = (opts: {
   hbAttributes: any[];
@@ -644,6 +668,7 @@ export const buildUnifiedCategoryAttributePool = (opts: {
   const pool: UnifiedPoolAttribute[] = [];
   const byCanon = new Map<string, UnifiedPoolAttribute>();
   const byLowerId = new Map<string, UnifiedPoolAttribute>();
+  const byNameCanon = new Map<string, UnifiedPoolAttribute>();
 
   const registerAttr = (rawAttr: any, sourceChannel: CoreMarketplaceKey, isExternalExtra: boolean) => {
     if (!rawAttr || (rawAttr.id === undefined && rawAttr.name === undefined)) return;
@@ -651,20 +676,34 @@ export const buildUnifiedCategoryAttributePool = (opts: {
     if (!id) return;
     const name = normalizeAttributeScalar(rawAttr.name) || id;
     const lowerId = id.toLowerCase();
-    const canonicalKey = getCanonicalKey(id) || getCanonicalKey(name) || lowerId;
+    const canonicalKey = resolveAttributeCanonicalKey(id, name) || lowerId;
+    const nameCanon = getCanonicalKey(name);
     const isMand = Boolean(rawAttr.mandatory);
     const normalizedValues = normalizeAttributeOptionValues(
       rawAttr.values ?? rawAttr.attributeValues
     );
 
-    const existing = byCanon.get(canonicalKey) || byLowerId.get(lowerId);
+    const existing =
+      byCanon.get(canonicalKey) ||
+      byLowerId.get(lowerId) ||
+      (nameCanon ? byNameCanon.get(nameCanon) : undefined);
+
     if (existing) {
+      if (!existing.aliasIds.includes(id)) existing.aliasIds.push(id);
       if (!existing.usedBy.includes(sourceChannel)) existing.usedBy.push(sourceChannel);
       if (isMand) {
         existing.mandatory = true;
         if (!existing.requiredBy.includes(sourceChannel)) {
           existing.requiredBy.push(sourceChannel);
         }
+      }
+      // Prefer a human-readable primary attribute ID/name when the earlier entry came from an opaque numeric/UUID ID
+      if (existing.sourceChannel !== "hepsiburada" && isNumericOrUuidKey(existing.id) && !isNumericOrUuidKey(id)) {
+        existing.id = id;
+        byLowerId.set(id.toLowerCase(), existing);
+      }
+      if (CANONICAL_PREFERRED_LABEL_TR[canonicalKey] && existing.sourceChannel !== "hepsiburada") {
+        existing.name = CANONICAL_PREFERRED_LABEL_TR[canonicalKey];
       }
       // Enrich missing options list if sibling provides select values and hub doesn't
       if (
@@ -677,15 +716,21 @@ export const buildUnifiedCategoryAttributePool = (opts: {
       return;
     }
 
+    const preferredDisplayName =
+      sourceChannel !== "hepsiburada" && CANONICAL_PREFERRED_LABEL_TR[canonicalKey]
+        ? CANONICAL_PREFERRED_LABEL_TR[canonicalKey]
+        : name;
+
     const entry: UnifiedPoolAttribute = {
       id,
-      name,
+      name: preferredDisplayName,
       mandatory: isMand,
       type: rawAttr.type || (normalizedValues.length > 0 ? "select" : "text"),
       values: normalizedValues.length > 0 ? normalizedValues : undefined,
       placeholder: normalizeAttributeScalar(rawAttr.placeholder) || undefined,
       defaultValue: normalizeAttributeScalar(rawAttr.defaultValue) || undefined,
       canonicalKey,
+      aliasIds: [id],
       sourceChannel,
       requiredBy: isMand ? [sourceChannel] : [],
       usedBy: [sourceChannel],
@@ -695,6 +740,9 @@ export const buildUnifiedCategoryAttributePool = (opts: {
     pool.push(entry);
     byCanon.set(canonicalKey, entry);
     byLowerId.set(lowerId, entry);
+    if (nameCanon && !byNameCanon.has(nameCanon)) {
+      byNameCanon.set(nameCanon, entry);
+    }
   };
 
   // 1) Center hub: Hepsiburada attributes first
@@ -709,8 +757,12 @@ export const buildUnifiedCategoryAttributePool = (opts: {
     for (const attr of siblingAttrs) {
       const id = String(attr?.id || "").trim();
       const name = String(attr?.name || id).trim();
-      const canon = getCanonicalKey(id) || getCanonicalKey(name) || id.toLowerCase();
-      const alreadyExists = byCanon.has(canon) || byLowerId.has(id.toLowerCase());
+      const canon = resolveAttributeCanonicalKey(id, name) || id.toLowerCase();
+      const nameCanon = getCanonicalKey(name);
+      const alreadyExists =
+        byCanon.has(canon) ||
+        byLowerId.has(id.toLowerCase()) ||
+        (nameCanon ? byNameCanon.has(nameCanon) : false);
       if (alreadyExists || attr?.mandatory) {
         registerAttr(attr, mpKey, !alreadyExists);
       }

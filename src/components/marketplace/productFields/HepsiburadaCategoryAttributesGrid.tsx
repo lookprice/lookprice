@@ -3,6 +3,7 @@ import { ChevronDown, SlidersHorizontal, Loader2, Zap } from "lucide-react";
 import {
   autoHydrateTargetAttributes,
   getCanonicalKey,
+  resolveAttributeCanonicalKey,
   unwrapMarketplaceAttrValue,
 } from "@/services/crossMarketplaceAttributeMapper";
 import { resolveDynamicAttrValue } from "./marketplaceFieldHelpers";
@@ -22,7 +23,7 @@ export interface HepsiburadaCategoryAttributesGridProps {
   showAttributesEditor: boolean;
   setShowAttributesEditor: (val: boolean) => void;
   findStoreCategoryAttrConfig: (attr: any) => any;
-  onAttributeChange: (attrId: string, value: string) => void;
+  onAttributeChange: (attrId: string, value: string, aliasIds?: string[]) => void;
   isUnifiedHub?: boolean;
   connectedKeys?: CoreMarketplaceKey[];
 }
@@ -65,13 +66,23 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
 
     const attrsMap = marketAttributes || {};
     let rawCurrentVal: any = attrsMap[attr.id];
+    if (rawCurrentVal === undefined && Array.isArray(attr.aliasIds)) {
+      for (const aliasId of attr.aliasIds) {
+        if (attrsMap[aliasId] !== undefined) {
+          rawCurrentVal = attrsMap[aliasId];
+          break;
+        }
+      }
+    }
     if (rawCurrentVal === undefined) {
-      const targetCanon = getCanonicalKey(attr.id);
-      const matchKey = Object.keys(attrsMap).find(
-        (k) =>
-          k.toLowerCase() === String(attr.id).toLowerCase() ||
-          (targetCanon && getCanonicalKey(k) === targetCanon)
-      );
+      const targetCanon = resolveAttributeCanonicalKey(attr.id, attr.name);
+      const nameCanon = getCanonicalKey(attr.name || attr.id || "");
+      const matchKey = Object.keys(attrsMap).find((k) => {
+        if (k.toLowerCase() === String(attr.id).toLowerCase()) return true;
+        if (attr.name && k.toLowerCase() === String(attr.name).toLowerCase()) return true;
+        const kc = resolveAttributeCanonicalKey(k);
+        return Boolean((targetCanon && kc === targetCanon) || (nameCanon && kc === nameCanon));
+      });
       if (matchKey !== undefined) rawCurrentVal = attrsMap[matchKey];
     }
 
@@ -278,8 +289,8 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
                         )}
                       </span>
                       {isUnifiedHub && badgeKeys.length > 0 && (
-                        <span className="flex items-center gap-0.5 shrink-0">
-                          {badgeKeys.slice(0, 4).map((mk) => {
+                        <span className="flex items-center gap-0.5 shrink-0 flex-wrap justify-end">
+                          {badgeKeys.map((mk) => {
                             const isReqOnChannel = reqBy.includes(mk);
                             const mMeta = CHANNEL_META[mk];
                             if (!mMeta) return null;
@@ -304,7 +315,13 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
                     {hasSelectOptions ? (
                       <select
                         value={safeEffectiveVal}
-                        onChange={(e) => onAttributeChange(safeAttrId, e.target.value)}
+                        onChange={(e) =>
+                          onAttributeChange(
+                            safeAttrId,
+                            e.target.value,
+                            Array.isArray(attr.aliasIds) ? attr.aliasIds : undefined
+                          )
+                        }
                         className={`w-full px-2 py-1 rounded-md text-[11px] font-medium text-slate-900 dark:text-slate-100 outline-none border ${
                           isMissing
                             ? "bg-rose-50/60 dark:bg-rose-950/20 border-rose-300 dark:border-rose-700 focus:border-rose-500"
@@ -325,7 +342,13 @@ export const HepsiburadaCategoryAttributesGrid: React.FC<HepsiburadaCategoryAttr
                           (isTr ? "Değer girin..." : "Enter value...")
                         }
                         value={safeEffectiveVal}
-                        onChange={(e) => onAttributeChange(safeAttrId, e.target.value)}
+                        onChange={(e) =>
+                          onAttributeChange(
+                            safeAttrId,
+                            e.target.value,
+                            Array.isArray(attr.aliasIds) ? attr.aliasIds : undefined
+                          )
+                        }
                         className={`w-full px-2 py-1 rounded-md text-[11px] font-medium text-slate-900 dark:text-slate-100 outline-none border ${
                           isMissing
                             ? "bg-rose-50/60 dark:bg-rose-950/20 border-rose-300 dark:border-rose-700 focus:border-rose-500"

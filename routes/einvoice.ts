@@ -113,6 +113,71 @@ export function isPlaceholderCustomerTitle(title: string | null | undefined): bo
   return false;
 }
 
+export function normalizeEDocumentType(raw?: string | null): 'E-FATURA' | 'E-ARSIV' {
+  const cleaned = String(raw || '')
+    .trim()
+    .toLocaleUpperCase('tr-TR')
+    .replace(/Ş/g, 'S')
+    .replace(/İ/g, 'I')
+    .replace(/Ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/Ç/g, 'C')
+    .replace(/Ğ/g, 'G')
+    .replace(/[\s_-]+/g, '');
+  if (
+    cleaned === 'EFATURA' ||
+    cleaned === 'TEMELFATURA' ||
+    cleaned === 'TICARIFATURA' ||
+    cleaned === 'KAMUFATURA' ||
+    cleaned === 'IHRACAT'
+  ) {
+    return 'E-FATURA';
+  }
+  return 'E-ARSIV';
+}
+
+export function buildMySoftCoreDocumentFields(params: {
+  docType: string;
+  giInvoiceType: string;
+  invoiceProfile?: string | null;
+  connectorGuid?: string | null;
+  pkAlias?: string | null;
+  senderAlias?: string | null;
+  xsltName?: string | null;
+}) {
+  const normalizedDocType = normalizeEDocumentType(params.docType);
+  const giType = String(params.giInvoiceType || 'SATIS').trim().toUpperCase() || 'SATIS';
+  const resolvedProfile = (() => {
+    if (normalizedDocType === 'E-ARSIV') {
+      return 'EARSIVFATURA';
+    }
+    if (giType === 'IADE') {
+      return 'TEMELFATURA';
+    }
+    return params.invoiceProfile && params.invoiceProfile !== 'EARSIVFATURA'
+      ? params.invoiceProfile
+      : 'TEMELFATURA';
+  })();
+
+  const trimmedConnector = params.connectorGuid ? String(params.connectorGuid).trim() : '';
+  const trimmedSenderAlias = params.senderAlias ? String(params.senderAlias).trim() : '';
+  const trimmedPkAlias = params.pkAlias ? String(params.pkAlias).trim() : '';
+  const trimmedXsltName = params.xsltName ? String(params.xsltName).trim() : '';
+
+  return {
+    connectorGuid: trimmedConnector || undefined,
+    eDocumentType: normalizedDocType === 'E-FATURA' ? 'EFATURA' : 'EARSIVFATURA',
+    profile: resolvedProfile,
+    invoiceProfileDescription: resolvedProfile,
+    isSendWithGeneralXsltIfDefaultNotExists: true,
+    ...(normalizedDocType === 'E-ARSIV' ? { earchiveType: 'NORMAL' } : {}),
+    ...(trimmedXsltName ? { xsltName: trimmedXsltName } : {}),
+    pkAlias: normalizedDocType === 'E-FATURA' ? (trimmedPkAlias || undefined) : undefined,
+    gbAlias: trimmedSenderAlias || undefined,
+    senderAlias: trimmedSenderAlias || undefined,
+  };
+}
+
 // Self-Healing database schema updates for e_waybills and sales_invoices cargo fields
 export async function initCargoSchema() {
   try {
@@ -531,15 +596,22 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     }
 
     // Dynamic GİB taxpayer lookup
-    let docType = invoice.e_document_type || 'E-ARSIV';
+    let docType: 'E-FATURA' | 'E-ARSIV' = normalizeEDocumentType(invoice.e_document_type);
     let pkAlias = '';
     
-    // Fetch Store settings for sender parameters
+    // Fetch Store settings for sender parameters (merge branding.einvoice_settings + einvoice_settings column consistently)
     const storeRes = await pool.query("SELECT einvoice_settings, branding FROM stores WHERE id = $1", [storeId]);
     if (storeRes.rows.length === 0) throw new Error("Mağaza ayarları bulunamadı.");
     const row = storeRes.rows[0] || {};
-    const settings = row.einvoice_settings || {};
-    const branding = row.branding || {};
+    let rawSettings = row.einvoice_settings || {};
+    if (typeof rawSettings === 'string') {
+      try { rawSettings = JSON.parse(rawSettings); } catch { rawSettings = {}; }
+    }
+    let branding = row.branding || {};
+    if (typeof branding === 'string') {
+      try { branding = JSON.parse(branding); } catch { branding = {}; }
+    }
+    const settings = { ...(branding.einvoice_settings || {}), ...rawSettings };
 
     try {
       console.log(`[INVOICE-SEND] Querying registry for buyer VKN/TCKN: ${taxNumber}`);
@@ -581,7 +653,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
       }
     } catch (checkErr) {
       console.warn("[INVOICE-SEND] Taxpayer GİB registry check failed. Keeping draft selection:", checkErr);
-      docType = invoice.e_document_type || 'E-ARSIV';
+      docType = normalizeEDocumentType(invoice.e_document_type);
     }
 
     if (docType === 'E-FATURA' && (!pkAlias || pkAlias.trim() === "" || pkAlias === 'urn:mail:defaultpk')) {
@@ -702,7 +774,8 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     const actualPrefix = documentNumber ? documentNumber.substring(0, 3) : '';
     
     // If the docType changed or prefix doesn't match the designated series, regenerate document number!
-    const docTypeMismatch = invoice.e_document_type && invoice.e_document_type !== docType;
+    const normalizedExistingDocType = invoice.e_document_type ? normalizeEDocumentType(invoice.e_document_type) : null;
+    const docTypeMismatch = Boolean(normalizedExistingDocType && normalizedExistingDocType !== docType);
     const isIncorrectPrefix = actualPrefix && actualPrefix.toUpperCase() !== expectedPrefix.toUpperCase();
     
     console.log(`[INVOICE-SEND] Invoice ID: ${invoiceId}, Existing DocNumber: ${documentNumber}, Expected Prefix: ${expectedPrefix}, Mismatch? ${docTypeMismatch || isIncorrectPrefix}`);
@@ -863,12 +936,8 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     
     if (invoice.invoice_time) {
         // user provided time, ensure it's in HH:mm:ss format and combine with date
-        let userTime = "12:00:00";
-        if (invoice.invoice_time.length === 5) {
-            userTime = invoice.invoice_time + ":00";
-        } else if (invoice.invoice_time.length >= 8) {
-            userTime = invoice.invoice_time.substring(0, 8);
-        }
+        const timeMatch = String(invoice.invoice_time).match(/(\d{2}:\d{2})(?::(\d{2}))?/);
+        const userTime = timeMatch ? `${timeMatch[1]}:${timeMatch[2] || '00'}` : "12:00:00";
         formattedTime = `${formattedDate} ${userTime}`;
     }
 
@@ -1297,30 +1366,21 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
 
     const taxStructure = [taxTotalItem];
 
+    const coreDocFields = buildMySoftCoreDocumentFields({
+       docType,
+       giInvoiceType,
+       invoiceProfile: invoice.invoice_profile,
+       connectorGuid: settings.connector_guid,
+       pkAlias,
+       senderAlias: settings.sender_alias,
+       xsltName: docType === 'E-ARSIV' ? settings.earchive_xslt_name : settings.einvoice_xslt_name,
+    });
+
     const ublData: any = {
        isCalculateByApi: false,
        isManuelCalculation: true,
        id: 0, 
-       connectorGuid: settings.connector_guid || undefined,
-       eDocumentType: docType === 'E-FATURA' ? 'EFATURA' : 'EARSIVFATURA',
-       profile: (() => {
-          if (docType === 'E-ARSIV') {
-             return 'EARSIVFATURA';
-          }
-          if (giInvoiceType === 'IADE') {
-             return 'TEMELFATURA';
-          }
-          return (invoice.invoice_profile && invoice.invoice_profile !== 'EARSIVFATURA') ? invoice.invoice_profile : 'TEMELFATURA';
-       })(),
-       invoiceProfileDescription: (() => {
-          if (docType === 'E-ARSIV') {
-             return 'EARSIVFATURA';
-          }
-          if (giInvoiceType === 'IADE') {
-             return 'TEMELFATURA';
-          }
-          return (invoice.invoice_profile && invoice.invoice_profile !== 'EARSIVFATURA') ? invoice.invoice_profile : 'TEMELFATURA';
-       })(),
+       ...coreDocFields,
        invoiceType: giInvoiceType,
        documentTypeCode: giInvoiceType,
        invoiceTypeCodeDescription: giInvoiceType,
@@ -1378,10 +1438,6 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
        dueDate: invoice.due_date ? String(invoice.due_date).split('T')[0] : undefined,
        paymentDueDate: invoice.due_date ? String(invoice.due_date).split('T')[0] : undefined,
        paymentTerms: invoice.due_days ? `${invoice.due_days} Gün Vade` : undefined,
-       
-       pkAlias: docType === 'E-FATURA' ? pkAlias : undefined,
-       gbAlias: settings.sender_alias || undefined,
-       senderAlias: settings.sender_alias || undefined,
        
        // Handle Billing Reference for Return (IADE) Invoices (Mandatory UBL fields)
        ...(giInvoiceType === 'IADE' && invoice.return_invoice_number ? (() => {
@@ -1631,7 +1687,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     // Sending
     let result;
     try {
-      console.log(`[INVOICE-SEND] Initiating sendInvoice with docType: ${docType}, eDocumentType: ${ublData.eDocumentType}, profile: ${ublData.profile}, documentNumber: ${documentNumber}`);
+      console.log(`[INVOICE-SEND] Initiating sendInvoice with docType: ${docType}, eDocumentType: ${ublData.eDocumentType}, profile: ${ublData.profile}, invoiceType: ${ublData.invoiceType}, earchiveType: ${ublData.earchiveType || '-'}, generalXsltFallback: ${ublData.isSendWithGeneralXsltIfDefaultNotExists}, hasConnectorGuid: ${Boolean(ublData.connectorGuid)}, documentNumber: ${documentNumber}`);
       result = await service.sendInvoice(ublData);
     } catch (sendErr: any) {
       const errMsg = sendErr.message || "";
@@ -1716,9 +1772,14 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
                 : 'TEMELFATURA');
         ublData.profile = recoveredEfProfile;
         ublData.invoiceProfileDescription = recoveredEfProfile;
+        ublData.isSendWithGeneralXsltIfDefaultNotExists = true;
+        delete ublData.earchiveType;
         ublData.docNo = documentNumber;
+        ublData.documentNo = documentNumber;
+        ublData.invoiceNumber = documentNumber;
         ublData.pkAlias = pkAlias;
         ublData.ettn = ettn;
+        ublData.uuid = ettn;
 
         console.log("[INVOICE-SEND-RECOVERY] Retrying sendInvoice with updated E-FATURA sequence payload...");
         result = await service.sendInvoice(ublData);
@@ -1781,9 +1842,14 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
         ublData.eDocumentType = 'EARSIVFATURA';
         ublData.profile = 'EARSIVFATURA';
         ublData.invoiceProfileDescription = 'EARSIVFATURA';
+        ublData.isSendWithGeneralXsltIfDefaultNotExists = true;
+        ublData.earchiveType = 'NORMAL';
         ublData.docNo = documentNumber;
+        ublData.documentNo = documentNumber;
+        ublData.invoiceNumber = documentNumber;
         ublData.pkAlias = undefined;
         ublData.ettn = ettn;
+        ublData.uuid = ettn;
 
         console.log("[INVOICE-SEND-RECOVERY] Retrying sendInvoice with updated E-ARSIV sequence payload...");
         result = await service.sendInvoice(ublData);
@@ -1797,8 +1863,8 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     // Format DB Update
     if (result.isSuccess) {
        await pool.query(
-         "UPDATE sales_invoices SET integration_status = $1, integration_message = $2, ettn = $3, e_document_type = $4, document_number = $5, invoice_number = COALESCE(NULLIF(TRIM(invoice_number), ''), $5) WHERE id = $6", 
-         ['QUEUED', result.message, result.ettn, docType, documentNumber, invoiceId]
+         "UPDATE sales_invoices SET integration_status = $1, integration_message = $2, ettn = $3, e_document_type = $4, document_number = $5, invoice_number = COALESCE(NULLIF(TRIM(invoice_number), ''), $5), invoice_profile = $6 WHERE id = $7", 
+         ['QUEUED', result.message, result.ettn, docType, documentNumber, ublData.profile, invoiceId]
        );
     }
 
@@ -1900,7 +1966,8 @@ router.post("/einvoice/cancel/:invoiceId", authenticate, async (req: any, res) =
     const service = await getEInvoiceService(storeId);
 
     // Only allow E-ARSIV for cancellation via MySoft (E-FATURA usually requires different processes or portal)
-    if (invoice.e_document_type !== 'E-ARSIV') {
+    const normalizedCancelDocType = normalizeEDocumentType(invoice.e_document_type);
+    if (normalizedCancelDocType !== 'E-ARSIV') {
         return res.status(400).json({ error: "Sadece E-Arşiv faturaları sistem üzerinden iptal edilebilir." });
     }
 
@@ -1915,7 +1982,7 @@ router.post("/einvoice/cancel/:invoiceId", authenticate, async (req: any, res) =
     }
 
     const ettn = invoice.ettn;
-    const eDocType = invoice.e_document_type;
+    const eDocType = normalizedCancelDocType;
     
     const result = await (service as any).cancelInvoice(ettn, reason || "İptal talebi", eDocType);
 
@@ -3202,7 +3269,7 @@ router.get("/einvoice/:id/html", authenticate, async (req: any, res) => {
         try {
           const service = await getEInvoiceService(targetStoreId);
           if ('getInvoiceHtml' in service) {
-            const docTypeToUse = invData.e_document_type || 'E-ARSIV';
+            const docTypeToUse = normalizeEDocumentType(invData.e_document_type);
             let html = await (service as any).getInvoiceHtml(invData.ettn, invData.document_number, docTypeToUse, false);
             if (html && typeof html === 'string' && html.trim().length > 0) {
               html = cleanInvoiceHtmlVatRows(html);
@@ -3229,7 +3296,7 @@ router.get("/einvoice/:id/html", authenticate, async (req: any, res) => {
 
     const service = await getEInvoiceService(targetStoreId);
     if ('getInvoiceHtml' in service) {
-      const docTypeToUse = invData.e_document_type || 'E-ARSIV';
+      const docTypeToUse = normalizeEDocumentType(invData.e_document_type);
       let html = await (service as any).getInvoiceHtml(ettn, document_number, docTypeToUse, true);
       return res.json({ html });
     }

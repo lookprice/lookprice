@@ -289,6 +289,13 @@ export const useProductActions = (
     if (data.warranty_type) marketplaceData.attributes.GarantiTipi = data.warranty_type;
     if (data.origin_country) marketplaceData.attributes.Mensei = data.origin_country;
     if (data.material) marketplaceData.attributes.Materyal = data.material;
+    if (marketplaceData.hepsiburada?.attributes && typeof marketplaceData.hepsiburada.attributes === 'object') {
+      for (const k of Object.keys(marketplaceData.hepsiburada.attributes)) {
+        if (/^\d+$/.test(k) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(k)) {
+          delete marketplaceData.hepsiburada.attributes[k];
+        }
+      }
+    }
 
     // Sector Isolation Rule: Book metadata MUST ONLY be synchronized if store is a BOOKSTORE
     const isBookstore = resolveDomainId(branding) === "BOOKSTORE";

@@ -10,6 +10,7 @@ import {
   testPazaramaConnectionDetailed,
   computeSellableStock,
 } from "../../src/services/marketplaceSync";
+import { getCanonicalKey, resolveAttributeCanonicalKey } from "../../src/services/crossMarketplaceAttributeMapper";
 import { syncMarketplaceOrderTreasury } from "../store/treasurySync";
 import {
   checkIsDemoStore,
@@ -624,13 +625,24 @@ router.post("/pazarama/publish", authenticate, async (req: any, res) => {
     };
 
     const liveSchema = await pzService.getCategoryAttributes(pzCategoryId).catch(() => []);
+    const sourceCanonMapPz = new Map<string, any>();
+    for (const [k, rawV] of Object.entries(mergedAttrInputs)) {
+      if (rawV === undefined || rawV === null || rawV === "") continue;
+      const ck = resolveAttributeCanonicalKey(k);
+      if (ck && !sourceCanonMapPz.has(ck)) sourceCanonMapPz.set(ck, rawV);
+    }
+
     const resolvedAttributes: Array<{ attributeId: string; attributeValueId: string }> = [];
     const missingRequiredNames: string[] = [];
 
     for (const schemaAttr of liveSchema) {
+      const schemaCanon = resolveAttributeCanonicalKey(schemaAttr.id, schemaAttr.name);
+      const schemaNameCanon = getCanonicalKey(schemaAttr.name || "");
       const rawInput = mergedAttrInputs[schemaAttr.id] !== undefined
         ? mergedAttrInputs[schemaAttr.id]
-        : (mergedAttrInputs[schemaAttr.name] !== undefined ? mergedAttrInputs[schemaAttr.name] : undefined);
+        : mergedAttrInputs[schemaAttr.name] !== undefined
+        ? mergedAttrInputs[schemaAttr.name]
+        : (schemaCanon && sourceCanonMapPz.get(schemaCanon)) || (schemaNameCanon && sourceCanonMapPz.get(schemaNameCanon));
 
       let resolvedStr = resolveCategoryAttributeValue(rawInput, product);
       if (!resolvedStr) {

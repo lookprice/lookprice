@@ -10,6 +10,7 @@ import {
   testTrendyolConnection,
   computeSellableStock,
 } from "../../src/services/marketplaceSync";
+import { getCanonicalKey, resolveAttributeCanonicalKey } from "../../src/services/crossMarketplaceAttributeMapper";
 import { syncMarketplaceOrderTreasury } from "../store/treasurySync";
 import {
   checkIsDemoStore,
@@ -586,6 +587,28 @@ export async function publishTrendyolProductV2Core(
       const prodColorTy = String(p.color || mpData?.attributes?.Renk || firstVarTy?.color_name || firstVarTy?.color || "").trim().toLocaleLowerCase("tr-TR");
       const prodMaterialTy = String(p.material || mpData?.attributes?.Materyal || "").trim().toLocaleLowerCase("tr-TR");
       const prodSizeTy = String(p.size || firstVarTy?.size || "").trim();
+
+      // Hydrate missing Trendyol attributes from unified canonical keys (e.g. Renk -> Web Color, Bağlantı -> Bağlantılar)
+      const sourceCanonMapTy = new Map<string, string>();
+      for (const [k, rawVal] of Object.entries(sourceAttrs)) {
+        if (rawVal === "" || rawVal === undefined || rawVal === null) continue;
+        const resolvedStr = resolveCategoryAttributeValue(rawVal, p);
+        if (!resolvedStr) continue;
+        const ck = resolveAttributeCanonicalKey(k);
+        if (ck && !sourceCanonMapTy.has(ck)) sourceCanonMapTy.set(ck, resolvedStr);
+      }
+      for (const schemaAttr of catAttrs || []) {
+        const sid = Number(schemaAttr.attribute?.id);
+        if (!sid || providedAttrIds.has(sid)) continue;
+        const sName = String(schemaAttr.attribute?.name || "").trim();
+        const ck = resolveAttributeCanonicalKey(sid, sName);
+        const nk = getCanonicalKey(sName);
+        const matchedCanonVal = (ck && sourceCanonMapTy.get(ck)) || (nk && sourceCanonMapTy.get(nk));
+        if (matchedCanonVal) {
+          providedAttrIds.add(sid);
+          tyAttributes.push({ attributeId: sid, customAttributeValue: matchedCanonVal });
+        }
+      }
 
       // Defensive Attribute Enum Conversion: If allowCustom is false, NEVER allow customAttributeValue
       for (let i = 0; i < tyAttributes.length; i++) {

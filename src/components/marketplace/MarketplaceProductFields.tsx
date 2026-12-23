@@ -15,7 +15,7 @@ import {
   HEPSIBURADA_DEFAULT_CATEGORIES,
   resolveScopedCategoryAttributes,
 } from "@/data/marketplaceCategoriesData";
-import { getCanonicalKey, pruneCanonicalAliases } from "@/services/crossMarketplaceAttributeMapper";
+import { getCanonicalKey, pruneCanonicalAliases, resolveAttributeCanonicalKey } from "@/services/crossMarketplaceAttributeMapper";
 import { api } from "@/services/api";
 import { getMarketplaceListingUrl } from "@/utils/marketplaceUrls";
 import { getConnectedMarketplaces, ConnectedMarketplaces } from "@/utils/marketplaceEStores";
@@ -24,6 +24,7 @@ import {
   getAmzData,
   extractCatIdFromMapping,
   getMappingForKeys,
+  isForeignMarketplaceAttrKey,
   buildFullMarketplacePayload,
   isLeafCategory,
 } from "./productFields/marketplaceFieldHelpers";
@@ -334,6 +335,11 @@ export const MarketplaceProductFields = ({
     [hbCategoryAttributes, siblingDynamicAttributes, connectedKeys]
   );
 
+  const hbAllowedAttrIds = useMemo(
+    () => hbCategoryAttributes.map((a: any) => String(a?.id || "").trim()).filter(Boolean),
+    [hbCategoryAttributes]
+  );
+
   // Compute live status & readiness for every connected marketplace
   const channelStatuses = useMemo(
     () =>
@@ -347,7 +353,7 @@ export const MarketplaceProductFields = ({
             n11_id: idInputs.n11 || product?.n11_id,
             amazon_asin: idInputs.amazon || product?.amazon_asin,
             pazarama_id: idInputs.pazarama || product?.pazarama_id,
-            marketplace_data: buildFullMarketplacePayload(product, marketData, amzData, amzData, extraSlices),
+            marketplace_data: buildFullMarketplacePayload(product, marketData, amzData, amzData, extraSlices, hbAllowedAttrIds),
           },
           branding,
           storeSettings,
@@ -381,7 +387,9 @@ export const MarketplaceProductFields = ({
   const pendingCount = channelStatuses.filter((c) => c.status === "pending").length;
   const totalMissingAttrs = useMemo(() => {
     const missingSet = new Set<string>();
-    channelStatuses.forEach((c) => c.missingRequiredAttrs.forEach((a) => missingSet.add(getCanonicalKey(a.id) || a.id)));
+    channelStatuses.forEach((c) =>
+      c.missingRequiredAttrs.forEach((a) => missingSet.add(resolveAttributeCanonicalKey(a.id, a.name) || a.id))
+    );
     return missingSet.size;
   }, [channelStatuses]);
 
@@ -417,12 +425,12 @@ export const MarketplaceProductFields = ({
     if (!storeCategoryAttrs || typeof storeCategoryAttrs !== "object") return undefined;
     if (storeCategoryAttrs[attr.id] !== undefined) return storeCategoryAttrs[attr.id];
     if (attr.name && storeCategoryAttrs[attr.name] !== undefined) return storeCategoryAttrs[attr.name];
-    const targetCanonical = getCanonicalKey(attr.id || attr.name || "");
+    const targetCanonical = resolveAttributeCanonicalKey(attr.id, attr.name);
     const targetNameCanonical = getCanonicalKey(attr.name || attr.id || "");
     for (const [k, v] of Object.entries(storeCategoryAttrs)) {
       if (k.toLowerCase() === String(attr.id).toLowerCase()) return v;
       if (attr.name && k.toLowerCase() === String(attr.name).toLowerCase()) return v;
-      const kCanon = getCanonicalKey(k);
+      const kCanon = resolveAttributeCanonicalKey(k);
       if (kCanon && (kCanon === targetCanonical || kCanon === targetNameCanonical)) return v;
     }
     return undefined;
@@ -441,16 +449,18 @@ export const MarketplaceProductFields = ({
   const getFullPayload = (
     hbSlice = marketData,
     amzSlice = amzData,
-    nextExtras = extraSlices
-  ) => buildFullMarketplacePayload(product, hbSlice, amzSlice, amzData, nextExtras);
+    nextExtras = extraSlices,
+    allowedIds = hbAllowedAttrIds
+  ) => buildFullMarketplacePayload(product, hbSlice, amzSlice, amzData, nextExtras, allowedIds);
 
   const emitUpdate = (
     nextHb: any,
     nextAmz: any,
     nextExtras: Partial<Record<"trendyol" | "n11" | "pazarama", any>>,
-    extraFields?: Record<string, any>
+    extraFields?: Record<string, any>,
+    allowedIds?: string[]
   ) => {
-    const fullMp = getFullPayload(nextHb, nextAmz, nextExtras);
+    const fullMp = getFullPayload(nextHb, nextAmz, nextExtras, allowedIds);
     lastEmittedMpRef.current = JSON.stringify(fullMp);
     onUpdate({
       ...product,
@@ -474,6 +484,12 @@ export const MarketplaceProductFields = ({
 
     const prevAttrs = marketData.attributes || {};
     const cleanedAttrs: Record<string, any> = {};
+    // Preserve sibling foreign channel keys in the shared pool so changing HB category doesn't wipe Trendyol/Pazarama values
+    Object.entries(prevAttrs).forEach(([k, v]) => {
+      if (isForeignMarketplaceAttrKey(k) && v !== undefined && v !== "") {
+        cleanedAttrs[k] = v;
+      }
+    });
     for (const attr of nextAttrs) {
       const existingVal = prevAttrs[attr.id];
       if (existingVal !== undefined && existingVal !== "") {
@@ -487,11 +503,12 @@ export const MarketplaceProductFields = ({
         }
       }
     }
+    const nextAllowedIds = nextAttrs.map((a: any) => String(a?.id || "").trim()).filter(Boolean);
     const updatedHb = { ...marketData, categoryId, attributes: cleanedAttrs };
     setMarketData(updatedHb);
     setShowCategoryDropdown(false);
     setSearchTerm("");
-    emitUpdate(updatedHb, amzData, extraSlices);
+    emitUpdate(updatedHb, amzData, extraSlices, undefined, nextAllowedIds);
   };
 
   const handleClearOverride = () => {
@@ -500,9 +517,18 @@ export const MarketplaceProductFields = ({
     emitUpdate(updatedHb, amzData, extraSlices);
   };
 
-  const handleAttributeChange = (attrId: string, value: string) => {
+  const handleAttributeChange = (attrId: string, value: string, aliasIds?: string[]) => {
     const cleanedBase = pruneCanonicalAliases(marketData.attributes || {}, attrId);
-    const updatedHb = { ...marketData, attributes: { ...cleanedBase, [attrId]: value } };
+    const nextAttrs: Record<string, any> = { ...cleanedBase, [attrId]: value };
+    if (Array.isArray(aliasIds)) {
+      for (const aliasId of aliasIds) {
+        const aid = String(aliasId || "").trim();
+        if (aid && aid !== attrId) {
+          nextAttrs[aid] = value;
+        }
+      }
+    }
+    const updatedHb = { ...marketData, attributes: nextAttrs };
     setMarketData(updatedHb);
     emitUpdate(updatedHb, amzData, extraSlices);
   };
