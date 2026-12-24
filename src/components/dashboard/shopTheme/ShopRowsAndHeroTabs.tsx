@@ -14,8 +14,11 @@ import {
   Link2,
   Plus,
   RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Star,
+  Sun,
   Tag,
   Trash2,
   UploadCloud,
@@ -24,7 +27,13 @@ import { toast } from "sonner";
 import { api } from "../../../services/api";
 import { normalizeImageUrl } from "../../../utils/imageUtils";
 import { StorefrontArchitecture } from "../../../utils/shopFacetEngine";
-import { ShopHeroBannerSlide } from "../../themes/shopThemeTypes";
+import {
+  clampHeroNumeric,
+  DEFAULT_HERO_BRIGHTNESS,
+  DEFAULT_HERO_CONTRAST,
+  DEFAULT_HERO_SCRIM_OPACITY,
+  ShopHeroBannerSlide,
+} from "../../themes/shopThemeTypes";
 
 interface ShopRowsTabProps {
   isTr: boolean;
@@ -310,6 +319,37 @@ export const ShopHeroTab: React.FC<ShopHeroTabProps> = ({
     rawInterval !== undefined && rawInterval !== null && String(rawInterval).trim() !== ""
       ? Number(rawInterval)
       : 6;
+
+  const bannerBrightness = clampHeroNumeric(
+    netflixConfig?.hero_brightness ??
+      branding?.hero_brightness ??
+      branding?.page_layout_settings?.hero_brightness,
+    DEFAULT_HERO_BRIGHTNESS,
+    75,
+    155
+  );
+  const bannerContrast = clampHeroNumeric(
+    netflixConfig?.hero_contrast ??
+      branding?.hero_contrast ??
+      branding?.page_layout_settings?.hero_contrast,
+    DEFAULT_HERO_CONTRAST,
+    80,
+    140
+  );
+  const bannerScrimOpacity = clampHeroNumeric(
+    netflixConfig?.hero_overlay_opacity ??
+      branding?.hero_overlay_opacity ??
+      branding?.page_layout_settings?.hero_overlay_opacity,
+    DEFAULT_HERO_SCRIM_OPACITY,
+    0,
+    85
+  );
+  const previewBannerRawUrl =
+    banners.find((b) => b.is_active !== false && b.image_url)?.image_url ||
+    legacySingleBannerUrl ||
+    "/assets/coria/coria_woman_hero.webp";
+  const previewBannerUrl = normalizeImageUrl(previewBannerRawUrl) || previewBannerRawUrl;
+  const previewScrimRatio = Math.max(0, Math.min(0.85, bannerScrimOpacity / 100));
 
   const commitBanners = (nextBanners: ShopHeroBannerSlide[]) => {
     updateNetflixConfig({ hero_banners: nextBanners });
@@ -855,6 +895,216 @@ export const ShopHeroTab: React.FC<ShopHeroTabProps> = ({
                     {isTr ? "Vurgu Rozetlerini Göster" : "Hero Badges"}
                   </span>
                 </label>
+              </div>
+            </div>
+
+            {/* Banner Brightness, Contrast & Scrim Level Controls */}
+            <div className="p-3.5 bg-slate-50/80 dark:bg-slate-800/40 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Sun className="w-4 h-4 text-amber-500" />
+                    <span>
+                      {isTr
+                        ? "Banner Parlaklık, Kontrast & Karartma Düzeyi"
+                        : "Banner Brightness, Contrast & Overlay Scrim"}
+                    </span>
+                  </h4>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                    {isTr
+                      ? "Banner fotoğraflarınızın ışık gücünü artırın veya üzerindeki yazı kontrastı gölgelendirmesini istediğiniz seviyeye ayarlayın."
+                      : "Boost banner image luminance and tune the text-contrast overlay scrim to suit your photography."}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateNetflixConfig({
+                      hero_brightness: DEFAULT_HERO_BRIGHTNESS,
+                      hero_contrast: DEFAULT_HERO_CONTRAST,
+                      hero_overlay_opacity: DEFAULT_HERO_SCRIM_OPACITY,
+                    })
+                  }
+                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{isTr ? "Varsayılana Sıfırla" : "Reset Default"}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center">
+                {/* Live Preview Frame */}
+                <div className="lg:col-span-5 relative h-32 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900">
+                  <img
+                    src={previewBannerUrl}
+                    alt={isTr ? "Banner Canlı Önizleme" : "Live Banner Preview"}
+                    style={{
+                      filter: `brightness(${(bannerBrightness / 100).toFixed(2)}) contrast(${(
+                        bannerContrast / 100
+                      ).toFixed(2)})`,
+                    }}
+                    className="w-full h-full object-cover object-center"
+                  />
+                  {previewScrimRatio > 0 && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        background: `linear-gradient(90deg, rgba(18,13,10,${Math.min(
+                          0.88,
+                          previewScrimRatio * 1.35
+                        ).toFixed(2)}) 0%, rgba(18,13,10,${(previewScrimRatio * 0.65).toFixed(
+                          2
+                        )}) 45%, rgba(18,13,10,0) 88%)`,
+                      }}
+                    />
+                  )}
+                  <div className="absolute inset-0 p-3 flex flex-col justify-end pointer-events-none">
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-wider text-amber-300"
+                      style={{ textShadow: "0 1px 6px rgba(0,0,0,0.65)" }}
+                    >
+                      {isTr ? "Canlı Görünüm" : "Live Preview"}
+                    </span>
+                    <p
+                      className="text-xs font-bold text-white truncate max-w-[85%]"
+                      style={{ textShadow: "0 1px 10px rgba(0,0,0,0.65)" }}
+                    >
+                      {netflixConfig.hero_title?.trim() ||
+                        branding?.hero_title?.trim() ||
+                        branding?.store_name ||
+                        (isTr ? "Vitrin Banner Başlığı" : "Storefront Banner Headline")}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Quick Presets + 3 Sliders */}
+                <div className="lg:col-span-7 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      {
+                        label: isTr ? "Maksimum Işıltı" : "Max Luminance",
+                        b: 138,
+                        c: 108,
+                        s: 10,
+                      },
+                      {
+                        label: isTr ? "Canlı Parlak (Önerilen)" : "Bright Crisp",
+                        b: DEFAULT_HERO_BRIGHTNESS,
+                        c: DEFAULT_HERO_CONTRAST,
+                        s: DEFAULT_HERO_SCRIM_OPACITY,
+                      },
+                      {
+                        label: isTr ? "Dengeli Kontrast" : "Balanced Contrast",
+                        b: 110,
+                        c: 106,
+                        s: 45,
+                      },
+                      {
+                        label: isTr ? "Güçlü Yazı Kontrastı" : "Deep Text Contrast",
+                        b: 102,
+                        c: 110,
+                        s: 65,
+                      },
+                    ].map((preset) => {
+                      const isCurrent =
+                        bannerBrightness === preset.b &&
+                        bannerContrast === preset.c &&
+                        bannerScrimOpacity === preset.s;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            updateNetflixConfig({
+                              hero_brightness: preset.b,
+                              hero_contrast: preset.c,
+                              hero_overlay_opacity: preset.s,
+                            })
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition-colors cursor-pointer ${
+                            isCurrent
+                              ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white"
+                              : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1">
+                          <Sun className="w-3 h-3 text-amber-500" />
+                          <span>{isTr ? "Parlaklık" : "Brightness"}</span>
+                        </label>
+                        <span className="text-[11px] font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                          %{bannerBrightness}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={75}
+                        max={155}
+                        step={1}
+                        value={bannerBrightness}
+                        onChange={(e) =>
+                          updateNetflixConfig({ hero_brightness: Number(e.target.value) })
+                        }
+                        className="w-full accent-amber-500 cursor-pointer"
+                      />
+                    </div>
+
+                    <div className="p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1">
+                          <SlidersHorizontal className="w-3 h-3 text-indigo-500" />
+                          <span>{isTr ? "Kontrast" : "Contrast"}</span>
+                        </label>
+                        <span className="text-[11px] font-mono font-bold tabular-nums text-indigo-600 dark:text-indigo-400">
+                          %{bannerContrast}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={80}
+                        max={140}
+                        step={1}
+                        value={bannerContrast}
+                        onChange={(e) =>
+                          updateNetflixConfig({ hero_contrast: Number(e.target.value) })
+                        }
+                        className="w-full accent-indigo-600 cursor-pointer"
+                      />
+                    </div>
+
+                    <div className="p-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                          {isTr ? "Gölgelendirme" : "Scrim"}
+                        </label>
+                        <span className="text-[11px] font-mono font-bold tabular-nums text-slate-700 dark:text-slate-300">
+                          %{bannerScrimOpacity}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={85}
+                        step={5}
+                        value={bannerScrimOpacity}
+                        onChange={(e) =>
+                          updateNetflixConfig({ hero_overlay_opacity: Number(e.target.value) })
+                        }
+                        className="w-full accent-slate-700 dark:accent-slate-300 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 

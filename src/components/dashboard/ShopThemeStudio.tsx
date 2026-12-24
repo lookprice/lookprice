@@ -106,6 +106,9 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
       hero_autoplay_interval: merged.hero_autoplay_interval,
       hero_show_arrows: merged.hero_show_arrows !== false,
       hero_show_dots: merged.hero_show_dots !== false,
+      hero_brightness: merged.hero_brightness,
+      hero_contrast: merged.hero_contrast,
+      hero_overlay_opacity: merged.hero_overlay_opacity,
       visual_effect_preset: merged.visual_effect_preset,
       visual_effect_speed_sec: merged.visual_effect_speed_sec,
       visual_effect_trigger: merged.visual_effect_trigger,
@@ -160,6 +163,15 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
     }
     if (updates.hero_cta_text !== undefined) {
       onBrandingChange("hero_cta_text", updates.hero_cta_text);
+    }
+    if (updates.hero_brightness !== undefined) {
+      onBrandingChange("hero_brightness", updates.hero_brightness);
+    }
+    if (updates.hero_contrast !== undefined) {
+      onBrandingChange("hero_contrast", updates.hero_contrast);
+    }
+    if (updates.hero_overlay_opacity !== undefined) {
+      onBrandingChange("hero_overlay_opacity", updates.hero_overlay_opacity);
     }
     if (updates.theme_mode !== undefined) {
       onBrandingChange("theme_mode", updates.theme_mode);

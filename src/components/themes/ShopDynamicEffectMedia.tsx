@@ -18,6 +18,7 @@ interface ShopDynamicEffectMediaProps {
   surfaceTone?: "dark" | "light";
   className?: string;
   imgClassName?: string;
+  imgStyle?: React.CSSProperties;
   cycleKey?: string | number;
   loading?: "lazy" | "eager";
 }
@@ -61,6 +62,7 @@ export const ShopDynamicEffectMedia: React.FC<ShopDynamicEffectMediaProps> = ({
   surfaceTone = "dark",
   className = "",
   imgClassName = "w-full h-full object-cover",
+  imgStyle,
   cycleKey,
   loading = "eager",
 }) => {
@@ -118,6 +120,7 @@ export const ShopDynamicEffectMedia: React.FC<ShopDynamicEffectMediaProps> = ({
           fallbackTitle={fallbackTitle}
           loading={loading}
           className={imgClassName}
+          imgStyle={imgStyle}
         />
       </div>
     );
@@ -227,6 +230,7 @@ export const ShopDynamicEffectMedia: React.FC<ShopDynamicEffectMediaProps> = ({
           fallbackTitle={fallbackTitle}
           loading={loading}
           className={imgClassName}
+          imgStyle={imgStyle}
         />
       </div>
 
@@ -310,9 +314,9 @@ export const ShopDynamicEffectMedia: React.FC<ShopDynamicEffectMediaProps> = ({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 transition-all ease-out"
           style={{
-            background: `radial-gradient(48% 58% at ${spotX}% ${spotY}%, rgba(255, 245, 230, 0.16) 0%, rgba(${accentRgb}, 0.06) 38%, rgba(12, 9, 7, ${
-              surfaceTone === "dark" ? "0.42" : "0.18"
-            }) 82%)`,
+            background: `radial-gradient(52% 62% at ${spotX}% ${spotY}%, rgba(255, 248, 236, 0.22) 0%, rgba(${accentRgb}, 0.08) 42%, rgba(12, 9, 7, ${
+              surfaceTone === "dark" ? "0.22" : "0.08"
+            }) 88%)`,
             transitionDuration: `${isHovered ? 240 : breathDurationMs}ms`,
           }}
         />

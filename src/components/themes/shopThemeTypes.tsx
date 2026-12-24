@@ -44,7 +44,8 @@ export const ShopResilientImage: React.FC<{
   className?: string;
   fallbackTitle?: string;
   loading?: "lazy" | "eager";
-}> = ({ src, alt, className = "w-full h-full object-cover", fallbackTitle, loading = "lazy" }) => {
+  imgStyle?: React.CSSProperties;
+}> = ({ src, alt, className = "w-full h-full object-cover", fallbackTitle, loading = "lazy", imgStyle }) => {
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
   const normalized = src ? normalizeImageUrl(src) || src : "";
 
@@ -83,6 +84,7 @@ export const ShopResilientImage: React.FC<{
       alt={alt}
       loading={loading}
       referrerPolicy="no-referrer"
+      style={imgStyle}
       className={`${className} object-center mx-auto my-auto block`}
       onError={() => {
         if (stage === 0) {
@@ -218,6 +220,10 @@ export interface ShopHeroBannerSlide {
   is_active?: boolean;
 }
 
+export const DEFAULT_HERO_BRIGHTNESS = 122;
+export const DEFAULT_HERO_CONTRAST = 106;
+export const DEFAULT_HERO_SCRIM_OPACITY = 25;
+
 export interface ShopHeroConfig {
   enabled: boolean;
   badgeText: string;
@@ -232,6 +238,26 @@ export interface ShopHeroConfig {
   autoplayIntervalSec: number;
   showArrows: boolean;
   showDots: boolean;
+  bannerBrightness: number;
+  bannerContrast: number;
+  bannerScrimOpacity: number;
+}
+
+export function clampHeroNumeric(raw: any, fallback: number, min: number, max: number): number {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(parsed)));
+}
+
+export function buildBannerImageFilterStyle(
+  heroConfig: Pick<ShopHeroConfig, "bannerBrightness" | "bannerContrast">
+): React.CSSProperties {
+  const b = (clampHeroNumeric(heroConfig?.bannerBrightness, DEFAULT_HERO_BRIGHTNESS, 75, 155) / 100).toFixed(2);
+  const c = (clampHeroNumeric(heroConfig?.bannerContrast, DEFAULT_HERO_CONTRAST, 80, 140) / 100).toFixed(2);
+  return {
+    filter: `brightness(${b}) contrast(${c})`,
+  };
 }
 
 function parseRawHeroBanners(raw: any): ShopHeroBannerSlide[] {
@@ -354,6 +380,25 @@ export function resolveStoreHeroConfig(store: any, lang: string = "tr"): ShopHer
   const autoplayIntervalSec =
     Number.isFinite(parsedInterval) && parsedInterval >= 0 ? parsedInterval : 6;
 
+  const bannerBrightness = clampHeroNumeric(
+    nc.hero_brightness ?? branding.hero_brightness ?? layout.hero_brightness,
+    DEFAULT_HERO_BRIGHTNESS,
+    75,
+    155
+  );
+  const bannerContrast = clampHeroNumeric(
+    nc.hero_contrast ?? branding.hero_contrast ?? layout.hero_contrast,
+    DEFAULT_HERO_CONTRAST,
+    80,
+    140
+  );
+  const bannerScrimOpacity = clampHeroNumeric(
+    nc.hero_overlay_opacity ?? branding.hero_overlay_opacity ?? layout.hero_overlay_opacity,
+    DEFAULT_HERO_SCRIM_OPACITY,
+    0,
+    85
+  );
+
   return {
     enabled,
     badgeText,
@@ -368,6 +413,9 @@ export function resolveStoreHeroConfig(store: any, lang: string = "tr"): ShopHer
     autoplayIntervalSec,
     showArrows: nc.hero_show_arrows !== false,
     showDots: nc.hero_show_dots !== false,
+    bannerBrightness,
+    bannerContrast,
+    bannerScrimOpacity,
   };
 }
 

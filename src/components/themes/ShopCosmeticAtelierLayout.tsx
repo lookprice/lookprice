@@ -44,6 +44,7 @@ import {
 import { ShopQuickShopDrawer } from "../showcase/ShopQuickShopDrawer";
 import { StoreFooter } from "../showcase/StoreFooter";
 import {
+  buildBannerImageFilterStyle,
   ShopThemeLayoutProps,
   ShopHeroBannerSlide,
   ShopResilientImage,
@@ -258,6 +259,8 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
   const announcement = useMemo(() => resolveStoreAnnouncementBar(store), [store]);
   const heroConfig = useMemo(() => resolveStoreHeroConfig(store, lang), [store, lang]);
   const visualEffect = useMemo(() => resolveStoreVisualEffect(store), [store]);
+  const bannerImgStyle = useMemo(() => buildBannerImageFilterStyle(heroConfig), [heroConfig]);
+  const heroScrimRatio = Math.max(0, Math.min(0.85, (heroConfig.bannerScrimOpacity ?? 25) / 100));
 
   const showThemeToggle = netflixConfig.show_theme_toggle !== false && Boolean(onToggleTheme);
   const showQuickAdd = netflixConfig.show_quick_add_cart !== false;
@@ -646,7 +649,7 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
         >
           <div className="relative w-full min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]">
             {/* Background Luminous Portrait / Banner Layer */}
-            <div className="absolute inset-0 lg:left-[28%] xl:left-[30%]">
+            <div className="absolute inset-0">
               <ShopDynamicEffectMedia
                 src={activeHeroImage}
                 alt={activeHeroTitle || storeName}
@@ -657,28 +660,42 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
                 accentColor={accentColor}
                 surfaceTone="dark"
                 className="w-full h-full"
-                imgClassName="w-full h-full object-cover object-[72%_20%] sm:object-right-top"
+                imgClassName="w-full h-full object-cover object-[70%_20%] sm:object-right-top"
+                imgStyle={bannerImgStyle}
                 cycleKey={activeHeroSlide?.id || heroSlideIndex}
                 loading="eager"
               />
             </div>
 
-            {/* Editorial Scrim for Crisp WCAG AA Contrast on Left & Bottom */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#120D0A] via-[#120D0A]/85 to-[#120D0A]/15"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#120D0A] via-[#120D0A]/55 to-transparent"
-            />
+            {/* Dynamic Scrim controlled by operator bannerScrimOpacity */}
+            {heroScrimRatio > 0 && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background: `linear-gradient(90deg, rgba(18,13,10,${Math.min(0.86, heroScrimRatio * 1.45).toFixed(2)}) 0%, rgba(18,13,10,${(heroScrimRatio * 0.72).toFixed(2)}) 38%, rgba(18,13,10,${(heroScrimRatio * 0.12).toFixed(2)}) 62%, rgba(18,13,10,0) 85%)`,
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-24"
+                  style={{
+                    background: `linear-gradient(to top, rgba(18,13,10,${Math.min(0.7, heroScrimRatio * 1.05).toFixed(2)}) 0%, rgba(18,13,10,0) 100%)`,
+                  }}
+                />
+              </>
+            )}
 
             <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 items-center min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]">
               <div className="lg:col-span-7 space-y-5 max-w-2xl">
                 {activeHeroBadge && (
                   <p
                     className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em]"
-                    style={{ color: "#E6A964" }}
+                    style={{
+                      color: "#F0B97A",
+                      textShadow: "0 1px 8px rgba(0,0,0,0.65)",
+                    }}
                   >
                     {activeHeroBadge}
                   </p>
@@ -689,13 +706,17 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
                   style={{
                     fontFamily: "'Cormorant Garamond', Georgia, serif",
                     textWrap: "balance",
+                    textShadow: "0 2px 16px rgba(0,0,0,0.62)",
                   }}
                 >
                   {activeHeroTitle}
                 </h1>
 
                 {activeHeroSubtitle && (
-                  <p className="text-sm sm:text-base text-stone-200/90 leading-relaxed max-w-xl">
+                  <p
+                    className="text-sm sm:text-base text-stone-100/95 leading-relaxed max-w-xl"
+                    style={{ textShadow: "0 1px 12px rgba(0,0,0,0.65)" }}
+                  >
                     {activeHeroSubtitle}
                   </p>
                 )}
@@ -1135,6 +1156,7 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
               surfaceTone="dark"
               className="w-full h-full"
               imgClassName="w-full h-full object-cover object-center"
+              imgStyle={bannerImgStyle}
             />
           </div>
 

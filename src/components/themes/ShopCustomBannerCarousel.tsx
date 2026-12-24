@@ -2,7 +2,12 @@ import React, { useEffect, useState } from "react";
 import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { ShopVisualEffectPreset } from "../../utils/shopFacetEngine";
-import { ShopHeroBannerSlide, ShopHeroConfig, ShopResilientImage } from "./shopThemeTypes";
+import {
+  buildBannerImageFilterStyle,
+  ShopHeroBannerSlide,
+  ShopHeroConfig,
+  ShopResilientImage,
+} from "./shopThemeTypes";
 import { ShopDynamicEffectMedia } from "./ShopDynamicEffectMedia";
 
 interface ShopCustomBannerCarouselProps {
@@ -73,6 +78,8 @@ export const ShopCustomBannerCarousel: React.FC<ShopCustomBannerCarouselProps> =
   );
   const resolvedCtaLabel = slideCustomCta || heroConfig.ctaText;
   const hasAnyOverlayContent = Boolean(slideBadge || slideTitle || slideSubtitle || hasCtaButton);
+  const bannerImgStyle = buildBannerImageFilterStyle(heroConfig);
+  const scrimRatio = Math.max(0, Math.min(0.85, (heroConfig.bannerScrimOpacity ?? 25) / 100));
 
   const handleActionClick = (link?: string) => {
     const clean = String(link || "").trim();
@@ -129,6 +136,7 @@ export const ShopCustomBannerCarousel: React.FC<ShopCustomBannerCarouselProps> =
               surfaceTone={surfaceTone}
               className="w-full h-full"
               imgClassName="w-full h-full object-cover object-center"
+              imgStyle={bannerImgStyle}
               cycleKey={currentSlide.id}
               loading="eager"
             />
@@ -137,28 +145,40 @@ export const ShopCustomBannerCarousel: React.FC<ShopCustomBannerCarouselProps> =
               src={currentSlide.image_url}
               alt={slideTitle || storeName}
               loading="eager"
+              imgStyle={bannerImgStyle}
               className="w-full h-full object-cover object-center"
             />
           )}
         </motion.div>
       </AnimatePresence>
 
-      {/* Measured Contrast Scrim when text overlay is present */}
+      {/* Dynamic Contrast Scrim governed by operator bannerScrimOpacity */}
       {hasAnyOverlayContent ? (
-        <>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-black/15"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/70 via-black/25 to-transparent"
-          />
-        </>
-      ) : slides.length > 1 ? (
+        scrimRatio > 0 ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `linear-gradient(90deg, rgba(0,0,0,${Math.min(0.88, scrimRatio * 1.18).toFixed(2)}) 0%, rgba(0,0,0,${(scrimRatio * 0.55).toFixed(2)}) 46%, rgba(0,0,0,0) 88%)`,
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-20"
+              style={{
+                background: `linear-gradient(to top, rgba(0,0,0,${Math.min(0.75, scrimRatio * 0.85).toFixed(2)}) 0%, transparent 100%)`,
+              }}
+            />
+          </>
+        ) : null
+      ) : slides.length > 1 && scrimRatio > 0 ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-14"
+          style={{
+            background: `linear-gradient(to top, rgba(0,0,0,${Math.min(0.32, scrimRatio * 0.9).toFixed(2)}) 0%, transparent 100%)`,
+          }}
         />
       ) : null}
 
@@ -175,13 +195,19 @@ export const ShopCustomBannerCarousel: React.FC<ShopCustomBannerCarouselProps> =
           )}
 
           {slideTitle && (
-            <h1 className="text-2xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-white leading-[1.12] text-balance drop-shadow-sm">
+            <h1
+              className="text-2xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-white leading-[1.12] text-balance"
+              style={{ textShadow: "0 2px 14px rgba(0,0,0,0.62)" }}
+            >
               {slideTitle}
             </h1>
           )}
 
           {slideSubtitle && (
-            <p className="text-xs sm:text-sm md:text-base text-white/90 leading-relaxed line-clamp-2 max-w-xl">
+            <p
+              className="text-xs sm:text-sm md:text-base text-white/95 leading-relaxed line-clamp-2 max-w-xl"
+              style={{ textShadow: "0 1px 10px rgba(0,0,0,0.65)" }}
+            >
               {slideSubtitle}
             </p>
           )}

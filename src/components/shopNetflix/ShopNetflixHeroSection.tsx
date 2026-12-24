@@ -11,7 +11,7 @@ import {
 import { getProductImageUrl, handleProductImageFallback } from "./shopNetflixUtils";
 import { ShopVisualEffectPreset } from "../../utils/shopFacetEngine";
 import { ShopDynamicEffectMedia } from "../themes/ShopDynamicEffectMedia";
-import { ShopHeroConfig } from "../themes/shopThemeTypes";
+import { buildBannerImageFilterStyle, ShopHeroConfig } from "../themes/shopThemeTypes";
 import { ShopCustomBannerCarousel } from "../themes/ShopCustomBannerCarousel";
 
 interface ShopNetflixHeroSectionProps {
@@ -353,11 +353,25 @@ export const ShopNetflixHeroSection: React.FC<ShopNetflixHeroSectionProps> = ({
                 <img
                   src={normalizeImageUrl(bento.image_url) || bento.image_url}
                   alt={bento.title || ""}
+                  style={heroConfig ? buildBannerImageFilterStyle(heroConfig) : undefined}
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   referrerPolicy="no-referrer"
                 />
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent" />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: `linear-gradient(to top, rgba(2,6,23,${
+                    heroConfig
+                      ? Math.max(0.32, Math.min(0.85, (heroConfig.bannerScrimOpacity / 100) * 1.15)).toFixed(2)
+                      : "0.75"
+                  }) 0%, rgba(2,6,23,${
+                    heroConfig
+                      ? Math.max(0.08, Math.min(0.45, (heroConfig.bannerScrimOpacity / 100) * 0.45)).toFixed(2)
+                      : "0.30"
+                  }) 55%, transparent 100%)`,
+                }}
+              />
               <div className="relative z-10 space-y-1">
                 {bento.badge && (
                   <span
