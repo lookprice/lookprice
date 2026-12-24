@@ -1,7 +1,7 @@
 import express from "express";
 import { pool } from "../../models/db";
 import { getAuthorizedStoreId } from "./utils";
-import { cleanDeepBase64, replaceAllBase64InString, normalizeStorageUrl, normalizeHotelRoomsMedia } from "../utils/imageStorage";
+import { cleanDeepBase64, replaceAllBase64InString, normalizeStorageUrl, normalizeHotelRoomsMedia, normalizeHeroBannersMedia } from "../utils/imageStorage";
 import { publicApiCache, invalidateStorePublicCache } from "../publicModules/shared";
 
 const router = express.Router();
@@ -421,6 +421,20 @@ router.post("/", async (req: any, res) => {
       cleanedBody.page_layout_settings !== undefined
         ? cleanedBody.page_layout_settings
         : updatedBranding.page_layout_settings || {};
+    if (Array.isArray(updatedBranding.hero_banners)) {
+      updatedBranding.hero_banners = normalizeHeroBannersMedia(updatedBranding.hero_banners, targetStoreId);
+    }
+    if (updatedBranding.netflix_config && typeof updatedBranding.netflix_config === 'object' && Array.isArray(updatedBranding.netflix_config.hero_banners)) {
+      updatedBranding.netflix_config.hero_banners = normalizeHeroBannersMedia(updatedBranding.netflix_config.hero_banners, targetStoreId);
+    }
+    if (resolvedPageLayoutSettings && typeof resolvedPageLayoutSettings === 'object') {
+      if (Array.isArray(resolvedPageLayoutSettings.hero_banners)) {
+        resolvedPageLayoutSettings.hero_banners = normalizeHeroBannersMedia(resolvedPageLayoutSettings.hero_banners, targetStoreId);
+      }
+      if (resolvedPageLayoutSettings.netflix_config && typeof resolvedPageLayoutSettings.netflix_config === 'object' && Array.isArray(resolvedPageLayoutSettings.netflix_config.hero_banners)) {
+        resolvedPageLayoutSettings.netflix_config.hero_banners = normalizeHeroBannersMedia(resolvedPageLayoutSettings.netflix_config.hero_banners, targetStoreId);
+      }
+    }
     updatedBranding.page_layout_settings = resolvedPageLayoutSettings;
 
     // Fiscal & Universal POS Bridge settings resolution

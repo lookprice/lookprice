@@ -1,5 +1,8 @@
 import React from "react";
 import {
+  ArrowRight,
+  Eye,
+  EyeOff,
   Palette,
   X,
   Image as ImageIcon,
@@ -7,6 +10,7 @@ import {
   Trash2,
   Globe,
 } from "lucide-react";
+import { normalizeImageUrl } from "../../../../utils/imageUtils";
 
 interface SettingsWebBrandSectionProps {
   branding: any;
@@ -19,6 +23,8 @@ interface SettingsWebBrandSectionProps {
   onLogoUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onFaviconUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onBannerUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  isShopRetail?: boolean;
+  onOpenBannerStudio?: () => void;
 }
 
 export const SettingsWebBrandSection: React.FC<SettingsWebBrandSectionProps> = ({
@@ -32,9 +38,40 @@ export const SettingsWebBrandSection: React.FC<SettingsWebBrandSectionProps> = (
   onLogoUpload,
   onFaviconUpload,
   onBannerUpload,
+  isShopRetail = false,
+  onOpenBannerStudio,
 }) => {
   const txt = (tr: string, en: string, el: string) =>
     lang === "tr" ? tr : lang === "el" ? el : en;
+
+  const shopBannerSummary = React.useMemo(() => {
+    let nc: any = branding?.netflix_config || branding?.page_layout_settings?.netflix_config;
+    if (typeof nc === "string") {
+      try { nc = JSON.parse(nc); } catch { nc = {}; }
+    }
+    if (!nc || typeof nc !== "object") nc = {};
+    const enabled =
+      typeof nc.hero_enabled === "boolean"
+        ? nc.hero_enabled
+        : typeof branding?.show_hero_banner === "boolean"
+        ? branding.show_hero_banner
+        : branding?.page_layout_settings?.show_hero_banner !== false;
+    const rawList =
+      nc.hero_banners ?? branding?.hero_banners ?? branding?.page_layout_settings?.hero_banners;
+    const list: string[] = Array.isArray(rawList)
+      ? rawList
+          .filter((b: any) => b && b.is_active !== false && (b.image_url || typeof b === "string"))
+          .map((b: any) =>
+            normalizeImageUrl(typeof b === "string" ? b : b.image_url) ||
+            (typeof b === "string" ? b : b.image_url)
+          )
+      : [];
+    if (list.length === 0 && (branding?.hero_image_url || branding?.background_image_url)) {
+      const legacy = String(branding?.hero_image_url || branding?.background_image_url || "").trim();
+      if (legacy) list.push(normalizeImageUrl(legacy) || legacy);
+    }
+    return { enabled, thumbnails: list };
+  }, [branding]);
 
   return (
     <div className="space-y-4">
@@ -247,8 +284,89 @@ export const SettingsWebBrandSection: React.FC<SettingsWebBrandSectionProps> = (
         </div>
       </div>
 
-      {/* 3. WEB SİTESİ KAPAK / HERO BANNER GÖRSELİ */}
-      <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3">
+      {/* 3. WEB SİTESİ KAPAK / HERO BANNER YÖNETİMİ */}
+      {isShopRetail && onOpenBannerStudio ? (
+        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                <Palette className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                <span>
+                  {txt(
+                    "Vitrin Banner & Çoklu Slider Yönetimi",
+                    "Storefront Banner & Multi-Slider",
+                    "Διαχείριση Banner Βιτρίνας"
+                  )}
+                </span>
+              </h3>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  shopBannerSummary.enabled
+                    ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                }`}
+              >
+                {shopBannerSummary.enabled ? (
+                  <Eye className="w-3 h-3" />
+                ) : (
+                  <EyeOff className="w-3 h-3" />
+                )}
+                <span>
+                  {shopBannerSummary.enabled
+                    ? txt("Vitrinde Açık", "Visible", "Ενεργό")
+                    : txt("Vitrinde Kapalı", "Hidden", "Κρυφό")}
+                </span>
+              </span>
+              {shopBannerSummary.thumbnails.length > 0 && (
+                <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                  • {shopBannerSummary.thumbnails.length}{" "}
+                  {txt("Banner Görseli", "Banner(s)", "Banner")}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-normal">
+              {txt(
+                "Tek veya çoklu banner görsellerinizi, slayt sıralamanızı ve açma/kapama tercihinizi tek merkezden Vitrin Stüdyosu üzerinden yönetin.",
+                "Manage single or multi-slide banners, ordering, and visibility toggle from Visual Theme Studio.",
+                "Διαχειριστείτε τα banner σας από το Visual Theme Studio."
+              )}
+            </p>
+            {shopBannerSummary.thumbnails.length > 0 && (
+              <div className="flex items-center gap-1.5 pt-1">
+                {shopBannerSummary.thumbnails.slice(0, 4).map((thumb, idx) => (
+                  <img
+                    key={idx}
+                    src={thumb}
+                    alt={`Banner ${idx + 1}`}
+                    className="w-14 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+                  />
+                ))}
+                {shopBannerSummary.thumbnails.length > 4 && (
+                  <span className="text-[10px] font-bold text-slate-500 px-1.5">
+                    +{shopBannerSummary.thumbnails.length - 4}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenBannerStudio}
+            className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs shrink-0 whitespace-nowrap"
+          >
+            <span>
+              {txt(
+                "Banner & Slider Ayarlarını Yönet",
+                "Manage Banners & Slider",
+                "Διαχείριση Banner"
+              )}
+            </span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
@@ -337,7 +455,8 @@ export const SettingsWebBrandSection: React.FC<SettingsWebBrandSectionProps> = (
             </label>
           </div>
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 };

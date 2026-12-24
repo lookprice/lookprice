@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
-import { ShopThemeStudio } from "../../../components/dashboard/ShopThemeStudio";
+import { ShopThemeStudio, StudioTab } from "../../../components/dashboard/ShopThemeStudio";
 import { HorecaThemeStudio } from "../../../components/dashboard/HorecaThemeStudio";
 import { BookstoreThemeStudio } from "../../../components/dashboard/BookstoreThemeStudio";
 import { WebReviewsAndAlertsPanel } from "../../../components/dashboard/WebReviewsAndAlertsPanel";
@@ -105,7 +105,10 @@ export const SettingsWebTab = ({
     branding?.sector === 'corporate_website'
   );
 
+  const isShopRetail = !isPortfolio && !isCafeRestaurant && !isBookstore && !isCorporateWebsite;
+
   const [activeSubTab, setActiveSubTab] = useState<'brand' | 'theme' | 'labels' | 'legal' | 'contact' | 'analytics' | 'reviews_alerts'>('brand');
+  const [requestedStudioTab, setRequestedStudioTab] = useState<StudioTab | null>(null);
   const [translatingCatalog, setTranslatingCatalog] = useState(false);
   const [translatingContent, setTranslatingContent] = useState(false);
   const [translateProgressText, setTranslateProgressText] = useState("");
@@ -381,6 +384,11 @@ export const SettingsWebTab = ({
           onLogoUpload={onLogoUpload}
           onFaviconUpload={onFaviconUpload}
           onBannerUpload={onBannerUpload}
+          isShopRetail={isShopRetail}
+          onOpenBannerStudio={() => {
+            setRequestedStudioTab("hero");
+            setActiveSubTab("theme");
+          }}
         />
       )}
 
@@ -412,6 +420,8 @@ export const SettingsWebTab = ({
               lang={lang}
               onSave={onSaveBranding}
               saving={savingBranding}
+              requestedTab={requestedStudioTab}
+              onConsumeRequestedTab={() => setRequestedStudioTab(null)}
             />
           )}
         </div>

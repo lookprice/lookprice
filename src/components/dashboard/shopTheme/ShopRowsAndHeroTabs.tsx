@@ -1,13 +1,30 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Eye,
+  EyeOff,
   Film,
   Flame,
+  Image as ImageIcon,
   LayoutGrid,
+  Link2,
+  Plus,
+  RefreshCw,
   Sparkles,
   Star,
   Tag,
+  Trash2,
+  UploadCloud,
 } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "../../../services/api";
+import { normalizeImageUrl } from "../../../utils/imageUtils";
+import { StorefrontArchitecture } from "../../../utils/shopFacetEngine";
+import { ShopHeroBannerSlide } from "../../themes/shopThemeTypes";
 
 interface ShopRowsTabProps {
   isTr: boolean;
@@ -214,6 +231,46 @@ interface ShopHeroTabProps {
   branding: any;
   netflixConfig: any;
   updateNetflixConfig: (updates: any) => void;
+  activeArchitecture?: StorefrontArchitecture;
+}
+
+function readNormalizedBanners(netflixConfig: any, branding: any): ShopHeroBannerSlide[] {
+  const raw =
+    netflixConfig?.hero_banners ??
+    branding?.hero_banners ??
+    branding?.page_layout_settings?.hero_banners;
+  let arr: any[] = [];
+  if (Array.isArray(raw)) arr = raw;
+  else if (typeof raw === "string" && raw.trim().startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) arr = parsed;
+    } catch {
+      arr = [];
+    }
+  }
+  return arr
+    .map((item, idx): ShopHeroBannerSlide | null => {
+      if (typeof item === "string") {
+        const clean = item.trim();
+        if (!clean) return null;
+        return { id: `banner_${idx + 1}`, image_url: clean, is_active: true };
+      }
+      if (!item || typeof item !== "object") return null;
+      const url = String(item.image_url || item.url || item.image || "").trim();
+      if (!url) return null;
+      return {
+        id: String(item.id || `banner_${idx + 1}`),
+        image_url: url,
+        title: typeof item.title === "string" ? item.title : "",
+        subtitle: typeof item.subtitle === "string" ? item.subtitle : "",
+        badge_text: typeof item.badge_text === "string" ? item.badge_text : "",
+        cta_text: typeof item.cta_text === "string" ? item.cta_text : "",
+        cta_link: typeof item.cta_link === "string" ? item.cta_link : "",
+        is_active: item.is_active !== false,
+      };
+    })
+    .filter((b): b is ShopHeroBannerSlide => Boolean(b));
 }
 
 export const ShopHeroTab: React.FC<ShopHeroTabProps> = ({
@@ -221,83 +278,651 @@ export const ShopHeroTab: React.FC<ShopHeroTabProps> = ({
   branding,
   netflixConfig,
   updateNetflixConfig,
+  activeArchitecture,
 }) => {
+  const [uploading, setUploading] = useState(false);
+  const [newUrlInput, setNewUrlInput] = useState("");
+  const [expandedSlideId, setExpandedSlideId] = useState<string | null>(null);
+
+  const heroEnabled = useMemo(() => {
+    if (typeof netflixConfig?.hero_enabled === "boolean") return netflixConfig.hero_enabled;
+    if (typeof branding?.show_hero_banner === "boolean") return branding.show_hero_banner;
+    if (typeof branding?.page_layout_settings?.show_hero_banner === "boolean") {
+      return branding.page_layout_settings.show_hero_banner;
+    }
+    return true;
+  }, [netflixConfig?.hero_enabled, branding?.show_hero_banner, branding?.page_layout_settings?.show_hero_banner]);
+
+  const banners = useMemo(
+    () => readNormalizedBanners(netflixConfig, branding),
+    [netflixConfig, branding]
+  );
+
+  const legacySingleBannerUrl = String(
+    branding?.hero_image_url || branding?.background_image_url || ""
+  ).trim();
+
+  const rawInterval =
+    netflixConfig?.hero_autoplay_interval ??
+    branding?.hero_autoplay_interval ??
+    branding?.page_layout_settings?.hero_autoplay_interval;
+  const autoplayInterval =
+    rawInterval !== undefined && rawInterval !== null && String(rawInterval).trim() !== ""
+      ? Number(rawInterval)
+      : 6;
+
+  const commitBanners = (nextBanners: ShopHeroBannerSlide[]) => {
+    updateNetflixConfig({ hero_banners: nextBanners });
+  };
+
+  const handleUploadBannerFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (fileList.length === 0) return;
+
+    setUploading(true);
+    try {
+      const uploadedSlides: ShopHeroBannerSlide[] = [];
+      for (let i = 0; i < fileList.length; i++) {
+        const file = fileList[i];
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await api.uploadFile(formData);
+        if (res?.url) {
+          uploadedSlides.push({
+            id: `banner_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+            image_url: res.url,
+            title: "",
+            subtitle: "",
+            badge_text: "",
+            cta_text: "",
+            cta_link: "",
+            is_active: true,
+          });
+        }
+      }
+      if (uploadedSlides.length > 0) {
+        commitBanners([...banners, ...uploadedSlides]);
+        toast.success(
+          isTr
+            ? `${uploadedSlides.length} banner görseli listeye eklendi. Yayınlamak için 'Değişiklikleri Kaydet' butonuna basın.`
+            : `${uploadedSlides.length} banner image(s) added.`
+        );
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.message || (isTr ? "Banner görseli yüklenemedi." : "Failed to upload banner image.")
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleAddUrlBanner = () => {
+    const clean = newUrlInput.trim();
+    if (!clean) return;
+    const newSlide: ShopHeroBannerSlide = {
+      id: `banner_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      image_url: clean,
+      title: "",
+      subtitle: "",
+      badge_text: "",
+      cta_text: "",
+      cta_link: "",
+      is_active: true,
+    };
+    commitBanners([...banners, newSlide]);
+    setNewUrlInput("");
+    setExpandedSlideId(newSlide.id);
+  };
+
+  const handleImportLegacyBanner = () => {
+    if (!legacySingleBannerUrl) return;
+    const imported: ShopHeroBannerSlide = {
+      id: `banner_${Date.now()}`,
+      image_url: legacySingleBannerUrl,
+      title: "",
+      subtitle: "",
+      badge_text: "",
+      cta_text: "",
+      cta_link: "",
+      is_active: true,
+    };
+    commitBanners([imported]);
+    toast.success(
+      isTr ? "Mevcut kapak görseli çoklu slider listesine aktarıldı." : "Existing cover imported."
+    );
+  };
+
+  const moveBanner = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= banners.length) return;
+    const next = [...banners];
+    const [removed] = next.splice(index, 1);
+    next.splice(target, 0, removed);
+    commitBanners(next);
+  };
+
+  const updateSlideField = (id: string, field: keyof ShopHeroBannerSlide, value: any) => {
+    const next = banners.map((b) => (b.id === id ? { ...b, [field]: value } : b));
+    commitBanners(next);
+  };
+
+  const deleteSlide = (id: string) => {
+    commitBanners(banners.filter((b) => b.id !== id));
+    if (expandedSlideId === id) setExpandedSlideId(null);
+  };
+
   return (
     <div className="space-y-3">
       <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
-        <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+        {/* Top Master Banner Visibility Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-amber-500" />
-              <span>{isTr ? "Vitrin Banner & Hero Metinlerini Kişiselleştirme" : "Hero & Banner Text Customization"}</span>
+              <span>
+                {isTr
+                  ? "Vitrin Banner Görünürlüğü & Çoklu Slider Yönetimi"
+                  : "Storefront Banner Visibility & Multi-Slide Manager"}
+              </span>
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 font-normal">
               {isTr
-                ? "Tüm vitrin temalarındaki üst banner başlığını, etiketini ('Kapsül' vb. yerine kendi sloganınızı), alt açıklamasını ve buton yazısını yönetin."
-                : "Customize top banner badge, headline, subtitle, and button labels across all themes."}
+                ? "Web sitenizde banner alanını tek tıkla açıp kapatabilir ve 1'den fazla kampanya/vitrin banner görseli sıralayabilirsiniz."
+                : "Toggle storefront banner visibility on/off and manage ordered multi-slide banners across all themes."}
             </p>
           </div>
-          <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer">
+
+          <label
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border cursor-pointer transition-colors ${
+              heroEnabled
+                ? "bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+                : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+            }`}
+          >
             <input
               type="checkbox"
-              checked={netflixConfig.hero_enabled !== false}
+              checked={heroEnabled}
               onChange={(e) => updateNetflixConfig({ hero_enabled: e.target.checked })}
-              className="w-4 h-4 rounded text-blue-600 accent-blue-600 cursor-pointer"
+              className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
             />
-            <span className="text-xs font-black text-slate-800 dark:text-white">{isTr ? "Hero / Banner Aktif" : "Hero Active"}</span>
+            {heroEnabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            <span className="text-xs font-black whitespace-nowrap">
+              {heroEnabled
+                ? isTr
+                  ? "Vitrinde Banner Açık"
+                  : "Banner Visible"
+                : isTr
+                ? "Vitrinde Banner Kapalı"
+                : "Banner Hidden"}
+            </span>
           </label>
         </div>
 
-        {netflixConfig.hero_enabled !== false && (
+        {!heroEnabled ? (
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                <EyeOff className="w-4 h-4" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  {isTr
+                    ? "Üst Banner & Hero Alanı Şu An Web Sitenizde Gizli"
+                    : "Top Hero & Banner Section is Currently Hidden"}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {isTr
+                    ? "Ziyaretçileriniz doğrudan kategorilere ve ürün vitrinine iner. Yüklediğiniz görseller ve metinler silinmeden saklanır."
+                    : "Visitors land directly on your categories and product catalog. Saved banners remain intact."}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => updateNetflixConfig({ hero_enabled: true })}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              {isTr ? "Bannerı Vitrinde Aç" : "Enable Banner"}
+            </button>
+          </div>
+        ) : (
           <div className="space-y-4">
-            {/* Banner Custom Text Inputs for All Themes */}
+            {/* MULTI-BANNER UPLOADER & ORDERED SLIDE LIST */}
+            <div className="p-3.5 bg-slate-50/80 dark:bg-slate-800/40 rounded-2xl border border-slate-200/80 dark:border-slate-700 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                    <span>
+                      {isTr
+                        ? `Çoklu Banner Görselleri (${banners.length})`
+                        : `Multi-Banner Slides (${banners.length})`}
+                    </span>
+                  </h4>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                    {activeArchitecture === "cosmetic_atelier"
+                      ? isTr
+                        ? "Kozmetik Atölye temasında birden fazla tam ekran portre/kampanya görseli ekleyebilirsiniz. Boş bırakılırsa mevcut kapak görseli tek banner olarak kullanılır."
+                        : "Add multiple full-bleed visuals for Cosmetic Atelier. Leave empty to use your single default cover."
+                      : isTr
+                      ? "1'den fazla banner eklendiğinde seçtiğiniz vitrin teması üst alanda otomatik slayt banner gösterir; liste boş bırakılırsa temanın orijinal ürün vitrini korunur."
+                      : "When 1+ custom banners are active, the top showcase displays them as slides; if empty, your theme's native product showcase remains active."}
+                  </p>
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs shrink-0">
+                  {uploading ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <UploadCloud className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {uploading
+                      ? isTr
+                        ? "Yükleniyor..."
+                        : "Uploading..."
+                      : isTr
+                      ? "Görsel Ekle (Çoklu Seçim)"
+                      : "Upload Banners (Multi)"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={uploading}
+                    onChange={handleUploadBannerFiles}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {/* Add by URL bar */}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="url"
+                    value={newUrlInput}
+                    onChange={(e) => setNewUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddUrlBanner();
+                      }
+                    }}
+                    placeholder={
+                      isTr
+                        ? "Veya doğrudan banner görsel URL adresi yapıştırın (https://...)"
+                        : "Or paste a direct banner image URL (https://...)"
+                    }
+                    className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-purple-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddUrlBanner}
+                  disabled={!newUrlInput.trim()}
+                  className="px-3.5 py-1.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isTr ? "URL ile Ekle" : "Add URL"}</span>
+                </button>
+              </div>
+
+              {/* Legacy single cover import card when multi-list is empty */}
+              {banners.length === 0 && legacySingleBannerUrl && (
+                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={normalizeImageUrl(legacySingleBannerUrl) || legacySingleBannerUrl}
+                      alt="Mevcut Kapak"
+                      className="w-16 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {isTr
+                          ? "Mevcut Tekli Kapak Görseli Tanımlı"
+                          : "Existing Single Cover Detected"}
+                      </p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        {isTr
+                          ? "Üzerine yeni slaytlar eklemek için çoklu slider listesine aktarabilirsiniz."
+                          : "Import into the multi-slide list to add more banners alongside it."}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleImportLegacyBanner}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    {isTr ? "Çoklu Listeye Aktar" : "Import to List"}
+                  </button>
+                </div>
+              )}
+
+              {/* Ordered Slides List */}
+              {banners.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  {banners.map((slide, idx) => {
+                    const isActive = slide.is_active !== false;
+                    const isExpanded = expandedSlideId === slide.id;
+                    const previewUrl = normalizeImageUrl(slide.image_url) || slide.image_url;
+                    return (
+                      <div
+                        key={slide.id}
+                        className={`rounded-xl border transition-colors ${
+                          isActive
+                            ? "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700"
+                            : "bg-slate-100/70 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800 opacity-75"
+                        }`}
+                      >
+                        <div className="p-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-black text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0 tabular-nums">
+                              #{idx + 1}
+                            </span>
+                            <img
+                              src={previewUrl}
+                              alt={slide.title || `Banner ${idx + 1}`}
+                              className="w-24 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-slate-100 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                {slide.title?.trim() ||
+                                  (isTr ? `Banner Slayt #${idx + 1}` : `Banner Slide #${idx + 1}`)}
+                              </p>
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                {[slide.badge_text, slide.cta_text, slide.cta_link]
+                                  .filter(Boolean)
+                                  .join(" · ") || slide.image_url}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0 ml-auto">
+                            <button
+                              type="button"
+                              onClick={() => updateSlideField(slide.id, "is_active", !isActive)}
+                              className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer flex items-center gap-1 ${
+                                isActive
+                                  ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300"
+                                  : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500"
+                              }`}
+                              title={isTr ? "Slaytı Aktif / Pasif Yap" : "Toggle Slide"}
+                            >
+                              {isActive ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                              <span>{isActive ? (isTr ? "Aktif" : "On") : isTr ? "Pasif" : "Off"}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedSlideId(isExpanded ? null : slide.id)
+                              }
+                              className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer"
+                            >
+                              <span>{isTr ? "Metin & Link" : "Text & Link"}</span>
+                              {isExpanded ? (
+                                <ChevronUp className="w-3 h-3" />
+                              ) : (
+                                <ChevronDown className="w-3 h-3" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveBanner(idx, -1)}
+                              aria-label={isTr ? "Yukarı Taşı" : "Move Up"}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === banners.length - 1}
+                              onClick={() => moveBanner(idx, 1)}
+                              aria-label={isTr ? "Aşağı Taşı" : "Move Down"}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => deleteSlide(slide.id)}
+                              aria-label={isTr ? "Sil" : "Delete"}
+                              className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="px-3 pb-3 pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-slate-500 uppercase">
+                                {isTr ? "Üst Etiket (Opsiyonel)" : "Slide Badge"}
+                              </label>
+                              <input
+                                type="text"
+                                value={slide.badge_text || ""}
+                                onChange={(e) =>
+                                  updateSlideField(slide.id, "badge_text", e.target.value)
+                                }
+                                placeholder={isTr ? "Örn: Yeni Kampanya" : "e.g. New Season"}
+                                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-purple-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-slate-500 uppercase">
+                                {isTr ? "Slayt Başlığı (Opsiyonel)" : "Slide Headline"}
+                              </label>
+                              <input
+                                type="text"
+                                value={slide.title || ""}
+                                onChange={(e) =>
+                                  updateSlideField(slide.id, "title", e.target.value)
+                                }
+                                placeholder={
+                                  isTr
+                                    ? "Görselde yazı varsa boş bırakın"
+                                    : "Leave blank if image already has text"
+                                }
+                                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-purple-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-slate-500 uppercase">
+                                {isTr ? "Alt Yazı (Opsiyonel)" : "Slide Subtitle"}
+                              </label>
+                              <input
+                                type="text"
+                                value={slide.subtitle || ""}
+                                onChange={(e) =>
+                                  updateSlideField(slide.id, "subtitle", e.target.value)
+                                }
+                                placeholder={isTr ? "Kısa açıklama..." : "Short caption..."}
+                                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-purple-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-slate-500 uppercase">
+                                {isTr ? "Buton Yazısı (Opsiyonel)" : "Button Label"}
+                              </label>
+                              <input
+                                type="text"
+                                value={slide.cta_text || ""}
+                                onChange={(e) =>
+                                  updateSlideField(slide.id, "cta_text", e.target.value)
+                                }
+                                placeholder={isTr ? "Örn: İncele" : "e.g. Shop Now"}
+                                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-purple-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1 sm:col-span-2">
+                              <label className="text-[10px] font-bold text-slate-500 uppercase">
+                                {isTr
+                                  ? "Tıklama Linki / Kategori / Bölüm (#collections veya URL)"
+                                  : "Target Link / Category (#collections or URL)"}
+                              </label>
+                              <input
+                                type="text"
+                                value={slide.cta_link || ""}
+                                onChange={(e) =>
+                                  updateSlideField(slide.id, "cta_link", e.target.value)
+                                }
+                                placeholder={
+                                  isTr
+                                    ? "Örn: #collections, EpiPure veya https://..."
+                                    : "e.g. #collections or https://..."
+                                }
+                                className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-purple-500"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Slider Behavior Options */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-blue-500" />
+                    <span>{isTr ? "Otomatik Geçiş Süresi" : "Autoplay Interval"}</span>
+                  </label>
+                  <select
+                    value={autoplayInterval}
+                    onChange={(e) =>
+                      updateNetflixConfig({ hero_autoplay_interval: Number(e.target.value) })
+                    }
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
+                  >
+                    <option value={0}>
+                      {isTr ? "Manuel (Otomatik Geçiş Yok)" : "Manual Only"}
+                    </option>
+                    <option value={4}>{isTr ? "4 Saniye (Hızlı)" : "4 Seconds"}</option>
+                    <option value={6}>{isTr ? "6 Saniye (Önerilen)" : "6 Seconds"}</option>
+                    <option value={8}>{isTr ? "8 Saniye" : "8 Seconds"}</option>
+                    <option value={10}>{isTr ? "10 Saniye" : "10 Seconds"}</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center gap-2 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer self-end h-[34px]">
+                  <input
+                    type="checkbox"
+                    checked={netflixConfig.hero_show_arrows !== false}
+                    onChange={(e) => updateNetflixConfig({ hero_show_arrows: e.target.checked })}
+                    className="w-3.5 h-3.5 rounded accent-blue-600"
+                  />
+                  <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                    {isTr ? "Yön Oklarını Göster" : "Show Nav Arrows"}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer self-end h-[34px]">
+                  <input
+                    type="checkbox"
+                    checked={netflixConfig.hero_show_dots !== false}
+                    onChange={(e) => updateNetflixConfig({ hero_show_dots: e.target.checked })}
+                    className="w-3.5 h-3.5 rounded accent-blue-600"
+                  />
+                  <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                    {isTr ? "Slayt Noktalarını Göster" : "Show Slide Dots"}
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer self-end h-[34px]">
+                  <input
+                    type="checkbox"
+                    checked={netflixConfig.show_hero_badges !== false}
+                    onChange={(e) => updateNetflixConfig({ show_hero_badges: e.target.checked })}
+                    className="w-3.5 h-3.5 rounded accent-blue-600"
+                  />
+                  <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                    {isTr ? "Vurgu Rozetlerini Göster" : "Hero Badges"}
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            {/* Banner Global Text Defaults for All Themes */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-slate-50/80 dark:bg-slate-800/50 rounded-2xl border border-slate-200/80 dark:border-slate-700">
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
-                  {isTr ? "Banner Üst Etiketi / Rozet Metni (Opsiyonel)" : "Banner Top Badge Text (Optional)"}
+                  {isTr
+                    ? "Genel Banner Üst Etiketi / Rozet Metni (Opsiyonel)"
+                    : "Default Banner Top Badge (Optional)"}
                 </label>
                 <input
                   type="text"
                   value={netflixConfig.hero_badge_text ?? branding?.hero_badge_text ?? ""}
                   onChange={(e) => updateNetflixConfig({ hero_badge_text: e.target.value })}
-                  placeholder={isTr ? "Boş bırakılırsa üst etiket gösterilmez (Örn: Yeni Sezon / Özel Seçki)" : "Leave blank to hide top badge"}
+                  placeholder={
+                    isTr
+                      ? "Boş bırakılırsa üst etiket gösterilmez (Örn: Yeni Sezon / Özel Seçki)"
+                      : "Leave blank to hide top badge"
+                  }
                   className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
                 />
-                <span className="text-[10px] text-slate-500 block">
-                  {isTr ? "Boş bırakırsanız mağaza adı veya 'Kapsül Koleksiyon' gibi otomatik etiketler basılmaz." : "Leave empty to avoid automatic labels."}
-                </span>
               </div>
 
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
-                  {isTr ? "Banner Ana Başlığı (Opsiyonel)" : "Banner Main Headline (Optional)"}
+                  {isTr
+                    ? "Genel Banner Ana Başlığı (Opsiyonel)"
+                    : "Default Banner Headline (Optional)"}
                 </label>
                 <input
                   type="text"
                   value={netflixConfig.hero_title ?? branding?.hero_title ?? ""}
                   onChange={(e) => updateNetflixConfig({ hero_title: e.target.value })}
-                  placeholder={isTr ? "Boş bırakılırsa öne çıkan ürün adı gösterilir (Mağaza adı tekrarlanmaz)" : "Leave blank to show featured product title"}
+                  placeholder={
+                    isTr
+                      ? "Boş bırakılırsa görsel kendi başına veya ürün başlığıyla çıkar"
+                      : "Leave blank for clean banner or featured product title"
+                  }
                   className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
                 />
-                <span className="text-[10px] text-slate-500 block">
-                  {isTr ? "Mağaza adınızın logonun altında tekrar yazılmasını önlemek için özel başlık yazabilir veya boş bırakabilirsiniz." : "Write a custom headline or leave empty."}
-                </span>
               </div>
 
               <div className="space-y-1 sm:col-span-2">
                 <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
-                  {isTr ? "Banner Alt Açıklama / Slogan Metni (Opsiyonel)" : "Banner Subtitle / Slogan (Optional)"}
+                  {isTr
+                    ? "Genel Banner Alt Açıklama / Slogan Metni (Opsiyonel)"
+                    : "Default Banner Subtitle / Slogan (Optional)"}
                 </label>
                 <input
                   type="text"
-                  value={netflixConfig.hero_subtitle ?? netflixConfig.hero_default_description ?? branding?.hero_subtitle ?? ""}
+                  value={
+                    netflixConfig.hero_subtitle ??
+                    netflixConfig.hero_default_description ??
+                    branding?.hero_subtitle ??
+                    ""
+                  }
                   onChange={(e) =>
                     updateNetflixConfig({
                       hero_subtitle: e.target.value,
                       hero_default_description: e.target.value,
                     })
                   }
-                  placeholder={isTr ? "Boş bırakılırsa sadece ürün açıklaması gösterilir (sabit şablon yazı çıkmaz)" : "Leave blank to hide default template subtitle"}
+                  placeholder={
+                    isTr
+                      ? "Boş bırakılırsa sadece ürün açıklaması veya saf banner görseli gösterilir"
+                      : "Leave blank to hide default template subtitle"
+                  }
                   className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
                 />
               </div>
@@ -316,50 +941,13 @@ export const ShopHeroTab: React.FC<ShopHeroTabProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-blue-500" />
-                  <span>{isTr ? "Otomatik Slayt Geçiş Süresi" : "Autoplay Slide Interval"}</span>
-                </label>
-                <select
-                  value={netflixConfig.hero_autoplay_interval || 6}
-                  onChange={(e) => updateNetflixConfig({ hero_autoplay_interval: Number(e.target.value) })}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
-                >
-                  <option value={4}>{isTr ? "4 Saniyede Bir Otomatik Geç" : "4 Seconds (Fast)"}</option>
-                  <option value={6}>{isTr ? "6 Saniyede Bir Otomatik Geç (Önerilen)" : "6 Seconds (Recommended)"}</option>
-                  <option value={8}>{isTr ? "8 Saniyede Bir Otomatik Geç" : "8 Seconds (Relaxed)"}</option>
-                  <option value={10}>{isTr ? "10 Saniyede Bir Otomatik Geç" : "10 Seconds"}</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                  <Tag className="w-3.5 h-3.5 text-amber-500" />
-                  <span>{isTr ? "Hero Vurgu Rozetleri" : "Hero Highlight Badges"}</span>
-                </label>
-                <div className="flex items-center h-10 px-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={netflixConfig.show_hero_badges !== false}
-                      onChange={(e) => updateNetflixConfig({ show_hero_badges: e.target.checked })}
-                      className="w-4 h-4 rounded text-blue-600 accent-blue-600"
-                    />
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      {isTr ? "Öne Çıkan, Çok Satan rozetlerini göster" : "Show Featured & Bestseller badges"}
-                    </span>
-                  </label>
-                </div>
-              </div>
-            </div>
-
             {/* Single-Page Editorial Story & Skincare Routine Texts (Kozmetik Atölye / Editoryal Vitrin) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-amber-50/40 dark:bg-amber-950/15 rounded-2xl border border-amber-200/70 dark:border-amber-800/40">
               <div className="sm:col-span-2 pb-1 border-b border-amber-200/60 dark:border-amber-800/30">
                 <h4 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">
-                  {isTr ? "Editoryal Hikâye & İnteraktif Rutin Alanları (Tek Plan Kozmetik Vitrini)" : "Editorial Story & Routine Sections"}
+                  {isTr
+                    ? "Editoryal Hikâye & İnteraktif Rutin Alanları (Tek Plan Kozmetik Vitrini)"
+                    : "Editorial Story & Routine Sections"}
                 </h4>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
                   {isTr

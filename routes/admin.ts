@@ -561,7 +561,7 @@ router.get("/stores", async (req: any, res) => {
         (
           SELECT u.email FROM users u
           WHERE u.store_id = s.id AND u.role IN ('storeadmin', 'admin')
-          ORDER BY u.id ASC LIMIT 1
+          ORDER BY CASE WHEN u.role = 'storeadmin' THEN 0 ELSE 1 END, u.id ASC LIMIT 1
         ) as admin_email
       FROM stores s
       ORDER BY s.id ASC
@@ -906,7 +906,11 @@ router.put("/stores/:id", async (req: any, res) => {
     await pool.query("BEGIN");
 
     // Fetch existing store to update branding object
-    const existingStore = await pool.query("SELECT store_type, branding FROM stores WHERE id = $1", [req.params.id]);
+    const existingStore = await pool.query("SELECT store_type, hotel_module_enabled, slug, email, branding FROM stores WHERE id = $1", [req.params.id]);
+    if (existingStore.rows.length === 0) {
+      await pool.query("ROLLBACK");
+      return res.status(404).json({ error: "Mağaza bulunamadı." });
+    }
     let currentBranding = existingStore.rows[0]?.branding;
     
     if (typeof currentBranding === 'string') {
@@ -964,13 +968,35 @@ router.put("/stores/:id", async (req: any, res) => {
       req.params.id
     ]);
 
-    if (admin_password) {
-      const hashedPassword = bcrypt.hashSync(admin_password, 10);
-      await pool.query(`
+    const trimmedAdminPassword = typeof admin_password === "string" ? admin_password.trim() : "";
+    const requestedAdminEmail = typeof req.body.admin_email === "string" ? req.body.admin_email.trim().toLowerCase() : "";
+
+    if (trimmedAdminPassword.length > 0) {
+      const hashedPassword = bcrypt.hashSync(trimmedAdminPassword, 10);
+      const pwUpdateRes = await pool.query(`
         UPDATE users 
-        SET password = $1 
-        WHERE store_id = $2 AND role = 'storeadmin'
+        SET password = $1,
+            is_active = true,
+            role = CASE WHEN role = 'admin' THEN 'storeadmin' ELSE role END
+        WHERE store_id = $2 AND role IN ('storeadmin', 'admin')
       `, [hashedPassword, req.params.id]);
+
+      if (!pwUpdateRes.rowCount || pwUpdateRes.rowCount === 0) {
+        const targetSlug = String(slug || existingStore.rows[0]?.slug || `store${req.params.id}`).trim().toLowerCase();
+        const fallbackAdminEmail = requestedAdminEmail || String(email || existingStore.rows[0]?.email || `admin@${targetSlug}.com`).trim().toLowerCase();
+        const existingEmailRes = await pool.query("SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1", [fallbackAdminEmail]);
+        if (existingEmailRes.rows.length > 0) {
+          await pool.query(
+            `UPDATE users SET password = $1, store_id = $2, role = 'storeadmin', is_active = true WHERE id = $3`,
+            [hashedPassword, req.params.id, existingEmailRes.rows[0].id]
+          );
+        } else {
+          await pool.query(
+            `INSERT INTO users (store_id, email, password, role, is_active) VALUES ($1, $2, $3, 'storeadmin', true)`,
+            [req.params.id, fallbackAdminEmail, hashedPassword]
+          );
+        }
+      }
     }
 
     await pool.query("COMMIT");
@@ -1012,14 +1038,18 @@ router.get("/stores/:id/config", async (req: any, res) => {
   try {
     const storeRes = await pool.query(`
       SELECT s.*, 
-             u.email as admin_email,
+             (
+               SELECT u.email FROM users u
+               WHERE u.store_id = s.id AND u.role IN ('storeadmin', 'admin')
+               ORDER BY CASE WHEN u.role = 'storeadmin' THEN 0 ELSE 1 END, u.id ASC
+               LIMIT 1
+             ) as admin_email,
              (SELECT COUNT(*)::INT FROM products WHERE store_id = s.id) as product_count,
              (SELECT COUNT(*)::INT FROM vehicles WHERE store_id = s.id) as vehicle_count,
              (SELECT COUNT(*)::INT FROM real_estate WHERE store_id = s.id) as property_count,
              (SELECT COUNT(*)::INT FROM users WHERE store_id = s.id) as user_count,
              (SELECT COUNT(*)::INT FROM customers WHERE store_id = s.id) as customer_count
       FROM stores s 
-      LEFT JOIN users u ON s.id = u.store_id AND u.role = 'storeadmin'
       WHERE s.id = $1
     `, [id]);
 

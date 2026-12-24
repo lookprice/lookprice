@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { pool } from "../models/db";
 
 export const CORIA_DEFAULT_NETFLIX_CONFIG = {
@@ -832,14 +833,27 @@ export async function ensureCoriaStoreSeed(): Promise<number | null> {
 
       // Ensure store operator user exists (so operator can sign in to StoreDashboard immediately)
       const userCheck = await pool.query(
-        `SELECT id FROM users WHERE LOWER(email) = 'admin@coria.com.tr' LIMIT 1`
+        `SELECT id, role, is_active FROM users WHERE LOWER(email) = 'admin@coria.com.tr' LIMIT 1`
       );
       if (userCheck.rows.length === 0) {
+        const hashedDefaultPassword = bcrypt.hashSync("coria2026", 10);
         await pool.query(
-          `INSERT INTO users (email, password, role, store_id, name, full_name)
-           VALUES ('admin@coria.com.tr', 'coria2026', 'admin', $1, 'CORIA Operatör', 'CORIA Amanos Operatör')`,
-          [storeId]
+          `INSERT INTO users (email, password, role, store_id, name, full_name, is_active)
+           VALUES ('admin@coria.com.tr', $1, 'storeadmin', $2, 'CORIA Operatör', 'CORIA Amanos Operatör', true)`,
+          [hashedDefaultPassword, storeId]
         );
+      } else {
+        const existingOp = userCheck.rows[0];
+        if (existingOp.role === "admin" || existingOp.is_active === false) {
+          await pool.query(
+            `UPDATE users
+             SET role = CASE WHEN role = 'admin' THEN 'storeadmin' ELSE role END,
+                 store_id = COALESCE(store_id, $1),
+                 is_active = true
+             WHERE id = $2`,
+            [storeId, existingOp.id]
+          );
+        }
       }
 
       // Idempotently upsert all 16 CORIA catalog products

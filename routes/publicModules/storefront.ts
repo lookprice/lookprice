@@ -1129,8 +1129,8 @@ router.get("/store/:slug", async (req, res) => {
       store.branches = branchesRes.rows;
     }
     store.blog_posts = blogRes.rows;
-    // Normalize logo, favicon, and hotel_rooms URLs so restricted Supabase/.r2.dev URLs always route through /api/storage/*
-    const { normalizeStorageUrl, normalizeHotelRoomsMedia } = await import("../utils/imageStorage");
+    // Normalize logo, favicon, hotel_rooms, and hero_banners URLs so restricted Supabase/.r2.dev URLs always route through /api/storage/*
+    const { normalizeStorageUrl, normalizeHotelRoomsMedia, normalizeHeroBannersMedia } = await import("../utils/imageStorage");
     store.consultants = consultantsRes2.rows.map((c: any) => ({
       ...c,
       image_url: c.image_url ? normalizeStorageUrl(c.image_url, store.id, c.name || "Danışman") : c.image_url
@@ -1169,6 +1169,29 @@ router.get("/store/:slug", async (req, res) => {
     }
     if (Array.isArray(store.hotel_rooms)) {
       store.hotel_rooms = normalizeHotelRoomsMedia(store.hotel_rooms, store.id);
+    }
+    if (store.branding && Array.isArray(store.branding.hero_banners)) {
+      store.branding.hero_banners = normalizeHeroBannersMedia(store.branding.hero_banners, store.id);
+      store.hero_banners = store.branding.hero_banners;
+    } else if (Array.isArray(store.hero_banners)) {
+      store.hero_banners = normalizeHeroBannersMedia(store.hero_banners, store.id);
+      if (store.branding && typeof store.branding === 'object') {
+        store.branding.hero_banners = store.hero_banners;
+      }
+    }
+    if (store.branding?.netflix_config && typeof store.branding.netflix_config === 'object' && Array.isArray(store.branding.netflix_config.hero_banners)) {
+      store.branding.netflix_config.hero_banners = normalizeHeroBannersMedia(store.branding.netflix_config.hero_banners, store.id);
+    }
+    if (store.netflix_config && typeof store.netflix_config === 'object' && Array.isArray(store.netflix_config.hero_banners)) {
+      store.netflix_config.hero_banners = normalizeHeroBannersMedia(store.netflix_config.hero_banners, store.id);
+    }
+    if (store.page_layout_settings && typeof store.page_layout_settings === 'object') {
+      if (Array.isArray(store.page_layout_settings.hero_banners)) {
+        store.page_layout_settings.hero_banners = normalizeHeroBannersMedia(store.page_layout_settings.hero_banners, store.id);
+      }
+      if (store.page_layout_settings.netflix_config && typeof store.page_layout_settings.netflix_config === 'object' && Array.isArray(store.page_layout_settings.netflix_config.hero_banners)) {
+        store.page_layout_settings.netflix_config.hero_banners = normalizeHeroBannersMedia(store.page_layout_settings.netflix_config.hero_banners, store.id);
+      }
     }
 
     // Merge phones and emails cleanly

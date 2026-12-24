@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import AdmZip from 'adm-zip';
+import bcrypt from 'bcryptjs';
 import { GoogleGenAI } from '@google/genai';
 import { pool } from '../models/db';
 import { authenticate, getAuthorizedStoreId } from '../middleware/auth';
@@ -471,11 +472,17 @@ export async function initDeveloperProjectsSchema() {
         );
 
         if (targetStoreId && ds.email) {
-          const userCheck = await pool.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [ds.email]);
+          const userCheck = await pool.query('SELECT id, role, is_active FROM users WHERE LOWER(email) = LOWER($1)', [ds.email]);
           if (userCheck.rows.length === 0) {
+            const hashedProjPw = bcrypt.hashSync('projectlp1234', 10);
             await pool.query(
-              `INSERT INTO users (email, password, role, store_id) VALUES ($1, 'projectlp1234', 'admin', $2)`,
-              [ds.email, targetStoreId]
+              `INSERT INTO users (email, password, role, store_id, is_active) VALUES ($1, $2, 'storeadmin', $3, true)`,
+              [ds.email, hashedProjPw, targetStoreId]
+            );
+          } else if (userCheck.rows[0].role === 'admin' || userCheck.rows[0].is_active === false) {
+            await pool.query(
+              `UPDATE users SET role = CASE WHEN role = 'admin' THEN 'storeadmin' ELSE role END, store_id = COALESCE(store_id, $1), is_active = true WHERE id = $2`,
+              [targetStoreId, userCheck.rows[0].id]
             );
           }
         }

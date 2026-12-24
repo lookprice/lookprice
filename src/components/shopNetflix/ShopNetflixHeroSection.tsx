@@ -11,6 +11,8 @@ import {
 import { getProductImageUrl, handleProductImageFallback } from "./shopNetflixUtils";
 import { ShopVisualEffectPreset } from "../../utils/shopFacetEngine";
 import { ShopDynamicEffectMedia } from "../themes/ShopDynamicEffectMedia";
+import { ShopHeroConfig } from "../themes/shopThemeTypes";
+import { ShopCustomBannerCarousel } from "../themes/ShopCustomBannerCarousel";
 
 interface ShopNetflixHeroSectionProps {
   lang: string;
@@ -23,6 +25,8 @@ interface ShopNetflixHeroSectionProps {
   inspectButtonColor: string;
   featuredBadgeColor: string;
   showHero: boolean;
+  heroConfig?: ShopHeroConfig;
+  storeName?: string;
   showHeroBadges: boolean;
   heroGlowEffect: boolean;
   heroDefaultDescription?: string;
@@ -57,6 +61,8 @@ export const ShopNetflixHeroSection: React.FC<ShopNetflixHeroSectionProps> = ({
   inspectButtonColor,
   featuredBadgeColor,
   showHero,
+  heroConfig,
+  storeName = "",
   showHeroBadges,
   heroGlowEffect,
   heroDefaultDescription,
@@ -124,7 +130,26 @@ export const ShopNetflixHeroSection: React.FC<ShopNetflixHeroSectionProps> = ({
       </div>
     )}
 
-    {showHero && currentHero && (
+    {showHero && heroConfig && heroConfig.banners.length > 0 ? (
+      <div className="max-w-7xl mx-auto px-3 sm:px-8 pt-3 sm:pt-6">
+        <ShopCustomBannerCarousel
+          heroConfig={heroConfig}
+          storeName={storeName}
+          accentColor={accentColor}
+          lang={lang}
+          surfaceTone={theme}
+          visualEffect={visualEffect}
+          aspectClassName="min-h-[210px] sm:min-h-[300px] lg:min-h-[360px]"
+          onExploreCatalog={(link) => {
+            if (link && categories.includes(link)) {
+              openCatalogWithReset({ category: link });
+            } else {
+              openCatalogWithReset({});
+            }
+          }}
+        />
+      </div>
+    ) : showHero && currentHero ? (
       <div className="max-w-7xl mx-auto px-3 sm:px-8 pt-3 sm:pt-6">
         <div
           className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-gradient-to-br from-slate-50 via-white to-white dark:from-slate-900 dark:via-slate-900/95 dark:to-slate-950 border border-slate-200/90 dark:border-slate-800 shadow-lg dark:shadow-2xl p-3.5 sm:p-7 md:p-9 pb-7 sm:pb-9 min-h-[168px] sm:min-h-[280px] flex flex-row items-center justify-between gap-3 sm:gap-6 group transition-colors duration-200"
@@ -311,7 +336,7 @@ export const ShopNetflixHeroSection: React.FC<ShopNetflixHeroSectionProps> = ({
           )}
         </div>
       </div>
-    )}
+    ) : null}
 
     {bentoItems.length > 0 && (
       <div className="max-w-7xl mx-auto px-3 sm:px-8">

@@ -7,6 +7,7 @@ import { translateStoreSectionTitle } from "../../utils/storefrontTranslation";
 import {
   hasStoreWhatsAppSupport,
   resolveStoreAnnouncementBar,
+  resolveStoreHeroConfig,
 } from "../themes/shopThemeTypes";
 
 export const FALLBACK_PRODUCT_IMAGE =
@@ -667,12 +668,15 @@ export function resolveNetflixThemeConfig(store: StoreInfo | null, lang: string)
     store?.primary_color ||
     "#0f172a";
 
+  const heroConfig = resolveStoreHeroConfig(store, lang);
+
   return {
     netflixConfig,
-    showHero: netflixConfig.hero_enabled !== false,
+    heroConfig,
+    showHero: heroConfig.enabled,
     showHeroBadges: netflixConfig.show_hero_badges !== false,
     heroGlowEffect: netflixConfig.hero_glow_effect !== false,
-    heroIntervalSec: Number(netflixConfig.hero_autoplay_interval) || 6,
+    heroIntervalSec: heroConfig.autoplayIntervalSec,
     showBestsellers: netflixConfig.show_bestsellers_row !== false,
     bestsellersTitle: translateStoreSectionTitle(
       (

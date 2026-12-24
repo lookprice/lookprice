@@ -3,6 +3,8 @@ import {
   ArrowRight,
   Building2,
   Check,
+  ChevronLeft,
+  ChevronRight,
   MapPin,
   Moon,
   Search,
@@ -43,6 +45,7 @@ import { ShopQuickShopDrawer } from "../showcase/ShopQuickShopDrawer";
 import { StoreFooter } from "../showcase/StoreFooter";
 import {
   ShopThemeLayoutProps,
+  ShopHeroBannerSlide,
   ShopResilientImage,
   StoreLogoImage,
   InlineOptInLocaleControls,
@@ -268,6 +271,51 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
     store?.hero_image_url ||
     store?.background_image_url ||
     "/assets/coria/coria_woman_hero.webp";
+
+  const cosmeticSlides: ShopHeroBannerSlide[] = useMemo(() => {
+    if (heroConfig.banners && heroConfig.banners.length > 0) {
+      return heroConfig.banners;
+    }
+    return [{ id: "cosmetic_default", image_url: heroImageUrl, is_active: true }];
+  }, [heroConfig.banners, heroImageUrl]);
+
+  const [heroSlideIndex, setHeroSlideIndex] = useState(0);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+
+  useEffect(() => {
+    if (heroSlideIndex >= cosmeticSlides.length) {
+      setHeroSlideIndex(0);
+    }
+  }, [cosmeticSlides.length, heroSlideIndex]);
+
+  useEffect(() => {
+    if (
+      !heroConfig.enabled ||
+      cosmeticSlides.length <= 1 ||
+      isHeroPaused ||
+      heroConfig.autoplayIntervalSec <= 0
+    ) {
+      return;
+    }
+    const ms = Math.max(2500, Math.round(heroConfig.autoplayIntervalSec * 1000));
+    const timer = window.setInterval(() => {
+      setHeroSlideIndex((prev) => (prev + 1) % cosmeticSlides.length);
+    }, ms);
+    return () => window.clearInterval(timer);
+  }, [
+    heroConfig.enabled,
+    cosmeticSlides.length,
+    isHeroPaused,
+    heroConfig.autoplayIntervalSec,
+  ]);
+
+  const activeHeroSlide = cosmeticSlides[heroSlideIndex] || cosmeticSlides[0];
+  const activeHeroImage = activeHeroSlide?.image_url || heroImageUrl;
+  const activeHeroBadge = (activeHeroSlide?.badge_text || heroConfig.badgeText || "").trim();
+  const activeHeroTitle = (activeHeroSlide?.title || heroConfig.title || storeName).trim();
+  const activeHeroSubtitle = (activeHeroSlide?.subtitle || heroConfig.subtitle || "").trim();
+  const activeHeroCtaText = (activeHeroSlide?.cta_text || heroConfig.ctaText).trim();
+  const activeHeroCtaLink = (activeHeroSlide?.cta_link || "").trim();
 
   const storyEyebrow = String(
     netflixConfig.editorial_story_eyebrow ||
@@ -589,84 +637,144 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
         )}
       </header>
 
-      {/* 3. Dramatic Full-Bleed Woman Portrait Hero with Dynamic Visual Effect */}
+      {/* 3. Dramatic Full-Bleed Woman Portrait Hero with Multi-Banner Support & Dynamic Visual Effect */}
       {heroConfig.enabled && (
-        <section className="relative w-full min-h-[520px] sm:min-h-[580px] lg:min-h-[640px] bg-[#120D0A] text-[#FBF7F1] overflow-hidden">
-          {/* Background Luminous Woman Portrait Layer */}
-          <div className="absolute inset-0 lg:left-[28%] xl:left-[30%]">
-            <ShopDynamicEffectMedia
-              src={heroImageUrl}
-              alt={heroConfig.title || storeName}
-              preset={visualEffect.preset}
-              speedSec={visualEffect.speedSec}
-              trigger={visualEffect.trigger}
-              showInteractiveToggle={visualEffect.showToggle}
-              accentColor={accentColor}
-              surfaceTone="dark"
-              className="w-full h-full"
-              imgClassName="w-full h-full object-cover object-[72%_20%] sm:object-right-top"
-              loading="eager"
+        <section
+          onMouseEnter={() => setIsHeroPaused(true)}
+          onMouseLeave={() => setIsHeroPaused(false)}
+          className="relative w-full bg-[#120D0A] text-[#FBF7F1] overflow-hidden"
+        >
+          <div className="relative w-full min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]">
+            {/* Background Luminous Portrait / Banner Layer */}
+            <div className="absolute inset-0 lg:left-[28%] xl:left-[30%]">
+              <ShopDynamicEffectMedia
+                src={activeHeroImage}
+                alt={activeHeroTitle || storeName}
+                preset={visualEffect.preset}
+                speedSec={visualEffect.speedSec}
+                trigger={visualEffect.trigger}
+                showInteractiveToggle={visualEffect.showToggle}
+                accentColor={accentColor}
+                surfaceTone="dark"
+                className="w-full h-full"
+                imgClassName="w-full h-full object-cover object-[72%_20%] sm:object-right-top"
+                cycleKey={activeHeroSlide?.id || heroSlideIndex}
+                loading="eager"
+              />
+            </div>
+
+            {/* Editorial Scrim for Crisp WCAG AA Contrast on Left & Bottom */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#120D0A] via-[#120D0A]/85 to-[#120D0A]/15"
             />
-          </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#120D0A] via-[#120D0A]/55 to-transparent"
+            />
 
-          {/* Editorial Scrim for Crisp WCAG AA Contrast on Left & Bottom */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#120D0A] via-[#120D0A]/85 to-[#120D0A]/15"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#120D0A] via-[#120D0A]/55 to-transparent"
-          />
+            <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 items-center min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]">
+              <div className="lg:col-span-7 space-y-5 max-w-2xl">
+                {activeHeroBadge && (
+                  <p
+                    className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em]"
+                    style={{ color: "#E6A964" }}
+                  >
+                    {activeHeroBadge}
+                  </p>
+                )}
 
-          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 items-center min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]">
-            <div className="lg:col-span-7 space-y-5 max-w-2xl">
-              {heroConfig.badgeText && (
-                <p
-                  className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em]"
-                  style={{ color: "#E6A964" }}
+                <h1
+                  className="text-3xl sm:text-5xl lg:text-[56px] font-normal leading-[1.08] tracking-tight text-white"
+                  style={{
+                    fontFamily: "'Cormorant Garamond', Georgia, serif",
+                    textWrap: "balance",
+                  }}
                 >
-                  {heroConfig.badgeText}
-                </p>
-              )}
+                  {activeHeroTitle}
+                </h1>
 
-              <h1
-                className="text-3xl sm:text-5xl lg:text-[56px] font-normal leading-[1.08] tracking-tight text-white"
-                style={{
-                  fontFamily: "'Cormorant Garamond', Georgia, serif",
-                  textWrap: "balance",
-                }}
-              >
-                {heroConfig.title || storeName}
-              </h1>
+                {activeHeroSubtitle && (
+                  <p className="text-sm sm:text-base text-stone-200/90 leading-relaxed max-w-xl">
+                    {activeHeroSubtitle}
+                  </p>
+                )}
 
-              {heroConfig.subtitle && (
-                <p className="text-sm sm:text-base text-stone-200/90 leading-relaxed max-w-xl">
-                  {heroConfig.subtitle}
-                </p>
-              )}
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeHeroCtaLink.startsWith("http://") || activeHeroCtaLink.startsWith("https://") || activeHeroCtaLink.startsWith("/")) {
+                        window.location.assign(activeHeroCtaLink);
+                      } else if (activeHeroCtaLink.startsWith("#")) {
+                        const target = document.getElementById(activeHeroCtaLink.slice(1));
+                        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+                        else scrollToSection(collectionRef);
+                      } else {
+                        scrollToSection(collectionRef);
+                      }
+                    }}
+                    style={{ backgroundColor: accentColor }}
+                    className="min-h-[44px] px-6 py-2.5 rounded-lg text-white text-xs sm:text-sm font-semibold flex items-center gap-2 hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer shadow-lg whitespace-nowrap"
+                  >
+                    <span>{activeHeroCtaText}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => scrollToSection(collectionRef)}
-                  style={{ backgroundColor: accentColor }}
-                  className="min-h-[44px] px-6 py-2.5 rounded-lg text-white text-xs sm:text-sm font-semibold flex items-center gap-2 hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer shadow-lg whitespace-nowrap"
-                >
-                  <span>{heroConfig.ctaText}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => scrollToSection(routineRef)}
-                  className="min-h-[44px] px-5 py-2.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Sparkles className="w-4 h-4 text-[#E6A964]" />
-                  <span>{isTr ? "Eczacı Rutinini Bul" : "Find Your Routine"}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection(routineRef)}
+                    className="min-h-[44px] px-5 py-2.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#E6A964]" />
+                    <span>{isTr ? "Eczacı Rutinini Bul" : "Find Your Routine"}</span>
+                  </button>
+                </div>
               </div>
             </div>
+
+            {/* Multi-Banner Prev/Next Arrows & Slide Dots */}
+            {cosmeticSlides.length > 1 && heroConfig.showArrows && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHeroSlideIndex((prev) => (prev - 1 + cosmeticSlides.length) % cosmeticSlides.length)
+                  }
+                  aria-label={isTr ? "Önceki Banner" : "Previous Banner"}
+                  className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 text-white border border-white/20 backdrop-blur-sm items-center justify-center transition-all cursor-pointer"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHeroSlideIndex((prev) => (prev + 1) % cosmeticSlides.length)
+                  }
+                  aria-label={isTr ? "Sonraki Banner" : "Next Banner"}
+                  className="hidden sm:flex absolute right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 text-white border border-white/20 backdrop-blur-sm items-center justify-center transition-all cursor-pointer"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </>
+            )}
+
+            {cosmeticSlides.length > 1 && heroConfig.showDots && (
+              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15">
+                {cosmeticSlides.map((s, idx) => (
+                  <button
+                    key={s.id || idx}
+                    type="button"
+                    onClick={() => setHeroSlideIndex(idx)}
+                    aria-label={`${isTr ? "Banner" : "Slide"} ${idx + 1}`}
+                    style={idx === heroSlideIndex ? { backgroundColor: accentColor } : undefined}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      idx === heroSlideIndex ? "w-6" : "w-2 bg-white/40 hover:bg-white/75"
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Sleek Bottom Horizontal 5-Series Quick-Jump Bar */}

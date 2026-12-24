@@ -207,22 +207,90 @@ export function resolveStoreAnnouncementBar(store: any): { enabled: boolean; tex
   return { enabled: true, text };
 }
 
-/**
- * Unified Hero & Banner text configuration resolver across all 5 shopLP storefront architectures.
- * Eliminates hardcoded "Kapsül Koleksiyon" / "Sezon Seçkisi" / repetitive storeName spam.
- */
-export function resolveStoreHeroConfig(store: any, lang: string = "tr"): {
+export interface ShopHeroBannerSlide {
+  id: string;
+  image_url: string;
+  title?: string;
+  subtitle?: string;
+  badge_text?: string;
+  cta_text?: string;
+  cta_link?: string;
+  is_active?: boolean;
+}
+
+export interface ShopHeroConfig {
   enabled: boolean;
   badgeText: string;
   title: string;
   subtitle: string;
   ctaText: string;
+  hasCustomCtaText: boolean;
   bannerUrl: string;
-} {
+  banners: ShopHeroBannerSlide[];
+  allBanners: ShopHeroBannerSlide[];
+  hasExplicitMultiBanners: boolean;
+  autoplayIntervalSec: number;
+  showArrows: boolean;
+  showDots: boolean;
+}
+
+function parseRawHeroBanners(raw: any): ShopHeroBannerSlide[] {
+  let list: any[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === "string" && raw.trim().startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+  }
+  const seen = new Set<string>();
+  return list
+    .map((item, idx): ShopHeroBannerSlide | null => {
+      if (typeof item === "string") {
+        const cleanUrl = normalizeImageUrl(item.trim()) || item.trim();
+        if (!cleanUrl) return null;
+        return {
+          id: `banner_${idx + 1}`,
+          image_url: cleanUrl,
+          is_active: true,
+        };
+      }
+      if (!item || typeof item !== "object") return null;
+      const rawUrl = String(item.image_url || item.url || item.image || "").trim();
+      const cleanUrl = rawUrl ? normalizeImageUrl(rawUrl) || rawUrl : "";
+      if (!cleanUrl) return null;
+      let id = String(item.id || `banner_${idx + 1}`).trim() || `banner_${idx + 1}`;
+      while (seen.has(id)) {
+        id = `${id}_${idx}`;
+      }
+      seen.add(id);
+      return {
+        id,
+        image_url: cleanUrl,
+        title: typeof item.title === "string" ? item.title : "",
+        subtitle: typeof item.subtitle === "string" ? item.subtitle : "",
+        badge_text: typeof item.badge_text === "string" ? item.badge_text : "",
+        cta_text: typeof item.cta_text === "string" ? item.cta_text : "",
+        cta_link: typeof item.cta_link === "string" ? item.cta_link : "",
+        is_active: item.is_active !== false,
+      };
+    })
+    .filter((b): b is ShopHeroBannerSlide => Boolean(b));
+}
+
+/**
+ * Unified Hero & Banner configuration resolver across all 6 shopLP storefront architectures.
+ * Eliminates hardcoded "Kapsül Koleksiyon" / "Sezon Seçkisi" / repetitive storeName spam
+ * and supports both single hero images and multi-banner slides.
+ */
+export function resolveStoreHeroConfig(store: any, lang: string = "tr"): ShopHeroConfig {
   const isTr = lang === "tr";
   const branding = store?.branding || {};
-  const layout = branding?.page_layout_settings || {};
-  const rawNetflix = branding?.netflix_config || layout?.netflix_config;
+  const layout = branding?.page_layout_settings || (store as any)?.page_layout_settings || {};
+  const rawNetflix = branding?.netflix_config || (store as any)?.netflix_config || layout?.netflix_config;
   let nc: any = {};
   if (typeof rawNetflix === "string") {
     try { nc = JSON.parse(rawNetflix); } catch {}
@@ -233,6 +301,8 @@ export function resolveStoreHeroConfig(store: any, lang: string = "tr"): {
   let enabled = true;
   if (typeof nc.hero_enabled === "boolean") {
     enabled = nc.hero_enabled;
+  } else if (typeof branding.show_hero_banner === "boolean") {
+    enabled = branding.show_hero_banner;
   } else if (typeof layout.show_hero_banner === "boolean") {
     enabled = layout.show_hero_banner;
   }
@@ -254,13 +324,35 @@ export function resolveStoreHeroConfig(store: any, lang: string = "tr"): {
       ""
   ).trim();
 
-  const ctaText =
-    String(nc.hero_cta_text ?? branding.hero_cta_text ?? layout.hero_cta_text ?? "").trim() ||
-    (isTr ? "Ürünleri Keşfet" : "Explore Products");
-
-  const bannerUrl = String(
-    nc.hero_banner_url || branding.hero_banner_url || store?.hero_image_url || ""
+  const rawCta = String(
+    nc.hero_cta_text ?? branding.hero_cta_text ?? layout.hero_cta_text ?? ""
   ).trim();
+  const hasCustomCtaText = Boolean(rawCta);
+  const ctaText = rawCta || (isTr ? "Ürünleri Keşfet" : "Explore Products");
+
+  const rawBannerCandidates =
+    nc.hero_banners ??
+    branding.hero_banners ??
+    layout.hero_banners ??
+    store?.hero_banners;
+  const allBanners = parseRawHeroBanners(rawBannerCandidates);
+  const banners = allBanners.filter((b) => b.is_active !== false && Boolean(b.image_url));
+
+  const fallbackSingleUrl = String(
+    nc.hero_banner_url || branding.hero_banner_url || branding.hero_image_url || store?.hero_image_url || ""
+  ).trim();
+  const normalizedFallbackSingle = fallbackSingleUrl
+    ? normalizeImageUrl(fallbackSingleUrl) || fallbackSingleUrl
+    : "";
+  const bannerUrl = banners[0]?.image_url || normalizedFallbackSingle;
+
+  const rawInterval = nc.hero_autoplay_interval ?? branding.hero_autoplay_interval ?? layout.hero_autoplay_interval;
+  const parsedInterval =
+    rawInterval !== undefined && rawInterval !== null && String(rawInterval).trim() !== ""
+      ? Number(rawInterval)
+      : 6;
+  const autoplayIntervalSec =
+    Number.isFinite(parsedInterval) && parsedInterval >= 0 ? parsedInterval : 6;
 
   return {
     enabled,
@@ -268,7 +360,14 @@ export function resolveStoreHeroConfig(store: any, lang: string = "tr"): {
     title,
     subtitle,
     ctaText,
+    hasCustomCtaText,
     bannerUrl,
+    banners,
+    allBanners,
+    hasExplicitMultiBanners: banners.length > 0,
+    autoplayIntervalSec,
+    showArrows: nc.hero_show_arrows !== false,
+    showDots: nc.hero_show_dots !== false,
   };
 }
 

@@ -141,15 +141,31 @@ export const EditStoreModal: React.FC<{
           </select>
         </div>
       </div>
-      <div className="md:col-span-2">
-        <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">{st.newAdminPassword}</label>
-        <input
-          type="text"
-          className="w-full p-2 bg-gray-50 border border-gray-200 rounded-lg text-sm"
-          value={store.admin_password || ""}
-          onChange={e => setStore({ ...store, admin_password: e.target.value })}
-          placeholder={st.passwordNote}
-        />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:col-span-2">
+        <div>
+          <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">
+            {st.adminLoginEmail || "Yönetici Giriş E-postası"}
+          </label>
+          <input
+            type="text"
+            readOnly
+            className="w-full p-2 bg-gray-100 border border-gray-200 rounded-lg text-sm font-mono text-gray-700"
+            value={store.admin_email || store.email || `admin@${store.slug || "store"}.com`}
+          />
+        </div>
+        <div>
+          <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">{st.newAdminPassword}</label>
+          <input
+            type="text"
+            name="new_store_admin_password"
+            autoComplete="new-password"
+            data-lpignore="true"
+            className="w-full p-2 bg-gray-50 border border-gray-200 rounded-lg text-sm font-mono"
+            value={store.admin_password || ""}
+            onChange={e => setStore({ ...store, admin_password: e.target.value })}
+            placeholder={st.passwordNote}
+          />
+        </div>
       </div>
       <div className="md:col-span-2 space-y-4">
         <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Mağaza Türü / Sektörü</label>

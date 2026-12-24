@@ -53,11 +53,13 @@ import {
   StoreLogoImage,
   InlineOptInLocaleControls,
   resolveStoreAnnouncementBar,
+  resolveStoreHeroConfig,
   hasStoreWhatsAppSupport,
   triggerStoreWhatsAppSupport,
   triggerStoreOrderTracking,
 } from "./shopThemeTypes";
 import { ShopDynamicEffectMedia } from "./ShopDynamicEffectMedia";
+import { ShopCustomBannerCarousel } from "./ShopCustomBannerCarousel";
 
 export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
   store,
@@ -127,6 +129,7 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
   );
 
   const announcement = useMemo(() => resolveStoreAnnouncementBar(store), [store]);
+  const heroConfig = useMemo(() => resolveStoreHeroConfig(store, lang), [store, lang]);
   const showWaSupport = useMemo(() => hasStoreWhatsAppSupport(store), [store]);
 
   const heroProducts = useMemo(() => {
@@ -171,12 +174,20 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
   }, [heroProducts.length, heroIndex]);
 
   useEffect(() => {
-    if (heroProducts.length <= 1 || isHeroPaused || activeFilterCount > 0) return;
+    if (
+      !heroConfig.enabled ||
+      heroProducts.length <= 1 ||
+      isHeroPaused ||
+      activeFilterCount > 0 ||
+      heroConfig.autoplayIntervalSec <= 0
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroProducts.length);
-    }, 4500);
+    }, Math.max(2500, heroConfig.autoplayIntervalSec * 1000));
     return () => window.clearInterval(timer);
-  }, [heroProducts.length, isHeroPaused, activeFilterCount]);
+  }, [heroConfig.enabled, heroConfig.autoplayIntervalSec, heroProducts.length, isHeroPaused, activeFilterCount]);
 
   const heroProduct = heroProducts[heroIndex] || heroProducts[0] || products[0];
 
@@ -511,13 +522,40 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
         /* VIEW 2: EDITORIAL 3:4 COLLECTION GRID WITH STICKY LEFT SIDEBAR    */
         /* ================================================================= */
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-6">
-          {/* Animated Lookbook Hero Showcase Carousel */}
-          {activeFilterCount === 0 && heroProduct && (
-            <section
-              onMouseEnter={() => setIsHeroPaused(true)}
-              onMouseLeave={() => setIsHeroPaused(false)}
-              className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center overflow-hidden"
-            >
+          {/* Animated Lookbook Hero or Custom Multi-Banner Carousel */}
+          {heroConfig.enabled && activeFilterCount === 0 && (
+            heroConfig.banners.length > 0 ? (
+              <ShopCustomBannerCarousel
+                heroConfig={heroConfig}
+                storeName={storeName}
+                accentColor={accentColor}
+                lang={lang}
+                surfaceTone={theme === "dark" ? "dark" : "light"}
+                visualEffect={visualEffect}
+                aspectClassName="min-h-[240px] sm:min-h-[340px] lg:min-h-[380px]"
+                roundedClassName="rounded-3xl"
+                onExploreCatalog={(link) => {
+                  if (link) {
+                    const matchedCat = baseFacets.categories.find(
+                      (c) => c.value.toLowerCase() === link.toLowerCase()
+                    );
+                    if (matchedCat) {
+                      applyFilterState(
+                        { ...filterState, categories: [matchedCat.value], subCategories: [] },
+                        "rail"
+                      );
+                      return;
+                    }
+                  }
+                  setIsFilterOpen(true);
+                }}
+              />
+            ) : heroProduct ? (
+              <section
+                onMouseEnter={() => setIsHeroPaused(true)}
+                onMouseLeave={() => setIsHeroPaused(false)}
+                className="rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center overflow-hidden"
+              >
               <div className="lg:col-span-6 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 dark:bg-zinc-800 text-[11px] font-semibold uppercase tracking-widest text-zinc-700 dark:text-zinc-300 truncate">
@@ -660,7 +698,8 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
                   </div>
                 )}
               </div>
-            </section>
+              </section>
+            ) : null
           )}
 
           {/* Horizontal Category Product Rails with Web Left/Right Navigation */}

@@ -51,7 +51,7 @@ router.post("/login", async (req, res) => {
     const params: any[] = [normalizedEmail];
 
     if (storeCode) {
-      query += ` AND (s.store_code = $2 OR u.role = 'superadmin')`;
+      query += ` AND (UPPER(TRIM(s.store_code)) = UPPER(TRIM($2)) OR u.role = 'superadmin')`;
       params.push(storeCode);
     }
 

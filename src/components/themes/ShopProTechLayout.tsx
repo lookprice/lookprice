@@ -150,13 +150,20 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
   }, [heroProducts.length, heroIndex]);
 
   useEffect(() => {
-    if (heroProducts.length <= 1 || isHeroPaused || activeFilterCount > 0)
+    if (
+      !heroConfig.enabled ||
+      heroProducts.length <= 1 ||
+      isHeroPaused ||
+      activeFilterCount > 0 ||
+      heroConfig.autoplayIntervalSec <= 0
+    ) {
       return;
+    }
     const timer = window.setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroProducts.length);
-    }, 4500);
+    }, Math.max(2500, heroConfig.autoplayIntervalSec * 1000));
     return () => window.clearInterval(timer);
-  }, [heroProducts.length, isHeroPaused, activeFilterCount]);
+  }, [heroConfig.enabled, heroConfig.autoplayIntervalSec, heroProducts.length, isHeroPaused, activeFilterCount]);
 
   const heroProduct = heroProducts[heroIndex] || heroProducts[0] || products[0];
 
@@ -230,6 +237,7 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
       <main className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
         <ShopProTechHeroAndRails
           products={products}
+          storeName={storeName}
           heroConfig={heroConfig}
           heroProducts={heroProducts}
           heroProduct={heroProduct}

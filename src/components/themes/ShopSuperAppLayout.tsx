@@ -183,17 +183,20 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
 
   useEffect(() => {
     if (
+      !heroConfig.enabled ||
       heroFeaturedProducts.length <= 1 ||
       isHeroPaused ||
       activeFilterCount > 0 ||
-      appTab !== "home"
-    )
+      appTab !== "home" ||
+      heroConfig.autoplayIntervalSec <= 0
+    ) {
       return;
+    }
     const timer = window.setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroFeaturedProducts.length);
-    }, 4200);
+    }, Math.max(2500, heroConfig.autoplayIntervalSec * 1000));
     return () => window.clearInterval(timer);
-  }, [heroFeaturedProducts.length, isHeroPaused, activeFilterCount, appTab]);
+  }, [heroConfig.enabled, heroConfig.autoplayIntervalSec, heroFeaturedProducts.length, isHeroPaused, activeFilterCount, appTab]);
 
   const primaryHeroProduct =
     heroFeaturedProducts[heroIndex] || heroFeaturedProducts[0] || products[0];
@@ -296,6 +299,7 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
             lang={lang}
             isTr={isTr}
             accentColor={accentColor}
+            storeName={storeName}
             heroConfig={heroConfig}
             heroFeaturedProducts={heroFeaturedProducts}
             primaryHeroProduct={primaryHeroProduct}

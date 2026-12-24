@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Palette,
   Sparkles,
@@ -20,15 +20,17 @@ import {
   ShopAnnouncementTab,
 } from "./shopTheme/ShopVisualsCardsAnnouncementTabs";
 
+export type StudioTab = "architecture" | "rows" | "hero" | "visuals" | "cards" | "announcement";
+
 interface ShopThemeStudioProps {
   branding: any;
   onBrandingChange: (field: string, value: any) => void;
   lang: string;
   onSave?: () => Promise<void> | void;
   saving?: boolean;
+  requestedTab?: StudioTab | null;
+  onConsumeRequestedTab?: () => void;
 }
-
-type StudioTab = "architecture" | "rows" | "hero" | "visuals" | "cards" | "announcement";
 
 export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
   branding,
@@ -36,10 +38,19 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
   lang,
   onSave,
   saving = false,
+  requestedTab = null,
+  onConsumeRequestedTab,
 }) => {
   const isTr = lang === "tr";
   const [activeTab, setActiveTab] = useState<StudioTab>("architecture");
   const activeArchitecture: StorefrontArchitecture = getStorefrontArchitecture({ branding });
+
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+      onConsumeRequestedTab?.();
+    }
+  }, [requestedTab, onConsumeRequestedTab]);
 
   // Read current netflixConfig safely
   const netflixConfig = useMemo(() => {
@@ -91,6 +102,10 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
       hero_title: merged.hero_title,
       hero_subtitle: merged.hero_subtitle,
       hero_cta_text: merged.hero_cta_text,
+      hero_banners: merged.hero_banners,
+      hero_autoplay_interval: merged.hero_autoplay_interval,
+      hero_show_arrows: merged.hero_show_arrows !== false,
+      hero_show_dots: merged.hero_show_dots !== false,
       visual_effect_preset: merged.visual_effect_preset,
       visual_effect_speed_sec: merged.visual_effect_speed_sec,
       visual_effect_trigger: merged.visual_effect_trigger,
@@ -103,6 +118,19 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
       editorial_routine_title: merged.editorial_routine_title,
     });
 
+    if (updates.hero_enabled !== undefined) {
+      onBrandingChange("show_hero_banner", updates.hero_enabled);
+    }
+    if (updates.hero_banners !== undefined) {
+      onBrandingChange("hero_banners", updates.hero_banners);
+      const list = Array.isArray(updates.hero_banners) ? updates.hero_banners : [];
+      const firstActive = list.find((b: any) => b && b.is_active !== false && b.image_url);
+      if (firstActive?.image_url) {
+        onBrandingChange("hero_image_url", firstActive.image_url);
+      } else if (list.length === 0) {
+        onBrandingChange("hero_image_url", "");
+      }
+    }
     if (updates.visual_effect_preset !== undefined) {
       onBrandingChange("visual_effect_preset", updates.visual_effect_preset);
     }
@@ -285,7 +313,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
             { id: "architecture", label: isTr ? "Vitrin Mimarisi (6 Tema)" : "Storefront Architecture (6)", icon: <Smartphone className="w-3.5 h-3.5 text-violet-500" /> },
             { id: "visuals", label: isTr ? "Tema Modu & Renkler" : "Theme & Colors", icon: <Palette className="w-3.5 h-3.5 text-indigo-500" /> },
             { id: "rows", label: isTr ? "Netflix Satırları" : "Netflix Rows", icon: <Film className="w-3.5 h-3.5 text-blue-500" /> },
-            { id: "hero", label: isTr ? "Hero Ayarları" : "Hero Settings", icon: <Sparkles className="w-3.5 h-3.5 text-amber-500" /> },
+            { id: "hero", label: isTr ? "Banner & Hero Ayarları" : "Banner & Hero", icon: <Sparkles className="w-3.5 h-3.5 text-amber-500" /> },
             { id: "cards", label: isTr ? "Kart & Sepet" : "Cards & Shopping", icon: <ShoppingBag className="w-3.5 h-3.5 text-emerald-500" /> },
             { id: "announcement", label: isTr ? "Duyuru Çubuğu" : "Announcement Bar", icon: <Megaphone className="w-3.5 h-3.5 text-rose-500" /> },
           ].map((tab) => (
@@ -328,6 +356,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
           branding={branding}
           netflixConfig={netflixConfig}
           updateNetflixConfig={updateNetflixConfig}
+          activeArchitecture={activeArchitecture}
         />
       )}
 

@@ -497,4 +497,20 @@ export function normalizeHotelRoomsMedia(rooms: any[], storeId?: number | string
   });
 }
 
-
+export function normalizeHeroBannersMedia(banners: any[], storeId?: number | string | null): any[] {
+  if (!Array.isArray(banners)) return [];
+  return banners.map((banner: any) => {
+    if (typeof banner === 'string') {
+      return banner.trim() ? normalizeStorageUrl(banner, storeId) : banner;
+    }
+    if (!banner || typeof banner !== 'object') return banner;
+    const copy = { ...banner };
+    if (typeof copy.image_url === 'string' && copy.image_url.trim()) {
+      copy.image_url = normalizeStorageUrl(copy.image_url, storeId);
+    }
+    if (typeof copy.mobile_image_url === 'string' && copy.mobile_image_url.trim()) {
+      copy.mobile_image_url = normalizeStorageUrl(copy.mobile_image_url, storeId);
+    }
+    return copy;
+  });
+}

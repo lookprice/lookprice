@@ -7,8 +7,9 @@ import {
   getLocalizedProductCategory,
 } from "../../../utils/storefrontTranslation";
 import { resolveProductImage, ShopVisualEffectPreset } from "../../../utils/shopFacetEngine";
-import { ShopResilientImage } from "../shopThemeTypes";
+import { ShopHeroConfig, ShopResilientImage } from "../shopThemeTypes";
 import { ShopDynamicEffectMedia } from "../ShopDynamicEffectMedia";
+import { ShopCustomBannerCarousel } from "../ShopCustomBannerCarousel";
 
 interface CategoryRail {
   category: { value: string; label: string; count: number };
@@ -17,7 +18,8 @@ interface CategoryRail {
 
 interface ShopProTechHeroAndRailsProps {
   products: Product[];
-  heroConfig: { enabled: boolean; badgeText?: string; subtitle?: string };
+  storeName?: string;
+  heroConfig: ShopHeroConfig;
   heroProducts: Product[];
   heroProduct?: Product;
   heroIndex: number;
@@ -38,6 +40,7 @@ interface ShopProTechHeroAndRailsProps {
 
 export const ShopProTechHeroAndRails: React.FC<ShopProTechHeroAndRailsProps> = ({
   products,
+  storeName = "",
   heroConfig,
   heroProducts,
   heroProduct,
@@ -67,12 +70,27 @@ export const ShopProTechHeroAndRails: React.FC<ShopProTechHeroAndRailsProps> = (
 
   return (
     <>
-      {heroConfig.enabled && activeFilterCount === 0 && heroProduct && (
-        <section
-          onMouseEnter={() => setIsHeroPaused(true)}
-          onMouseLeave={() => setIsHeroPaused(false)}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center overflow-hidden"
-        >
+      {heroConfig.enabled && activeFilterCount === 0 && (
+        heroConfig.banners.length > 0 ? (
+          <ShopCustomBannerCarousel
+            heroConfig={heroConfig}
+            storeName={storeName}
+            accentColor={accentColor}
+            lang={lang}
+            surfaceTone={surfaceTone}
+            visualEffect={visualEffect}
+            roundedClassName="rounded-2xl"
+            aspectClassName="min-h-[210px] sm:min-h-[300px] lg:min-h-[340px]"
+            onExploreCatalog={(link) => {
+              if (link) onSelectCategoryRail(link);
+            }}
+          />
+        ) : heroProduct ? (
+          <section
+            onMouseEnter={() => setIsHeroPaused(true)}
+            onMouseLeave={() => setIsHeroPaused(false)}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center overflow-hidden"
+          >
           <div className="lg:col-span-7 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 truncate">
@@ -239,7 +257,8 @@ export const ShopProTechHeroAndRails: React.FC<ShopProTechHeroAndRailsProps> = (
               </div>
             )}
           </div>
-        </section>
+          </section>
+        ) : null
       )}
 
       {categoryRails.map((rail) => (

@@ -19,8 +19,9 @@ import {
   createEmptyFilterState,
   resolveProductImage,
 } from "../../../utils/shopFacetEngine";
-import { ShopResilientImage } from "../shopThemeTypes";
+import { ShopHeroConfig, ShopResilientImage } from "../shopThemeTypes";
 import { ShopDynamicEffectMedia } from "../ShopDynamicEffectMedia";
+import { ShopCustomBannerCarousel } from "../ShopCustomBannerCarousel";
 
 interface CategoryRailItem {
   category: { value: string; label: string; count: number };
@@ -35,7 +36,8 @@ interface ShopSuperAppHomeDiscoveryProps {
   lang: string;
   isTr: boolean;
   accentColor: string;
-  heroConfig: { enabled: boolean; badgeText?: string; ctaText: string };
+  storeName?: string;
+  heroConfig: ShopHeroConfig;
   heroFeaturedProducts: Product[];
   primaryHeroProduct?: Product;
   resolvedHeroTitle: string;
@@ -67,6 +69,7 @@ export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps>
   lang,
   isTr,
   accentColor,
+  storeName = "",
   heroConfig,
   heroFeaturedProducts,
   primaryHeroProduct,
@@ -184,11 +187,34 @@ export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps>
         </section>
       )}
 
-      {/* Animated Multi-Product Campaign Banner Carousel */}
-      {heroConfig.enabled &&
-        activeFilterCount === 0 &&
-        heroFeaturedProducts.length > 0 &&
-        primaryHeroProduct && (
+      {/* Animated Multi-Banner or Multi-Product Campaign Carousel */}
+      {heroConfig.enabled && activeFilterCount === 0 && (
+        heroConfig.banners.length > 0 ? (
+          <ShopCustomBannerCarousel
+            heroConfig={heroConfig}
+            storeName={storeName}
+            accentColor={accentColor}
+            lang={lang}
+            surfaceTone={surfaceTone}
+            visualEffect={visualEffect}
+            aspectClassName="min-h-[210px] sm:min-h-[300px] lg:min-h-[340px]"
+            onExploreCatalog={(link) => {
+              if (link) {
+                const matchedCat = facets.categories.find(
+                  (c) => c.value.toLowerCase() === link.toLowerCase()
+                );
+                if (matchedCat) {
+                  applyFilterState(
+                    { ...filterState, categories: [matchedCat.value], subCategories: [] },
+                    "rail"
+                  );
+                  return;
+                }
+              }
+              onOpenFilterSheet();
+            }}
+          />
+        ) : heroFeaturedProducts.length > 0 && primaryHeroProduct ? (
           <section
             onMouseEnter={() => setIsHeroPaused(true)}
             onMouseLeave={() => setIsHeroPaused(false)}
@@ -361,7 +387,8 @@ export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps>
               )}
             </div>
           </section>
-        )}
+        ) : null
+      )}
 
       {/* Horizontal Category Product Rails with Web Left/Right Navigation */}
       {categoryRails.map((rail) => (

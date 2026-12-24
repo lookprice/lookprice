@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import { pool } from '../models/db';
 
 export const ATOLL_DEFAULT_WEB_CONFIG = {
@@ -191,11 +192,17 @@ export async function ensureAtollStoreRecord(): Promise<number | null> {
   }
 
   if (storeId) {
-    const userCheck = await pool.query(`SELECT id FROM users WHERE LOWER(email) = 'b2b@atolldevelopment.com'`);
+    const userCheck = await pool.query(`SELECT id, role, is_active FROM users WHERE LOWER(email) = 'b2b@atolldevelopment.com'`);
     if (userCheck.rows.length === 0) {
+      const hashedAtollPw = bcrypt.hashSync('atoll2026', 10);
       await pool.query(
-        `INSERT INTO users (email, password, role, store_id) VALUES ('b2b@atolldevelopment.com', 'atoll2026', 'admin', $1)`,
-        [storeId]
+        `INSERT INTO users (email, password, role, store_id, is_active) VALUES ('b2b@atolldevelopment.com', $1, 'storeadmin', $2, true)`,
+        [hashedAtollPw, storeId]
+      );
+    } else if (userCheck.rows[0].role === 'admin' || userCheck.rows[0].is_active === false) {
+      await pool.query(
+        `UPDATE users SET role = CASE WHEN role = 'admin' THEN 'storeadmin' ELSE role END, store_id = COALESCE(store_id, $1), is_active = true WHERE id = $2`,
+        [storeId, userCheck.rows[0].id]
       );
     }
   }

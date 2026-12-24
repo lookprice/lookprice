@@ -199,10 +199,10 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
   );
 
   useEffect(() => {
-    if (heroProducts.length <= 1 || !cfg.showHero) return;
+    if (heroProducts.length <= 1 || !cfg.showHero || cfg.heroIntervalSec <= 0) return;
     const timer = setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroProducts.length);
-    }, cfg.heroIntervalSec * 1000);
+    }, Math.max(2500, cfg.heroIntervalSec * 1000));
     return () => clearInterval(timer);
   }, [heroProducts.length, cfg.showHero, cfg.heroIntervalSec]);
 
@@ -323,6 +323,8 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
             inspectButtonColor={cfg.inspectButtonColor}
             featuredBadgeColor={cfg.featuredBadgeColor}
             showHero={cfg.showHero}
+            heroConfig={cfg.heroConfig}
+            storeName={storeName}
             showHeroBadges={cfg.showHeroBadges}
             heroGlowEffect={cfg.heroGlowEffect}
             heroDefaultDescription={cfg.netflixConfig?.hero_default_description}

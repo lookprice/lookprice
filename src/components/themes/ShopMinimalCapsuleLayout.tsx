@@ -59,6 +59,7 @@ import {
   triggerStoreOrderTracking,
 } from "./shopThemeTypes";
 import { ShopDynamicEffectMedia } from "./ShopDynamicEffectMedia";
+import { ShopCustomBannerCarousel } from "./ShopCustomBannerCarousel";
 
 export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
   store,
@@ -184,12 +185,20 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
   }, [heroProducts.length, heroIndex]);
 
   useEffect(() => {
-    if (heroProducts.length <= 1 || isHeroPaused || activeFilterCount > 0) return;
+    if (
+      !heroConfig.enabled ||
+      heroProducts.length <= 1 ||
+      isHeroPaused ||
+      activeFilterCount > 0 ||
+      heroConfig.autoplayIntervalSec <= 0
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroProducts.length);
-    }, 4500);
+    }, Math.max(2500, heroConfig.autoplayIntervalSec * 1000));
     return () => window.clearInterval(timer);
-  }, [heroProducts.length, isHeroPaused, activeFilterCount]);
+  }, [heroConfig.enabled, heroConfig.autoplayIntervalSec, heroProducts.length, isHeroPaused, activeFilterCount]);
 
   const heroProduct = heroProducts[heroIndex] || heroProducts[0] || products[0];
 
@@ -501,13 +510,40 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
           <InlineOptInLocaleControls store={store} compact />
         </div>
 
-        {/* 1. Animated Multi-Product Split Editorial Hero Carousel */}
-        {heroConfig.enabled && activeFilterCount === 0 && heroProduct && (
-          <section
-            onMouseEnter={() => setIsHeroPaused(true)}
-            onMouseLeave={() => setIsHeroPaused(false)}
-            className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch bg-white dark:bg-zinc-900/70 border border-stone-200/80 dark:border-zinc-800 rounded-3xl p-5 sm:p-8 overflow-hidden"
-          >
+        {/* 1. Animated Multi-Banner or Split Editorial Hero Carousel */}
+        {heroConfig.enabled && activeFilterCount === 0 && (
+          heroConfig.banners.length > 0 ? (
+            <ShopCustomBannerCarousel
+              heroConfig={heroConfig}
+              storeName={storeName}
+              accentColor={accentColor}
+              lang={lang}
+              surfaceTone={theme === "dark" ? "dark" : "light"}
+              visualEffect={visualEffect}
+              roundedClassName="rounded-3xl"
+              aspectClassName="min-h-[240px] sm:min-h-[340px] lg:min-h-[380px]"
+              onExploreCatalog={(link) => {
+                if (link) {
+                  const matchedCat = baseFacets.categories.find(
+                    (c) => c.value.toLowerCase() === link.toLowerCase()
+                  );
+                  if (matchedCat) {
+                    applyFilterState(
+                      { ...filterState, categories: [matchedCat.value], subCategories: [] },
+                      "rail"
+                    );
+                    return;
+                  }
+                }
+                catalogBodyRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            />
+          ) : heroProduct ? (
+            <section
+              onMouseEnter={() => setIsHeroPaused(true)}
+              onMouseLeave={() => setIsHeroPaused(false)}
+              className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch bg-white dark:bg-zinc-900/70 border border-stone-200/80 dark:border-zinc-800 rounded-3xl p-5 sm:p-8 overflow-hidden"
+            >
             {/* Left Editorial Content Column */}
             <div className="lg:col-span-6 flex flex-col justify-between space-y-5 py-1">
               <div className="space-y-4">
@@ -725,7 +761,8 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
                 </div>
               )}
             </div>
-          </section>
+            </section>
+          ) : null
         )}
 
         {/* Accessible Collapsible Open/Close Dropdown Filter Bar */}

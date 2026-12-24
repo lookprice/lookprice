@@ -521,7 +521,7 @@ router.get("/", async (req: any, res) => {
       }
     }
 
-    const { normalizeStorageUrl, normalizeHotelRoomsMedia } = await import("../utils/imageStorage");
+    const { normalizeStorageUrl, normalizeHotelRoomsMedia, normalizeHeroBannersMedia } = await import("../utils/imageStorage");
     if (store.logo_url || store.branding?.logo_url) {
       const normalizedLogo = normalizeStorageUrl(store.logo_url || store.branding?.logo_url, store.id, store.name);
       store.logo_url = normalizedLogo;
@@ -544,6 +544,27 @@ router.get("/", async (req: any, res) => {
     }
     if (Array.isArray(store.branding?.hotel_rooms)) {
       store.branding.hotel_rooms = normalizeHotelRoomsMedia(store.branding.hotel_rooms, store.id);
+    }
+    if (Array.isArray(store.branding?.hero_banners)) {
+      store.branding.hero_banners = normalizeHeroBannersMedia(store.branding.hero_banners, store.id);
+      store.hero_banners = store.branding.hero_banners;
+    } else if (Array.isArray(store.hero_banners)) {
+      store.hero_banners = normalizeHeroBannersMedia(store.hero_banners, store.id);
+      store.branding.hero_banners = store.hero_banners;
+    }
+    if (store.branding?.netflix_config && typeof store.branding.netflix_config === 'object' && Array.isArray(store.branding.netflix_config.hero_banners)) {
+      store.branding.netflix_config.hero_banners = normalizeHeroBannersMedia(store.branding.netflix_config.hero_banners, store.id);
+    }
+    if (store.netflix_config && typeof store.netflix_config === 'object' && Array.isArray(store.netflix_config.hero_banners)) {
+      store.netflix_config.hero_banners = normalizeHeroBannersMedia(store.netflix_config.hero_banners, store.id);
+    }
+    if (store.branding?.page_layout_settings && typeof store.branding.page_layout_settings === 'object') {
+      if (Array.isArray(store.branding.page_layout_settings.hero_banners)) {
+        store.branding.page_layout_settings.hero_banners = normalizeHeroBannersMedia(store.branding.page_layout_settings.hero_banners, store.id);
+      }
+      if (store.branding.page_layout_settings.netflix_config && typeof store.branding.page_layout_settings.netflix_config === 'object' && Array.isArray(store.branding.page_layout_settings.netflix_config.hero_banners)) {
+        store.branding.page_layout_settings.netflix_config.hero_banners = normalizeHeroBannersMedia(store.branding.page_layout_settings.netflix_config.hero_banners, store.id);
+      }
     }
 
     res.json(store);
