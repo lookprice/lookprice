@@ -26,9 +26,9 @@ export const CORIA_DEFAULT_NETFLIX_CONFIG = {
   show_stock_badge: true,
   show_old_price: true,
   enable_hover_zoom: true,
-  // Generalized shopLP Dynamic Transition / Visual Effects Engine
-  visual_effect_preset: "botanical_contour_glow",
-  visual_effect_speed_sec: 4.5,
+  // Generalized shopLP Dynamic Light & Motion Effect (no wireframe/render effect)
+  visual_effect_preset: "editorial_shimmer_veil",
+  visual_effect_speed_sec: 6,
   visual_effect_trigger: "auto",
   visual_effect_interactive_toggle: true,
   // Single-page editorial storytelling & pharmacist routine labels (editable via Hero Tab)
@@ -778,7 +778,22 @@ export async function ensureCoriaStoreSeed(): Promise<number | null> {
           curBranding?.storefront_architecture ||
           curBranding?.page_layout_settings?.storefront_architecture
         );
-        if (!hasCats || !hasArch) {
+        const hasLegacyRenderEffect =
+          curBranding?.visual_effect_preset === "botanical_contour_glow" ||
+          curBranding?.netflix_config?.visual_effect_preset === "botanical_contour_glow" ||
+          curBranding?.page_layout_settings?.visual_effect_preset === "botanical_contour_glow" ||
+          curBranding?.page_layout_settings?.netflix_config?.visual_effect_preset === "botanical_contour_glow";
+
+        if (!hasCats || !hasArch || hasLegacyRenderEffect) {
+          const cleanEffect = (val: any) =>
+            val === "botanical_contour_glow" ? "editorial_shimmer_veil" : val;
+          const nextNetflixConfig = {
+            ...CORIA_DEFAULT_NETFLIX_CONFIG,
+            ...(curBranding?.netflix_config || {}),
+            ...(hasLegacyRenderEffect
+              ? { visual_effect_preset: "editorial_shimmer_veil", visual_effect_speed_sec: 6 }
+              : {}),
+          };
           const mergedBranding = {
             ...defaultBranding,
             ...curBranding,
@@ -786,16 +801,20 @@ export async function ensureCoriaStoreSeed(): Promise<number | null> {
             sub_sector: curBranding?.sub_sector || "cosmetics",
             storefront_architecture:
               curBranding?.storefront_architecture || "cosmetic_atelier",
+            visual_effect_preset: cleanEffect(
+              curBranding?.visual_effect_preset || "editorial_shimmer_veil"
+            ),
             operator_categories: hasCats
               ? curBranding.operator_categories
               : CORIA_OPERATOR_CATEGORIES,
-            netflix_config: {
-              ...CORIA_DEFAULT_NETFLIX_CONFIG,
-              ...(curBranding?.netflix_config || {}),
-            },
+            netflix_config: nextNetflixConfig,
             page_layout_settings: {
               ...defaultBranding.page_layout_settings,
               ...(curBranding?.page_layout_settings || {}),
+              visual_effect_preset: cleanEffect(
+                curBranding?.page_layout_settings?.visual_effect_preset || "editorial_shimmer_veil"
+              ),
+              netflix_config: nextNetflixConfig,
             },
           };
           await pool.query(

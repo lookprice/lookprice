@@ -23,17 +23,19 @@ export const VALID_ARCHITECTURES: StorefrontArchitecture[] = [
 
 export type ShopVisualEffectPreset =
   | "none"
-  | "botanical_contour_glow"
-  | "silk_reveal_wipe"
   | "editorial_shimmer_veil"
-  | "depth_parallax_bloom";
+  | "prism_aura_bloom"
+  | "silk_reveal_wipe"
+  | "depth_parallax_bloom"
+  | "spotlight_vignette_focus";
 
 export const VALID_VISUAL_EFFECT_PRESETS: ShopVisualEffectPreset[] = [
   "none",
-  "botanical_contour_glow",
-  "silk_reveal_wipe",
   "editorial_shimmer_veil",
+  "prism_aura_bloom",
+  "silk_reveal_wipe",
   "depth_parallax_bloom",
+  "spotlight_vignette_focus",
 ];
 
 export function resolveStoreVisualEffect(store: StoreInfo | any | null): {
@@ -43,7 +45,7 @@ export function resolveStoreVisualEffect(store: StoreInfo | any | null): {
   showToggle: boolean;
 } {
   if (!store) {
-    return { preset: "none", speedSec: 4.5, trigger: "auto", showToggle: false };
+    return { preset: "none", speedSec: 6, trigger: "auto", showToggle: true };
   }
   const branding = store?.branding || {};
   const layout = branding?.page_layout_settings || store?.page_layout_settings || {};
@@ -55,34 +57,34 @@ export function resolveStoreVisualEffect(store: StoreInfo | any | null): {
     nc = rawNetflix;
   }
 
-  const rawPreset = String(
+  const rawCandidate = String(
     nc.visual_effect_preset ??
       branding?.visual_effect_preset ??
       layout?.visual_effect_preset ??
-      (getStorefrontArchitecture(store) === "cosmetic_atelier" ? "botanical_contour_glow" : "none")
+      (getStorefrontArchitecture(store) === "cosmetic_atelier" ? "editorial_shimmer_veil" : "none")
   )
     .trim()
     .toLowerCase();
+
+  // Gracefully upgrade any legacy wireframe/render preset to warm luminous serum glow
+  const rawPreset = rawCandidate === "botanical_contour_glow" ? "editorial_shimmer_veil" : rawCandidate;
 
   const preset: ShopVisualEffectPreset = (VALID_VISUAL_EFFECT_PRESETS as string[]).includes(rawPreset)
     ? (rawPreset as ShopVisualEffectPreset)
     : "none";
 
   const speedRaw = Number(
-    nc.visual_effect_speed_sec ?? branding?.visual_effect_speed_sec ?? layout?.visual_effect_speed_sec ?? 4.5
+    nc.visual_effect_speed_sec ?? branding?.visual_effect_speed_sec ?? layout?.visual_effect_speed_sec ?? 6
   );
-  const speedSec = Number.isFinite(speedRaw) ? Math.min(12, Math.max(2, speedRaw)) : 4.5;
+  const speedSec = Number.isFinite(speedRaw) ? Math.min(12, Math.max(2.5, speedRaw)) : 6;
 
   const triggerRaw = String(
     nc.visual_effect_trigger ?? branding?.visual_effect_trigger ?? layout?.visual_effect_trigger ?? "auto"
   ).toLowerCase();
   const trigger: "auto" | "hover" = triggerRaw === "hover" ? "hover" : "auto";
 
-  const showToggle = Boolean(
-    nc.visual_effect_interactive_toggle ??
-      branding?.visual_effect_interactive_toggle ??
-      (preset === "botanical_contour_glow")
-  );
+  const showToggle =
+    (nc.visual_effect_interactive_toggle ?? branding?.visual_effect_interactive_toggle) !== false;
 
   return { preset, speedSec, trigger, showToggle };
 }

@@ -415,54 +415,60 @@ export const ShopVisualsTab: React.FC<ShopVisualsTabProps> = ({
         </div>
       </div>
 
-      {/* Generalized Dynamic Storefront Visual & Drawing Transition Effects (shopLP) */}
+      {/* Generalized Dynamic Storefront Visual & Motion Effects (shopLP) */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-amber-500" />
-              <span>{isTr ? "Dinamik Vitrin & Geçiş Efekti (shopLP Tüm Temalar)" : "Dynamic Showcase & Transition Effect (All shopLP Themes)"}</span>
+              <span>{isTr ? "Dinamik Vitrin & Işık Efekti (shopLP Tüm Temalar)" : "Dynamic Showcase & Light Effects (All shopLP Themes)"}</span>
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 font-normal">
               {isTr
-                ? "Hero ve öne çıkan vitrin görsellerine botanik kontür çiziminden gerçeğe dönüşüm, ipek geçiş veya 3B derinlik efekti uygulayın."
-                : "Apply botanical contour-to-photo transitions, silk reveal wipes, or luminous shimmer effects to storefront heroes."}
+                ? "Kozmetik, parfüm, moda ve teknoloji vitrinlerinize altın serum ışıltısı, prizma odak, ipek perde, 3B paralaks veya stüdyo spot efekti ekleyin."
+                : "Add warm serum shimmer, prism soft-focus bloom, silk curtain wipe, 3D parallax, or studio spotlight to storefront visuals."}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {[
             {
               id: "none",
               title: isTr ? "Standart (Efektsiz)" : "Standard (None)",
-              desc: isTr ? "Klasik sabit görsel sunumu" : "Classic static showcase",
-            },
-            {
-              id: "botanical_contour_glow",
-              title: isTr ? "Botanik Kontür & Işık" : "Botanical Contour Glow",
-              desc: isTr ? "Canlı kontür çiziminden gerçek fotoğrafa dönüşüm" : "Animated edge contour drawing into photo",
-            },
-            {
-              id: "silk_reveal_wipe",
-              title: isTr ? "İpek Perde Açılışı" : "Silk Reveal Wipe",
-              desc: isTr ? "Saten perde süpürme geçişi ile yumuşak açılış" : "Satin diagonal wipe entrance",
+              desc: isTr ? "Klasik sabit yüksek hızlı görsel sunumu" : "Classic static high-speed showcase",
             },
             {
               id: "editorial_shimmer_veil",
-              title: isTr ? "Editoryal Işıltı" : "Editorial Shimmer Veil",
-              desc: isTr ? "Kozmetik ve lüks cam yüzey ışık yansıması" : "Refined warm studio specular veil",
+              title: isTr ? "Altın Serum Işıltısı (Kozmetik)" : "Golden Serum Shimmer",
+              desc: isTr ? "Yavaş nefes alan zoom ve cam/cilt üzerinde sıcak amber gün ışığı yansıması" : "Gentle Ken Burns breath with warm amber light caustics",
+            },
+            {
+              id: "prism_aura_bloom",
+              title: isTr ? "Prizma Aura & Yumuşak Odak" : "Prism Aura & Soft Focus",
+              desc: isTr ? "Yumuşak editoryal odaktan kristal netliğe geçiş ve nefes alan ışık halesi" : "Soft-focus crystallization with ambient luminous aura",
+            },
+            {
+              id: "silk_reveal_wipe",
+              title: isTr ? "İpek Perde Açılışı" : "Silk Curtain Reveal",
+              desc: isTr ? "Moda ve kozmetik vitrinleri için zarif saten perde açılışı & ipek parıltı" : "Refined diagonal satin reveal and silk sheen sweep",
             },
             {
               id: "depth_parallax_bloom",
-              title: isTr ? "Derinlik & Odak" : "Depth Parallax Bloom",
-              desc: isTr ? "İmlece duyarlı derinlik ve nefes alan odak" : "Cursor-responsive depth parallax & bloom",
+              title: isTr ? "3B Derinlik & İmleç Paralaksı" : "3D Depth Parallax",
+              desc: isTr ? "Fare hareketine duyarlı 3 boyutlu perspektif eğimi ve canlı derinlik" : "Cursor-responsive 3D spatial tilt and depth parallax",
+            },
+            {
+              id: "spotlight_vignette_focus",
+              title: isTr ? "Atelier Spot Işığı" : "Atelier Studio Spotlight",
+              desc: isTr ? "İmleci takip eden yumuşak stüdyo spot ışığı ve pozlama vurgusu" : "Cursor-following editorial studio spotlight beam",
             },
           ].map((eff) => {
-            const activeEffect =
+            const rawEff =
               netflixConfig.visual_effect_preset ??
               branding?.visual_effect_preset ??
-              (branding?.storefront_architecture === "cosmetic_atelier" ? "botanical_contour_glow" : "none");
+              (branding?.storefront_architecture === "cosmetic_atelier" ? "editorial_shimmer_veil" : "none");
+            const activeEffect = rawEff === "botanical_contour_glow" ? "editorial_shimmer_veil" : rawEff;
             const isSelected = activeEffect === eff.id;
             return (
               <button
@@ -488,16 +494,16 @@ export const ShopVisualsTab: React.FC<ShopVisualsTabProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
           <div className="space-y-1">
             <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-              {isTr ? "Geçiş / Çizim Hızı (Saniye)" : "Transition Speed (Seconds)"}
+              {isTr ? "Efekt Hızı (Saniye)" : "Effect Speed (Seconds)"}
             </label>
             <select
-              value={Number(netflixConfig.visual_effect_speed_sec ?? branding?.visual_effect_speed_sec ?? 4.5)}
+              value={Number(netflixConfig.visual_effect_speed_sec ?? branding?.visual_effect_speed_sec ?? 6)}
               onChange={(e) => updateNetflixConfig({ visual_effect_speed_sec: Number(e.target.value) })}
               className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
             >
-              <option value={3}>{isTr ? "3 sn (Hızlı & Dinamik)" : "3s (Fast)"}</option>
-              <option value={4.5}>{isTr ? "4.5 sn (Dengeli — Önerilen)" : "4.5s (Balanced)"}</option>
-              <option value={6}>{isTr ? "6 sn (Akıcı Editoryal)" : "6s (Editorial)"}</option>
+              <option value={3}>{isTr ? "3 sn (Hızlı & Enerjik)" : "3s (Fast)"}</option>
+              <option value={4.5}>{isTr ? "4.5 sn (Dengeli)" : "4.5s (Balanced)"}</option>
+              <option value={6}>{isTr ? "6 sn (Akıcı Editoryal — Önerilen)" : "6s (Editorial — Recommended)"}</option>
               <option value={8}>{isTr ? "8 sn (Sakin & Lüks)" : "8s (Luxury Slow)"}</option>
             </select>
           </div>
@@ -511,14 +517,14 @@ export const ShopVisualsTab: React.FC<ShopVisualsTabProps> = ({
               onChange={(e) => updateNetflixConfig({ visual_effect_trigger: e.target.value })}
               className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
             >
-              <option value="auto">{isTr ? "Otomatik Döngü & Açılış" : "Automatic Cycle"}</option>
-              <option value="hover">{isTr ? "Üzerine Gelince (Hover)" : "On Hover"}</option>
+              <option value="auto">{isTr ? "Otomatik Nefes & Işık Akışı" : "Automatic Flow"}</option>
+              <option value="hover">{isTr ? "İmleç Üzerine Gelince (Hover)" : "On Hover"}</option>
             </select>
           </div>
 
           <div className="space-y-1">
             <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-              {isTr ? "Ziyaretçi Etkileşimi" : "Visitor Toggle"}
+              {isTr ? "Ambiyans Sürekliliği" : "Ambient Continuity"}
             </label>
             <div className="flex items-center h-9 px-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl">
               <label className="flex items-center gap-2 cursor-pointer">
@@ -529,7 +535,7 @@ export const ShopVisualsTab: React.FC<ShopVisualsTabProps> = ({
                   className="w-4 h-4 rounded text-amber-600 accent-amber-600 cursor-pointer"
                 />
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
-                  {isTr ? "Kontür / Gerçek Butonunu Göster" : "Show Contour Toggle Button"}
+                  {isTr ? "Sürekli Nefes & Işık Döngüsü" : "Continuous Light & Breath Loop"}
                 </span>
               </label>
             </div>

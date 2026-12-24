@@ -1019,10 +1019,10 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
             <ShopDynamicEffectMedia
               src={storyImageUrl}
               alt={storyTitle}
-              preset={visualEffect.preset === "none" ? "editorial_shimmer_veil" : visualEffect.preset}
+              preset={visualEffect.preset}
               speedSec={visualEffect.speedSec}
               trigger="hover"
-              showInteractiveToggle={false}
+              showInteractiveToggle={visualEffect.showToggle}
               accentColor={accentColor}
               surfaceTone="dark"
               className="w-full h-full"

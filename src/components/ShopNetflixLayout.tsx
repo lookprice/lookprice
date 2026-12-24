@@ -340,13 +340,14 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
             openCatalogWithReset={openCatalogWithReset}
             visualEffect={(() => {
               const nc = cfg?.netflixConfig || {};
-              const rawPreset = String(nc.visual_effect_preset ?? store?.branding?.visual_effect_preset ?? "none").toLowerCase();
-              const valid = ["none", "botanical_contour_glow", "silk_reveal_wipe", "editorial_shimmer_veil", "depth_parallax_bloom"];
+              const rawCandidate = String(nc.visual_effect_preset ?? store?.branding?.visual_effect_preset ?? "none").toLowerCase();
+              const rawPreset = rawCandidate === "botanical_contour_glow" ? "editorial_shimmer_veil" : rawCandidate;
+              const valid = ["none", "editorial_shimmer_veil", "prism_aura_bloom", "silk_reveal_wipe", "depth_parallax_bloom", "spotlight_vignette_focus"];
               return {
                 preset: (valid.includes(rawPreset) ? rawPreset : "none") as any,
-                speedSec: Number(nc.visual_effect_speed_sec ?? store?.branding?.visual_effect_speed_sec ?? 4.5) || 4.5,
+                speedSec: Number(nc.visual_effect_speed_sec ?? store?.branding?.visual_effect_speed_sec ?? 6) || 6,
                 trigger: (String(nc.visual_effect_trigger ?? "auto").toLowerCase() === "hover" ? "hover" : "auto") as "auto" | "hover",
-                showToggle: Boolean(nc.visual_effect_interactive_toggle ?? rawPreset === "botanical_contour_glow"),
+                showToggle: (nc.visual_effect_interactive_toggle ?? store?.branding?.visual_effect_interactive_toggle) !== false,
               };
             })()}
           />
