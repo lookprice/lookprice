@@ -40,7 +40,7 @@ const INTERNAL_SYSTEM_KEYS = new Set([
   // Internal marketing/flags that shouldn't appear as raw spec cards
   'is_weekly_pick', 'is_featured_weekly', 'is_popular', 'weekly_pick', 'featured_weekly',
   'rating', 'synopsis', 'market_story', 'featured_quote', 'spot_quote', 'quote', 'spot',
-  'curated_badges', 'curated_badge', 'badges'
+  'curated_badges', 'curated_badge', 'badges', 'series_color'
 ]);
 
 const SPEC_KEY_LABELS: Record<string, { tr: string; en: string }> = {
@@ -73,7 +73,19 @@ const SPEC_KEY_LABELS: Record<string, { tr: string; en: string }> = {
   spot: { tr: "Spot / Vurgu", en: "Spotlight" },
   awards: { tr: "Ödüller & Başarılar", en: "Awards & Honors" },
   award: { tr: "Ödül", en: "Award" },
-  rating: { tr: "Okur Değerlendirmesi", en: "Rating" }
+  rating: { tr: "Okur Değerlendirmesi", en: "Rating" },
+  latin_name: { tr: "Özgün Ad", en: "Botanical Name" },
+  tr_subtitle: { tr: "Ürün Tanımı", en: "Description" },
+  meaning_note: { tr: "Kelime Anlamı", en: "Name Meaning" },
+  pharmacy_question: { tr: "Danışan İhtiyacı", en: "Skincare Concern" },
+  target_skin: { tr: "Hedef Cilt Tipi", en: "Target Skin Type" },
+  mandarin_complex: { tr: "Mandarin Complex", en: "Mandarin Complex" },
+  botanical_ingredients: { tr: "Bitkisel İçerikler", en: "Botanical Ingredients" },
+  active_ingredients: { tr: "Aktif Maddeler", en: "Active Ingredients" },
+  packaging: { tr: "Ambalaj & Hacim", en: "Packaging & Volume" },
+  box_type: { tr: "Kutu Tipi", en: "Box Type" },
+  usage_note: { tr: "Kullanım Önerisi", en: "Usage Note" },
+  scent_profile: { tr: "Koku Profili", en: "Scent Profile" },
 };
 
 const formatSpecKey = (key: string, lang: string = 'tr') => {

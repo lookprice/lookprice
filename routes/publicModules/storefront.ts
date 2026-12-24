@@ -886,6 +886,15 @@ router.get("/store/:slug", async (req, res) => {
       branding, page_layout, menu_links, legal_pages, einvoice_settings, status, is_approved
     `;
     let store = await findPublicStoreRow(slug, storeSelectCols);
+    if (!store && String(slug || '').trim().toLowerCase() === 'coria') {
+      try {
+        const { ensureCoriaStoreSeed } = await import('../coriaSeed');
+        await ensureCoriaStoreSeed();
+        store = await findPublicStoreRow(slug, storeSelectCols);
+      } catch (seedErr) {
+        console.warn('[CORIA-ON-DEMAND-SEED]', seedErr);
+      }
+    }
 
     if (store) {
       if (store.is_approved === false || store.status === 'suspended') {

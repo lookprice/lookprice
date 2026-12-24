@@ -35,6 +35,7 @@ import {
   resolveProductImage,
   resolveProductVariants,
   resolveColorHex,
+  resolveStoreVisualEffect,
   ShopFilterState,
 } from "../../utils/shopFacetEngine";
 import { useCatalogScrollAnchor } from "../../hooks/useCatalogScrollAnchor";
@@ -57,6 +58,7 @@ import {
   triggerStoreWhatsAppSupport,
   triggerStoreOrderTracking,
 } from "./shopThemeTypes";
+import { ShopDynamicEffectMedia } from "./ShopDynamicEffectMedia";
 
 export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
   store,
@@ -96,6 +98,7 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
   const [heroIndex, setHeroIndex] = useState(0);
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const railRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const visualEffect = useMemo(() => resolveStoreVisualEffect(store), [store]);
 
   const scrollCategoryRail = (categoryKey: string, dir: "left" | "right") => {
     const el = railRefs.current[categoryKey];
@@ -674,12 +677,28 @@ export const ShopMinimalCapsuleLayout: React.FC<ShopThemeLayoutProps> = ({
                     transition={{ duration: 0.4, ease: "easeOut" }}
                     className="w-full h-full flex items-center justify-center"
                   >
-                    <ShopResilientImage
-                      src={resolveProductImage(heroProduct) || heroConfig.bannerUrl}
-                      alt={resolvedHeroTitle}
-                      loading="eager"
-                      className="w-full h-full object-contain object-center group-hover:scale-[1.04] transition-transform duration-700"
-                    />
+                    {visualEffect.preset !== "none" ? (
+                      <ShopDynamicEffectMedia
+                        src={resolveProductImage(heroProduct) || heroConfig.bannerUrl}
+                        alt={resolvedHeroTitle}
+                        preset={visualEffect.preset}
+                        speedSec={visualEffect.speedSec}
+                        trigger={visualEffect.trigger}
+                        showInteractiveToggle={visualEffect.showToggle}
+                        accentColor={accentColor}
+                        surfaceTone={theme === "dark" ? "dark" : "light"}
+                        className="w-full h-full rounded-xl"
+                        imgClassName="w-full h-full object-contain object-center"
+                        cycleKey={heroProduct.id}
+                      />
+                    ) : (
+                      <ShopResilientImage
+                        src={resolveProductImage(heroProduct) || heroConfig.bannerUrl}
+                        alt={resolvedHeroTitle}
+                        loading="eager"
+                        className="w-full h-full object-contain object-center group-hover:scale-[1.04] transition-transform duration-700"
+                      />
+                    )}
                   </motion.div>
                 </AnimatePresence>
               </div>

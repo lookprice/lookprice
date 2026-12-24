@@ -91,8 +91,30 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
       hero_title: merged.hero_title,
       hero_subtitle: merged.hero_subtitle,
       hero_cta_text: merged.hero_cta_text,
+      visual_effect_preset: merged.visual_effect_preset,
+      visual_effect_speed_sec: merged.visual_effect_speed_sec,
+      visual_effect_trigger: merged.visual_effect_trigger,
+      visual_effect_interactive_toggle: merged.visual_effect_interactive_toggle,
+      editorial_story_eyebrow: merged.editorial_story_eyebrow,
+      editorial_story_title: merged.editorial_story_title,
+      editorial_story_body: merged.editorial_story_body,
+      editorial_story_image_url: merged.editorial_story_image_url,
+      editorial_routine_eyebrow: merged.editorial_routine_eyebrow,
+      editorial_routine_title: merged.editorial_routine_title,
     });
 
+    if (updates.visual_effect_preset !== undefined) {
+      onBrandingChange("visual_effect_preset", updates.visual_effect_preset);
+    }
+    if (updates.visual_effect_speed_sec !== undefined) {
+      onBrandingChange("visual_effect_speed_sec", updates.visual_effect_speed_sec);
+    }
+    if (updates.visual_effect_trigger !== undefined) {
+      onBrandingChange("visual_effect_trigger", updates.visual_effect_trigger);
+    }
+    if (updates.visual_effect_interactive_toggle !== undefined) {
+      onBrandingChange("visual_effect_interactive_toggle", updates.visual_effect_interactive_toggle);
+    }
     if (updates.show_announcement_bar !== undefined) {
       onBrandingChange("show_announcement_bar", updates.show_announcement_bar);
     }
@@ -184,7 +206,13 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
     });
 
     // Apply tasteful recommended default lighting mode per architecture if none explicitly forced
-    if (arch === "super_app" || arch === "lookbook_feed" || arch === "pro_tech" || arch === "minimal_capsule") {
+    if (
+      arch === "super_app" ||
+      arch === "lookbook_feed" ||
+      arch === "pro_tech" ||
+      arch === "minimal_capsule" ||
+      arch === "cosmetic_atelier"
+    ) {
       if (!netflixConfig.theme_mode) {
         updateNetflixConfig({ theme_mode: "light" });
       }
@@ -214,13 +242,15 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
                     ? "Lookbook"
                     : activeArchitecture === "pro_tech"
                     ? "Pro Tech"
+                    : activeArchitecture === "cosmetic_atelier"
+                    ? (isTr ? "Kozmetik Atölye" : "Cosmetic Atelier")
                     : "Minimal Capsule"}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-normal">
                 {isTr
-                  ? "5 farklı mobil uygulama hisli vitrin mimarisi seçin, akıllı filtreleri ve renk atmosferini özelleştirin."
-                  : "Choose from 5 distinct mobile-native storefront architectures and customize colors & catalog layout."}
+                  ? "6 farklı mobil uygulama hisli vitrin mimarisi seçin, akıllı filtreleri, dinamik efektleri ve renk atmosferini özelleştirin."
+                  : "Choose from 6 distinct storefront architectures and customize visual transition effects, colors & catalog layout."}
               </p>
             </div>
           </div>
@@ -252,7 +282,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
         {/* Compact Sub-Navigation Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5">
           {[
-            { id: "architecture", label: isTr ? "Vitrin Mimarisi (5 Tema)" : "Storefront Architecture (5)", icon: <Smartphone className="w-3.5 h-3.5 text-violet-500" /> },
+            { id: "architecture", label: isTr ? "Vitrin Mimarisi (6 Tema)" : "Storefront Architecture (6)", icon: <Smartphone className="w-3.5 h-3.5 text-violet-500" /> },
             { id: "visuals", label: isTr ? "Tema Modu & Renkler" : "Theme & Colors", icon: <Palette className="w-3.5 h-3.5 text-indigo-500" /> },
             { id: "rows", label: isTr ? "Netflix Satırları" : "Netflix Rows", icon: <Film className="w-3.5 h-3.5 text-blue-500" /> },
             { id: "hero", label: isTr ? "Hero Ayarları" : "Hero Settings", icon: <Sparkles className="w-3.5 h-3.5 text-amber-500" /> },

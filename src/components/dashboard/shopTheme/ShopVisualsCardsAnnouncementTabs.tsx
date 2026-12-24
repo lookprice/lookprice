@@ -414,6 +414,128 @@ export const ShopVisualsTab: React.FC<ShopVisualsTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Generalized Dynamic Storefront Visual & Drawing Transition Effects (shopLP) */}
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+        <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              <span>{isTr ? "Dinamik Vitrin & Geçiş Efekti (shopLP Tüm Temalar)" : "Dynamic Showcase & Transition Effect (All shopLP Themes)"}</span>
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-normal">
+              {isTr
+                ? "Hero ve öne çıkan vitrin görsellerine botanik kontür çiziminden gerçeğe dönüşüm, ipek geçiş veya 3B derinlik efekti uygulayın."
+                : "Apply botanical contour-to-photo transitions, silk reveal wipes, or luminous shimmer effects to storefront heroes."}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          {[
+            {
+              id: "none",
+              title: isTr ? "Standart (Efektsiz)" : "Standard (None)",
+              desc: isTr ? "Klasik sabit görsel sunumu" : "Classic static showcase",
+            },
+            {
+              id: "botanical_contour_glow",
+              title: isTr ? "Botanik Kontür & Işık" : "Botanical Contour Glow",
+              desc: isTr ? "Canlı kontür çiziminden gerçek fotoğrafa dönüşüm" : "Animated edge contour drawing into photo",
+            },
+            {
+              id: "silk_reveal_wipe",
+              title: isTr ? "İpek Perde Açılışı" : "Silk Reveal Wipe",
+              desc: isTr ? "Saten perde süpürme geçişi ile yumuşak açılış" : "Satin diagonal wipe entrance",
+            },
+            {
+              id: "editorial_shimmer_veil",
+              title: isTr ? "Editoryal Işıltı" : "Editorial Shimmer Veil",
+              desc: isTr ? "Kozmetik ve lüks cam yüzey ışık yansıması" : "Refined warm studio specular veil",
+            },
+            {
+              id: "depth_parallax_bloom",
+              title: isTr ? "Derinlik & Odak" : "Depth Parallax Bloom",
+              desc: isTr ? "İmlece duyarlı derinlik ve nefes alan odak" : "Cursor-responsive depth parallax & bloom",
+            },
+          ].map((eff) => {
+            const activeEffect =
+              netflixConfig.visual_effect_preset ??
+              branding?.visual_effect_preset ??
+              (branding?.storefront_architecture === "cosmetic_atelier" ? "botanical_contour_glow" : "none");
+            const isSelected = activeEffect === eff.id;
+            return (
+              <button
+                key={eff.id}
+                type="button"
+                onClick={() => updateNetflixConfig({ visual_effect_preset: eff.id })}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                  isSelected
+                    ? "ring-2 ring-amber-500/40 border-amber-500 bg-amber-50/50 dark:bg-amber-950/30 shadow-xs"
+                    : "bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-black text-slate-900 dark:text-white leading-tight">{eff.title}</span>
+                  {isSelected && <Check className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
+                </div>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">{eff.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+              {isTr ? "Geçiş / Çizim Hızı (Saniye)" : "Transition Speed (Seconds)"}
+            </label>
+            <select
+              value={Number(netflixConfig.visual_effect_speed_sec ?? branding?.visual_effect_speed_sec ?? 4.5)}
+              onChange={(e) => updateNetflixConfig({ visual_effect_speed_sec: Number(e.target.value) })}
+              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
+            >
+              <option value={3}>{isTr ? "3 sn (Hızlı & Dinamik)" : "3s (Fast)"}</option>
+              <option value={4.5}>{isTr ? "4.5 sn (Dengeli — Önerilen)" : "4.5s (Balanced)"}</option>
+              <option value={6}>{isTr ? "6 sn (Akıcı Editoryal)" : "6s (Editorial)"}</option>
+              <option value={8}>{isTr ? "8 sn (Sakin & Lüks)" : "8s (Luxury Slow)"}</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+              {isTr ? "Tetikleme Modu" : "Trigger Mode"}
+            </label>
+            <select
+              value={netflixConfig.visual_effect_trigger ?? branding?.visual_effect_trigger ?? "auto"}
+              onChange={(e) => updateNetflixConfig({ visual_effect_trigger: e.target.value })}
+              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
+            >
+              <option value="auto">{isTr ? "Otomatik Döngü & Açılış" : "Automatic Cycle"}</option>
+              <option value="hover">{isTr ? "Üzerine Gelince (Hover)" : "On Hover"}</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+              {isTr ? "Ziyaretçi Etkileşimi" : "Visitor Toggle"}
+            </label>
+            <div className="flex items-center h-9 px-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={netflixConfig.visual_effect_interactive_toggle !== false}
+                  onChange={(e) => updateNetflixConfig({ visual_effect_interactive_toggle: e.target.checked })}
+                  className="w-4 h-4 rounded text-amber-600 accent-amber-600 cursor-pointer"
+                />
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                  {isTr ? "Kontür / Gerçek Butonunu Göster" : "Show Contour Toggle Button"}
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

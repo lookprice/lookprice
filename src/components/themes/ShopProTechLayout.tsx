@@ -15,6 +15,7 @@ import {
   createEmptyFilterState,
   countActiveFilters,
   resolveProductImage,
+  resolveStoreVisualEffect,
   ShopFilterState,
 } from "../../utils/shopFacetEngine";
 import { useCatalogScrollAnchor } from "../../hooks/useCatalogScrollAnchor";
@@ -112,6 +113,7 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
     () => resolveStoreHeroConfig(store, lang),
     [store, lang]
   );
+  const visualEffect = useMemo(() => resolveStoreVisualEffect(store), [store]);
   const showWaSupport = useMemo(() => hasStoreWhatsAppSupport(store), [store]);
 
   const heroProducts = useMemo(() => {
@@ -252,6 +254,8 @@ export const ShopProTechLayout: React.FC<ShopThemeLayoutProps> = ({
               "rail"
             )
           }
+          visualEffect={visualEffect}
+          surfaceTone={theme === "dark" ? "dark" : "light"}
         />
 
         <div ref={inlineBarRef} className="space-y-2">

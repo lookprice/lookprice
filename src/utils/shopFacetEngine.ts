@@ -9,7 +9,8 @@ export type StorefrontArchitecture =
   | "super_app"
   | "lookbook_feed"
   | "pro_tech"
-  | "minimal_capsule";
+  | "minimal_capsule"
+  | "cosmetic_atelier";
 
 export const VALID_ARCHITECTURES: StorefrontArchitecture[] = [
   "netflix",
@@ -17,7 +18,74 @@ export const VALID_ARCHITECTURES: StorefrontArchitecture[] = [
   "lookbook_feed",
   "pro_tech",
   "minimal_capsule",
+  "cosmetic_atelier",
 ];
+
+export type ShopVisualEffectPreset =
+  | "none"
+  | "botanical_contour_glow"
+  | "silk_reveal_wipe"
+  | "editorial_shimmer_veil"
+  | "depth_parallax_bloom";
+
+export const VALID_VISUAL_EFFECT_PRESETS: ShopVisualEffectPreset[] = [
+  "none",
+  "botanical_contour_glow",
+  "silk_reveal_wipe",
+  "editorial_shimmer_veil",
+  "depth_parallax_bloom",
+];
+
+export function resolveStoreVisualEffect(store: StoreInfo | any | null): {
+  preset: ShopVisualEffectPreset;
+  speedSec: number;
+  trigger: "auto" | "hover";
+  showToggle: boolean;
+} {
+  if (!store) {
+    return { preset: "none", speedSec: 4.5, trigger: "auto", showToggle: false };
+  }
+  const branding = store?.branding || {};
+  const layout = branding?.page_layout_settings || store?.page_layout_settings || {};
+  const rawNetflix = branding?.netflix_config || layout?.netflix_config || store?.netflix_config;
+  let nc: any = {};
+  if (typeof rawNetflix === "string") {
+    try { nc = JSON.parse(rawNetflix); } catch {}
+  } else if (rawNetflix && typeof rawNetflix === "object") {
+    nc = rawNetflix;
+  }
+
+  const rawPreset = String(
+    nc.visual_effect_preset ??
+      branding?.visual_effect_preset ??
+      layout?.visual_effect_preset ??
+      (getStorefrontArchitecture(store) === "cosmetic_atelier" ? "botanical_contour_glow" : "none")
+  )
+    .trim()
+    .toLowerCase();
+
+  const preset: ShopVisualEffectPreset = (VALID_VISUAL_EFFECT_PRESETS as string[]).includes(rawPreset)
+    ? (rawPreset as ShopVisualEffectPreset)
+    : "none";
+
+  const speedRaw = Number(
+    nc.visual_effect_speed_sec ?? branding?.visual_effect_speed_sec ?? layout?.visual_effect_speed_sec ?? 4.5
+  );
+  const speedSec = Number.isFinite(speedRaw) ? Math.min(12, Math.max(2, speedRaw)) : 4.5;
+
+  const triggerRaw = String(
+    nc.visual_effect_trigger ?? branding?.visual_effect_trigger ?? layout?.visual_effect_trigger ?? "auto"
+  ).toLowerCase();
+  const trigger: "auto" | "hover" = triggerRaw === "hover" ? "hover" : "auto";
+
+  const showToggle = Boolean(
+    nc.visual_effect_interactive_toggle ??
+      branding?.visual_effect_interactive_toggle ??
+      (preset === "botanical_contour_glow")
+  );
+
+  return { preset, speedSec, trigger, showToggle };
+}
 
 /**
  * Resolves which shopLP storefront architecture a store uses.

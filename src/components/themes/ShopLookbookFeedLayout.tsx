@@ -35,6 +35,7 @@ import {
   resolveProductImage,
   resolveProductSecondaryImage,
   resolveProductStock,
+  resolveStoreVisualEffect,
   ShopFilterState,
 } from "../../utils/shopFacetEngine";
 import { useCatalogScrollAnchor } from "../../hooks/useCatalogScrollAnchor";
@@ -56,6 +57,7 @@ import {
   triggerStoreWhatsAppSupport,
   triggerStoreOrderTracking,
 } from "./shopThemeTypes";
+import { ShopDynamicEffectMedia } from "./ShopDynamicEffectMedia";
 
 export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
   store,
@@ -93,6 +95,7 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [quickShopProduct, setQuickShopProduct] = useState<Product | null>(null);
   const [hoveredId, setHoveredId] = useState<string | number | null>(null);
+  const visualEffect = useMemo(() => resolveStoreVisualEffect(store), [store]);
 
   const baseFacets = useMemo(() => extractStoreFacets(products, lang), [products, lang]);
   const facets = useMemo(
@@ -614,11 +617,27 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
                         transition={{ duration: 0.38, ease: "easeOut" }}
                         className="w-full h-full flex items-center justify-center"
                       >
-                        <ShopResilientImage
-                          src={resolveProductImage(heroProduct)}
-                          alt={getLocalizedProductName(heroProduct, lang)}
-                          className="w-full h-full object-contain"
-                        />
+                        {visualEffect.preset !== "none" ? (
+                          <ShopDynamicEffectMedia
+                            src={resolveProductImage(heroProduct)}
+                            alt={getLocalizedProductName(heroProduct, lang)}
+                            preset={visualEffect.preset}
+                            speedSec={visualEffect.speedSec}
+                            trigger={visualEffect.trigger}
+                            showInteractiveToggle={visualEffect.showToggle}
+                            accentColor={accentColor}
+                            surfaceTone={theme === "dark" ? "dark" : "light"}
+                            className="w-full h-full rounded-xl"
+                            imgClassName="w-full h-full object-contain"
+                            cycleKey={heroProduct.id}
+                          />
+                        ) : (
+                          <ShopResilientImage
+                            src={resolveProductImage(heroProduct)}
+                            alt={getLocalizedProductName(heroProduct, lang)}
+                            className="w-full h-full object-contain"
+                          />
+                        )}
                       </motion.div>
                     </AnimatePresence>
                   </div>

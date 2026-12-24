@@ -354,6 +354,85 @@ export const ShopHeroTab: React.FC<ShopHeroTabProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Single-Page Editorial Story & Skincare Routine Texts (Kozmetik Atölye / Editoryal Vitrin) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 bg-amber-50/40 dark:bg-amber-950/15 rounded-2xl border border-amber-200/70 dark:border-amber-800/40">
+              <div className="sm:col-span-2 pb-1 border-b border-amber-200/60 dark:border-amber-800/30">
+                <h4 className="text-[11px] font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                  {isTr ? "Editoryal Hikâye & İnteraktif Rutin Alanları (Tek Plan Kozmetik Vitrini)" : "Editorial Story & Routine Sections"}
+                </h4>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  {isTr
+                    ? "Markanızın laboratuvar / formülasyon hikâyesini ve danışan öneri rehberi başlıklarını buradan özelleştirin (Hero alanıyla mükerrer değildir)."
+                    : "Customize brand story and routine advisor headlines for single-page editorial storefronts."}
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                  {isTr ? "Hikâye Üst Başlık (Eyebrow)" : "Story Eyebrow Label"}
+                </label>
+                <input
+                  type="text"
+                  value={netflixConfig.editorial_story_eyebrow ?? ""}
+                  onChange={(e) => updateNetflixConfig({ editorial_story_eyebrow: e.target.value })}
+                  placeholder="Örn: AMANOS · MANDARİN COMPLEX BİLİMİ"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                  {isTr ? "Hikâye Ana Başlığı" : "Story Headline"}
+                </label>
+                <input
+                  type="text"
+                  value={netflixConfig.editorial_story_title ?? ""}
+                  onChange={(e) => updateNetflixConfig({ editorial_story_title: e.target.value })}
+                  placeholder="Örn: Her Şey Hatay’daki Bir Mandalina Bahçesinde Başladı"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                  {isTr ? "Hikâye / Formülasyon Açıklaması" : "Story Body Text"}
+                </label>
+                <textarea
+                  rows={2}
+                  value={netflixConfig.editorial_story_body ?? ""}
+                  onChange={(e) => updateNetflixConfig({ editorial_story_body: e.target.value })}
+                  placeholder="Markanızın içerik felsefesini ve aktif madde yaklaşımını yazın..."
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-blue-500 resize-y"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                  {isTr ? "Hikâye Görseli URL" : "Story Image URL"}
+                </label>
+                <input
+                  type="text"
+                  value={netflixConfig.editorial_story_image_url ?? ""}
+                  onChange={(e) => updateNetflixConfig({ editorial_story_image_url: e.target.value })}
+                  placeholder="/assets/coria/coria_cover_jar.webp"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider block">
+                  {isTr ? "Rutin Rehberi Başlığı" : "Routine Guide Headline"}
+                </label>
+                <input
+                  type="text"
+                  value={netflixConfig.editorial_routine_title ?? ""}
+                  onChange={(e) => updateNetflixConfig({ editorial_routine_title: e.target.value })}
+                  placeholder="Örn: Danışan Ne Diyor, Eczacı Ne Önerir?"
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
           </div>
         )}
       </div>

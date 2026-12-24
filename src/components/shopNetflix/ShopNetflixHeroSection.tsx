@@ -9,6 +9,8 @@ import {
   translateStoreCategory,
 } from "../../utils/storefrontTranslation";
 import { getProductImageUrl, handleProductImageFallback } from "./shopNetflixUtils";
+import { ShopVisualEffectPreset } from "../../utils/shopFacetEngine";
+import { ShopDynamicEffectMedia } from "../themes/ShopDynamicEffectMedia";
 
 interface ShopNetflixHeroSectionProps {
   lang: string;
@@ -41,6 +43,7 @@ interface ShopNetflixHeroSectionProps {
     brand?: string;
     badge?: string;
   }) => void;
+  visualEffect?: { preset: ShopVisualEffectPreset; speedSec: number; trigger: "auto" | "hover"; showToggle: boolean };
 }
 
 export const ShopNetflixHeroSection: React.FC<ShopNetflixHeroSectionProps> = ({
@@ -69,6 +72,7 @@ export const ShopNetflixHeroSection: React.FC<ShopNetflixHeroSectionProps> = ({
   onViewProduct,
   addToBasket,
   openCatalogWithReset,
+  visualEffect,
 }) => (
   <>
     {storyItems.length > 0 && (
@@ -262,14 +266,30 @@ export const ShopNetflixHeroSection: React.FC<ShopNetflixHeroSectionProps> = ({
             className="relative z-10 shrink-0 w-28 h-28 sm:w-56 sm:h-48 md:w-72 md:h-60 flex items-center justify-center cursor-pointer"
           >
             <div className="w-full h-full rounded-2xl sm:rounded-3xl bg-white border border-slate-200/90 dark:border-slate-700/80 flex items-center justify-center p-2 sm:p-4 shadow-md sm:shadow-xl overflow-hidden group/img transition-all duration-300">
-              <img
-                src={getProductImageUrl(currentHero)}
-                alt={currentHero.name}
-                className="max-w-full max-h-full object-contain filter brightness-105 contrast-105 transform transition-transform duration-500 group-hover/img:scale-105"
-                loading="eager"
-                referrerPolicy="no-referrer"
-                onError={(e) => handleProductImageFallback(e, getProductImageUrl(currentHero))}
-              />
+              {visualEffect && visualEffect.preset !== "none" ? (
+                <ShopDynamicEffectMedia
+                  src={getProductImageUrl(currentHero)}
+                  alt={currentHero.name}
+                  preset={visualEffect.preset}
+                  speedSec={visualEffect.speedSec}
+                  trigger={visualEffect.trigger}
+                  showInteractiveToggle={visualEffect.showToggle}
+                  accentColor={accentColor}
+                  surfaceTone={theme}
+                  className="w-full h-full rounded-xl"
+                  imgClassName="w-full h-full object-contain"
+                  cycleKey={currentHero.id}
+                />
+              ) : (
+                <img
+                  src={getProductImageUrl(currentHero)}
+                  alt={currentHero.name}
+                  className="max-w-full max-h-full object-contain filter brightness-105 contrast-105 transform transition-transform duration-500 group-hover/img:scale-105"
+                  loading="eager"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleProductImageFallback(e, getProductImageUrl(currentHero))}
+                />
+              )}
             </div>
           </div>
 

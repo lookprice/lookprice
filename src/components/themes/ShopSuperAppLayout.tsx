@@ -14,6 +14,7 @@ import {
   countActiveFilters,
   resolveProductImage,
   resolveProductVariants,
+  resolveStoreVisualEffect,
   ShopFilterState,
 } from "../../utils/shopFacetEngine";
 import { useCatalogScrollAnchor } from "../../hooks/useCatalogScrollAnchor";
@@ -135,6 +136,7 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
 
   const announcement = useMemo(() => resolveStoreAnnouncementBar(store), [store]);
   const heroConfig = useMemo(() => resolveStoreHeroConfig(store, lang), [store, lang]);
+  const visualEffect = useMemo(() => resolveStoreVisualEffect(store), [store]);
   const showWaSupport = useMemo(() => hasStoreWhatsAppSupport(store), [store]);
 
   const heroFeaturedProducts = useMemo(() => {
@@ -311,6 +313,8 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
             onOpenFilterSheet={() => setIsFilterSheetOpen(true)}
             formatConvertedPrice={formatConvertedPrice}
             handleCardBuy={handleCardBuy}
+            visualEffect={visualEffect}
+            surfaceTone={theme === "dark" ? "dark" : "light"}
           />
 
           {/* Collapsible Open/Close Dropdown Filter Bar */}

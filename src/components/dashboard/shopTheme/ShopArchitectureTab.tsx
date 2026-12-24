@@ -86,6 +86,17 @@ export const ShopArchitectureTab: React.FC<ShopArchitectureTabProps> = ({
             previewClass: "from-red-600/15 to-slate-900/15 border-red-300/60 dark:border-red-800/50",
             dotColor: "#e50914",
           },
+          {
+            id: "cosmetic_atelier" as StorefrontArchitecture,
+            title: isTr ? "6. Kozmetik & Lüks Atölye (Tek Plan)" : "6. Cosmetic Atelier (Single-Page)",
+            reference: "Dior / Aesop Editorial",
+            desc: isTr
+              ? "Kozmetik ve dermokozmetik mağazalar için tam boy dramatik portre hero, dinamik botanik kontür geçişleri, seri odaklı ürün aksiyonları ve interaktif eczacı öneri haritası."
+              : "Dramatic portrait hero, dynamic botanical contour transitions, series-driven product highlights, and interactive skincare routine advisor for beauty stores.",
+            badge: isTr ? "Kozmetik & Cilt Bakımı" : "Beauty & Skincare",
+            previewClass: "from-amber-600/20 to-stone-900/15 border-amber-400/70 dark:border-amber-700/60",
+            dotColor: "#C57B2E",
+          },
         ].map((arch) => {
           const isSelected = activeArchitecture === arch.id;
           return (
@@ -170,6 +181,23 @@ export const ShopArchitectureTab: React.FC<ShopArchitectureTabProps> = ({
                           <span className="flex-1 h-3 rounded bg-slate-900/40 dark:bg-white/25" />
                           <span className="flex-1 h-3 rounded bg-slate-900/40 dark:bg-white/25" />
                           <span className="flex-1 h-3 rounded bg-slate-900/40 dark:bg-white/25" />
+                        </div>
+                      </div>
+                    )}
+
+                    {arch.id === "cosmetic_atelier" && (
+                      <div className="space-y-1">
+                        <div className="grid grid-cols-12 gap-1 h-6">
+                          <div className="col-span-7 rounded bg-stone-900/85 dark:bg-black/75 p-1 flex flex-col justify-center gap-0.5">
+                            <span className="w-8 h-1 rounded bg-amber-400/85" />
+                            <span className="w-12 h-1 rounded bg-white/80" />
+                          </div>
+                          <div className="col-span-5 rounded bg-amber-600/35 border border-amber-500/40" />
+                        </div>
+                        <div className="flex gap-1">
+                          <span className="flex-1 h-2.5 rounded bg-white/85 dark:bg-slate-900/70 border border-amber-500/30" />
+                          <span className="flex-1 h-2.5 rounded bg-white/85 dark:bg-slate-900/70 border border-emerald-600/30" />
+                          <span className="flex-1 h-2.5 rounded bg-white/85 dark:bg-slate-900/70 border border-amber-600/30" />
                         </div>
                       </div>
                     )}

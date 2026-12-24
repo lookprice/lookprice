@@ -2078,6 +2078,10 @@ function sanitizeFilename(originalName: string): string {
         }
         console.log("Running self-healing module schemas sequentially in background...");
         try { await initProductSchema(); } catch (e) { console.error("Error in initProductSchema:", e); }
+        try {
+          const { ensureCoriaStoreSeed } = await import("./routes/coriaSeed");
+          await ensureCoriaStoreSeed();
+        } catch (e) { console.error("Error in ensureCoriaStoreSeed:", e); }
         try { await initPurchaseInvoiceSchema(); } catch (e) { console.error("Error in initPurchaseInvoiceSchema:", e); }
         try { await initCargoSchema(); } catch (e) { console.error("Error in initCargoSchema:", e); }
         try { await initRealEstateSchema(); } catch (e) { console.error("Error in initRealEstateSchema:", e); }

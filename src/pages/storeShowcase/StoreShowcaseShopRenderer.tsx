@@ -20,6 +20,7 @@ const ShopSuperAppLayout = React.lazy(() => import("../../components/themes/Shop
 const ShopLookbookFeedLayout = React.lazy(() => import("../../components/themes/ShopLookbookFeedLayout").then(m => ({ default: m.ShopLookbookFeedLayout })));
 const ShopProTechLayout = React.lazy(() => import("../../components/themes/ShopProTechLayout").then(m => ({ default: m.ShopProTechLayout })));
 const ShopMinimalCapsuleLayout = React.lazy(() => import("../../components/themes/ShopMinimalCapsuleLayout").then(m => ({ default: m.ShopMinimalCapsuleLayout })));
+const ShopCosmeticAtelierLayout = React.lazy(() => import("../../components/themes/ShopCosmeticAtelierLayout").then(m => ({ default: m.ShopCosmeticAtelierLayout })));
 
 interface StoreShowcaseShopRendererProps {
   store: StoreInfo;
@@ -290,6 +291,10 @@ export const StoreShowcaseShopRenderer: React.FC<StoreShowcaseShopRendererProps>
         ) : storefrontArch === "minimal_capsule" ? (
           <Suspense fallback={fallbackSpinner}>
             <ShopMinimalCapsuleLayout {...commonShopProps} />
+          </Suspense>
+        ) : storefrontArch === "cosmetic_atelier" ? (
+          <Suspense fallback={fallbackSpinner}>
+            <ShopCosmeticAtelierLayout {...commonShopProps} />
           </Suspense>
         ) : (
           <ShopNetflixLayout {...commonShopProps} />

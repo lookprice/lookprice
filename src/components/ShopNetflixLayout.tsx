@@ -338,6 +338,17 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
             onViewProduct={onViewProduct}
             addToBasket={addToBasket}
             openCatalogWithReset={openCatalogWithReset}
+            visualEffect={(() => {
+              const nc = cfg?.netflixConfig || {};
+              const rawPreset = String(nc.visual_effect_preset ?? store?.branding?.visual_effect_preset ?? "none").toLowerCase();
+              const valid = ["none", "botanical_contour_glow", "silk_reveal_wipe", "editorial_shimmer_veil", "depth_parallax_bloom"];
+              return {
+                preset: (valid.includes(rawPreset) ? rawPreset : "none") as any,
+                speedSec: Number(nc.visual_effect_speed_sec ?? store?.branding?.visual_effect_speed_sec ?? 4.5) || 4.5,
+                trigger: (String(nc.visual_effect_trigger ?? "auto").toLowerCase() === "hover" ? "hover" : "auto") as "auto" | "hover",
+                showToggle: Boolean(nc.visual_effect_interactive_toggle ?? rawPreset === "botanical_contour_glow"),
+              };
+            })()}
           />
 
           <div className="space-y-7 sm:space-y-10 px-3 sm:px-8 max-w-7xl mx-auto">

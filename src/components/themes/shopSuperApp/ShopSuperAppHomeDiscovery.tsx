@@ -15,10 +15,12 @@ import {
 import {
   StoreFacetSummary,
   ShopFilterState,
+  ShopVisualEffectPreset,
   createEmptyFilterState,
   resolveProductImage,
 } from "../../../utils/shopFacetEngine";
 import { ShopResilientImage } from "../shopThemeTypes";
+import { ShopDynamicEffectMedia } from "../ShopDynamicEffectMedia";
 
 interface CategoryRailItem {
   category: { value: string; label: string; count: number };
@@ -53,6 +55,8 @@ interface ShopSuperAppHomeDiscoveryProps {
   onOpenFilterSheet: () => void;
   formatConvertedPrice: (amount: number, sourceCurrency?: string) => string;
   handleCardBuy: (p: Product, e: React.MouseEvent) => void;
+  visualEffect?: { preset: ShopVisualEffectPreset; speedSec: number; trigger: "auto" | "hover"; showToggle: boolean };
+  surfaceTone?: "dark" | "light";
 }
 
 export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps> = ({
@@ -80,6 +84,8 @@ export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps>
   onOpenFilterSheet,
   formatConvertedPrice,
   handleCardBuy,
+  visualEffect,
+  surfaceTone = "light",
 }) => {
   return (
     <>
@@ -303,11 +309,27 @@ export const ShopSuperAppHomeDiscovery: React.FC<ShopSuperAppHomeDiscoveryProps>
                       transition={{ duration: 0.35, ease: "easeOut" }}
                       className="w-full h-full flex items-center justify-center"
                     >
-                      <ShopResilientImage
-                        src={resolveProductImage(primaryHeroProduct)}
-                        alt={resolvedHeroTitle}
-                        className="w-full h-full object-contain object-center"
-                      />
+                      {visualEffect && visualEffect.preset !== "none" ? (
+                        <ShopDynamicEffectMedia
+                          src={resolveProductImage(primaryHeroProduct)}
+                          alt={resolvedHeroTitle}
+                          preset={visualEffect.preset}
+                          speedSec={visualEffect.speedSec}
+                          trigger={visualEffect.trigger}
+                          showInteractiveToggle={visualEffect.showToggle}
+                          accentColor={accentColor}
+                          surfaceTone={surfaceTone}
+                          className="w-full h-full rounded-xl"
+                          imgClassName="w-full h-full object-contain object-center"
+                          cycleKey={primaryHeroProduct.id}
+                        />
+                      ) : (
+                        <ShopResilientImage
+                          src={resolveProductImage(primaryHeroProduct)}
+                          alt={resolvedHeroTitle}
+                          className="w-full h-full object-contain object-center"
+                        />
+                      )}
                     </motion.div>
                   </AnimatePresence>
                 </div>

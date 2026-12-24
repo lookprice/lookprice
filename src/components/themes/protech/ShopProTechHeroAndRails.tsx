@@ -6,8 +6,9 @@ import {
   getLocalizedProductName,
   getLocalizedProductCategory,
 } from "../../../utils/storefrontTranslation";
-import { resolveProductImage } from "../../../utils/shopFacetEngine";
+import { resolveProductImage, ShopVisualEffectPreset } from "../../../utils/shopFacetEngine";
 import { ShopResilientImage } from "../shopThemeTypes";
+import { ShopDynamicEffectMedia } from "../ShopDynamicEffectMedia";
 
 interface CategoryRail {
   category: { value: string; label: string; count: number };
@@ -31,6 +32,8 @@ interface ShopProTechHeroAndRailsProps {
   formatConvertedPrice: (price: number, currency: string) => string;
   onViewProduct: (product: Product, list?: Product[]) => void;
   onSelectCategoryRail: (categoryValue: string) => void;
+  visualEffect?: { preset: ShopVisualEffectPreset; speedSec: number; trigger: "auto" | "hover"; showToggle: boolean };
+  surfaceTone?: "dark" | "light";
 }
 
 export const ShopProTechHeroAndRails: React.FC<ShopProTechHeroAndRailsProps> = ({
@@ -50,6 +53,8 @@ export const ShopProTechHeroAndRails: React.FC<ShopProTechHeroAndRailsProps> = (
   formatConvertedPrice,
   onViewProduct,
   onSelectCategoryRail,
+  visualEffect,
+  surfaceTone = "light",
 }) => {
   const railRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -191,11 +196,27 @@ export const ShopProTechHeroAndRails: React.FC<ShopProTechHeroAndRailsProps> = (
                     transition={{ duration: 0.35, ease: "easeOut" }}
                     className="w-full h-full flex items-center justify-center"
                   >
-                    <ShopResilientImage
-                      src={resolveProductImage(heroProduct)}
-                      alt={getLocalizedProductName(heroProduct, lang)}
-                      className="w-full h-full object-contain"
-                    />
+                    {visualEffect && visualEffect.preset !== "none" ? (
+                      <ShopDynamicEffectMedia
+                        src={resolveProductImage(heroProduct)}
+                        alt={getLocalizedProductName(heroProduct, lang)}
+                        preset={visualEffect.preset}
+                        speedSec={visualEffect.speedSec}
+                        trigger={visualEffect.trigger}
+                        showInteractiveToggle={visualEffect.showToggle}
+                        accentColor={accentColor}
+                        surfaceTone={surfaceTone}
+                        className="w-full h-full rounded-lg"
+                        imgClassName="w-full h-full object-contain"
+                        cycleKey={heroProduct.id}
+                      />
+                    ) : (
+                      <ShopResilientImage
+                        src={resolveProductImage(heroProduct)}
+                        alt={getLocalizedProductName(heroProduct, lang)}
+                        className="w-full h-full object-contain"
+                      />
+                    )}
                   </motion.div>
                 </AnimatePresence>
               </div>
