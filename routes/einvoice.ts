@@ -136,6 +136,24 @@ export function normalizeEDocumentType(raw?: string | null): 'E-FATURA' | 'E-ARS
   return 'E-ARSIV';
 }
 
+export function isMySoftDesignNotFoundError(message?: string | null): boolean {
+  const normalized = String(message || '')
+    .toLocaleLowerCase('tr-TR')
+    .trim();
+  if (!normalized) return false;
+  return (
+    normalized.includes('onaylı dizayn bulunamadı') ||
+    normalized.includes('onayli dizayn bulunamadi') ||
+    normalized.includes('dizayn bulunamadı') ||
+    normalized.includes('dizayn bulunamadi') ||
+    normalized.includes('tasarım bulunamadı') ||
+    normalized.includes('tasarim bulunamadi') ||
+    normalized.includes('onaylı şablon') ||
+    normalized.includes('onayli sablon') ||
+    (normalized.includes('xslt') && (normalized.includes('bulunamad') || normalized.includes('onay')))
+  );
+}
+
 export function buildMySoftCoreDocumentFields(params: {
   docType: string;
   giInvoiceType: string;
@@ -144,6 +162,8 @@ export function buildMySoftCoreDocumentFields(params: {
   pkAlias?: string | null;
   senderAlias?: string | null;
   xsltName?: string | null;
+  xsltSetCode?: string | null;
+  earchiveType?: 'NORMAL' | 'INTERNET' | null;
 }) {
   const normalizedDocType = normalizeEDocumentType(params.docType);
   const giType = String(params.giInvoiceType || 'SATIS').trim().toUpperCase() || 'SATIS';
@@ -163,6 +183,11 @@ export function buildMySoftCoreDocumentFields(params: {
   const trimmedSenderAlias = params.senderAlias ? String(params.senderAlias).trim() : '';
   const trimmedPkAlias = params.pkAlias ? String(params.pkAlias).trim() : '';
   const trimmedXsltName = params.xsltName ? String(params.xsltName).trim() : '';
+  const trimmedXsltSetCode = params.xsltSetCode ? String(params.xsltSetCode).trim() : '';
+  const resolvedEarchiveType =
+    normalizedDocType === 'E-ARSIV'
+      ? (params.earchiveType === null ? undefined : (params.earchiveType || 'NORMAL'))
+      : undefined;
 
   return {
     connectorGuid: trimmedConnector || undefined,
@@ -170,8 +195,9 @@ export function buildMySoftCoreDocumentFields(params: {
     profile: resolvedProfile,
     invoiceProfileDescription: resolvedProfile,
     isSendWithGeneralXsltIfDefaultNotExists: true,
-    ...(normalizedDocType === 'E-ARSIV' ? { earchiveType: 'NORMAL' } : {}),
+    ...(resolvedEarchiveType ? { earchiveType: resolvedEarchiveType } : {}),
     ...(trimmedXsltName ? { xsltName: trimmedXsltName } : {}),
+    ...(trimmedXsltSetCode ? { xsltSetCode: trimmedXsltSetCode } : {}),
     pkAlias: normalizedDocType === 'E-FATURA' ? (trimmedPkAlias || undefined) : undefined,
     gbAlias: trimmedSenderAlias || undefined,
     senderAlias: trimmedSenderAlias || undefined,
@@ -1374,6 +1400,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
        pkAlias,
        senderAlias: settings.sender_alias,
        xsltName: docType === 'E-ARSIV' ? settings.earchive_xslt_name : settings.einvoice_xslt_name,
+       xsltSetCode: settings.xslt_set_code,
     });
 
     const ublData: any = {
@@ -1687,10 +1714,10 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     // Sending
     let result;
     try {
-      console.log(`[INVOICE-SEND] Initiating sendInvoice with docType: ${docType}, eDocumentType: ${ublData.eDocumentType}, profile: ${ublData.profile}, invoiceType: ${ublData.invoiceType}, earchiveType: ${ublData.earchiveType || '-'}, generalXsltFallback: ${ublData.isSendWithGeneralXsltIfDefaultNotExists}, hasConnectorGuid: ${Boolean(ublData.connectorGuid)}, documentNumber: ${documentNumber}`);
+      console.log(`[INVOICE-SEND] Initiating sendInvoice with docType: ${docType}, eDocumentType: ${ublData.eDocumentType}, profile: ${ublData.profile}, invoiceType: ${ublData.invoiceType}, earchiveType: ${ublData.earchiveType || '-'}, xsltName: ${ublData.xsltName || '-'}, xsltSetCode: ${ublData.xsltSetCode || '-'}, generalXsltFallback: ${ublData.isSendWithGeneralXsltIfDefaultNotExists}, hasConnectorGuid: ${Boolean(ublData.connectorGuid)}, documentNumber: ${documentNumber}`);
       result = await service.sendInvoice(ublData);
     } catch (sendErr: any) {
-      const errMsg = sendErr.message || "";
+      let errMsg = sendErr.message || "";
       console.warn(`[INVOICE-SEND] Primary attempt failed: "${errMsg}". Checking if auto-recovery applies...`);
 
       const isProfileMismatch = 
@@ -1708,7 +1735,55 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
         errMsg.includes("not registered") ||
         errMsg.includes("mükellefi değildir");
 
-      if (isProfileMismatch && docType === 'E-ARSIV') {
+      if (isMySoftDesignNotFoundError(errMsg)) {
+        let lastDesignErr: any = sendErr;
+        let recovered = false;
+
+        // Retry 1: Strip custom xsltName / xsltSetCode if present so MySoft falls back to tenant default / general XSLT
+        if (ublData.xsltName || ublData.xsltSetCode) {
+          const fallbackPayload1 = { ...ublData };
+          delete fallbackPayload1.xsltName;
+          delete fallbackPayload1.xsltSetCode;
+          fallbackPayload1.isSendWithGeneralXsltIfDefaultNotExists = true;
+          try {
+            console.warn(`[INVOICE-SEND-RECOVERY] Design error with custom xsltName/xsltSetCode. Retrying without explicit template name (general XSLT fallback)...`);
+            result = await service.sendInvoice(fallbackPayload1);
+            recovered = true;
+          } catch (retryErr1: any) {
+            lastDesignErr = retryErr1;
+            errMsg = retryErr1?.message || errMsg;
+          }
+        }
+
+        // Retry 2: For E-ARSIV, retry omitting earchiveType so MySoft does not filter out default template by NORMAL vs INTERNET flag
+        if (!recovered && docType === 'E-ARSIV' && ublData.earchiveType && isMySoftDesignNotFoundError(errMsg)) {
+          const fallbackPayload2 = { ...ublData };
+          delete fallbackPayload2.xsltName;
+          delete fallbackPayload2.xsltSetCode;
+          delete fallbackPayload2.earchiveType;
+          fallbackPayload2.isSendWithGeneralXsltIfDefaultNotExists = true;
+          try {
+            console.warn(`[INVOICE-SEND-RECOVERY] Retrying E-ARSIV without earchiveType filter (xsltName/xsltSetCode omitted, general XSLT fallback enabled)...`);
+            result = await service.sendInvoice(fallbackPayload2);
+            recovered = true;
+          } catch (retryErr2: any) {
+            lastDesignErr = retryErr2;
+            errMsg = retryErr2?.message || errMsg;
+          }
+        }
+
+        if (!recovered) {
+          const rawMsg = String(lastDesignErr?.message || errMsg || 'İlgili belge için onaylı dizayn bulunamadı.');
+          const guidance =
+            docType === 'E-ARSIV'
+              ? `${rawMsg} — MySoft Portal → Şablonlar ve Şablon Seti kontrolü: (1) "Lookprice" E-Arşiv şablonunda "İnternet Satış" seçeneği normal faturalar için KAPALI olmalı, (2) Şablon Seti sekmesinde E-Arşiv şablonu atanmış olmalı, (3) Hâlâ devam ediyorsa hesabınızın E-Arşiv XSLT dizayn onayı MySoft Destek (0850 600 06 61) tarafından aktif edilmelidir.`
+              : `${rawMsg} — MySoft Portal → Şablonlar / Şablon Seti üzerinden E-Fatura onaylı şablon atamasını kontrol ediniz.`;
+          const wrappedErr: any = new Error(guidance);
+          wrappedErr.isIntegratorRejection = true;
+          wrappedErr.response = lastDesignErr?.response;
+          throw wrappedErr;
+        }
+      } else if (isProfileMismatch && docType === 'E-ARSIV') {
         console.warn(`[INVOICE-SEND-RECOVERY] Integrator rejected E-Arşiv due to target being an active E-Fatura taxpayer. Attempting auto-recovery as E-FATURA...`);
         docType = 'E-FATURA';
         pkAlias = 'urn:mail:defaultpk';
@@ -1893,7 +1968,13 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
       console.warn("Failed to set HATALI status on sales_invoices:", dbErr);
     }
     await IntegrationService.logIntegrationError(storeId, 'E-Fatura', `Send Invoice ${invoiceId}`, error);
-    res.status(500).json({ 
+    const errText = String(error?.message || '');
+    const isBusinessRejection = Boolean(
+      error?.isIntegratorRejection ||
+      isMySoftDesignNotFoundError(errText) ||
+      /mükellef|şematron|schematron|numaratör|belge numarası|geçersiz değer|profile alanında|vergi kimlik|kimlik bilgileri/i.test(errText)
+    );
+    res.status(isBusinessRejection ? 422 : 500).json({ 
       error: error.message || "Bilinmeyen bir iç sunucu hatası oluştu.",
       details: error.response?.data || undefined
     });

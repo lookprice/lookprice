@@ -274,6 +274,9 @@ export interface EInvoiceSettings {
   earchive_username?: string;   // E-Archive user id
   einvoice_prefix?: string;     // GAP
   earchive_prefix?: string;     // GEA
+  earchive_xslt_name?: string;  // MySoft E-Archive XSLT template name
+  einvoice_xslt_name?: string;  // MySoft E-Invoice XSLT template name
+  xslt_set_code?: string;       // MySoft template set code (Şablon Seti)
   vkn?: string;                 // Firma VKN / TCKN
   tax_office?: string;          // Vergi Dairesi
 }

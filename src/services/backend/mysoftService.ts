@@ -274,7 +274,7 @@ export class MySoftService {
       
       const targetUrl = `${this.baseUrl}/InvoiceOutbox/invoiceOutbox`;
       console.log(`[MySoft] Sending Invoice to: ${targetUrl}`);
-      console.log(`[MySoft] Payload (summary): ETTN: ${invoiceData.ettn} | DocNo: ${invoiceData.docNo} | Type: ${invoiceData.eDocumentType} | Profile: ${invoiceData.profile} | InvType: ${invoiceData.invoiceType} | GenXsltFallback: ${Boolean(invoiceData.isSendWithGeneralXsltIfDefaultNotExists)} | Tenant: ${invoiceData.tenantIdentifierNumber}`);
+      console.log(`[MySoft] Payload (summary): ETTN: ${invoiceData.ettn} | DocNo: ${invoiceData.docNo} | Type: ${invoiceData.eDocumentType} | Profile: ${invoiceData.profile} | InvType: ${invoiceData.invoiceType} | EArchiveType: ${invoiceData.earchiveType || '-'} | XsltName: ${invoiceData.xsltName || '-'} | XsltSet: ${invoiceData.xsltSetCode || '-'} | ConnectorGuid: ${invoiceData.connectorGuid || '-'} | GenXsltFallback: ${Boolean(invoiceData.isSendWithGeneralXsltIfDefaultNotExists)} | Tenant: ${invoiceData.tenantIdentifierNumber}`);
       
       const response = await axios.post(targetUrl, invoiceData, config);
 

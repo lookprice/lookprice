@@ -688,6 +688,48 @@ export const SettingsEInvoiceTab = ({
                       />
                     </div>
                   </div>
+
+                  {/* MySoft XSLT Template & Set Mapping */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                        {txt('E-Arşiv Şablon Adı (XSLT Name)', 'E-Archive Template Name (XSLT)', 'Πρότυπο E-Archive')}
+                      </label>
+                      <input
+                        type="text"
+                        className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none"
+                        placeholder={txt('Boşsa MySoft varsayılan/genel dizayn', 'Blank = MySoft default', 'Κενό = προεπιλογή')}
+                        value={branding.einvoice_settings?.earchive_xslt_name || ''}
+                        onChange={(e) => onBrandingChange('einvoice_settings', { ...branding.einvoice_settings, earchive_xslt_name: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                        {txt('E-Fatura Şablon Adı (XSLT Name)', 'E-Invoice Template Name (XSLT)', 'Πρότυπο E-Invoice')}
+                      </label>
+                      <input
+                        type="text"
+                        className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-white outline-none"
+                        placeholder={txt('Boşsa MySoft varsayılan/genel dizayn', 'Blank = MySoft default', 'Κενό = προεπιλογή')}
+                        value={branding.einvoice_settings?.einvoice_xslt_name || ''}
+                        onChange={(e) => onBrandingChange('einvoice_settings', { ...branding.einvoice_settings, einvoice_xslt_name: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                        {txt('Şablon Seti Kodu (xsltSetCode)', 'Template Set Code (xsltSetCode)', 'Κωδικός Σετ Προτύπων')}
+                      </label>
+                      <input
+                        type="text"
+                        className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono text-slate-900 dark:text-white outline-none"
+                        placeholder={txt('Opsiyonel Şablon Seti Kodu', 'Optional Template Set Code', 'Προαιρετικό')}
+                        value={branding.einvoice_settings?.xslt_set_code || ''}
+                        onChange={(e) => onBrandingChange('einvoice_settings', { ...branding.einvoice_settings, xslt_set_code: e.target.value })}
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
