@@ -19,6 +19,8 @@ export interface Store {
   hotel_module_enabled?: boolean;
   bookstore_module_enabled?: boolean;
   hotel_license_enabled?: boolean;
+  pharmacy_pool_enabled?: boolean;
+  pharmacy_license_enabled?: boolean;
   branding?: any;
   status?: string;
   is_approved?: boolean;

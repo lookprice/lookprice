@@ -38,6 +38,7 @@ export const LEGACY_GROUP_TO_TABS: Record<string, string[]> = {
   ],
   crm: [
     'companies',
+    'pharmacy_pool',
     'real_estate_crm',
     'team-crm',
     'authority_transfer',

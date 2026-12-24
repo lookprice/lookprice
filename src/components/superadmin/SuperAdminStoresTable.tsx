@@ -41,6 +41,7 @@ interface SuperAdminStoresTableProps {
   setStoreToDelete: (store: Store) => void;
   onToggleHotel?: (store: Store) => void;
   onToggleBookstore?: (store: Store) => void;
+  onTogglePharmacyPool?: (store: Store) => void;
   onNavigateToMultiTenancy?: (store: Store) => void;
   activeSegment?: StoreSegmentType;
   onSelectSegment?: (segment: StoreSegmentType) => void;
@@ -59,6 +60,7 @@ export const SuperAdminStoresTable: React.FC<SuperAdminStoresTableProps> = ({
   setStoreToDelete,
   onToggleHotel,
   onToggleBookstore,
+  onTogglePharmacyPool,
   onNavigateToMultiTenancy,
   activeSegment: externalSegment,
   onSelectSegment: externalSetSegment,
@@ -275,7 +277,11 @@ export const SuperAdminStoresTable: React.FC<SuperAdminStoresTableProps> = ({
     }
     return {
       label: "shopLP",
-      sub: store.bookstore_module_enabled ? "Kitap & Perakende" : "Perakende & E-Mağaza",
+      sub: store.pharmacy_pool_enabled
+        ? "Eczacılar Deposu & Perakende"
+        : store.bookstore_module_enabled
+        ? "Kitap & Perakende"
+        : "Perakende & E-Mağaza",
       cls: "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70",
       dot: "bg-indigo-500",
     };
@@ -674,7 +680,7 @@ export const SuperAdminStoresTable: React.FC<SuperAdminStoresTableProps> = ({
                         </div>
 
                         {/* Interactive Concept Toggles right inside the cell */}
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center flex-wrap gap-1">
                           {store.store_type === "cafe_restaurant" &&
                             onToggleHotel && (
                               <button
@@ -713,6 +719,26 @@ export const SuperAdminStoresTable: React.FC<SuperAdminStoresTableProps> = ({
                               <span>📚</span>
                               Kitap:{" "}
                               {store.bookstore_module_enabled ? "AÇIK" : "KAPALI"}
+                            </button>
+                          )}
+                          {isRetailStore && onTogglePharmacyPool && (
+                            <button
+                              type="button"
+                              onClick={() => onTogglePharmacyPool(store)}
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold border transition-all cursor-pointer flex items-center gap-1 ${
+                                store.pharmacy_pool_enabled
+                                  ? "bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 border-teal-300 dark:border-teal-700"
+                                  : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-teal-400"
+                              }`}
+                              title={
+                                store.pharmacy_pool_enabled
+                                  ? "Eczacılar Deposu Aktif (Kapatmak için tıklayın)"
+                                  : "Mağaza Panelinde Eczacılar Deposunu Aktif Et"
+                              }
+                            >
+                              <span>💊</span>
+                              Eczacı Deposu:{" "}
+                              {store.pharmacy_pool_enabled ? "AÇIK" : "KAPALI"}
                             </button>
                           )}
                         </div>

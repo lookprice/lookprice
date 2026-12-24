@@ -258,6 +258,16 @@ router.post("/", async (req: any, res) => {
       requestedHotel = false;
     }
     const hotel_module_enabled = requestedHotel;
+
+    // Pharmacy Directory License Protection (SuperAdmin-controlled)
+    let storePharmacyPoolEnabled = Boolean(
+      existingStore.pharmacy_pool_enabled ||
+      existingBranding.pharmacy_pool_enabled ||
+      existingBranding.pharmacy_license_enabled
+    );
+    if (req.user.role === 'superadmin' && cleanedBody.pharmacy_pool_enabled !== undefined) {
+      storePharmacyPoolEnabled = Boolean(cleanedBody.pharmacy_pool_enabled);
+    }
     
     const isBranchStore = Boolean(existingStore.parent_id);
 
@@ -331,6 +341,8 @@ router.post("/", async (req: any, res) => {
     updatedBranding.sub_sector = sub_sector;
     updatedBranding.hotel_license_enabled = storeHotelLicense;
     updatedBranding.hotel_module_enabled = hotel_module_enabled;
+    updatedBranding.pharmacy_pool_enabled = storePharmacyPoolEnabled;
+    updatedBranding.pharmacy_license_enabled = storePharmacyPoolEnabled;
     updatedBranding.hero_title = hero_title;
     updatedBranding.hero_subtitle = hero_subtitle;
     updatedBranding.hero_image_url = hero_image_url;

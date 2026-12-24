@@ -48,6 +48,7 @@ const CorporateWebsiteStudioTab = React.lazy(() => import("../CorporateWebsiteSt
 const DeveloperProjectSuite = React.lazy(() => import("../../../components/developer/DeveloperProjectSuite").then(m => ({ default: m.DeveloperProjectSuite })));
 const SettingsDeveloperWebTab = React.lazy(() => import("../settings/SettingsDeveloperWebTab").then(m => ({ default: m.SettingsDeveloperWebTab })));
 const HrPersonnelTab = React.lazy(() => import("../HrPersonnelTab"));
+const PharmacyPoolTab = React.lazy(() => import("../PharmacyPoolTab"));
 
 export interface DashboardTabContentProps {
   activeTab: string;
@@ -891,6 +892,13 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             isViewer={tabReadOnly}
           />
         )}
+
+        {activeTab === "pharmacy_pool" &&
+          isShopLp &&
+          Boolean(branding?.pharmacy_pool_enabled || branding?.pharmacy_license_enabled) &&
+          permittedTabIds.has("pharmacy_pool") && (
+            <PharmacyPoolTab storeId={currentStoreId!} isTr={isTr} />
+          )}
       </Suspense>
     </div>
   );

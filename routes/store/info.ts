@@ -82,7 +82,7 @@ router.get("/", async (req: any, res) => {
         fiscal_brand, fiscal_terminal_id, fiscal_active, fiscal_ip, fiscal_port, fiscal_departments, pos_bridge_token, pos_bridge_settings,
         default_tax_rate, currency_rates, branding, payment_settings, meta_settings,
         custom_domain, custom_domain_status, page_layout, menu_links, shipping_profiles, emails, phones,
-        description, einvoice_settings, footer_links, parent_id, store_type, sub_sector, store_code, hotel_module_enabled,
+        description, einvoice_settings, footer_links, parent_id, store_type, sub_sector, store_code, hotel_module_enabled, bookstore_module_enabled, pharmacy_pool_enabled,
         hero_title, hero_subtitle, hero_image_url, instagram_url, facebook_url, twitter_url, whatsapp_number, about_text,
         hepsiburada_settings, trendyol_settings, amazon_settings, pazarama_settings, n11_settings,
         google_merchant_settings, instagram_settings, instagram_access_token, instagram_business_account_id,
@@ -203,6 +203,15 @@ router.get("/", async (req: any, res) => {
       store.branding.hotel_module_enabled = opEnabled;
     }
 
+    const pharmacyPoolGranted = Boolean(
+      store.pharmacy_pool_enabled ||
+      (store.branding && (store.branding.pharmacy_pool_enabled || store.branding.pharmacy_license_enabled))
+    );
+    store.pharmacy_pool_enabled = pharmacyPoolGranted;
+    store.pharmacy_license_enabled = pharmacyPoolGranted;
+    store.branding.pharmacy_pool_enabled = pharmacyPoolGranted;
+    store.branding.pharmacy_license_enabled = pharmacyPoolGranted;
+
     const mergeNonEmpty = (brObj: any, colObj: any) => {
       const a = (brObj && typeof brObj === 'object' && !Array.isArray(brObj)) ? brObj : {};
       const b = (colObj && typeof colObj === 'object' && !Array.isArray(colObj)) ? colObj : {};
@@ -269,6 +278,7 @@ router.get("/", async (req: any, res) => {
     const dbSellReceivingStock = store.sell_receiving_stock;
     const dbHotelModuleEnabled = store.hotel_module_enabled;
     const dbHotelLicenseEnabled = store.hotel_license_enabled;
+    const dbPharmacyPoolEnabled = store.pharmacy_pool_enabled;
     const rawDbPlan = String(store.plan || 'free').trim().toLowerCase() || 'free';
     const dbPlan = rawDbPlan === 'enterprice' ? 'enterprise' : rawDbPlan;
     const dbMaxProducts = store.max_products !== null && store.max_products !== undefined ? Number(store.max_products) : null;
@@ -310,6 +320,10 @@ router.get("/", async (req: any, res) => {
     store.branding.hotel_module_enabled = dbHotelModuleEnabled;
     store.hotel_license_enabled = dbHotelLicenseEnabled;
     store.branding.hotel_license_enabled = dbHotelLicenseEnabled;
+    store.pharmacy_pool_enabled = dbPharmacyPoolEnabled;
+    store.pharmacy_license_enabled = dbPharmacyPoolEnabled;
+    store.branding.pharmacy_pool_enabled = dbPharmacyPoolEnabled;
+    store.branding.pharmacy_license_enabled = dbPharmacyPoolEnabled;
     store.branch_type = dbBranchType;
     store.has_pos = dbHasPos;
     store.is_central_warehouse = dbIsCentralWarehouse;

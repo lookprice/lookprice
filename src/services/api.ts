@@ -518,7 +518,42 @@ export const api = {
   updateStore: (id: number, data: any) => api.put(`/api/admin/stores/${id}`, data),
   toggleStoreHotel: (id: number, enabled?: boolean) => api.post(`/api/admin/stores/${id}/toggle-hotel`, { enabled }),
   toggleStoreBookstore: (id: number, enabled?: boolean) => api.post(`/api/admin/stores/${id}/toggle-bookstore`, { enabled }),
+  toggleStorePharmacyPool: (id: number, enabled?: boolean) => api.post(`/api/admin/stores/${id}/toggle-pharmacy-pool`, { enabled }),
   deleteStore: (id: number, password: any) => api.post(`/api/admin/stores/${id}/delete`, { password }),
+
+  // Turkish Pharmacy Pool (SuperAdmin & Isolated shopLP Store)
+  getAdminPharmacyProvinces: () => api.get("/api/admin/pharmacy-pool/provinces"),
+  getAdminPharmacyPool: (params?: { province?: string; district?: string; search?: string; onlyWithPhone?: boolean; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.province) qs.set("province", params.province);
+    if (params?.district) qs.set("district", params.district);
+    if (params?.search) qs.set("search", params.search);
+    if (params?.onlyWithPhone) qs.set("onlyWithPhone", "true");
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.offset !== undefined) qs.set("offset", String(params.offset));
+    const q = qs.toString();
+    return api.get(`/api/admin/pharmacy-pool${q ? `?${q}` : ""}`);
+  },
+  syncAdminPharmacyProvince: (payload: { province_slug: string; district_slug?: string; enrichDuty?: boolean; enrichOsm?: boolean }) =>
+    api.post("/api/admin/pharmacy-pool/sync-province", payload),
+  saveAdminPharmacyEntry: (data: any) => api.post("/api/admin/pharmacy-pool", data),
+  updateAdminPharmacyEntry: (id: number, data: any) => api.patch(`/api/admin/pharmacy-pool/${id}`, data),
+  deleteAdminPharmacyEntry: (id: number) => api.delete(`/api/admin/pharmacy-pool/${id}`),
+  importAdminPharmacyPool: (rows: any[]) => api.post("/api/admin/pharmacy-pool/import", { rows }),
+  getStorePharmacyProvinces: (storeId?: number) =>
+    api.get(`/api/store/pharmacy-pool/provinces${(storeId !== undefined && storeId !== null) ? `?storeId=${storeId}` : ""}`),
+  getStorePharmacyPool: (params?: { storeId?: number; province?: string; district?: string; search?: string; onlyWithPhone?: boolean; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.storeId !== undefined && params?.storeId !== null) qs.set("storeId", String(params.storeId));
+    if (params?.province) qs.set("province", params.province);
+    if (params?.district) qs.set("district", params.district);
+    if (params?.search) qs.set("search", params.search);
+    if (params?.onlyWithPhone) qs.set("onlyWithPhone", "true");
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.offset !== undefined) qs.set("offset", String(params.offset));
+    const q = qs.toString();
+    return api.get(`/api/store/pharmacy-pool${q ? `?${q}` : ""}`);
+  },
 
   // Enrakipsiz Portal & Ad Management Methods
   getEnrakipsizSettings: () => api.get("/api/admin/enrakipsiz/settings"),

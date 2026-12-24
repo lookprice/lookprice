@@ -69,6 +69,11 @@ const SuperAdminGlobalAgencyPool = React.lazy(() =>
     default: m.SuperAdminGlobalAgencyPool,
   }))
 );
+const SuperAdminPharmacyPool = React.lazy(() =>
+  import("../components/superadmin/SuperAdminPharmacyPool").then((m) => ({
+    default: m.SuperAdminPharmacyPool,
+  }))
+);
 
 interface SuperAdminDashboardProps {
   token: string;
@@ -137,6 +142,8 @@ export default function SuperAdminDashboard({
                 <SuperAdminReferencesPartners />
               ) : vm.activeTab === "agency_pool" ? (
                 <SuperAdminGlobalAgencyPool />
+              ) : vm.activeTab === "pharmacy_pool" ? (
+                <SuperAdminPharmacyPool />
               ) : vm.activeTab === "enrakipsiz" ? (
                 <EnrakipsizPortalManager
                   lang={lang}
@@ -200,6 +207,7 @@ export default function SuperAdminDashboard({
                     setStoreToDelete={vm.setStoreToDelete}
                     onToggleHotel={vm.handleToggleHotel}
                     onToggleBookstore={vm.handleToggleBookstore}
+                    onTogglePharmacyPool={vm.handleTogglePharmacyPool}
                     onNavigateToMultiTenancy={() => vm.setActiveTab("dashboard")}
                     activeSegment={vm.storeSegment}
                     onSelectSegment={vm.handleSelectSegment}

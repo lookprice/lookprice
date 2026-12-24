@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { api } from "../../../services/api";
 import { formatDateTR, formatFileDateTR } from "../../../utils/formatUtils";
 import { StoreSegmentType } from "../SuperAdminStoresTable";
@@ -16,6 +17,7 @@ export type SuperAdminTabId =
   | "marketing"
   | "references"
   | "agency_pool"
+  | "pharmacy_pool"
   | "enrakipsiz"
   | "videos"
   | "integrator"
@@ -28,6 +30,7 @@ const VALID_SUPERADMIN_TABS: SuperAdminTabId[] = [
   "marketing",
   "references",
   "agency_pool",
+  "pharmacy_pool",
   "enrakipsiz",
   "videos",
   "integrator",
@@ -616,6 +619,33 @@ export function useSuperAdminDashboard(lang: string) {
     }
   };
 
+  const handleTogglePharmacyPool = async (store: any) => {
+    const newStatus = !Boolean(store.pharmacy_pool_enabled);
+    try {
+      setStores((prev) =>
+        prev.map((s) =>
+          s.id === store.id
+            ? { ...s, pharmacy_pool_enabled: newStatus, pharmacy_license_enabled: newStatus }
+            : s
+        )
+      );
+      const res = await api.toggleStorePharmacyPool(store.id, newStatus);
+      if (res && res.success) {
+        toast.success(
+          lang === "tr"
+            ? `"${store.name}" mağazası için Eczacılar Deposu ${newStatus ? "AÇIK" : "KAPALI"} konuma alındı.`
+            : `Pharmacy Directory ${newStatus ? "ENABLED" : "DISABLED"} for "${store.name}".`
+        );
+      } else if (res?.error) {
+        toast.error(res.error);
+      }
+      fetchData();
+    } catch (err: any) {
+      toast.error("İşlem başarısız: " + (err?.message || err));
+      fetchData();
+    }
+  };
+
   const handleDeleteStore = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!storeToDelete || deletingStore) return;
@@ -811,6 +841,7 @@ export function useSuperAdminDashboard(lang: string) {
     handleUpdateStore,
     handleToggleHotel,
     handleToggleBookstore,
+    handleTogglePharmacyPool,
     handleDeleteStore,
     handleApproveRegistration,
     handleRejectRegistration,

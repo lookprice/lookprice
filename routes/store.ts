@@ -32,6 +32,7 @@ import hotelRoomsRouter from "./store/hotelRooms";
 import tasksNotesRouter from "./store/tasksNotes";
 import warehouseRouter from "./store/warehouse";
 import hrRouter from "./store/hr";
+import { storePharmacyPoolRouter } from "./pharmacyPool";
 
 const router = express.Router();
 
@@ -90,6 +91,7 @@ router.use("/supplier-apis", supplierApisRouter);
 router.use("/tasks-notes", tasksNotesRouter);
 router.use("/warehouse", warehouseRouter);
 router.use("/hr", hrRouter);
+router.use("/pharmacy-pool", storePharmacyPoolRouter);
 
 // Rewrite mappings for direct frontend API endpoints
 router.use("/sales-invoices", (req: any, res, next) => {

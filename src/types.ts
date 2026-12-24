@@ -175,6 +175,8 @@ export interface Store {
   store_type?: 'product' | 'real_estate' | 'motor_vehicle' | 'cafe_restaurant' | 'corporate_website';
   hotel_module_enabled?: boolean;
   bookstore_module_enabled?: boolean;
+  pharmacy_pool_enabled?: boolean;
+  pharmacy_license_enabled?: boolean;
   sub_sector?: 'car' | 'motorcycle' | 'marine' | 'construction' | 'agricultural' | 'other';
   sector?: string;
   emails?: string[];

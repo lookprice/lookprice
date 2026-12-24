@@ -12,6 +12,7 @@ import {
   Inbox,
   Handshake,
   Globe,
+  Cross,
 } from "lucide-react";
 import { SuperAdminTabId } from "./useSuperAdminDashboard";
 
@@ -35,6 +36,7 @@ const NAV_TABS: {
   { id: "marketing", label: "Pazarlama", Icon: Sparkles, iconClass: "text-amber-400" },
   { id: "references", label: "Referans & Partnerler", Icon: Handshake, iconClass: "text-cyan-400" },
   { id: "agency_pool", label: "Global Emlakçı Havuzu", Icon: Globe, iconClass: "text-emerald-400" },
+  { id: "pharmacy_pool", label: "Eczacılar Havuzu", Icon: Cross, iconClass: "text-teal-400" },
   { id: "enrakipsiz", label: "Portal", Icon: Megaphone, iconClass: "text-amber-400" },
   { id: "videos", label: "Videolar", Icon: Video, iconClass: "text-emerald-400" },
   { id: "integrator", label: "Entegratör", Icon: Server, iconClass: "text-indigo-400" },

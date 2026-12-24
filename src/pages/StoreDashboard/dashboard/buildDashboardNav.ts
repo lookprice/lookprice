@@ -7,6 +7,7 @@ import {
   Building2,
   Car,
   CreditCard,
+  Cross,
   Database,
   Facebook,
   FileCheck,
@@ -293,6 +294,7 @@ export function buildDashboardNavItems(params: BuildDashboardNavParams): any[] {
         { id: "procurements", label: t.procurements, icon: Truck },
         { id: "stock_transfer", label: t.stock_transfer, icon: ArrowLeftRight, badge: notifications.transfers },
         ...(isShopLp && !isCafeRestaurant && !isPortfolio ? [{ id: "warehouse", label: txt('Depo & Raf Yönetimi', 'Warehouse & Bins', 'Αποθήκη & Ράφια'), icon: Warehouse }] : []),
+        ...(isShopLp && !isCafeRestaurant && !isPortfolio && Boolean(branding?.pharmacy_pool_enabled || branding?.pharmacy_license_enabled) ? [{ id: "pharmacy_pool", label: txt('Eczacılar Deposu', 'Pharmacy Directory', 'Κατάλογος Φαρμακείων'), icon: Cross }] : []),
       ],
     },
     {

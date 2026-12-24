@@ -312,6 +312,7 @@ export async function initDb() {
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS parent_id INTEGER REFERENCES stores(id) ON DELETE SET NULL;
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS branch_name VARCHAR(100);
       ALTER TABLE stores ADD COLUMN IF NOT EXISTS bookstore_module_enabled BOOLEAN DEFAULT FALSE;
+      ALTER TABLE stores ADD COLUMN IF NOT EXISTS pharmacy_pool_enabled BOOLEAN DEFAULT FALSE;
 
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -2517,6 +2518,8 @@ export async function initDb() {
       );
       CREATE INDEX IF NOT EXISTS idx_company_reconciliations_store ON company_reconciliations (store_id, is_archived, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_company_reconciliations_company ON company_reconciliations (store_id, company_id);
+      ALTER TABLE stores ADD COLUMN IF NOT EXISTS bookstore_module_enabled BOOLEAN DEFAULT FALSE;
+      ALTER TABLE stores ADD COLUMN IF NOT EXISTS pharmacy_pool_enabled BOOLEAN DEFAULT FALSE;
     `);
     console.log("Database optimizations and indexes applied successfully.");
 

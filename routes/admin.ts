@@ -5,6 +5,7 @@ import { pool } from "../models/db";
 import { authenticate } from "../middleware/auth";
 import { seedStoreSectorTaxonomy } from "./store/hepsiburadaTaxonomyService";
 import { syncGlobalPoolToStore } from "./developerProjects";
+import { adminPharmacyPoolRouter } from "./pharmacyPool";
 import {
   isR2Configured,
   testR2Connection,
@@ -554,7 +555,7 @@ router.get("/stores", async (req: any, res) => {
         s.custom_domain, s.custom_domain_status, s.contact_person, s.phone, s.whatsapp_number, s.email,
         s.address, s.country, s.logo_url, s.favicon_url,
         s.max_products, s.max_properties, s.max_vehicles, s.max_users, s.max_customers,
-        s.hotel_module_enabled, s.bookstore_module_enabled,
+        s.hotel_module_enabled, s.bookstore_module_enabled, s.pharmacy_pool_enabled,
         s.is_enrakipsiz_featured, s.enrakipsiz_featured_order, s.enrakipsiz_featured_title,
         s.created_at, s.branding,
         (
@@ -576,6 +577,7 @@ router.get("/stores", async (req: any, res) => {
       }
       const isHotel = Boolean(row.hotel_module_enabled || br.hotel_module_enabled || br.hotel_license_enabled);
       const isBook = Boolean(row.bookstore_module_enabled || br.bookstore_module_enabled);
+      const isPharmacy = Boolean(row.pharmacy_pool_enabled || br.pharmacy_pool_enabled || br.pharmacy_license_enabled);
       const slimBranding = {
         store_name: br.store_name || row.name,
         name: br.name || row.name,
@@ -586,6 +588,8 @@ router.get("/stores", async (req: any, res) => {
         hotel_module_enabled: isHotel,
         hotel_license_enabled: isHotel,
         bookstore_module_enabled: isBook,
+        pharmacy_pool_enabled: isPharmacy,
+        pharmacy_license_enabled: isPharmacy,
         sector_taxonomy_packages: br.sector_taxonomy_packages,
         page_layout_settings: br.page_layout_settings ? {
           sector: br.page_layout_settings.sector,
@@ -598,6 +602,8 @@ router.get("/stores", async (req: any, res) => {
         hotel_module_enabled: isHotel,
         hotel_license_enabled: isHotel,
         bookstore_module_enabled: isBook,
+        pharmacy_pool_enabled: isPharmacy,
+        pharmacy_license_enabled: isPharmacy,
         branding: slimBranding
       };
     });
@@ -684,6 +690,52 @@ router.post("/stores/:id/toggle-bookstore", async (req: any, res) => {
     `, [newStatus, JSON.stringify(br), storeId]);
 
     res.json({ success: true, bookstore_module_enabled: newStatus });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// SuperAdmin: 1-click Toggle Eczacılar Deposu (Pharmacy Directory Module) - Strict shopLP Retail Only
+router.post("/stores/:id/toggle-pharmacy-pool", async (req: any, res) => {
+  const storeId = req.params.id;
+  const { enabled } = req.body || {};
+  try {
+    const existing = await pool.query(
+      "SELECT id, store_type, sub_sector, pharmacy_pool_enabled, branding FROM stores WHERE id = $1",
+      [storeId]
+    );
+    if (existing.rows.length === 0) return res.status(404).json({ error: "Store not found" });
+
+    const row = existing.rows[0];
+    let br = row.branding;
+    if (typeof br === 'string') {
+      try { br = JSON.parse(br); } catch(e) { br = {}; }
+    } else if (!br) {
+      br = {};
+    }
+
+    const sectorType = String(row.store_type || br.store_type || "product").toLowerCase();
+    const isRetail = sectorType === "product" || sectorType === "shop" || sectorType === "shoplp";
+    if (!isRetail) {
+      return res.status(400).json({
+        error: "Sektörel İzolasyon Kuralı: Eczacılar Deposu modülü yalnızca shopLP perakende mağazalarında aktif edilebilir.",
+      });
+    }
+
+    const currentPharmacy = Boolean(
+      row.pharmacy_pool_enabled || br.pharmacy_pool_enabled || br.pharmacy_license_enabled
+    );
+    const newStatus = enabled !== undefined ? Boolean(enabled) : !currentPharmacy;
+
+    br.pharmacy_pool_enabled = newStatus;
+    br.pharmacy_license_enabled = newStatus;
+
+    await pool.query(
+      `UPDATE stores SET pharmacy_pool_enabled = $1, branding = $2 WHERE id = $3`,
+      [newStatus, JSON.stringify(br), storeId]
+    );
+
+    res.json({ success: true, pharmacy_pool_enabled: newStatus });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -985,6 +1037,7 @@ router.get("/stores/:id/config", async (req: any, res) => {
 
     const isHotel = Boolean(store.hotel_module_enabled || br.hotel_module_enabled || br.hotel_license_enabled);
     const isBookstore = Boolean(store.bookstore_module_enabled || br.bookstore_module_enabled || br.bookstore_license_enabled);
+    const isPharmacy = Boolean(store.pharmacy_pool_enabled || br.pharmacy_pool_enabled || br.pharmacy_license_enabled);
 
     res.json({
       store: {
@@ -993,12 +1046,16 @@ router.get("/stores/:id/config", async (req: any, res) => {
         hotel_license_enabled: isHotel,
         bookstore_module_enabled: isBookstore,
         bookstore_license_enabled: isBookstore,
+        pharmacy_pool_enabled: isPharmacy,
+        pharmacy_license_enabled: isPharmacy,
         branding: {
           ...br,
           hotel_module_enabled: isHotel,
           hotel_license_enabled: isHotel,
           bookstore_module_enabled: isBookstore,
-          bookstore_license_enabled: isBookstore
+          bookstore_license_enabled: isBookstore,
+          pharmacy_pool_enabled: isPharmacy,
+          pharmacy_license_enabled: isPharmacy
         }
       }
     });
@@ -1017,7 +1074,8 @@ router.put("/stores/:id/config", async (req: any, res) => {
     custom_domain,
     branding,
     hotel_module_enabled,
-    bookstore_module_enabled
+    bookstore_module_enabled,
+    pharmacy_pool_enabled
   } = req.body;
 
   try {
@@ -1069,11 +1127,16 @@ router.put("/stores/:id/config", async (req: any, res) => {
 
     const isHotel = hotel_module_enabled !== undefined ? Boolean(hotel_module_enabled) : Boolean(currentStore.hotel_module_enabled || currentBr.hotel_module_enabled);
     const isBookstore = bookstore_module_enabled !== undefined ? Boolean(bookstore_module_enabled) : Boolean(currentStore.bookstore_module_enabled || currentBr.bookstore_module_enabled);
+    const isPharmacy = isRetail
+      ? (pharmacy_pool_enabled !== undefined ? Boolean(pharmacy_pool_enabled) : Boolean(currentStore.pharmacy_pool_enabled || currentBr.pharmacy_pool_enabled))
+      : false;
 
     updatedBranding.hotel_module_enabled = isHotel;
     updatedBranding.hotel_license_enabled = isHotel;
     updatedBranding.bookstore_module_enabled = isBookstore;
     updatedBranding.bookstore_license_enabled = isBookstore;
+    updatedBranding.pharmacy_pool_enabled = isPharmacy;
+    updatedBranding.pharmacy_license_enabled = isPharmacy;
 
     if (!updatedBranding.page_layout_settings) {
       updatedBranding.page_layout_settings = {};
@@ -1105,8 +1168,9 @@ router.put("/stores/:id/config", async (req: any, res) => {
           custom_domain = $21,
           hotel_module_enabled = $22,
           bookstore_module_enabled = $23,
-          branding = $24
-      WHERE id = $25
+          pharmacy_pool_enabled = $24,
+          branding = $25
+      WHERE id = $26
     `, [
       name || null,
       slug || null,
@@ -1131,6 +1195,7 @@ router.put("/stores/:id/config", async (req: any, res) => {
       custom_domain !== undefined ? custom_domain : currentStore.custom_domain,
       isHotel,
       isBookstore,
+      isPharmacy,
       JSON.stringify(updatedBranding),
       id
     ]);
@@ -2818,5 +2883,7 @@ router.post("/platform-social-auth", async (req: any, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+router.use("/pharmacy-pool", adminPharmacyPoolRouter);
 
 export default router;
