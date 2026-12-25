@@ -1334,8 +1334,8 @@ router.put("/:id", async (req: any, res) => {
         [id, storeId]
       );
     }
-    const isOperatorStockRevision = hasStockFieldInBody && isExplicitStockUpdate && Math.abs(finalStockQuantity - oldStock) > 0.001;
-    await ensureProductMovements(Number(id), storeId, {
+    const isOperatorStockRevision = hasStockFieldInBody && isExplicitStockUpdate;
+    await ensureProductMovements(Number(id), targetProductStoreId, {
       explicitOperatorRevision: isOperatorStockRevision,
       previousStock: oldStock,
       newStock: finalStockQuantity

@@ -332,22 +332,36 @@ export const ProductRowStockCell: React.FC<ProductRowStockCellProps> = ({
             );
           };
 
+          const displayStock = Math.round(effectiveStock * 100) / 100;
+          const isNegativeStock = displayStock < 0;
+
           if (hasVariants) {
             return (
               <div className="flex flex-col items-start">
                 <div className="flex items-center gap-1.5">
                   <span
                     className={`text-xs font-medium tabular-nums ${
-                      isLowStock ? "text-rose-600" : "text-slate-800"
+                      isNegativeStock ? "text-rose-700 font-semibold" : isLowStock ? "text-rose-600" : "text-slate-800"
                     }`}
                   >
-                    {Math.floor(effectiveStock)}
+                    {displayStock}
                   </span>
-                  {isLowStock && (
+                  {isNegativeStock ? (
+                    <span
+                      className="px-1.5 py-0.2 bg-rose-600 text-[8px] font-semibold text-white rounded uppercase"
+                      title={
+                        lang === "tr"
+                          ? "Ekstre bakiyesi eksi: alış faturası veya sayım revizyonu kontrol edilmeli"
+                          : "Negative ledger balance: verify purchases or stock count"
+                      }
+                    >
+                      {lang === "tr" ? "EKSİ" : "NEG"}
+                    </span>
+                  ) : isLowStock ? (
                     <span className="px-1 py-0.2 bg-rose-50 text-[8px] font-medium text-rose-600 border border-rose-100 rounded uppercase">
                       !
                     </span>
-                  )}
+                  ) : null}
                 </div>
                 {renderShelfLocationHint()}
                 {renderReserveBadgeAndPopover()}
@@ -380,16 +394,27 @@ export const ProductRowStockCell: React.FC<ProductRowStockCellProps> = ({
               >
                 <span
                   className={`text-xs font-medium tabular-nums ${
-                    isLowStock ? "text-rose-600" : "text-slate-800"
+                    isNegativeStock ? "text-rose-700 font-semibold" : isLowStock ? "text-rose-600" : "text-slate-800"
                   }`}
                 >
-                  {Math.floor(effectiveStock)}
+                  {displayStock}
                 </span>
-                {isLowStock && (
+                {isNegativeStock ? (
+                  <span
+                    className="px-1.5 py-0.2 bg-rose-600 text-[8px] font-semibold text-white rounded uppercase"
+                    title={
+                      lang === "tr"
+                        ? "Ekstre bakiyesi eksi: alış faturası veya sayım revizyonu kontrol edilmeli"
+                        : "Negative ledger balance: verify purchases or stock count"
+                    }
+                  >
+                    {lang === "tr" ? "EKSİ" : "NEG"}
+                  </span>
+                ) : isLowStock ? (
                   <span className="px-1 py-0.2 bg-rose-50 text-[8px] font-medium text-rose-600 border border-rose-100 rounded uppercase">
                     !
                   </span>
-                )}
+                ) : null}
                 {!isViewer && (
                   <Pencil className="w-2.5 h-2.5 text-slate-300 group-hover/stock:text-indigo-600 opacity-0 group-hover/stock:opacity-100 transition-all" />
                 )}

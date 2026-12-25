@@ -121,10 +121,10 @@ export const ProductMovementModal = ({
               const q = Number(m.quantity) || 0;
               return acc + (m.type === 'in' ? q : -q);
             }, 0);
-            const cleanNet = Math.max(0, net);
-            if (Math.abs(Number(product.stock_quantity ?? 0) - cleanNet) > 0.001) {
-              product.stock_quantity = cleanNet;
-              if (onStockUpdated) onStockUpdated(cleanNet);
+            const exactNet = Math.round(net * 10000) / 10000;
+            if (Math.abs(Number(product.stock_quantity ?? 0) - exactNet) > 0.0001) {
+              product.stock_quantity = exactNet;
+              if (onStockUpdated) onStockUpdated(exactNet);
             }
           }
         } else {
@@ -285,16 +285,37 @@ export const ProductMovementModal = ({
     }
   };
 
-  // Calculations for summary stats (currency-safe: never sum TRY + USD raw amounts together)
+  // Calculations for summary stats (currency-safe + chronological running balance per row)
   const stats = useMemo<ProductMovementStats>(() => {
     let totalInQty = 0;
     let totalOutQty = 0;
+    let purchaseQty = 0;
+    let otherInQty = 0;
+    let salesQty = 0;
+    let otherOutQty = 0;
+    let inCount = 0;
+    let outCount = 0;
     const inByCurrency: Record<string, number> = {};
     const outByCurrency: Record<string, number> = {};
     let purchaseCount = 0;
     let salesCount = 0;
     let posCount = 0;
     let otherCount = 0;
+
+    // Chronological running balance (oldest -> newest, tie-break by id ASC)
+    const chronological = [...movements].sort((a, b) => {
+      const ta = new Date(a.created_at || 0).getTime();
+      const tb = new Date(b.created_at || 0).getTime();
+      if (ta !== tb) return ta - tb;
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
+    const runningBalances: Record<number, number> = {};
+    let runningAcc = 0;
+    for (const m of chronological) {
+      const q = Number(m.quantity) || 0;
+      runningAcc = Math.round((runningAcc + (m.type === 'in' ? q : -q)) * 10000) / 10000;
+      runningBalances[m.id] = runningAcc;
+    }
 
     movements.forEach((m) => {
       const qty = Number(m.quantity) || 0;
@@ -303,18 +324,6 @@ export const ProductMovementModal = ({
       const movCurrency = String(
         m.currency || product?.cost_currency || product?.currency || branding?.default_currency || 'TRY'
       ).toUpperCase();
-
-      if (m.type === 'in') {
-        totalInQty += qty;
-        if (amount > 0) {
-          inByCurrency[movCurrency] = (inByCurrency[movCurrency] || 0) + amount;
-        }
-      } else {
-        totalOutQty += qty;
-        if (amount > 0) {
-          outByCurrency[movCurrency] = (outByCurrency[movCurrency] || 0) + amount;
-        }
-      }
 
       const srcLower = (m.source || '').toLowerCase();
       const isReversal = Boolean(
@@ -336,6 +345,24 @@ export const ProductMovementModal = ({
           srcLower === 'pos' ||
           (srcLower === 'sale' && !m.invoice_id && m.invoice_type !== 'sales'));
 
+      if (m.type === 'in') {
+        totalInQty = Math.round((totalInQty + qty) * 10000) / 10000;
+        inCount++;
+        if (isPurchase) purchaseQty = Math.round((purchaseQty + qty) * 10000) / 10000;
+        else otherInQty = Math.round((otherInQty + qty) * 10000) / 10000;
+        if (amount > 0) {
+          inByCurrency[movCurrency] = (inByCurrency[movCurrency] || 0) + amount;
+        }
+      } else {
+        totalOutQty = Math.round((totalOutQty + qty) * 10000) / 10000;
+        outCount++;
+        if (isSales || isPos) salesQty = Math.round((salesQty + qty) * 10000) / 10000;
+        else otherOutQty = Math.round((otherOutQty + qty) * 10000) / 10000;
+        if (amount > 0) {
+          outByCurrency[movCurrency] = (outByCurrency[movCurrency] || 0) + amount;
+        }
+      }
+
       if (isPurchase) {
         purchaseCount++;
       } else if (isSales) {
@@ -347,7 +374,7 @@ export const ProductMovementModal = ({
       }
     });
 
-    const netStock = totalInQty - totalOutQty;
+    const netStock = Math.round((totalInQty - totalOutQty) * 10000) / 10000;
     const storeDefCurr = String(branding?.default_currency || 'TRY').toUpperCase();
     const rawRates =
       branding?.currency_rates && typeof branding.currency_rates === 'object' ? branding.currency_rates : {};
@@ -391,6 +418,13 @@ export const ProductMovementModal = ({
       totalInAmount,
       totalOutQty,
       totalOutAmount,
+      purchaseQty,
+      otherInQty,
+      salesQty,
+      otherOutQty,
+      inCount,
+      outCount,
+      runningBalances,
       inByCurrency,
       outByCurrency,
       inConvertedDefault: inCurrencies.length > 1 ? convertMapToTarget(inByCurrency, storeDefCurr) : null,
@@ -613,6 +647,7 @@ export const ProductMovementModal = ({
             loading={loading}
             movements={movements}
             filteredMovements={filteredMovements}
+            runningBalances={stats.runningBalances}
             product={product}
             isTr={isTr}
             searchQuery={searchQuery}

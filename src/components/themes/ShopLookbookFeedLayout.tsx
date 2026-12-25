@@ -50,8 +50,9 @@ import { StoreFooter } from "../showcase/StoreFooter";
 import {
   ShopThemeLayoutProps,
   ShopResilientImage,
-  StoreLogoImage,
+  ShopHeaderBrand,
   InlineOptInLocaleControls,
+  resolveShowHeaderStoreName,
   resolveStoreAnnouncementBar,
   resolveStoreHeroConfig,
   hasStoreWhatsAppSupport,
@@ -228,18 +229,15 @@ export const ShopLookbookFeedLayout: React.FC<ShopThemeLayoutProps> = ({
             }}
             className="flex items-center gap-2.5 shrink-0 cursor-pointer"
           >
-            {logoUrl && (
-              <StoreLogoImage
-                src={logoUrl}
-                storeName={storeName}
-                accentColor={accentColor}
-                className="w-8 h-8 rounded-lg object-contain border border-zinc-200 dark:border-zinc-800 bg-white"
-                fallbackClassName="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
-              />
-            )}
-            <span className="font-serif text-lg sm:text-xl font-bold tracking-tight whitespace-nowrap">
-              {storeName}
-            </span>
+            <ShopHeaderBrand
+              src={logoUrl}
+              storeName={storeName}
+              accentColor={accentColor}
+              showStoreNameWithLogo={resolveShowHeaderStoreName(store)}
+              logoClassName="h-8 sm:h-9 w-auto max-w-[165px] object-contain"
+              fallbackClassName="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
+              nameClassName="font-serif text-lg sm:text-xl font-bold tracking-tight whitespace-nowrap"
+            />
           </button>
 
           {/* Desktop Center Mode, Filter, Corporate, Order Tracking & Support */}

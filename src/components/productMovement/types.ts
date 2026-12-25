@@ -22,6 +22,13 @@ export interface ProductMovementStats {
   totalInAmount: number;
   totalOutQty: number;
   totalOutAmount: number;
+  purchaseQty: number;
+  otherInQty: number;
+  salesQty: number;
+  otherOutQty: number;
+  inCount: number;
+  outCount: number;
+  runningBalances: Record<number, number>;
   inByCurrency: Record<string, number>;
   outByCurrency: Record<string, number>;
   inConvertedDefault: number | null;

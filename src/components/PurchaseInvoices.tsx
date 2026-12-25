@@ -1249,6 +1249,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       if (res.success) {
         toast.success(res.message || (isTr ? "Fatura başarıyla Stoklu Alım statüsüne geçirildi ve ürünler stoğa işlendi." : "Invoice converted to stock purchase."));
         fetchInvoicesData(activeSearch, startDate, endDate, true);
+        if (onSave) await onSave(true);
         if (showDetailsModal && selectedInvoice?.id === id) {
           const updated = await api.getPurchaseInvoice(id, role === 'superadmin' ? storeId : undefined);
           setSelectedInvoice(updated);
@@ -1271,6 +1272,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       if (res.success) {
         toast.success(res.message || (isTr ? "Fatura başarıyla Gider Faturasına dönüştürüldü." : "Invoice converted to expense."));
         fetchInvoicesData(activeSearch, startDate, endDate, true);
+        if (onSave) await onSave(true);
         if (showDetailsModal && selectedInvoice?.id === id) {
           const updated = await api.getPurchaseInvoice(id, role === 'superadmin' ? storeId : undefined);
           setSelectedInvoice(updated);
@@ -2018,6 +2020,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
                price: String(quickProductForm.price || "").replace(",", "."),
                tax_rate: resolvedTaxRate,
                stock_quantity: 0,
+               labels: ["fatura_kalem_revizyon"],
                status: 'active'
              };
              const res = await api.addProduct(payload, role === 'superadmin' ? storeId : undefined);
@@ -2026,6 +2029,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
              }
              setProducts((p: any[]) => [...p, res]);
              handleAddProduct(res);
+             if (onSave) await onSave(true);
              setQuickProductForm(buildEmptyQuickProductForm(""));
              setShowQuickProductModal(false);
              toast.success(isTr ? `"${res.name}" eklendi ve faturaya işlendi.` : `"${res.name}" added.`);

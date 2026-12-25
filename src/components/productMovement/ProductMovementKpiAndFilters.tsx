@@ -28,18 +28,24 @@ export const ProductMovementKpiAndFilters: React.FC<ProductMovementKpiAndFilters
       {/* COMPACT SUMMARY KPI CARDS */}
       <div className="py-2 px-4 bg-slate-50/80 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0">
         {/* INCOMING / PURCHASES */}
-        <div className="px-3 py-2 bg-white rounded-xl border border-emerald-100/90 shadow-2xs flex items-center justify-between">
-          <div className="space-y-0.5">
+        <div className="px-3 py-2 bg-white rounded-xl border border-emerald-100/90 shadow-2xs flex items-center justify-between gap-2">
+          <div className="space-y-0.5 min-w-0">
             <div className="text-[10px] font-medium text-slate-500 uppercase tracking-wider flex items-center gap-1">
               <TrendingUp className="h-3 w-3 text-emerald-600" />
-              {isTr ? 'Toplam Giriş / Alış' : 'Total In / Purchases'}
+              {isTr ? 'Toplam Giriş' : 'Total In'}
             </div>
-            <div className="text-sm font-medium font-mono text-emerald-700">
+            <div className="text-sm font-semibold font-mono text-emerald-700">
               +{stats.totalInQty}{' '}
               <span className="text-[11px] font-normal text-slate-500">{product.unit || 'Adet'}</span>
             </div>
             <div className="text-[10px] font-mono text-slate-500 flex flex-wrap items-center gap-x-1.5">
-              {Object.keys(stats.inByCurrency).length <= 1 ? (
+              {stats.otherInQty > 0 ? (
+                <span className="text-slate-600">
+                  {isTr
+                    ? `Alış: +${stats.purchaseQty} · Virman/Devir: +${stats.otherInQty}`
+                    : `Purch: +${stats.purchaseQty} · Adj: +${stats.otherInQty}`}
+                </span>
+              ) : Object.keys(stats.inByCurrency).length <= 1 ? (
                 <span>{formatCurrency(stats.totalInAmount, stats.inCurrency)}</span>
               ) : (
                 <>
@@ -57,24 +63,30 @@ export const ProductMovementKpiAndFilters: React.FC<ProductMovementKpiAndFilters
               )}
             </div>
           </div>
-          <div className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-mono font-medium text-[11px]">
-            {stats.purchaseCount} {isTr ? 'fat' : 'inv'}
+          <div className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-mono font-medium text-[11px] shrink-0">
+            {stats.inCount} {isTr ? 'giriş' : 'in'}
           </div>
         </div>
 
         {/* OUTGOING / SALES */}
-        <div className="px-3 py-2 bg-white rounded-xl border border-rose-100/90 shadow-2xs flex items-center justify-between">
-          <div className="space-y-0.5">
+        <div className="px-3 py-2 bg-white rounded-xl border border-rose-100/90 shadow-2xs flex items-center justify-between gap-2">
+          <div className="space-y-0.5 min-w-0">
             <div className="text-[10px] font-medium text-slate-500 uppercase tracking-wider flex items-center gap-1">
               <TrendingDown className="h-3 w-3 text-rose-600" />
-              {isTr ? 'Toplam Çıkış / Satış' : 'Total Out / Sales'}
+              {isTr ? 'Toplam Çıkış' : 'Total Out'}
             </div>
-            <div className="text-sm font-medium font-mono text-rose-700">
+            <div className="text-sm font-semibold font-mono text-rose-700">
               -{stats.totalOutQty}{' '}
               <span className="text-[11px] font-normal text-slate-500">{product.unit || 'Adet'}</span>
             </div>
             <div className="text-[10px] font-mono text-slate-500 flex flex-wrap items-center gap-x-1.5">
-              {Object.keys(stats.outByCurrency).length <= 1 ? (
+              {stats.otherOutQty > 0 ? (
+                <span className="text-slate-600">
+                  {isTr
+                    ? `Satış: -${stats.salesQty} · Virman/Düzeltme: -${stats.otherOutQty}`
+                    : `Sales: -${stats.salesQty} · Adj: -${stats.otherOutQty}`}
+                </span>
+              ) : Object.keys(stats.outByCurrency).length <= 1 ? (
                 <span>{formatCurrency(stats.totalOutAmount, stats.outCurrency)}</span>
               ) : (
                 <>
@@ -92,30 +104,87 @@ export const ProductMovementKpiAndFilters: React.FC<ProductMovementKpiAndFilters
               )}
             </div>
           </div>
-          <div className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/60 font-mono font-medium text-[11px]">
-            {stats.salesCount + stats.posCount} {isTr ? 'işl' : 'tx'}
+          <div className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/70 font-mono font-medium text-[11px] shrink-0">
+            {stats.outCount} {isTr ? 'çıkış' : 'out'}
           </div>
         </div>
 
         {/* NET STOCK & BALANCE */}
-        <div className="px-3 py-2 bg-indigo-50/50 rounded-xl border border-indigo-100 shadow-2xs flex items-center justify-between">
-          <div className="space-y-0.5">
-            <div className="text-[10px] font-medium text-indigo-900 uppercase tracking-wider flex items-center gap-1">
-              <Package className="h-3 w-3 text-indigo-600" />
-              {isTr ? 'Mevcut Stok Durumu' : 'Current Stock Balance'}
+        {(() => {
+          const displayedNet = stats.totalCount > 0 ? stats.netStock : Number(product.stock_quantity ?? 0);
+          const isNegative = displayedNet < -0.0001;
+          const isZero = Math.abs(displayedNet) <= 0.0001;
+          return (
+            <div
+              className={`px-3 py-2 rounded-xl border shadow-2xs flex items-center justify-between gap-2 ${
+                isNegative
+                  ? 'bg-rose-50/90 border-rose-200'
+                  : isZero
+                  ? 'bg-slate-100/80 border-slate-200'
+                  : 'bg-indigo-50/60 border-indigo-200'
+              }`}
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div
+                  className={`text-[10px] font-medium uppercase tracking-wider flex items-center gap-1 ${
+                    isNegative ? 'text-rose-800' : isZero ? 'text-slate-600' : 'text-indigo-900'
+                  }`}
+                >
+                  <Package
+                    className={`h-3 w-3 ${
+                      isNegative ? 'text-rose-600' : isZero ? 'text-slate-500' : 'text-indigo-600'
+                    }`}
+                  />
+                  {isTr ? 'Mevcut Stok (Net Bakiye)' : 'Current Net Stock'}
+                </div>
+                <div
+                  className={`text-sm font-semibold font-mono ${
+                    isNegative ? 'text-rose-700' : isZero ? 'text-slate-900' : 'text-indigo-950'
+                  }`}
+                >
+                  {displayedNet}{' '}
+                  <span
+                    className={`text-[11px] font-normal ${
+                      isNegative ? 'text-rose-600' : isZero ? 'text-slate-600' : 'text-indigo-700'
+                    }`}
+                  >
+                    {product.unit || 'Adet'}
+                  </span>
+                </div>
+                <div
+                  className={`text-[10px] font-mono ${
+                    isNegative ? 'text-rose-700' : isZero ? 'text-slate-600' : 'text-indigo-700'
+                  }`}
+                >
+                  {stats.totalCount > 0
+                    ? `+${stats.totalInQty} − ${stats.totalOutQty} = ${stats.netStock}`
+                    : `${isTr ? 'Satış:' : 'Price:'} ${formatCurrency(product.price, product.currency || 'TRY')}`}
+                </div>
+              </div>
+              <div
+                className={`px-2 py-0.5 rounded-md font-mono font-semibold text-[10px] shadow-2xs shrink-0 ${
+                  isNegative
+                    ? 'bg-rose-600 text-white'
+                    : isZero
+                    ? 'bg-slate-700 text-white'
+                    : 'bg-emerald-600 text-white'
+                }`}
+              >
+                {isNegative
+                  ? isTr
+                    ? 'EKSİ STOK'
+                    : 'NEGATIVE'
+                  : isZero
+                  ? isTr
+                    ? 'SIFIR'
+                    : 'ZERO'
+                  : isTr
+                  ? 'EŞİTLENDİ'
+                  : 'VERIFIED'}
+              </div>
             </div>
-            <div className="text-sm font-medium font-mono text-indigo-950">
-              {stats.totalCount > 0 ? stats.netStock : (product.stock_quantity ?? 0)}{' '}
-              <span className="text-[11px] font-normal text-indigo-700">{product.unit || 'Adet'}</span>
-            </div>
-            <div className="text-[10px] font-mono text-indigo-700">
-              {isTr ? 'Satış:' : 'Price:'} {formatCurrency(product.price, product.currency || 'TRY')}
-            </div>
-          </div>
-          <div className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-mono font-medium text-[10px] shadow-2xs">
-            OK
-          </div>
-        </div>
+          );
+        })()}
       </div>
 
       {/* FILTER & SEARCH TOOLBAR (SINGLE LINE) */}

@@ -12,6 +12,9 @@ import {
   mergeProducts,
   getDuplicateCandidatesForStore,
   ensureProductMovements,
+  recalculateProductStockFromLedger,
+  auditStoreStockIntegrity,
+  reconcileStoreStockIntegrity,
   clearPublicStoreCache,
 } from "./shared";
 
@@ -194,6 +197,56 @@ router.post("/auto-apply-ean-enrichment", async (req: any, res) => {
 });
 
 
+// GET /products/stock-integrity-audit (Read-only diagnostic: products.stock_quantity vs stock_movements ledger)
+router.get("/stock-integrity-audit", async (req: any, res) => {
+  try {
+    const requestedId = req.query.storeId;
+    const allStores = req.query.all === "true" && req.user?.role === "superadmin";
+    const storeId = allStores ? undefined : await getAuthorizedStoreId(req, requestedId);
+    if (!allStores && storeId === null) return res.status(403).json({ error: "Store ID unauthorized" });
+
+    const report = await auditStoreStockIntegrity(storeId);
+    res.json({ success: true, storeId: storeId ?? "all", ...report });
+  } catch (error: any) {
+    console.error("Stock integrity audit error:", error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /products/stock-integrity-repair (Deterministic single-source-of-truth repair)
+router.post("/stock-integrity-repair", async (req: any, res) => {
+  try {
+    const requestedId = req.query.storeId || req.body?.storeId;
+    const allStores = (req.query.all === "true" || req.body?.all === true) && req.user?.role === "superadmin";
+    const storeId = allStores ? undefined : await getAuthorizedStoreId(req, requestedId);
+    if (!allStores && storeId === null) return res.status(403).json({ error: "Store ID unauthorized" });
+
+    const before = await auditStoreStockIntegrity(storeId);
+    const repaired = await reconcileStoreStockIntegrity(storeId);
+    const after = await auditStoreStockIntegrity(storeId);
+    res.json({
+      success: true,
+      storeId: storeId ?? "all",
+      before: {
+        mismatchCount: before.mismatchCount,
+        orphanReversalCount: before.orphanReversalCount,
+        pollutedPurchaseCount: before.pollutedPurchaseCount,
+        negativeStockCount: before.negativeStockCount
+      },
+      repaired,
+      after: {
+        mismatchCount: after.mismatchCount,
+        orphanReversalCount: after.orphanReversalCount,
+        pollutedPurchaseCount: after.pollutedPurchaseCount,
+        negativeStockCount: after.negativeStockCount
+      }
+    });
+  } catch (error: any) {
+    console.error("Stock integrity repair error:", error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.get("/:id/movements", async (req: any, res) => {
   try {
     const { id } = req.params;
@@ -353,45 +406,60 @@ router.post("/:id/movements/correction", async (req: any, res) => {
     }
     const targetMov = movRes.rows[0];
 
-    // Sadece manuel düzeltmeler veya açılış stokları revize edilebilir
+    // Sadece manuel düzeltmeler veya açılış stokları revize edilebilir (ters kaydın kendisi tekrar terslenemez)
     const allowedSources = ['manual_adjustment', 'initial_stock'];
     if (!allowedSources.includes(targetMov.source)) {
       return res.status(400).json({ 
         error: "Fatura, POS veya pazaryeri kaynaklı hareketler doğrudan düzeltilemez. Bu işlemler ilgili fatura/satış iadesi üzerinden yönetilmelidir." 
       });
     }
+    if (targetMov.reference_movement_id || /ters kay[ıi]t|d[üu]zeltme fark/i.test(String(targetMov.description || ''))) {
+      return res.status(400).json({
+        error: "Bir ters kayıt / düzeltme hareketinin üzerine tekrar ters kayıt oluşturulamaz."
+      });
+    }
 
+    // Mevcut ters kayıtların toplam etkisini kontrol et (çift ters kayıt / mükerrer iptal engeli)
+    const existingRevRes = await client.query(
+      `SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0) AS rev_effect,
+              COUNT(*)::int AS rev_count
+       FROM stock_movements
+       WHERE product_id = $1 AND reference_movement_id = $2`,
+      [id, targetMov.id]
+    );
+    const existingRevEffect = Number(existingRevRes.rows[0]?.rev_effect || 0);
     const origType = targetMov.type; // 'in' or 'out'
     const origQty = parseFloat(targetMov.quantity) || 0;
     const origEffect = origType === 'in' ? origQty : -origQty;
+    const remainingEffect = Math.round((origEffect + existingRevEffect) * 10000) / 10000;
 
     let newType: 'in' | 'out' = 'in';
     let newQty = 0;
-    let stockDelta = 0;
     let description = '';
 
     if (correction_type === 'full_reversal') {
-      // Tam Ters Kayıt: Orijinal hareketin etkisini sıfırlar
-      newType = origType === 'in' ? 'out' : 'in';
-      newQty = origQty;
-      stockDelta = -origEffect;
+      if (Math.abs(remainingEffect) < 0.0001) {
+        return res.status(400).json({ error: "Bu hareket zaten tam ters kayıt ile sıfırlanmıştır." });
+      }
+      // Tam Ters Kayıt: Orijinal hareketin kalan etkisini tam sıfırlar
+      newType = remainingEffect > 0 ? 'out' : 'in';
+      newQty = Math.abs(remainingEffect);
       description = `Hata Düzeltme & Ters Kayıt: Hatalı ${origType === 'in' ? 'Manuel Artış' : 'Manuel Azalış'} İptal Edildi (Ref #${targetMov.id})`;
     } else if (correction_type === 'partial_difference') {
-      // Hedef Miktar ile Fark Dengelemesi
+      // Hedef Miktar ile Fark Dengelemesi (mevcut düzeltmeleri de dikkate alarak)
       const targetQtyNum = parseFloat(target_quantity);
       if (isNaN(targetQtyNum) || targetQtyNum < 0) {
         return res.status(400).json({ error: "Geçerli bir hedef miktar girilmelidir." });
       }
       const desiredEffect = origType === 'in' ? targetQtyNum : -targetQtyNum;
-      const differenceEffect = desiredEffect - origEffect;
+      const differenceEffect = Math.round((desiredEffect - remainingEffect) * 10000) / 10000;
 
       if (Math.abs(differenceEffect) < 0.001) {
-        return res.status(400).json({ error: "Girilen hedef miktar mevcut hareket miktarı ile aynıdır, düzeltme gerekmiyor." });
+        return res.status(400).json({ error: "Girilen hedef miktar mevcut net hareket miktarı ile aynıdır, düzeltme gerekmiyor." });
       }
 
       newType = differenceEffect > 0 ? 'in' : 'out';
       newQty = Math.abs(differenceEffect);
-      stockDelta = differenceEffect;
       description = `Hata Düzeltme Fark Kaydı: Manuel ${origType === 'in' ? 'Artış' : 'Azalış'} Revize Edildi (Ref #${targetMov.id}, Hedef: ${targetQtyNum} ${product.unit || 'Adet'})`;
     } else {
       return res.status(400).json({ error: "Geçersiz düzeltme türü. 'full_reversal' veya 'partial_difference' seçilmelidir." });
@@ -421,18 +489,12 @@ router.post("/:id/movements/correction", async (req: any, res) => {
       targetMov.id
     ]);
 
-    // 2. Ürünün güncel stok miktarını güncelle
-    const updateProdRes = await client.query(`
-      UPDATE products 
-      SET stock_quantity = stock_quantity + $1,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE id = $2
-      RETURNING stock_quantity
-    `, [stockDelta, id]);
+    // 2. Single-Source-of-Truth: Ürünün güncel stok miktarını doğrudan stock_movements toplamından eşitle (incremental drift yasak!)
+    const recalculatedStock = await recalculateProductStockFromLedger(client, Number(targetStoreId), Number(id));
+    const newStockQuantity = recalculatedStock !== null ? recalculatedStock : Number(product.stock_quantity || 0);
 
     await client.query("COMMIT");
-
-    const newStockQuantity = updateProdRes.rows[0]?.stock_quantity;
+    invalidateStoreProductsCache(Number(targetStoreId));
 
     res.json({
       success: true,
@@ -710,70 +772,31 @@ router.post("/:id/release-reserve", async (req: any, res) => {
   }
 });
 
-// One-time safe background repair for products previously poisoned by auto-generated phantom virman rows
+// Automatic idempotent startup stock integrity reconciler:
+// Cleans orphan reversals, purchase sale_id collisions, phantom/duplicate/cancelled rows,
+// and ensures products.stock_quantity === ROUND(SUM(in) - SUM(out), 4) across all stores.
 setTimeout(async function runStockRepair() {
   try {
-    const poisonedRes = await pool.query(`
-      SELECT DISTINCT product_id, store_id
-      FROM stock_movements
-      WHERE product_id IS NOT NULL
-        AND product_id > 0
-        AND (
-          (source = 'manual_adjustment' AND description LIKE 'Stok Hareket Virmanı: Sayım / Envanter Revizyonu%')
-          OR COALESCE(description, '') ILIKE '%Envanter Stok Senkronizasyonu%'
-          OR COALESCE(description, '') ILIKE '%Envanter Stok Mutabakatı%'
-          OR COALESCE(description, '') ILIKE 'Stok Miktarı Güncellendi (Manuel%'
-          OR (source IN ('web_sale', 'web') AND sale_id IS NULL)
-        )
-      UNION
-      SELECT DISTINCT sm.product_id, sm.store_id
-      FROM stock_movements sm
-      LEFT JOIN sales_invoices si ON sm.invoice_id = si.id
-      WHERE sm.product_id IS NOT NULL
-        AND sm.product_id > 0
-        AND sm.type = 'out'
-        AND COALESCE(sm.sale_id, si.sale_id) IS NOT NULL
-      GROUP BY sm.product_id, sm.store_id, COALESCE(sm.sale_id, si.sale_id)
-      HAVING COUNT(*) > 1
-      UNION
-      SELECT DISTINCT sm.product_id, sm.store_id
-      FROM stock_movements sm
-      WHERE sm.product_id IS NOT NULL
-        AND sm.product_id > 0
-        AND sm.source = 'initial_stock'
-        AND EXISTS (
-          SELECT 1 FROM stock_movements sm_p
-          WHERE sm_p.product_id = sm.product_id
-            AND (sm_p.source = 'purchase_invoice' OR sm_p.invoice_type = 'purchase')
-        )
-      UNION
-      SELECT DISTINCT sm.product_id, sm.store_id
-      FROM stock_movements sm
-      JOIN sales s ON (
-        sm.sale_id = s.id
-        OR (
-          sm.sale_id IS NULL
-          AND sm.store_id = s.store_id
-          AND sm.source IN ('web_sale', 'web', 'sale', 'pos', 'pos_sale', 'sales_invoice')
-          AND sm.description ~* ('#' || s.id::text || '([^0-9]|$)')
-        )
-      )
-      WHERE sm.product_id IS NOT NULL
-        AND sm.product_id > 0
-        AND LOWER(COALESCE(s.status, '')) IN ('cancelled', 'iptal', 'canceled', 'payment_failed', 'checkout_initiated')
-    `);
-    if (poisonedRes.rows.length > 0) {
-      console.log(`[StockRepair] Cleaning phantom auto-virman / initial_stock movements for ${poisonedRes.rows.length} product(s)...`);
-      for (const row of poisonedRes.rows) {
-        await ensureProductMovements(Number(row.product_id), Number(row.store_id));
-      }
-      console.log(`[StockRepair] Completed phantom stock movement cleanup for ${poisonedRes.rows.length} product(s).`);
+    const result = await reconcileStoreStockIntegrity();
+    if (
+      result.deletedOrphanReversals > 0 ||
+      result.cleanedPurchaseSaleIds > 0 ||
+      result.repairedProducts > 0 ||
+      result.bulkSyncedProducts > 0
+    ) {
+      console.log(
+        `[StockRepair] Single-Source-of-Truth reconciliation complete: ` +
+        `orphanReversals=${result.deletedOrphanReversals}, ` +
+        `cleanedPurchaseSaleIds=${result.cleanedPurchaseSaleIds}, ` +
+        `repairedProducts=${result.repairedProducts}, ` +
+        `bulkSyncedProducts=${result.bulkSyncedProducts}`
+      );
     }
   } catch (err) {
     if (String((err as any)?.message || '').includes('does not exist')) {
       setTimeout(runStockRepair, 4000);
     } else {
-      console.warn("[StockRepair] Phantom auto-virman cleanup warning:", (err as any)?.message || err);
+      console.warn("[StockRepair] Stock integrity reconciliation warning:", (err as any)?.message || err);
     }
   }
 }, 5000);

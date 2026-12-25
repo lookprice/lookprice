@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import { ShopFilterState } from "../../../utils/shopFacetEngine";
 import {
-  StoreLogoImage,
+  ShopHeaderBrand,
+  resolveShowHeaderStoreName,
   InlineOptInLocaleControls,
   triggerStoreWhatsAppSupport,
   triggerStoreOrderTracking,
@@ -86,16 +87,15 @@ export const ShopProTechHeader: React.FC<ShopProTechHeaderProps> = ({
             onClick={onResetAndScrollTop}
             className="flex items-center gap-2.5 shrink-0 cursor-pointer"
           >
-            <StoreLogoImage
+            <ShopHeaderBrand
               src={logoUrl}
               storeName={storeName}
               accentColor={accentColor}
-              className="w-8 h-8 rounded-lg object-contain border border-slate-200 dark:border-slate-800 bg-white"
+              showStoreNameWithLogo={resolveShowHeaderStoreName(store)}
+              logoClassName="h-8 sm:h-9 w-auto max-w-[165px] object-contain"
               fallbackClassName="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
+              nameClassName="font-bold text-sm sm:text-base tracking-tight whitespace-nowrap max-w-[140px] sm:max-w-none truncate"
             />
-            <span className="font-bold text-sm sm:text-base tracking-tight whitespace-nowrap max-w-[140px] sm:max-w-none truncate">
-              {storeName}
-            </span>
           </button>
 
           {/* Search Command Input */}

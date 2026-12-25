@@ -346,9 +346,9 @@ export const computeProductStockQty = (p: any): number => {
   if (!p) return 0;
   const vars = parseJsonSafe(p.variants, []);
   if (Array.isArray(vars) && vars.length > 0) {
-    return vars.reduce((acc: number, v: any) => acc + (Number(v?.stock_quantity ?? v?.stock) || 0), 0);
+    return Math.max(0, vars.reduce((acc: number, v: any) => acc + Math.max(0, Number(v?.stock_quantity ?? v?.stock) || 0), 0));
   }
-  return Number(p.stock_quantity ?? 0) || 0;
+  return Math.max(0, Number(p.stock_quantity ?? 0) || 0);
 };
 
 export const PUBLIC_CACHE_CONTROL = 'no-cache, no-store, must-revalidate';

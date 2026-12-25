@@ -306,12 +306,19 @@ export async function processMarketplaceOrderLines(
           console.error(`Stock movement logging failed for ${marketplaceName} order ${orderId}:`, moveErr);
         }
 
-        // Deduct real inventory stock incrementally to preserve operator stock baseline
+        // Single-Source-of-Truth: synchronize products.stock_quantity strictly from stock_movements ledger
+        const ledgerRes = await client.query(
+          `SELECT ROUND(COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0)::numeric, 4) AS net
+           FROM stock_movements
+           WHERE product_id = $1`,
+          [productId]
+        );
+        const exactLedgerStock = Number(ledgerRes.rows[0]?.net ?? 0);
         const updateRes = await client.query(
-          `UPDATE products 
-           SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1)
+          `UPDATE products
+           SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP
            WHERE id = $2 AND store_id = $3 RETURNING stock_quantity`,
-          [quantity, productId, storeId]
+          [exactLedgerStock, productId, storeId]
         );
         
         const newStock = updateRes.rows[0]?.stock_quantity;

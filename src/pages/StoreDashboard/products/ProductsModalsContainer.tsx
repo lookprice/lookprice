@@ -85,6 +85,8 @@ export const ProductsModalsContainer: React.FC<ProductsModalsContainerProps> = (
       {selectedProduct && (
         <ProductMovementModal
           product={selectedProduct}
+          branding={branding}
+          storeId={currentStoreId}
           onClose={() => setSelectedProduct(null)}
           onStockUpdated={() => {
             if (onRefresh) onRefresh();

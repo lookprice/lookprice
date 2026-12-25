@@ -21,6 +21,7 @@ import {
   ShopNetflixHeader,
   ShopNetflixMobileBottomBar,
 } from "./shopNetflix/ShopNetflixHeader";
+import { resolveShowHeaderStoreName } from "./themes/shopThemeTypes";
 import { ShopNetflixHeroSection } from "./shopNetflix/ShopNetflixHeroSection";
 import {
   ShopNetflixCatalogView,
@@ -278,6 +279,7 @@ export const ShopNetflixLayout: React.FC<ShopNetflixLayoutProps> = ({
         isTr={isTr}
         storeName={storeName}
         storeLogo={storeLogo}
+        showHeaderStoreName={resolveShowHeaderStoreName(store)}
         accentColor={cfg.accentColor}
         primaryColor={cfg.primaryColor}
         cartButtonColor={cfg.cartButtonColor}

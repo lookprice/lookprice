@@ -68,15 +68,16 @@ export const ShopCustomBannerCarousel: React.FC<ShopCustomBannerCarouselProps> =
   if (!heroConfig.enabled || slides.length === 0) return null;
 
   const currentSlide = slides[activeIndex] || slides[0];
-  const slideBadge = (currentSlide.badge_text ?? heroConfig.badgeText ?? "").trim();
-  const slideTitle = (currentSlide.title ?? heroConfig.title ?? "").trim();
-  const slideSubtitle = (currentSlide.subtitle ?? heroConfig.subtitle ?? "").trim();
-  const slideCtaLink = (currentSlide.cta_link ?? "").trim();
-  const slideCustomCta = (currentSlide.cta_text ?? "").trim();
-  const hasCtaButton = Boolean(
-    slideCustomCta || heroConfig.hasCustomCtaText || slideCtaLink || slideTitle
-  );
-  const resolvedCtaLabel = slideCustomCta || heroConfig.ctaText;
+  const slideBadge = ((currentSlide.badge_text || "").trim() || heroConfig.badgeText || "").trim();
+  const slideTitle = ((currentSlide.title || "").trim() || heroConfig.title || "").trim();
+  const slideSubtitle = ((currentSlide.subtitle || "").trim() || heroConfig.subtitle || "").trim();
+  const slideCtaLink = (currentSlide.cta_link || "").trim();
+  const slideCustomCta = (currentSlide.cta_text || "").trim();
+  const resolvedCtaLabel = (
+    slideCustomCta ||
+    (heroConfig.hasCustomCtaText ? heroConfig.ctaText : "")
+  ).trim();
+  const hasCtaButton = Boolean(resolvedCtaLabel);
   const hasAnyOverlayContent = Boolean(slideBadge || slideTitle || slideSubtitle || hasCtaButton);
   const bannerImgStyle = buildBannerImageFilterStyle(heroConfig);
   const scrimRatio = Math.max(0, Math.min(0.85, (heroConfig.bannerScrimOpacity ?? 25) / 100));

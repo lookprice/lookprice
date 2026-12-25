@@ -304,10 +304,174 @@ export async function getSystemLocationId(
 }
 
 /**
+ * Resolves the best unit cost & currency for a product when recording a warehouse stock_movements row.
+ */
+async function resolveProductUnitCostForLedger(
+  client: PoolClient | typeof pool,
+  productId: number
+): Promise<{ unitPrice: number; currency: string; unitLabel: string }> {
+  const prodRes = await client.query(
+    `SELECT unit, cost_price, cost_currency, price, currency FROM products WHERE id = $1`,
+    [productId]
+  );
+  const prod = prodRes.rows[0] || {};
+  const unitLabel = prod.unit || "Adet";
+
+  const latestPurchaseRes = await client.query(
+    `SELECT unit_price, currency
+     FROM stock_movements
+     WHERE product_id = $1
+       AND type = 'in'
+       AND (source = 'purchase_invoice' OR invoice_type = 'purchase')
+     ORDER BY created_at DESC, id DESC
+     LIMIT 1`,
+    [productId]
+  );
+
+  if (latestPurchaseRes.rows.length > 0 && parseFloat(latestPurchaseRes.rows[0].unit_price) > 0) {
+    return {
+      unitPrice: parseFloat(latestPurchaseRes.rows[0].unit_price),
+      currency: latestPurchaseRes.rows[0].currency || prod.cost_currency || "TRY",
+      unitLabel
+    };
+  }
+  if (parseFloat(prod.cost_price) > 0) {
+    return {
+      unitPrice: parseFloat(prod.cost_price),
+      currency: prod.cost_currency || "TRY",
+      unitLabel
+    };
+  }
+  if (parseFloat(prod.price) > 0) {
+    return {
+      unitPrice: parseFloat(prod.price),
+      currency: prod.currency || "TRY",
+      unitLabel
+    };
+  }
+  return { unitPrice: 0, currency: "TRY", unitLabel };
+}
+
+/**
+ * Single-Source-of-Truth bridge between Warehouse bin operations and stock_movements ledger.
+ * - mode 'reconcile_to_bins': computes SUM(non-DAMAGED bins) minus true SUM(stock_movements)
+ *   and inserts a single exact manual_adjustment delta row so bins, ledger, and products.stock_quantity match 100%.
+ * - mode 'delta': inserts an exact signed manual_adjustment delta row (+qty / -qty) into stock_movements;
+ *   the DB AFTER INSERT trigger atomically updates products.stock_quantity = SUM(in) - SUM(out).
+ */
+export async function syncWarehouseLedgerDelta(
+  client: PoolClient | typeof pool,
+  opts: {
+    storeId: number;
+    productId: number;
+    mode: "reconcile_to_bins" | "delta";
+    delta?: number;
+    description?: string;
+    descriptionPrefix?: string;
+    reason?: string;
+    note?: string;
+    reconcileBinsAfter?: boolean;
+  }
+): Promise<number> {
+  const { storeId, productId, mode } = opts;
+  const { unitPrice, currency, unitLabel } = await resolveProductUnitCostForLedger(client, productId);
+
+  const ledgerRes = await client.query(
+    `SELECT COUNT(*)::int AS cnt,
+            ROUND(COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0)::numeric, 4) AS net
+     FROM stock_movements
+     WHERE product_id = $1`,
+    [productId]
+  );
+  const movCount = Number(ledgerRes.rows[0]?.cnt || 0);
+  const exactLedgerNet = Math.round(Number(ledgerRes.rows[0]?.net || 0) * 10000) / 10000;
+
+  if (mode === "reconcile_to_bins") {
+    const sumRes = await client.query(
+      `SELECT COALESCE(SUM(pls.quantity), 0) AS total_qty
+       FROM product_location_stocks pls
+       JOIN storage_locations sl ON sl.id = pls.location_id
+       WHERE pls.store_id = $1 AND pls.product_id = $2 AND sl.system_role != 'DAMAGED'`,
+      [storeId, productId]
+    );
+    const binTotal = Math.round(Math.max(0, Number(sumRes.rows[0]?.total_qty || 0)) * 10000) / 10000;
+    const diff = Math.round((binTotal - exactLedgerNet) * 10000) / 10000;
+
+    if (Math.abs(diff) > 0.0001) {
+      const movType = diff > 0 ? "in" : "out";
+      const movQty = Math.abs(diff);
+      const prefix = opts.descriptionPrefix || "Raf Sayım Düzeltmesi";
+      const reasonSuffix = opts.reason ? ` · ${opts.reason}` : "";
+      const noteSuffix = opts.note ? ` (${opts.note})` : "";
+      const desc = opts.description || `${prefix} (Önceki: ${exactLedgerNet} → Yeni: ${binTotal} ${unitLabel})${reasonSuffix}${noteSuffix}`;
+
+      await client.query(
+        `INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, currency, created_at)
+         VALUES ($1, $2, $3, $4, 'manual_adjustment', $5, $6, $7, CURRENT_TIMESTAMP)`,
+        [storeId, productId, movType, movQty, desc, unitPrice, currency]
+      );
+    } else if (movCount === 0) {
+      await client.query(
+        `UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND store_id = $3`,
+        [binTotal, productId, storeId]
+      );
+    }
+
+    return binTotal;
+  }
+
+  // mode === 'delta'
+  const delta = Math.round(Number(opts.delta || 0) * 10000) / 10000;
+  if (Math.abs(delta) > 0.0001) {
+    const movType = delta > 0 ? "in" : "out";
+    const movQty = Math.abs(delta);
+    const desc = opts.description || (delta > 0 ? "Depo Stok Girişi" : "Depo Stok Çıkışı / Hasarlı Ayrımı");
+
+    await client.query(
+      `INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, currency, created_at)
+       VALUES ($1, $2, $3, $4, 'manual_adjustment', $5, $6, $7, CURRENT_TIMESTAMP)`,
+      [storeId, productId, movType, movQty, desc, unitPrice, currency]
+    );
+  }
+
+  const freshRes = await client.query(
+    `SELECT stock_quantity FROM products WHERE id = $1 AND store_id = $2`,
+    [productId, storeId]
+  );
+  const newStock = Math.round(Number(freshRes.rows[0]?.stock_quantity ?? (exactLedgerNet + delta)) * 10000) / 10000;
+
+  if (opts.reconcileBinsAfter) {
+    await reconcileProductDefaultLocation(client, storeId, productId);
+  }
+
+  return newStock;
+}
+
+/**
  * Synchronizes products.stock_quantity with the sum of non-DAMAGED product_location_stocks.
- * Keeps legacy POS / e-commerce / marketplace integrations 100% consistent.
+ * Ledger-Safe Guard: when stock_movements rows exist for the product, stock_movements is the
+ * Single Source of Truth and this function will NEVER overwrite products.stock_quantity with a
+ * conflicting bin sum (preventing silent split-brain or 0-clamping of negative stock).
  */
 export async function syncProductTotalFromLocations(client: PoolClient | typeof pool, storeId: number, productId: number) {
+  const ledgerRes = await client.query(
+    `SELECT COUNT(*)::int AS cnt,
+            ROUND(COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0)::numeric, 4) AS net
+     FROM stock_movements
+     WHERE product_id = $1`,
+    [productId]
+  );
+  const movCount = Number(ledgerRes.rows[0]?.cnt || 0);
+  if (movCount > 0) {
+    const ledgerNet = Math.round(Number(ledgerRes.rows[0]?.net || 0) * 10000) / 10000;
+    await client.query(
+      `UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2 AND store_id = $3 AND COALESCE(stock_quantity, 0)::numeric IS DISTINCT FROM $1`,
+      [ledgerNet, productId, storeId]
+    );
+    return ledgerNet;
+  }
+
   const sumRes = await client.query(
     `SELECT COALESCE(SUM(pls.quantity), 0) AS total_qty
      FROM product_location_stocks pls

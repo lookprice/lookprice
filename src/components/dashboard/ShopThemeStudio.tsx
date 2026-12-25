@@ -96,6 +96,7 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
       theme_mode: merged.theme_mode || curLayout.theme_mode,
       show_hero_banner: merged.hero_enabled !== false,
       show_announcement_bar: merged.show_announcement_bar !== false,
+      show_header_store_name: Boolean(merged.show_header_store_name),
       announcement_bar: merged.show_announcement_bar !== false,
       announcement_text: merged.announcement_text,
       hero_badge_text: merged.hero_badge_text,
@@ -121,6 +122,9 @@ export const ShopThemeStudio: React.FC<ShopThemeStudioProps> = ({
       editorial_routine_title: merged.editorial_routine_title,
     });
 
+    if (updates.show_header_store_name !== undefined) {
+      onBrandingChange("show_header_store_name", Boolean(updates.show_header_store_name));
+    }
     if (updates.hero_enabled !== undefined) {
       onBrandingChange("show_hero_banner", updates.hero_enabled);
     }

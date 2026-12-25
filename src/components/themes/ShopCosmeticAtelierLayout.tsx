@@ -48,8 +48,9 @@ import {
   ShopThemeLayoutProps,
   ShopHeroBannerSlide,
   ShopResilientImage,
-  StoreLogoImage,
+  ShopHeaderBrand,
   InlineOptInLocaleControls,
+  resolveShowHeaderStoreName,
   resolveStoreAnnouncementBar,
   resolveStoreHeroConfig,
   triggerStoreOrderTracking,
@@ -255,6 +256,7 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
     accentColor;
   const storeName = branding?.store_name || store?.name || "CORIA";
   const logoUrl = branding?.logo_url || store?.logo_url;
+  const showHeaderStoreName = useMemo(() => resolveShowHeaderStoreName(store), [store]);
 
   const announcement = useMemo(() => resolveStoreAnnouncementBar(store), [store]);
   const heroConfig = useMemo(() => resolveStoreHeroConfig(store, lang), [store, lang]);
@@ -315,10 +317,18 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
   const activeHeroSlide = cosmeticSlides[heroSlideIndex] || cosmeticSlides[0];
   const activeHeroImage = activeHeroSlide?.image_url || heroImageUrl;
   const activeHeroBadge = (activeHeroSlide?.badge_text || heroConfig.badgeText || "").trim();
-  const activeHeroTitle = (activeHeroSlide?.title || heroConfig.title || storeName).trim();
+  const activeHeroTitle = (activeHeroSlide?.title || heroConfig.title || "").trim();
   const activeHeroSubtitle = (activeHeroSlide?.subtitle || heroConfig.subtitle || "").trim();
-  const activeHeroCtaText = (activeHeroSlide?.cta_text || heroConfig.ctaText).trim();
+  const activeHeroCtaText = (
+    activeHeroSlide?.cta_text ||
+    (heroConfig.hasCustomCtaText ? heroConfig.ctaText : "") ||
+    ""
+  ).trim();
   const activeHeroCtaLink = (activeHeroSlide?.cta_link || "").trim();
+  const showHeroRoutineButton = Boolean(activeHeroTitle || activeHeroSubtitle);
+  const hasAnyHeroOverlay = Boolean(
+    activeHeroBadge || activeHeroTitle || activeHeroSubtitle || activeHeroCtaText
+  );
 
   const storyEyebrow = String(
     netflixConfig.editorial_story_eyebrow ||
@@ -490,25 +500,22 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
       {/* 2. Three-Zone Editorial Sticky Top Bar */}
       <header className="sticky top-0 z-40 bg-[#FAF6F0]/92 dark:bg-[#120D0A]/92 backdrop-blur-md border-b border-stone-200/80 dark:border-stone-800/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
-          {/* Zone 1: Single-line Brand Title */}
+          {/* Zone 1: Clean Brand Logo (auto-falls back to storeName only if no logo or explicitly toggled) */}
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             className="flex items-center gap-2.5 cursor-pointer whitespace-nowrap shrink-0 text-left"
           >
-            <StoreLogoImage
+            <ShopHeaderBrand
               src={logoUrl}
               storeName={storeName}
               accentColor={accentColor}
-              className="h-8 w-auto max-w-[110px] object-contain"
+              showStoreNameWithLogo={showHeaderStoreName}
+              logoClassName="h-9 sm:h-10 w-auto max-w-[175px] object-contain"
               fallbackClassName="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
+              nameClassName="text-lg sm:text-xl font-semibold tracking-wider text-[#1A1410] dark:text-[#F6F1E9] whitespace-nowrap"
+              nameStyle={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
             />
-            <span
-              className="text-lg sm:text-xl font-semibold tracking-wider text-[#1A1410] dark:text-[#F6F1E9] whitespace-nowrap"
-              style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
-            >
-              {storeName}
-            </span>
           </button>
 
           {/* Zone 2: Concise Single-Line Navigation Links */}
@@ -668,91 +675,111 @@ export const ShopCosmeticAtelierLayout: React.FC<ShopThemeLayoutProps> = ({
             </div>
 
             {/* Dynamic Scrim controlled by operator bannerScrimOpacity */}
-            {heroScrimRatio > 0 && (
-              <>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0"
-                  style={{
-                    background: `linear-gradient(90deg, rgba(18,13,10,${Math.min(0.86, heroScrimRatio * 1.45).toFixed(2)}) 0%, rgba(18,13,10,${(heroScrimRatio * 0.72).toFixed(2)}) 38%, rgba(18,13,10,${(heroScrimRatio * 0.12).toFixed(2)}) 62%, rgba(18,13,10,0) 85%)`,
-                  }}
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-24"
-                  style={{
-                    background: `linear-gradient(to top, rgba(18,13,10,${Math.min(0.7, heroScrimRatio * 1.05).toFixed(2)}) 0%, rgba(18,13,10,0) 100%)`,
-                  }}
-                />
-              </>
-            )}
-
-            <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 items-center min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]">
-              <div className="lg:col-span-7 space-y-5 max-w-2xl">
-                {activeHeroBadge && (
-                  <p
-                    className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em]"
+            {hasAnyHeroOverlay ? (
+              heroScrimRatio > 0 ? (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
                     style={{
-                      color: "#F0B97A",
-                      textShadow: "0 1px 8px rgba(0,0,0,0.65)",
+                      background: `linear-gradient(90deg, rgba(18,13,10,${Math.min(0.86, heroScrimRatio * 1.45).toFixed(2)}) 0%, rgba(18,13,10,${(heroScrimRatio * 0.72).toFixed(2)}) 38%, rgba(18,13,10,${(heroScrimRatio * 0.12).toFixed(2)}) 62%, rgba(18,13,10,0) 85%)`,
                     }}
-                  >
-                    {activeHeroBadge}
-                  </p>
-                )}
-
-                <h1
-                  className="text-3xl sm:text-5xl lg:text-[56px] font-normal leading-[1.08] tracking-tight text-white"
-                  style={{
-                    fontFamily: "'Cormorant Garamond', Georgia, serif",
-                    textWrap: "balance",
-                    textShadow: "0 2px 16px rgba(0,0,0,0.62)",
-                  }}
-                >
-                  {activeHeroTitle}
-                </h1>
-
-                {activeHeroSubtitle && (
-                  <p
-                    className="text-sm sm:text-base text-stone-100/95 leading-relaxed max-w-xl"
-                    style={{ textShadow: "0 1px 12px rgba(0,0,0,0.65)" }}
-                  >
-                    {activeHeroSubtitle}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap items-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeHeroCtaLink.startsWith("http://") || activeHeroCtaLink.startsWith("https://") || activeHeroCtaLink.startsWith("/")) {
-                        window.location.assign(activeHeroCtaLink);
-                      } else if (activeHeroCtaLink.startsWith("#")) {
-                        const target = document.getElementById(activeHeroCtaLink.slice(1));
-                        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-                        else scrollToSection(collectionRef);
-                      } else {
-                        scrollToSection(collectionRef);
-                      }
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-24"
+                    style={{
+                      background: `linear-gradient(to top, rgba(18,13,10,${Math.min(0.7, heroScrimRatio * 1.05).toFixed(2)}) 0%, rgba(18,13,10,0) 100%)`,
                     }}
-                    style={{ backgroundColor: accentColor }}
-                    className="min-h-[44px] px-6 py-2.5 rounded-lg text-white text-xs sm:text-sm font-semibold flex items-center gap-2 hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer shadow-lg whitespace-nowrap"
-                  >
-                    <span>{activeHeroCtaText}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  />
+                </>
+              ) : null
+            ) : cosmeticSlides.length > 1 && heroScrimRatio > 0 ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-14"
+                style={{
+                  background: `linear-gradient(to top, rgba(18,13,10,${Math.min(0.32, heroScrimRatio * 0.9).toFixed(2)}) 0%, rgba(18,13,10,0) 100%)`,
+                }}
+              />
+            ) : null}
 
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection(routineRef)}
-                    className="min-h-[44px] px-5 py-2.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#E6A964]" />
-                    <span>{isTr ? "Eczacı Rutinini Bul" : "Find Your Routine"}</span>
-                  </button>
+            {hasAnyHeroOverlay && (
+              <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 items-end lg:items-center min-h-[520px] sm:min-h-[580px] lg:min-h-[640px]">
+                <div className="lg:col-span-7 space-y-5 max-w-2xl">
+                  {activeHeroBadge && (
+                    <p
+                      className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.22em]"
+                      style={{
+                        color: "#F0B97A",
+                        textShadow: "0 1px 8px rgba(0,0,0,0.65)",
+                      }}
+                    >
+                      {activeHeroBadge}
+                    </p>
+                  )}
+
+                  {activeHeroTitle && (
+                    <h1
+                      className="text-3xl sm:text-5xl lg:text-[56px] font-normal leading-[1.08] tracking-tight text-white"
+                      style={{
+                        fontFamily: "'Cormorant Garamond', Georgia, serif",
+                        textWrap: "balance",
+                        textShadow: "0 2px 16px rgba(0,0,0,0.62)",
+                      }}
+                    >
+                      {activeHeroTitle}
+                    </h1>
+                  )}
+
+                  {activeHeroSubtitle && (
+                    <p
+                      className="text-sm sm:text-base text-stone-100/95 leading-relaxed max-w-xl"
+                      style={{ textShadow: "0 1px 12px rgba(0,0,0,0.65)" }}
+                    >
+                      {activeHeroSubtitle}
+                    </p>
+                  )}
+
+                  {(activeHeroCtaText || showHeroRoutineButton) && (
+                    <div className="flex flex-wrap items-center gap-3 pt-2">
+                      {activeHeroCtaText && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (activeHeroCtaLink.startsWith("http://") || activeHeroCtaLink.startsWith("https://") || activeHeroCtaLink.startsWith("/")) {
+                              window.location.assign(activeHeroCtaLink);
+                            } else if (activeHeroCtaLink.startsWith("#")) {
+                              const target = document.getElementById(activeHeroCtaLink.slice(1));
+                              if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+                              else scrollToSection(collectionRef);
+                            } else {
+                              scrollToSection(collectionRef);
+                            }
+                          }}
+                          style={{ backgroundColor: accentColor }}
+                          className="min-h-[44px] px-6 py-2.5 rounded-lg text-white text-xs sm:text-sm font-semibold flex items-center gap-2 hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer shadow-lg whitespace-nowrap"
+                        >
+                          <span>{activeHeroCtaText}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      )}
+
+                      {showHeroRoutineButton && (
+                        <button
+                          type="button"
+                          onClick={() => scrollToSection(routineRef)}
+                          className="min-h-[44px] px-5 py-2.5 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Sparkles className="w-4 h-4 text-[#E6A964]" />
+                          <span>{isTr ? "Eczacı Rutinini Bul" : "Find Your Routine"}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Multi-Banner Prev/Next Arrows & Slide Dots */}
             {cosmeticSlides.length > 1 && heroConfig.showArrows && (

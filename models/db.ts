@@ -2652,9 +2652,10 @@ export async function initDb() {
       console.warn("[DB Init] Sequence alignment notice:", seqErr);
     }
 
-    // Rule 32 Database-Level Trigger Guard:
-    // Blocks any phantom 'Envanter Stok Senkronizasyonu' or 'Stok Miktarı Güncellendi (Manuel...' inserts (even from older containers),
-    // heals products.stock_quantity from the true ledger, and enforces invoice_date + supplier_name on invoice movements.
+    // Rule 32 + Single-Source-of-Truth Database-Level Trigger Guards:
+    // 1. BEFORE INSERT/UPDATE: Blocks phantom sync rows, strips sale_id from purchase rows, enforces invoice dates/descriptions.
+    // 2. BEFORE DELETE: Cascades deletion of any reversal row referencing a deleted movement (zero orphan reversals).
+    // 3. AFTER INSERT/UPDATE/DELETE: Atomically synchronizes products.stock_quantity = ROUND(SUM(in) - SUM(out), 4) (no silent clamping!).
     try {
       await client.query(`
         CREATE OR REPLACE FUNCTION fn_guard_stock_movements()
@@ -2669,7 +2670,7 @@ export async function initDb() {
           -- 1. Block automatic phantom sync / legacy product-edit stock adjustments
           IF COALESCE(NEW.description, '') ILIKE '%Envanter Stok Senkronizasyonu%'
              OR COALESCE(NEW.description, '') ILIKE 'Stok Miktarı Güncellendi (Manuel%' THEN
-            SELECT COALESCE(SUM(CASE WHEN sm.type = 'in' THEN sm.quantity ELSE -sm.quantity END), 0)
+            SELECT ROUND(COALESCE(SUM(CASE WHEN sm.type = 'in' THEN sm.quantity ELSE -sm.quantity END), 0)::numeric, 4)
               INTO v_net_qty
               FROM stock_movements sm
              WHERE sm.product_id = NEW.product_id
@@ -2680,7 +2681,12 @@ export async function initDb() {
             RETURN NULL;
           END IF;
 
-          -- 2. Enforce purchase invoice date, clean description, and supplier_name
+          -- 2. Purchase movements must NEVER carry a sale_id (prevents cross-table ID collision with sales_invoices)
+          IF NEW.source = 'purchase_invoice' OR NEW.invoice_type = 'purchase' THEN
+            NEW.sale_id := NULL;
+          END IF;
+
+          -- 3. Enforce purchase invoice date, clean description, and supplier_name
           IF (NEW.source = 'purchase_invoice' OR NEW.invoice_type = 'purchase') AND NEW.invoice_id IS NOT NULL THEN
             SELECT pi.invoice_date,
                    COALESCE(NULLIF(pi.document_number, ''), pi.invoice_number),
@@ -2710,7 +2716,7 @@ export async function initDb() {
             END IF;
           END IF;
 
-          -- 3. Enforce sales invoice date and clean description
+          -- 4. Enforce sales invoice date and clean description
           IF (NEW.source = 'sales_invoice' OR NEW.invoice_type = 'sales') AND NEW.invoice_id IS NOT NULL THEN
             SELECT si.invoice_date, si.invoice_number
               INTO v_inv_date, v_inv_num
@@ -2735,6 +2741,130 @@ export async function initDb() {
         BEFORE INSERT OR UPDATE ON stock_movements
         FOR EACH ROW
         EXECUTE FUNCTION fn_guard_stock_movements();
+
+        CREATE OR REPLACE FUNCTION fn_cascade_stock_movement_reversals()
+        RETURNS TRIGGER AS $$
+        BEGIN
+          IF pg_trigger_depth() > 4 THEN
+            RETURN NULL;
+          END IF;
+          IF EXISTS (
+            SELECT 1
+            FROM stock_movements sm
+            JOIN old_rows o ON sm.reference_movement_id = o.id
+            WHERE o.id IS NOT NULL
+          ) THEN
+            DELETE FROM stock_movements sm
+            WHERE sm.reference_movement_id IN (
+              SELECT o.id FROM old_rows o WHERE o.id IS NOT NULL
+            );
+          END IF;
+          RETURN NULL;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        DROP TRIGGER IF EXISTS trg_cascade_stock_movement_reversals ON stock_movements;
+        CREATE TRIGGER trg_cascade_stock_movement_reversals
+        AFTER DELETE ON stock_movements
+        REFERENCING OLD TABLE AS old_rows
+        FOR EACH STATEMENT
+        EXECUTE FUNCTION fn_cascade_stock_movement_reversals();
+
+        CREATE OR REPLACE FUNCTION fn_recalc_product_stock(p_product_id INTEGER, p_allow_zero_when_empty BOOLEAN DEFAULT FALSE)
+        RETURNS VOID AS $$
+        DECLARE
+          v_cnt INTEGER;
+          v_net NUMERIC;
+        BEGIN
+          IF p_product_id IS NULL OR p_product_id <= 0 THEN
+            RETURN;
+          END IF;
+
+          IF NOT EXISTS (SELECT 1 FROM products WHERE id = p_product_id) THEN
+            RETURN;
+          END IF;
+
+          SELECT COUNT(*)::int,
+                 ROUND(COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0)::numeric, 4)
+            INTO v_cnt, v_net
+            FROM stock_movements
+           WHERE product_id = p_product_id;
+
+          IF v_cnt > 0 THEN
+            UPDATE products
+               SET stock_quantity = v_net
+             WHERE id = p_product_id
+               AND COALESCE(stock_quantity, 0)::numeric IS DISTINCT FROM v_net;
+          ELSIF p_allow_zero_when_empty THEN
+            UPDATE products
+               SET stock_quantity = 0
+             WHERE id = p_product_id
+               AND COALESCE(stock_quantity, 0)::numeric IS DISTINCT FROM 0;
+          END IF;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        CREATE OR REPLACE FUNCTION fn_sync_product_stock_ins()
+        RETURNS TRIGGER AS $$
+        BEGIN
+          PERFORM fn_recalc_product_stock(t.pid, FALSE)
+          FROM (
+            SELECT DISTINCT product_id AS pid
+            FROM new_rows
+            WHERE product_id IS NOT NULL AND product_id > 0
+          ) t;
+          RETURN NULL;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        CREATE OR REPLACE FUNCTION fn_sync_product_stock_upd()
+        RETURNS TRIGGER AS $$
+        BEGIN
+          PERFORM fn_recalc_product_stock(t.pid, TRUE)
+          FROM (
+            SELECT DISTINCT product_id AS pid FROM old_rows WHERE product_id IS NOT NULL AND product_id > 0
+            UNION
+            SELECT DISTINCT product_id AS pid FROM new_rows WHERE product_id IS NOT NULL AND product_id > 0
+          ) t;
+          RETURN NULL;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        CREATE OR REPLACE FUNCTION fn_sync_product_stock_del()
+        RETURNS TRIGGER AS $$
+        BEGIN
+          PERFORM fn_recalc_product_stock(t.pid, TRUE)
+          FROM (
+            SELECT DISTINCT product_id AS pid
+            FROM old_rows
+            WHERE product_id IS NOT NULL AND product_id > 0
+          ) t;
+          RETURN NULL;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        DROP TRIGGER IF EXISTS trg_sync_product_stock_from_ledger ON stock_movements;
+        DROP TRIGGER IF EXISTS trg_sync_product_stock_ins ON stock_movements;
+        DROP TRIGGER IF EXISTS trg_sync_product_stock_upd ON stock_movements;
+        DROP TRIGGER IF EXISTS trg_sync_product_stock_del ON stock_movements;
+
+        CREATE TRIGGER trg_sync_product_stock_ins
+        AFTER INSERT ON stock_movements
+        REFERENCING NEW TABLE AS new_rows
+        FOR EACH STATEMENT
+        EXECUTE FUNCTION fn_sync_product_stock_ins();
+
+        CREATE TRIGGER trg_sync_product_stock_upd
+        AFTER UPDATE ON stock_movements
+        REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+        FOR EACH STATEMENT
+        EXECUTE FUNCTION fn_sync_product_stock_upd();
+
+        CREATE TRIGGER trg_sync_product_stock_del
+        AFTER DELETE ON stock_movements
+        REFERENCING OLD TABLE AS old_rows
+        FOR EACH STATEMENT
+        EXECUTE FUNCTION fn_sync_product_stock_del();
       `);
     } catch (trgErr) {
       console.warn("[DB Init] Stock movement trigger setup notice:", trgErr);

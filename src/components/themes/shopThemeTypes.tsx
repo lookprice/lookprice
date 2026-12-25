@@ -160,6 +160,120 @@ export const StoreLogoImage: React.FC<{
 };
 
 /**
+ * Resolves whether the storefront header should display the store name text beside the logo image.
+ * Defaults to false when a logo exists so the logo stands alone without redundant duplication.
+ */
+export function resolveShowHeaderStoreName(store: any): boolean {
+  if (!store) return false;
+  const branding = store?.branding || {};
+  const layout = branding?.page_layout_settings || (store as any)?.page_layout_settings || {};
+  const rawNetflix = branding?.netflix_config || (store as any)?.netflix_config || layout?.netflix_config;
+  let nc: any = {};
+  if (typeof rawNetflix === "string") {
+    try { nc = JSON.parse(rawNetflix); } catch {}
+  } else if (rawNetflix && typeof rawNetflix === "object") {
+    nc = rawNetflix;
+  }
+  if (typeof nc.show_header_store_name === "boolean") return nc.show_header_store_name;
+  if (typeof branding.show_header_store_name === "boolean") return branding.show_header_store_name;
+  if (typeof layout.show_header_store_name === "boolean") return layout.show_header_store_name;
+  return false;
+}
+
+/**
+ * Unified Header Brand renderer across all shopLP themes.
+ * When a logo URL loads cleanly, renders only the logo image (unless showStoreNameWithLogo is explicitly true).
+ * Falls back to badge + storeName when no logo is set or the logo fails to load.
+ */
+export const ShopHeaderBrand: React.FC<{
+  src?: string | null;
+  storeName: string;
+  accentColor?: string;
+  showStoreNameWithLogo?: boolean;
+  logoClassName?: string;
+  fallbackClassName?: string;
+  nameClassName?: string;
+  nameStyle?: React.CSSProperties;
+  subtitle?: string;
+  subtitleClassName?: string;
+  subtitleStyle?: React.CSSProperties;
+  fallbackIcon?: React.ReactNode;
+}> = ({
+  src,
+  storeName,
+  accentColor = "#4f46e5",
+  showStoreNameWithLogo = false,
+  logoClassName = "h-9 w-auto max-w-[165px] object-contain",
+  fallbackClassName = "w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0",
+  nameClassName = "font-bold text-base sm:text-lg tracking-tight whitespace-nowrap",
+  nameStyle,
+  subtitle,
+  subtitleClassName,
+  subtitleStyle,
+  fallbackIcon,
+}) => {
+  const [stage, setStage] = useState<0 | 1 | 2>(0);
+  const normalized = src ? normalizeImageUrl(src) || src : "";
+
+  useEffect(() => {
+    setStage(0);
+  }, [src]);
+
+  const hasValidLogo = Boolean(normalized) && stage < 2;
+
+  let resolvedSrc = normalized;
+  if (stage === 1 && normalized) {
+    if (normalized.startsWith("/api/storage/") || normalized.startsWith("uploads/") || normalized.startsWith("/uploads/")) {
+      const sep = normalized.includes("?") ? "&" : "?";
+      resolvedSrc = `${normalized.startsWith("/") ? "" : "/"}${normalized}${sep}r=1`;
+    } else if (normalized.startsWith("http") && !normalized.includes("/api/proxy-image")) {
+      resolvedSrc = `/api/proxy-image?url=${encodeURIComponent(normalized)}`;
+    }
+  }
+
+  return (
+    <>
+      {hasValidLogo ? (
+        <img
+          src={resolvedSrc}
+          alt={storeName}
+          referrerPolicy="no-referrer"
+          className={logoClassName}
+          onError={() => {
+            setStage((prev) => (prev === 0 ? 1 : 2));
+          }}
+        />
+      ) : (
+        <div
+          className={fallbackClassName}
+          style={{ backgroundColor: accentColor }}
+          aria-label={storeName}
+        >
+          {fallbackIcon || (storeName || "M").trim().charAt(0).toUpperCase()}
+        </div>
+      )}
+
+      {(!hasValidLogo || showStoreNameWithLogo) && (
+        subtitle ? (
+          <div className="flex flex-col">
+            <span className={nameClassName} style={nameStyle}>
+              {storeName}
+            </span>
+            <span className={subtitleClassName} style={subtitleStyle}>
+              {subtitle}
+            </span>
+          </div>
+        ) : (
+          <span className={nameClassName} style={nameStyle}>
+            {storeName}
+          </span>
+        )
+      )}
+    </>
+  );
+};
+
+/**
  * Unified Announcement Bar resolver across all 5 shopLP storefront architectures.
  * Respects operator active/passive toggle in ShopThemeStudio.
  */
@@ -346,7 +460,6 @@ export function resolveStoreHeroConfig(store: any, lang: string = "tr"): ShopHer
       nc.hero_default_description ??
       branding.hero_subtitle ??
       layout.hero_subtitle ??
-      store?.description ??
       ""
   ).trim();
 

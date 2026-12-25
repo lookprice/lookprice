@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { translateStoreCategory } from "../../utils/storefrontTranslation";
 import {
-  StoreLogoImage,
+  ShopHeaderBrand,
   triggerStoreOrderTracking,
   triggerStoreWhatsAppSupport,
 } from "../themes/shopThemeTypes";
@@ -26,6 +26,7 @@ interface ShopNetflixHeaderProps {
   isTr: boolean;
   storeName: string;
   storeLogo?: string;
+  showHeaderStoreName?: boolean;
   accentColor: string;
   primaryColor: string;
   cartButtonColor: string;
@@ -68,6 +69,7 @@ export const ShopNetflixHeader: React.FC<ShopNetflixHeaderProps> = ({
   isTr,
   storeName,
   storeLogo,
+  showHeaderStoreName = false,
   accentColor,
   primaryColor,
   cartButtonColor,
@@ -120,24 +122,18 @@ export const ShopNetflixHeader: React.FC<ShopNetflixHeaderProps> = ({
             setSelectedBadge("all");
           }}
         >
-          <StoreLogoImage
+          <ShopHeaderBrand
             src={storeLogo}
             storeName={storeName}
             accentColor={accentColor || (primaryColor !== "#ffffff" ? primaryColor : "#4f46e5")}
-            className="h-9 w-9 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs"
+            showStoreNameWithLogo={showHeaderStoreName}
+            logoClassName="h-9 w-auto max-w-[165px] object-contain"
             fallbackClassName="h-9 w-9 rounded-xl flex items-center justify-center font-black text-white shadow-md shrink-0"
+            nameClassName="font-black text-sm tracking-tight text-slate-900 dark:text-white"
+            subtitle={isTr ? "Premium Mağaza" : "Premium Store"}
+            subtitleClassName="text-[10px] font-bold uppercase tracking-widest"
+            subtitleStyle={{ color: accentColor }}
           />
-          <div className="flex flex-col">
-            <span className="font-black text-sm tracking-tight text-slate-900 dark:text-white">
-              {storeName}
-            </span>
-            <span
-              className="text-[10px] font-bold uppercase tracking-widest"
-              style={{ color: accentColor }}
-            >
-              {isTr ? "Premium Mağaza" : "Premium Store"}
-            </span>
-          </div>
         </div>
 
         <nav className="hidden md:flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300">

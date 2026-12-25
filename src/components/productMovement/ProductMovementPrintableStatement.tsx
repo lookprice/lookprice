@@ -56,6 +56,7 @@ export const ProductMovementPrintableStatement: React.FC<ProductMovementPrintabl
               <th className="py-2 px-2 text-right font-medium">{isTr ? 'Birim Fiyat' : 'Price'}</th>
               <th className="py-2 px-2 text-right font-medium">{isTr ? 'Giriş (+)' : 'In (+)'}</th>
               <th className="py-2 px-2 text-right font-medium">{isTr ? 'Çıkış (-)' : 'Out (-)'}</th>
+              <th className="py-2 px-2 text-right font-medium">{isTr ? 'Bakiye' : 'Balance'}</th>
             </tr>
           </thead>
           <tbody>
@@ -75,19 +76,25 @@ export const ProductMovementPrintableStatement: React.FC<ProductMovementPrintabl
                 <td className="py-1.5 px-2 text-right font-medium text-rose-700">
                   {m.type === 'out' ? `-${m.quantity}` : '-'}
                 </td>
+                <td className="py-1.5 px-2 text-right font-mono font-medium text-slate-800">
+                  {stats.runningBalances[m.id] !== undefined ? stats.runningBalances[m.id] : '-'}
+                </td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-slate-800 font-medium bg-slate-50">
               <td colSpan={4} className="py-2 px-2">
-                {isTr ? 'TOPLAM' : 'TOTAL'}
+                {isTr ? 'TOPLAM & NET BAKİYE' : 'TOTAL & NET BALANCE'}
               </td>
               <td className="py-2 px-2 text-right text-emerald-700 font-medium">
                 +{stats.totalInQty}
               </td>
               <td className="py-2 px-2 text-right text-rose-700 font-medium">
                 -{stats.totalOutQty}
+              </td>
+              <td className="py-2 px-2 text-right font-mono font-semibold text-slate-900">
+                {stats.netStock}
               </td>
             </tr>
           </tfoot>

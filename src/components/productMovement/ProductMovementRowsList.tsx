@@ -19,6 +19,7 @@ interface ProductMovementRowsListProps {
   loading: boolean;
   movements: ProductMovement[];
   filteredMovements: ProductMovement[];
+  runningBalances: Record<number, number>;
   product: any;
   isTr: boolean;
   searchQuery: string;
@@ -45,6 +46,7 @@ export const ProductMovementRowsList: React.FC<ProductMovementRowsListProps> = (
   loading,
   movements,
   filteredMovements,
+  runningBalances,
   product,
   isTr,
   searchQuery,
@@ -94,7 +96,15 @@ export const ProductMovementRowsList: React.FC<ProductMovementRowsListProps> = (
           const isReversalEntry = Boolean(
             m.reference_movement_id || /ters kay[ıi]t|d[üu]zeltme fark/i.test(m.description || '')
           );
-          const isAlreadyReversed = movements.some((other) => other.reference_movement_id === m.id);
+          const relatedReversals = movements.filter((other) => other.reference_movement_id === m.id);
+          const isAlreadyReversed = relatedReversals.length > 0;
+          const origEffect = m.type === 'in' ? Number(m.quantity || 0) : -Number(m.quantity || 0);
+          const reversalEffect = relatedReversals.reduce(
+            (sum, r) => sum + (r.type === 'in' ? Number(r.quantity || 0) : -Number(r.quantity || 0)),
+            0
+          );
+          const isFullyReversed = isAlreadyReversed && Math.abs(origEffect + reversalEffect) < 0.0001;
+          const rowRunningBalance = runningBalances[m.id];
 
           return (
             <div
@@ -258,7 +268,7 @@ export const ProductMovementRowsList: React.FC<ProductMovementRowsListProps> = (
                 )}
 
                 {/* Kalem İkonu ile Hata Düzeltme / Ters Kayıt Revizesi */}
-                {isManualAdjust && !isReversalEntry && (
+                {isManualAdjust && !isReversalEntry && !isFullyReversed && (
                   <button
                     type="button"
                     onClick={() => onStartCorrection(m)}
@@ -275,7 +285,7 @@ export const ProductMovementRowsList: React.FC<ProductMovementRowsListProps> = (
 
                 {/* Movement Quantity: Single-Line, Clean Font */}
                 <div
-                  className={`font-mono font-medium text-xs sm:text-sm whitespace-nowrap min-w-[65px] text-right ${
+                  className={`font-mono font-semibold text-xs sm:text-sm whitespace-nowrap min-w-[68px] text-right ${
                     m.type === 'in' ? 'text-emerald-700' : 'text-rose-700'
                   }`}
                 >
@@ -284,6 +294,26 @@ export const ProductMovementRowsList: React.FC<ProductMovementRowsListProps> = (
                     {product.unit || 'Adet'}
                   </span>
                 </div>
+
+                {/* Chronological Running Balance (Bakiye) */}
+                {rowRunningBalance !== undefined && (
+                  <div
+                    className={`hidden sm:inline-flex items-center justify-end font-mono text-[11px] font-medium px-2 py-0.5 rounded-md border min-w-[78px] whitespace-nowrap ${
+                      rowRunningBalance < -0.0001
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : Math.abs(rowRunningBalance) <= 0.0001
+                        ? 'bg-slate-100 text-slate-700 border-slate-200'
+                        : 'bg-indigo-50/70 text-indigo-800 border-indigo-200/80'
+                    }`}
+                    title={
+                      isTr
+                        ? 'Bu hareket sonrası kronolojik kümülatif stok bakiyesi'
+                        : 'Chronological cumulative stock balance after this movement'
+                    }
+                  >
+                    {isTr ? 'Bak:' : 'Bal:'} {rowRunningBalance > 0 ? `+${rowRunningBalance}` : rowRunningBalance}
+                  </div>
+                )}
               </div>
             </div>
           );

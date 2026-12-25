@@ -128,21 +128,44 @@ export const ShopVisualsTab: React.FC<ShopVisualsTabProps> = ({
           </button>
         </div>
 
-        <div className="pt-2 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200/80 dark:border-slate-700">
-          <label className="flex items-center gap-2.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={netflixConfig.show_theme_toggle !== false}
-              onChange={(e) => updateNetflixConfig({ show_theme_toggle: e.target.checked })}
-              className="w-4 h-4 rounded text-blue-600 accent-blue-600 cursor-pointer"
-            />
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-              {isTr ? "Web Vitrininde Ziyaretçi Tema Değiştirme (Güneş / Ay) Butonunu Göster" : "Show Theme Toggle (Sun/Moon) on Storefront"}
+        <div className="pt-2 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200/80 dark:border-slate-700">
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={netflixConfig.show_theme_toggle !== false}
+                onChange={(e) => updateNetflixConfig({ show_theme_toggle: e.target.checked })}
+                className="w-4 h-4 rounded text-blue-600 accent-blue-600 cursor-pointer"
+              />
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {isTr ? "Web Vitrininde Ziyaretçi Tema Değiştirme (Güneş / Ay) Butonunu Göster" : "Show Theme Toggle (Sun/Moon) on Storefront"}
+              </span>
+            </label>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+              {isTr ? "Ziyaretçiler tek tıkla açık/koyu mod geçişi yapabilir." : "Visitors can toggle dark/light mode with 1-click."}
             </span>
-          </label>
-          <span className="text-[10px] text-slate-500 dark:text-slate-400">
-            {isTr ? "Ziyaretçiler tek tıkla açık/koyu mod geçişi yapabilir." : "Visitors can toggle dark/light mode with 1-click."}
-          </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200/80 dark:border-slate-700">
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(netflixConfig.show_header_store_name ?? branding?.show_header_store_name)}
+                onChange={(e) => updateNetflixConfig({ show_header_store_name: e.target.checked })}
+                className="w-4 h-4 rounded text-blue-600 accent-blue-600 cursor-pointer"
+              />
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {isTr
+                  ? "Üst Çubukta Logonun Yanında Mağaza Adını Göster"
+                  : "Show Store Name Next to Header Logo"}
+              </span>
+            </label>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+              {isTr
+                ? "Logo yüklüyken kapalı olması daha temiz görünüm sağlar; logo yoksa ad otomatik gösterilir."
+                : "Keeping this off avoids duplicate text next to wide logos."}
+            </span>
+          </div>
         </div>
       </div>
 

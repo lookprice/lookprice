@@ -1,10 +1,20 @@
 import { pool } from "../../../models/db";
 import { invalidateStoreProductsCache, isValidStandardBarcode } from "../invoiceMatching";
 import { isWarehouseEligibleStore } from "../../../src/services/backend/warehouseService";
-import { ensureProductMovements, recalculateProductStockFromLedger } from "./ledgerHelpers";
+import {
+  ensureProductMovements,
+  recalculateProductStockFromLedger,
+  auditStoreStockIntegrity,
+  reconcileStoreStockIntegrity
+} from "./ledgerHelpers";
 import { invalidateStorePublicCache } from "../../publicModules/shared";
 
-export { ensureProductMovements, recalculateProductStockFromLedger };
+export {
+  ensureProductMovements,
+  recalculateProductStockFromLedger,
+  auditStoreStockIntegrity,
+  reconcileStoreStockIntegrity
+};
 
 export function cleanMpString(val: any): string | null {
   if (val === undefined || val === null) return null;
@@ -190,6 +200,10 @@ export async function mergeProducts(clientOrPool: any, sourceId: number, targetI
       WHERE id = $12
     `, [finalBarcode, newStock, newCost, newCurrency, newCode, newSku, newBrand, newCategory, newSubCat, newPrice, newImage, target.id]);
 
+    // 16. Single-Source-of-Truth: if combined product has ledger movements, lock stock_quantity strictly to SUM(in) - SUM(out)
+    const ledgerStock = await recalculateProductStockFromLedger(client, Number(target.store_id), Number(target.id));
+    const finalMergedStock = ledgerStock !== null ? ledgerStock : newStock;
+
     if (mustCommit) {
       await client.query("COMMIT");
     }
@@ -200,7 +214,7 @@ export async function mergeProducts(clientOrPool: any, sourceId: number, targetI
       deletedId: source.id,
       targetName: target.name,
       targetBarcode: target.barcode,
-      newStock,
+      newStock: finalMergedStock,
       newCost
     };
   } catch (err) {

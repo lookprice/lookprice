@@ -676,6 +676,9 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             onViewTransactions={(c: any) => { setSelectedCompany(c); setShowTransactionModal(true); }}
             onFetchDetails={handleFetchPurchaseInvoiceDetails}
             products={products}
+            onSave={async () => {
+              await fetchProductsData();
+            }}
             onEditProduct={(item: any) => {
               setEditingProduct(resolvePurchaseInvoiceProductForModal(item, products, branding?.default_currency));
               setShowProductModal(true);

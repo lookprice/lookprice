@@ -574,4 +574,32 @@ router.get("/", async (req: any, res) => {
   }
 });
 
+router.get("/coria-demo-seed", async (req: any, res) => {
+  try {
+    const storeId = await getAuthorizedStoreId(req, req.query.storeId ? Number(req.query.storeId) : undefined);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized" });
+    const { lastCoriaDemoStatus } = await import("../coriaSeed");
+    res.json({ storeId, status: lastCoriaDemoStatus });
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || "Failed" });
+  }
+});
+
+router.post("/coria-demo-seed", async (req: any, res) => {
+  try {
+    const storeId = await getAuthorizedStoreId(req, req.body?.storeId ? Number(req.body.storeId) : undefined);
+    if (!storeId) return res.status(403).json({ error: "Unauthorized" });
+    const sRes = await pool.query(`SELECT id, slug FROM stores WHERE id = $1 LIMIT 1`, [storeId]);
+    if (String(sRes.rows[0]?.slug || "").toLowerCase() !== "coria") {
+      return res.status(400).json({ error: "Only CORIA store is eligible for CORIA demo seed." });
+    }
+    const { seedCoriaDemoModules } = await import("../coriaSeed");
+    const status = await seedCoriaDemoModules(storeId, Number(req.user?.id || 1));
+    res.json({ storeId, status });
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || "Failed" });
+  }
+});
+
 export default router;
+

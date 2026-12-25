@@ -9,11 +9,13 @@ import {
   recomputeLocationPathsRecursive,
   getSystemLocationId,
   syncProductTotalFromLocations,
+  syncWarehouseLedgerDelta,
   reconcileProductDefaultLocation,
   recordInboundToStore,
   sanitizeCode,
   getOnlineAvailableStockForProduct
 } from "../../src/services/backend/warehouseService";
+import { invalidateStoreProductsCache } from "./invoiceMatching";
 
 const router = express.Router();
 
@@ -913,6 +915,7 @@ router.post("/putaway", async (req: any, res) => {
     }
 
     let firstStandardLocId: number | null = null;
+    let totalDamagedMoved = 0;
 
     for (const pl of placements) {
       const qty = Math.max(0, Number(pl.quantity) || 0);
@@ -943,6 +946,9 @@ router.post("/putaway", async (req: any, res) => {
       }
       if (!isDamaged && !firstStandardLocId) {
         firstStandardLocId = destLocId;
+      }
+      if (isDamaged) {
+        totalDamagedMoved += qty;
       }
 
       // Deduct from RECEIVING
@@ -992,8 +998,19 @@ router.post("/putaway", async (req: any, res) => {
       );
     }
 
-    await syncProductTotalFromLocations(client, storeId, Number(product_id));
+    if (totalDamagedMoved > 0) {
+      await syncWarehouseLedgerDelta(client, {
+        storeId,
+        productId: Number(product_id),
+        mode: "delta",
+        delta: -totalDamagedMoved,
+        description: `Hasarlı / Zayi Ayrımı (Mal Kabul)${note ? ` · ${note}` : ""}`
+      });
+    } else {
+      await syncProductTotalFromLocations(client, storeId, Number(product_id));
+    }
     await client.query("COMMIT");
+    invalidateStoreProductsCache(storeId);
     res.json({ success: true, placed_quantity: totalToPlace });
   } catch (err: any) {
     await client.query("ROLLBACK");
@@ -1131,8 +1148,29 @@ router.post("/move", async (req: any, res) => {
       [req.warehouseRootStoreId, storeId, prod.id, String(variant_key || ""), fromLoc.id, toLoc.id, qty, movType, note || `${fromLoc.full_code} -> ${toLoc.full_code}`, req.user?.id || null]
     );
 
-    await syncProductTotalFromLocations(client, storeId, Number(prod.id));
+    const fromIsDamaged = fromLoc.system_role === "DAMAGED";
+    const toIsDamaged = toLoc.system_role === "DAMAGED";
+    if (!fromIsDamaged && toIsDamaged) {
+      await syncWarehouseLedgerDelta(client, {
+        storeId,
+        productId: Number(prod.id),
+        mode: "delta",
+        delta: -qty,
+        description: `Hasarlı / Zayi Rafına Aktarım (${fromLoc.full_code} → ${toLoc.full_code})${note ? ` · ${note}` : ""}`
+      });
+    } else if (fromIsDamaged && !toIsDamaged) {
+      await syncWarehouseLedgerDelta(client, {
+        storeId,
+        productId: Number(prod.id),
+        mode: "delta",
+        delta: qty,
+        description: `Hasarlı Raftan Satılabilir Rafa İade (${fromLoc.full_code} → ${toLoc.full_code})${note ? ` · ${note}` : ""}`
+      });
+    } else {
+      await syncProductTotalFromLocations(client, storeId, Number(prod.id));
+    }
     await client.query("COMMIT");
+    invalidateStoreProductsCache(storeId);
     res.json({ success: true, from: fromLoc.full_path, to: toLoc.full_path, quantity: qty });
   } catch (err: any) {
     await client.query("ROLLBACK");
@@ -1208,8 +1246,19 @@ router.post("/count-adjust", async (req: any, res) => {
       ]
     );
 
-    const newTotal = await syncProductTotalFromLocations(client, storeId, Number(prod.id));
+    const newTotal =
+      loc.system_role === "DAMAGED"
+        ? await syncProductTotalFromLocations(client, storeId, Number(prod.id))
+        : await syncWarehouseLedgerDelta(client, {
+            storeId,
+            productId: Number(prod.id),
+            mode: "reconcile_to_bins",
+            descriptionPrefix: `Raf Sayım Düzeltmesi (${loc.full_code || loc.name || "Raf"})`,
+            reason: reason || undefined,
+            note: note || undefined
+          });
     await client.query("COMMIT");
+    invalidateStoreProductsCache(storeId);
     res.json({ success: true, old_quantity: oldQty, counted_quantity: counted, diff, new_store_total: newTotal });
   } catch (err: any) {
     await client.query("ROLLBACK");
@@ -1273,11 +1322,25 @@ router.post("/manual-inbound", async (req: any, res) => {
       referenceType: "MANUAL_INBOUND",
       reason: reason || null,
       note: note || "Manuel Mal Kabul",
-      performedBy: req.user?.id || null
+      performedBy: req.user?.id || null,
+      skipSyncProductTotal: true
     });
 
+    const newStock =
+      qty > 0
+        ? await syncWarehouseLedgerDelta(client, {
+            storeId,
+            productId: Number(prod.id),
+            mode: "delta",
+            delta: qty,
+            description: `Depo Manuel Mal Kabul${reason ? ` · ${reason}` : ""}${note && note !== "Manuel Mal Kabul" ? ` (${note})` : ""}`,
+            reconcileBinsAfter: true
+          })
+        : await syncProductTotalFromLocations(client, storeId, Number(prod.id));
+
     await client.query("COMMIT");
-    res.status(201).json({ success: true, product_id: prod.id, ...result });
+    invalidateStoreProductsCache(storeId);
+    res.status(201).json({ success: true, product_id: prod.id, new_store_total: newStock, ...result });
   } catch (err: any) {
     await client.query("ROLLBACK");
     res.status(400).json({ error: err.message });

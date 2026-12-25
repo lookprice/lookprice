@@ -7,6 +7,7 @@ import {
   findMatchingProduct, findOrCreateProductForInvoiceItem, deduplicateInitialStockOnInvoiceMatch,
   transferAndCleanupInvoiceGeneratedProduct, saveSupplierMapping, sanitizeInvoiceItemCodes,
   isValidStandardBarcode, resolveExpenseClassification, revertInvoiceStockAndProducts,
+  cleanupOrphanInvoiceAutoProducts,
   detectExpenseCategory, generateTempBarcode, hasProductMatchConflict, invalidateStoreProductsCache,
   extractModelTokens, isShopLPStore, isNonStockFeeOrServiceItem, DEFAULT_EXPENSE_CENTERS,
   matchCustomExpenseCenter, mapExpenseToTreasuryCategory, parseOfficialInvoiceLines,
@@ -3845,9 +3846,13 @@ router.put("/purchase/:id", async (req: any, res) => {
       }
     }
 
-    // If invoice converted from regular to expense, clean up any stock and auto-created products:
-    if (!wasExpense && finalIsExpense) {
-      await revertInvoiceStockAndProducts(pool, targetStoreId, Number(id));
+    // If invoice is (or was converted to) an expense, clean up any linked stock and orphan auto-created products:
+    const deletedExpenseProductIds = new Set<number>();
+    if (finalIsExpense) {
+      const revertRes = await revertInvoiceStockAndProducts(pool, targetStoreId, Number(id));
+      for (const pid of revertRes.deletedProductIds || []) {
+        deletedExpenseProductIds.add(Number(pid));
+      }
     }
 
     // Allow full operator revision (both manual and official e-Fatura)
@@ -4341,11 +4346,15 @@ router.put("/purchase/:id", async (req: any, res) => {
       }
     }
 
-    const uniqueAffected = Array.from(new Set(affectedProductIds));
+    const uniqueAffected = Array.from(new Set(affectedProductIds)).filter(
+      (pid) => !deletedExpenseProductIds.has(Number(pid))
+    );
     for (const pid of uniqueAffected) {
       await recalculateProductStockFromLedger(pool, targetStoreId, pid);
       await recalculateProductReservedStock(pool, pid, targetStoreId);
     }
+
+    invalidateStoreProductsCache(targetStoreId);
 
     if (uniqueAffected.length > 0) {
       syncProductStockToMarketplaces(uniqueAffected, targetStoreId, { reason: `purchase_invoice_updated_${id}` }).catch(err =>
@@ -4545,11 +4554,19 @@ async function cancelPurchaseInvoiceRecord(
     [finalStatus, updatedNotes, invoiceId, storeId]
   );
 
-  const uniqueProdIds = Array.from(new Set(affectedProductIds));
+  const deletedCancelProdIds = new Set<number>(
+    await cleanupOrphanInvoiceAutoProducts(pool, storeId, Number(invoiceId), affectedProductIds)
+  );
+
+  const uniqueProdIds = Array.from(new Set(affectedProductIds)).filter(
+    (pid) => !deletedCancelProdIds.has(Number(pid))
+  );
   for (const pid of uniqueProdIds) {
     await recalculateProductStockFromLedger(pool, storeId, pid);
     await recalculateProductReservedStock(pool, pid, storeId);
   }
+
+  invalidateStoreProductsCache(storeId);
 
   if (uniqueProdIds.length > 0) {
     syncProductStockToMarketplaces(uniqueProdIds, storeId, { reason: `purchase_invoice_cancelled_${invoiceId}` }).catch(err =>
@@ -4690,11 +4707,19 @@ router.delete("/purchase/:id", async (req: any, res) => {
     await pool.query("DELETE FROM purchase_invoice_items WHERE purchase_invoice_id = $1", [id]);
     await pool.query("DELETE FROM purchase_invoices WHERE id = $1 AND store_id = $2", [id, storeId]);
 
-    const uniqueDeletedProdIds = Array.from(new Set(affectedProductIds));
+    const deletedOrphanIds = new Set<number>(
+      await cleanupOrphanInvoiceAutoProducts(pool, storeId, Number(id), affectedProductIds)
+    );
+
+    const uniqueDeletedProdIds = Array.from(new Set(affectedProductIds)).filter(
+      (pid) => !deletedOrphanIds.has(Number(pid))
+    );
     for (const pid of uniqueDeletedProdIds) {
       await recalculateProductStockFromLedger(pool, storeId, pid);
       await recalculateProductReservedStock(pool, pid, storeId);
     }
+
+    invalidateStoreProductsCache(storeId);
 
     if (uniqueDeletedProdIds.length > 0) {
       syncProductStockToMarketplaces(uniqueDeletedProdIds, storeId, { reason: `purchase_invoice_deleted_${id}` }).catch(err =>
@@ -4702,7 +4727,11 @@ router.delete("/purchase/:id", async (req: any, res) => {
       );
     }
 
-    res.json({ success: true, message: "Purchase invoice deleted successfully" });
+    res.json({
+      success: true,
+      deletedProductsCount: deletedOrphanIds.size,
+      message: "Purchase invoice deleted successfully"
+    });
   } catch (e: any) {
     console.error("Error in DELETE /purchase/:id:", e);
     res.status(400).json({ error: e.message });
@@ -4946,7 +4975,8 @@ router.post("/purchase/:id/convert-to-expense", async (req: any, res) => {
     );
 
     // 1. Revert any stock movements and auto-created products
-    const { revertedCount, deletedProductsCount } = await revertInvoiceStockAndProducts(pool, storeId, Number(id));
+    const { revertedCount, deletedProductsCount, deletedProductIds } = await revertInvoiceStockAndProducts(pool, storeId, Number(id));
+    const deletedSet = new Set<number>((deletedProductIds || []).map((pid) => Number(pid)));
 
     // 2. Unlink item records from products & clear reserves so they are purely expense lines
     await pool.query(
@@ -4955,8 +4985,12 @@ router.post("/purchase/:id/convert-to-expense", async (req: any, res) => {
     );
 
     for (const r of oldLinkedProds.rows) {
-      await recalculateProductReservedStock(pool, Number(r.product_id), storeId);
+      const pid = Number(r.product_id);
+      if (!deletedSet.has(pid)) {
+        await recalculateProductReservedStock(pool, pid, storeId);
+      }
     }
+    invalidateStoreProductsCache(storeId);
 
     // 3. Mark invoice as expense
     await pool.query(
@@ -5419,6 +5453,10 @@ router.post("/purchase/auto-repair-expenses", async (req: any, res) => {
       }
     }
 
+    if (repairedInvoices > 0 || totalDeletedProducts > 0) {
+      invalidateStoreProductsCache(storeId);
+    }
+
     res.json({
       success: true,
       message: `${repairedInvoices} adet gider faturası tespit edildi ve onarıldı.`,
@@ -5634,7 +5672,7 @@ router.post("/purchase/items/:itemId/create-product", async (req: any, res) => {
     const newProdRes = await client.query(
       `INSERT INTO products 
        (store_id, name, barcode, product_code, sku, price, cost_price, cost_currency, tax_rate, stock_quantity, currency, unit, product_type, labels) 
-       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $7, $10, 'product', JSON.stringify(["fatura_kalem_revizyon"])) 
+       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $7, $10, 'product', '["fatura_kalem_revizyon"]'::jsonb) 
        RETURNING id`,
       [storeId, prodName, finalBarcode, finalCode, sellingPrice, unitPrice, currentItem.currency || 'TRY', taxRate, itemQty, finalUnit]
     );
@@ -5698,6 +5736,7 @@ router.post("/purchase/items/:itemId/create-product", async (req: any, res) => {
     }
 
     await client.query("COMMIT");
+    invalidateStoreProductsCache(storeId);
     res.json({ success: true, product_id: newProductId, message: "Yeni ürün kartı oluşturuldu ve fatura kalemi başarıyla bağlandı." });
   } catch (err: any) {
     await client.query("ROLLBACK");
@@ -5905,6 +5944,7 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
 
   const client = await pool.connect();
   const affectedProductIds: number[] = [];
+  const deletedApprovedProductIds = new Set<number>();
 
   try {
     await client.query("BEGIN");
@@ -5958,7 +5998,10 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
       }
 
       // Defensive rollback of any prior product stock linked to this invoice
-      await revertInvoiceStockAndProducts(client, storeId, Number(inv.id));
+      const opRevert = await revertInvoiceStockAndProducts(client, storeId, Number(inv.id));
+      for (const dPid of opRevert.deletedProductIds || []) {
+        deletedApprovedProductIds.add(Number(dPid));
+      }
 
       await client.query(
         `UPDATE purchase_invoice_items
@@ -6299,7 +6342,9 @@ router.post("/purchase/:id/operator-approve", async (req: any, res) => {
       }
     }
 
-    const uniqueProdIds = Array.from(new Set(affectedProductIds));
+    const uniqueProdIds = Array.from(new Set(affectedProductIds)).filter(
+      (pid) => !deletedApprovedProductIds.has(Number(pid))
+    );
     for (const pid of uniqueProdIds) {
       await recalculateProductStockFromLedger(client, storeId, pid);
       await recalculateProductReservedStock(client, pid, storeId);

@@ -22,6 +22,37 @@ export async function ensureProductMovements(
         )
     `, [productId]);
 
+    // 0b. Clean up orphan reversal movements whose referenced source movement no longer exists (prevents phantom negative stock!)
+    await pool.query(`
+      DELETE FROM stock_movements sm
+      WHERE sm.product_id = $1
+        AND (
+          (sm.reference_movement_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM stock_movements ref
+            WHERE ref.id = sm.reference_movement_id
+              AND ref.product_id = sm.product_id
+          ))
+          OR (
+            sm.reference_movement_id IS NULL
+            AND COALESCE(sm.description, '') ~* '\\(Ref\\s*#[0-9]+'
+            AND NOT EXISTS (
+              SELECT 1 FROM stock_movements ref
+              WHERE ref.product_id = sm.product_id
+                AND ref.id = (substring(sm.description FROM '\\(Ref\\s*#([0-9]+)'))::int
+            )
+          )
+        )
+    `, [productId]);
+
+    // 0c. Strip any sale_id erroneously stamped onto purchase_invoice movements by legacy ID collisions
+    await pool.query(`
+      UPDATE stock_movements
+      SET sale_id = NULL
+      WHERE product_id = $1
+        AND sale_id IS NOT NULL
+        AND (source = 'purchase_invoice' OR invoice_type = 'purchase')
+    `, [productId]);
+
     const prodRes = await pool.query(
       "SELECT id, store_id, barcode, product_code, sku, name, unit, product_type, stock_quantity, cost_price, cost_currency, price, currency, created_at FROM products WHERE id = $1",
       [productId]
@@ -36,6 +67,8 @@ export async function ensureProductMovements(
       FROM sales_invoices si
       WHERE sm.product_id = $1
         AND sm.invoice_id = si.id
+        AND sm.type = 'out'
+        AND (sm.invoice_type = 'sales' OR sm.source = 'sales_invoice')
         AND sm.sale_id IS NULL
         AND si.sale_id IS NOT NULL
     `, [productId]);
@@ -54,13 +87,16 @@ export async function ensureProductMovements(
       DELETE FROM stock_movements sm
       USING sales_invoices si
       WHERE sm.product_id = $1
+        AND sm.type = 'out'
+        AND COALESCE(sm.source, '') <> 'purchase_invoice'
+        AND COALESCE(sm.invoice_type, '') <> 'purchase'
         AND (
-          (sm.invoice_id = si.id AND (sm.type = 'out' OR sm.invoice_type = 'sales' OR sm.source = 'sales_invoice'))
+          (sm.invoice_id = si.id AND (sm.invoice_type = 'sales' OR sm.source = 'sales_invoice'))
           OR (si.sale_id IS NOT NULL AND sm.sale_id = si.sale_id)
           OR (
             NULLIF(TRIM(sm.invoice_number), '') IS NOT NULL
             AND TRIM(sm.invoice_number) = NULLIF(TRIM(si.invoice_number), '')
-            AND (sm.type = 'out' OR sm.invoice_type = 'sales' OR sm.source = 'sales_invoice')
+            AND (sm.invoice_type = 'sales' OR sm.source = 'sales_invoice')
           )
         )
         AND LOWER(COALESCE(si.status, '')) IN ('cancelled', 'iptal', 'canceled', 'rejected', 'reddedildi')
@@ -71,6 +107,9 @@ export async function ensureProductMovements(
       DELETE FROM stock_movements sm
       USING sales s
       WHERE sm.product_id = $1
+        AND sm.type = 'out'
+        AND COALESCE(sm.source, '') <> 'purchase_invoice'
+        AND COALESCE(sm.invoice_type, '') <> 'purchase'
         AND LOWER(COALESCE(s.status, '')) IN ('cancelled', 'iptal', 'canceled', 'payment_failed', 'checkout_initiated')
         AND (
           sm.sale_id = s.id
@@ -341,6 +380,13 @@ export async function ensureProductMovements(
             labelsStr.includes("fatura_kalem_revizyon")
           );
 
+          const preHealNetRes = await pool.query(
+            `SELECT COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0) AS net
+             FROM stock_movements WHERE product_id = $1`,
+            [productId]
+          );
+          let runningHealNet = Number(preHealNetRes.rows[0]?.net || 0);
+
           for (const initRow of initCheckRes.rows) {
             const initQty = Number(initRow.quantity) || 0;
             const initPrice = Number(initRow.unit_price) || 0;
@@ -348,6 +394,12 @@ export async function ensureProductMovements(
             const initCur = String(initRow.currency || pf?.cost_currency || pf?.currency || 'TRY').toUpperCase();
             const initTs = new Date(initRow.created_at || pf?.created_at || 0).getTime();
             const initDateStr = initRow.created_at ? new Date(initRow.created_at).toISOString().slice(0, 10) : '';
+
+            // Guardrail: NEVER delete initial_stock if doing so would drive the product's ledger negative!
+            // That proves those units were legitimately sold/consumed from pre-system opening inventory.
+            if (runningHealNet - initQty < -0.001) {
+              continue;
+            }
 
             // Case 1: Created by legacy startup auto-fabricator ('Açılış Stok / Devir Kaydı') on a product that has purchase invoices
             const isLegacyStartupFabrication = initDesc === 'Açılış Stok / Devir Kaydı';
@@ -441,7 +493,9 @@ export async function ensureProductMovements(
             });
 
             if (matchedPhantom) {
+              await pool.query("DELETE FROM stock_movements WHERE product_id = $1 AND reference_movement_id = $2", [productId, initRow.id]);
               await pool.query("DELETE FROM stock_movements WHERE id = $1", [initRow.id]);
+              runningHealNet -= initQty;
             }
           }
         }
@@ -508,22 +562,35 @@ export async function ensureProductMovements(
       );
     }
 
-    const diff = currentStock - ledgerNet;
+    const targetStock = options?.explicitOperatorRevision && options?.newStock !== undefined
+      ? Math.round(Number(options.newStock) * 10000) / 10000
+      : Math.round(currentStock * 10000) / 10000;
+    const exactLedgerNet = Math.round(ledgerNet * 10000) / 10000;
+    const diff = Math.round((targetStock - exactLedgerNet) * 10000) / 10000;
+
     if (options?.explicitOperatorRevision) {
-      // Operator explicitly changed stock count -> record the exact manual revision delta
-      if (Math.abs(diff) > 0.001) {
+      // Operator explicitly changed stock count -> record exact delta against TRUE ledgerNet (never stale oldStock!)
+      if (Math.abs(diff) > 0.0001) {
         const virmanType = diff > 0 ? 'in' : 'out';
         const virmanQty = Math.abs(diff);
-        const virmanDesc = `Manuel Stok Revizyonu (Önceki: ${ledgerNet} → Yeni: ${currentStock} ${unitLabel})`;
+        const virmanDesc = `Manuel Stok Revizyonu (Önceki: ${exactLedgerNet} → Yeni: ${targetStock} ${unitLabel})`;
         await pool.query(`
           INSERT INTO stock_movements (store_id, product_id, type, quantity, source, description, unit_price, currency, created_at)
           VALUES ($1, $2, $3, $4, 'manual_adjustment', $5, $6, $7, CURRENT_TIMESTAMP)
         `, [prod.store_id, prod.id, virmanType, virmanQty, virmanDesc, baseUnitPrice, baseCurrency]);
       }
+      if (Math.abs(currentStock - targetStock) > 0.0001) {
+        await pool.query(
+          "UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+          [targetStock, prod.id]
+        );
+      }
+      await reconcileProductDefaultLocation(pool, prod.store_id, Number(prod.id)).catch(() => {});
+      invalidateStoreProductsCache(prod.store_id);
     } else if (totalMovCount > 0) {
-      // Real movements exist -> NEVER invent a fake initial_stock or virman; keep products.stock_quantity strictly equal to SUM(in) - SUM(out)
-      const trueStock = Math.max(0, ledgerNet);
-      if (Math.abs(currentStock - trueStock) > 0.001) {
+      // Real movements exist -> NEVER silently clamp to 0; keep products.stock_quantity strictly equal to SUM(in) - SUM(out)
+      const trueStock = exactLedgerNet;
+      if (Math.abs(currentStock - trueStock) > 0.0001) {
         await pool.query(
           "UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
           [trueStock, prod.id]
@@ -539,8 +606,8 @@ export async function ensureProductMovements(
 
 /**
  * Deterministic Single-Source-of-Truth stock recalculation from stock_movements.
- * Guarantees products.stock_quantity === GREATEST(0, SUM(in) - SUM(out)) whenever
- * ledger rows exist, eliminating incremental drift (+/-1 errors) across invoice/order mutations.
+ * Guarantees products.stock_quantity === ROUND(SUM(in) - SUM(out), 4) whenever
+ * ledger rows exist, with ZERO silent 0-clamping split-brain between Product List and Statement.
  */
 export async function recalculateProductStockFromLedger(
   clientOrPool: any,
@@ -551,14 +618,14 @@ export async function recalculateProductStockFromLedger(
   try {
     const res = await clientOrPool.query(
       `SELECT COUNT(*) AS cnt,
-              COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0) AS net
+              ROUND(COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0)::numeric, 4) AS net
        FROM stock_movements
        WHERE product_id = $1`,
       [productId]
     );
     const cnt = parseInt(res.rows[0]?.cnt || '0', 10);
     if (cnt > 0) {
-      const trueStock = Math.max(0, Number(res.rows[0]?.net || 0));
+      const trueStock = Math.round(Number(res.rows[0]?.net || 0) * 10000) / 10000;
       await clientOrPool.query(
         "UPDATE products SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND store_id = $3",
         [trueStock, productId, storeId]
@@ -571,4 +638,233 @@ export async function recalculateProductStockFromLedger(
     console.error("[recalculateProductStockFromLedger] Error:", err);
     return null;
   }
+}
+
+/**
+ * Read-only stock integrity audit across one store or all stores.
+ * Reports exact counts of list-vs-ledger mismatches, orphan reversals, purchase sale_id pollution, and negative balances.
+ */
+export async function auditStoreStockIntegrity(storeId?: number) {
+  const storeFilter = storeId ? "AND p.store_id = $1" : "";
+  const movStoreFilter = storeId ? "AND sm.store_id = $1" : "";
+  const params = storeId ? [storeId] : [];
+
+  const [mismatchRes, orphanRevRes, pollutedPurchaseRes, negativeRes] = await Promise.all([
+    pool.query(
+      `WITH ledger AS (
+         SELECT product_id,
+                COUNT(*)::int AS mov_count,
+                ROUND(COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0)::numeric, 4) AS ledger_net
+         FROM stock_movements
+         WHERE product_id IS NOT NULL AND product_id > 0
+         GROUP BY product_id
+       )
+       SELECT p.id, p.store_id, p.name, p.barcode,
+              COALESCE(p.stock_quantity, 0)::numeric AS product_stock,
+              l.ledger_net,
+              l.mov_count
+       FROM products p
+       JOIN ledger l ON l.product_id = p.id
+       WHERE ABS(COALESCE(p.stock_quantity, 0)::numeric - l.ledger_net) > 0.0001
+       ${storeFilter}
+       ORDER BY p.id ASC`,
+      params
+    ),
+    pool.query(
+      `SELECT sm.id, sm.store_id, sm.product_id, sm.type, sm.quantity, sm.reference_movement_id, sm.description
+       FROM stock_movements sm
+       WHERE sm.product_id IS NOT NULL AND sm.product_id > 0
+         ${movStoreFilter}
+         AND (
+           (sm.reference_movement_id IS NOT NULL AND NOT EXISTS (
+             SELECT 1 FROM stock_movements ref
+             WHERE ref.id = sm.reference_movement_id AND ref.product_id = sm.product_id
+           ))
+           OR (
+             sm.reference_movement_id IS NULL
+             AND COALESCE(sm.description, '') ~* '\\(Ref\\s*#[0-9]+'
+             AND NOT EXISTS (
+               SELECT 1 FROM stock_movements ref
+               WHERE ref.product_id = sm.product_id
+                 AND ref.id = (substring(sm.description FROM '\\(Ref\\s*#([0-9]+)'))::int
+             )
+           )
+         )`,
+      params
+    ),
+    pool.query(
+      `SELECT sm.id, sm.store_id, sm.product_id, sm.invoice_id, sm.sale_id, sm.description
+       FROM stock_movements sm
+       WHERE sm.sale_id IS NOT NULL
+         AND (sm.source = 'purchase_invoice' OR sm.invoice_type = 'purchase')
+         ${movStoreFilter}`,
+      params
+    ),
+    pool.query(
+      `WITH ledger AS (
+         SELECT product_id,
+                ROUND(COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0)::numeric, 4) AS ledger_net
+         FROM stock_movements
+         WHERE product_id IS NOT NULL AND product_id > 0
+         GROUP BY product_id
+       )
+       SELECT p.id, p.store_id, p.name, p.barcode,
+              COALESCE(p.stock_quantity, 0)::numeric AS product_stock,
+              l.ledger_net
+       FROM products p
+       JOIN ledger l ON l.product_id = p.id
+       WHERE l.ledger_net < -0.0001
+       ${storeFilter}
+       ORDER BY l.ledger_net ASC, p.id ASC`,
+      params
+    )
+  ]);
+
+  return {
+    mismatchCount: mismatchRes.rows.length,
+    orphanReversalCount: orphanRevRes.rows.length,
+    pollutedPurchaseCount: pollutedPurchaseRes.rows.length,
+    negativeStockCount: negativeRes.rows.length,
+    mismatches: mismatchRes.rows.slice(0, 100),
+    orphanReversals: orphanRevRes.rows.slice(0, 100),
+    pollutedPurchases: pollutedPurchaseRes.rows.slice(0, 100),
+    negativeStocks: negativeRes.rows.slice(0, 100)
+  };
+}
+
+/**
+ * Deterministic, idempotent stock integrity reconciler across one store or all stores.
+ * Removes orphan reversals, strips polluted purchase sale_ids, cleans phantom/duplicate/cancelled rows,
+ * and guarantees products.stock_quantity === ROUND(SUM(in) - SUM(out), 4) for every product with movements.
+ */
+export async function reconcileStoreStockIntegrity(storeId?: number) {
+  const movFilter = storeId ? "AND sm.store_id = $1" : "";
+  const prodFilter = storeId ? "AND p.store_id = $1" : "";
+  const params = storeId ? [storeId] : [];
+
+  // 1. Delete all orphan reversal movements first (cannot ever be valid without their referenced entry)
+  const orphanDel = await pool.query(
+    `DELETE FROM stock_movements sm
+     WHERE sm.product_id IS NOT NULL AND sm.product_id > 0
+       ${movFilter}
+       AND (
+         (sm.reference_movement_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM stock_movements ref
+           WHERE ref.id = sm.reference_movement_id AND ref.product_id = sm.product_id
+         ))
+         OR (
+           sm.reference_movement_id IS NULL
+           AND COALESCE(sm.description, '') ~* '\\(Ref\\s*#[0-9]+'
+           AND NOT EXISTS (
+             SELECT 1 FROM stock_movements ref
+             WHERE ref.product_id = sm.product_id
+               AND ref.id = (substring(sm.description FROM '\\(Ref\\s*#([0-9]+)'))::int
+           )
+         )
+       )
+     RETURNING sm.product_id, sm.store_id`,
+    params
+  );
+
+  // 2. Strip sale_id erroneously attached to purchase_invoice movements
+  const purchaseClean = await pool.query(
+    `UPDATE stock_movements sm
+     SET sale_id = NULL
+     WHERE sm.sale_id IS NOT NULL
+       AND (sm.source = 'purchase_invoice' OR sm.invoice_type = 'purchase')
+       ${movFilter}`,
+    params
+  );
+
+  // 3. Identify products needing full movement-level cleanup (phantoms, duplicates, cancelled sales)
+  const poisonedRes = await pool.query(
+    `SELECT DISTINCT sm.product_id, sm.store_id
+     FROM stock_movements sm
+     WHERE sm.product_id IS NOT NULL
+       AND sm.product_id > 0
+       ${movFilter}
+       AND (
+         (sm.source = 'manual_adjustment' AND sm.description LIKE 'Stok Hareket Virmanı: Sayım / Envanter Revizyonu%')
+         OR COALESCE(sm.description, '') ILIKE '%Envanter Stok Senkronizasyonu%'
+         OR COALESCE(sm.description, '') ILIKE '%Envanter Stok Mutabakatı%'
+         OR COALESCE(sm.description, '') ILIKE 'Stok Miktarı Güncellendi (Manuel%'
+         OR (sm.source IN ('web_sale', 'web') AND sm.sale_id IS NULL)
+       )
+     UNION
+     SELECT DISTINCT sm.product_id, sm.store_id
+     FROM stock_movements sm
+     LEFT JOIN sales_invoices si ON sm.invoice_id = si.id AND (sm.invoice_type = 'sales' OR sm.source = 'sales_invoice')
+     WHERE sm.product_id IS NOT NULL
+       AND sm.product_id > 0
+       AND sm.type = 'out'
+       ${movFilter}
+       AND COALESCE(sm.sale_id, si.sale_id) IS NOT NULL
+     GROUP BY sm.product_id, sm.store_id, COALESCE(sm.sale_id, si.sale_id)
+     HAVING COUNT(*) > 1
+     UNION
+     SELECT DISTINCT sm.product_id, sm.store_id
+     FROM stock_movements sm
+     JOIN sales s ON (
+       sm.sale_id = s.id
+       OR (
+         sm.sale_id IS NULL
+         AND sm.store_id = s.store_id
+         AND sm.source IN ('web_sale', 'web', 'sale', 'pos', 'pos_sale', 'sales_invoice')
+         AND sm.description ~* ('#' || s.id::text || '([^0-9]|$)')
+       )
+     )
+     WHERE sm.product_id IS NOT NULL
+       AND sm.product_id > 0
+       AND sm.type = 'out'
+       AND COALESCE(sm.source, '') <> 'purchase_invoice'
+       AND COALESCE(sm.invoice_type, '') <> 'purchase'
+       ${movFilter}
+       AND LOWER(COALESCE(s.status, '')) IN ('cancelled', 'iptal', 'canceled', 'payment_failed', 'checkout_initiated')`,
+    params
+  );
+
+  const repairedProductIds = new Set<number>();
+  for (const row of poisonedRes.rows) {
+    const pid = Number(row.product_id);
+    const sid = Number(row.store_id);
+    if (pid > 0 && sid > 0 && !repairedProductIds.has(pid)) {
+      repairedProductIds.add(pid);
+      await ensureProductMovements(pid, sid);
+    }
+  }
+
+  // 4. Bulk deterministic sync: guarantee products.stock_quantity === ROUND(SUM(in) - SUM(out), 4) for EVERY product with movements
+  const bulkSyncRes = await pool.query(
+    `WITH ledger AS (
+       SELECT product_id,
+              ROUND(COALESCE(SUM(CASE WHEN type = 'in' THEN quantity ELSE -quantity END), 0)::numeric, 4) AS ledger_net
+       FROM stock_movements
+       WHERE product_id IS NOT NULL AND product_id > 0
+       GROUP BY product_id
+     )
+     UPDATE products p
+     SET stock_quantity = l.ledger_net,
+         updated_at = CURRENT_TIMESTAMP
+     FROM ledger l
+     WHERE p.id = l.product_id
+       ${prodFilter}
+       AND ABS(COALESCE(p.stock_quantity, 0)::numeric - l.ledger_net) > 0.0001
+     RETURNING p.id, p.store_id`,
+    params
+  );
+
+  const affectedStores = new Set<number>();
+  for (const r of orphanDel.rows) if (r.store_id) affectedStores.add(Number(r.store_id));
+  for (const r of bulkSyncRes.rows) if (r.store_id) affectedStores.add(Number(r.store_id));
+  if (storeId) affectedStores.add(storeId);
+  for (const sid of affectedStores) {
+    invalidateStoreProductsCache(sid);
+  }
+
+  return {
+    deletedOrphanReversals: orphanDel.rowCount || 0,
+    cleanedPurchaseSaleIds: purchaseClean.rowCount || 0,
+    repairedProducts: repairedProductIds.size,
+    bulkSyncedProducts: bulkSyncRes.rowCount || 0
+  };
 }

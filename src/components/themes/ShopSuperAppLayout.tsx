@@ -202,7 +202,7 @@ export const ShopSuperAppLayout: React.FC<ShopThemeLayoutProps> = ({
     heroFeaturedProducts[heroIndex] || heroFeaturedProducts[0] || products[0];
   const resolvedHeroTitle = primaryHeroProduct
     ? getLocalizedProductName(primaryHeroProduct, lang)
-    : heroConfig.title || storeName;
+    : heroConfig.title || "";
   const resolvedHeroSubtitle =
     (primaryHeroProduct ? getLocalizedProductDescription(primaryHeroProduct, lang) : "") ||
     heroConfig.subtitle ||

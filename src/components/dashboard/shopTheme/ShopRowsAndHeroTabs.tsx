@@ -960,23 +960,22 @@ export const ShopHeroTab: React.FC<ShopHeroTabProps> = ({
                       }}
                     />
                   )}
-                  <div className="absolute inset-0 p-3 flex flex-col justify-end pointer-events-none">
-                    <span
-                      className="text-[10px] font-bold uppercase tracking-wider text-amber-300"
-                      style={{ textShadow: "0 1px 6px rgba(0,0,0,0.65)" }}
-                    >
-                      {isTr ? "Canlı Görünüm" : "Live Preview"}
-                    </span>
-                    <p
-                      className="text-xs font-bold text-white truncate max-w-[85%]"
-                      style={{ textShadow: "0 1px 10px rgba(0,0,0,0.65)" }}
-                    >
-                      {netflixConfig.hero_title?.trim() ||
-                        branding?.hero_title?.trim() ||
-                        branding?.store_name ||
-                        (isTr ? "Vitrin Banner Başlığı" : "Storefront Banner Headline")}
-                    </p>
-                  </div>
+                  {((netflixConfig.hero_title ?? branding?.hero_title ?? "").trim()) && (
+                    <div className="absolute inset-0 p-3 flex flex-col justify-end pointer-events-none">
+                      <span
+                        className="text-[10px] font-bold uppercase tracking-wider text-amber-300"
+                        style={{ textShadow: "0 1px 6px rgba(0,0,0,0.65)" }}
+                      >
+                        {isTr ? "Canlı Görünüm" : "Live Preview"}
+                      </span>
+                      <p
+                        className="text-xs font-bold text-white truncate max-w-[85%]"
+                        style={{ textShadow: "0 1px 10px rgba(0,0,0,0.65)" }}
+                      >
+                        {(netflixConfig.hero_title ?? branding?.hero_title ?? "").trim()}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Quick Presets + 3 Sliders */}

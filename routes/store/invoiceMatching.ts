@@ -1468,6 +1468,110 @@ export function detectExpenseCategory(
 }
 
 /**
+ * Safely deletes invoice-generated products (tagged with yeni_fatura_urunu or fatura_kalem_revizyon)
+ * when they have zero remaining references across sales, invoices, stock movements, recipes,
+ * quotations, or e-waybills.
+ */
+export async function cleanupOrphanInvoiceAutoProducts(
+  clientOrPool: any,
+  storeId: number,
+  invoiceId: number,
+  candidateProductIds: number[],
+  candidateProductNames: string[] = []
+): Promise<number[]> {
+  const deletedProductIds: number[] = [];
+  const idsToCheck = new Set<number>(
+    (candidateProductIds || []).map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
+  );
+
+  // Also resolve previously unlinked orphan auto-products by exact name (e.g. invoices converted to expense earlier)
+  const cleanNames = Array.from(
+    new Set(
+      (candidateProductNames || [])
+        .map((n) => String(n || '').trim())
+        .filter((n) => n.length > 0)
+    )
+  );
+  for (const prodName of cleanNames) {
+    try {
+      const nameMatchRes = await clientOrPool.query(
+        `SELECT id FROM products
+         WHERE store_id = $1
+           AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+           AND COALESCE(stock_quantity, 0) <= 0
+           AND (
+             COALESCE(labels::text, '') LIKE '%yeni_fatura_urunu%'
+             OR COALESCE(labels::text, '') LIKE '%fatura_kalem_revizyon%'
+           )`,
+        [storeId, prodName]
+      );
+      for (const row of nameMatchRes.rows) {
+        if (row.id) idsToCheck.add(Number(row.id));
+      }
+    } catch (e) {
+      console.error(`Error resolving unlinked auto-created product by name (${prodName}):`, e);
+    }
+  }
+
+  for (const pid of idsToCheck) {
+    try {
+      const prodRes = await clientOrPool.query(
+        "SELECT id, labels, stock_quantity FROM products WHERE id = $1 AND store_id = $2",
+        [pid, storeId]
+      );
+      if (prodRes.rows.length === 0) continue;
+
+      const p = prodRes.rows[0];
+      const labelsStr = JSON.stringify(p.labels || []);
+      const isAutoCreated =
+        labelsStr.includes("yeni_fatura_urunu") ||
+        labelsStr.includes("fatura_kalem_revizyon");
+
+      if (!isAutoCreated) continue;
+
+      // Verify zero usage across POS sales, sales invoices, other purchase invoices, stock ledger, recipes, quotations, and e-waybills
+      const refCheck = await clientOrPool.query(
+        `SELECT
+           EXISTS(SELECT 1 FROM sale_items WHERE product_id = $1) AS has_pos_sale,
+           EXISTS(SELECT 1 FROM sales_invoice_items WHERE product_id = $1) AS has_sales_inv,
+           EXISTS(SELECT 1 FROM purchase_invoice_items WHERE product_id = $1 AND purchase_invoice_id != $2) AS has_other_purch,
+           EXISTS(SELECT 1 FROM stock_movements WHERE product_id = $1) AS has_moves,
+           EXISTS(SELECT 1 FROM product_recipes WHERE product_id = $1 OR ingredient_id = $1) AS has_recipe,
+           EXISTS(SELECT 1 FROM quotation_items WHERE product_id = $1) AS has_quote,
+           EXISTS(SELECT 1 FROM e_waybill_items WHERE product_id = $1) AS has_waybill`,
+        [pid, invoiceId]
+      );
+      const refs = refCheck.rows[0] || {};
+      const isReferenced = Boolean(
+        refs.has_pos_sale ||
+        refs.has_sales_inv ||
+        refs.has_other_purch ||
+        refs.has_moves ||
+        refs.has_recipe ||
+        refs.has_quote ||
+        refs.has_waybill
+      );
+
+      if (!isReferenced) {
+        await clientOrPool.query(
+          "DELETE FROM products WHERE id = $1 AND store_id = $2",
+          [pid, storeId]
+        );
+        deletedProductIds.push(pid);
+      }
+    } catch (e) {
+      console.error(`Error cleaning auto-created product ${pid}:`, e);
+    }
+  }
+
+  if (deletedProductIds.length > 0) {
+    invalidateStoreProductsCache(storeId);
+  }
+
+  return deletedProductIds;
+}
+
+/**
  * Reverts stock additions, deletes stock movements, cleans up orphan auto-created products,
  * and sets invoice items to non-inventory state for an expense invoice.
  */
@@ -1475,35 +1579,36 @@ export async function revertInvoiceStockAndProducts(
   clientOrPool: any,
   storeId: number,
   invoiceId: number
-): Promise<{ revertedCount: number; deletedProductsCount: number }> {
+): Promise<{ revertedCount: number; deletedProductsCount: number; deletedProductIds: number[] }> {
   // Fetch invoice details
   const invRes = await clientOrPool.query(
     "SELECT id, invoice_number, document_number FROM purchase_invoices WHERE id = $1 AND store_id = $2",
     [invoiceId, storeId]
   );
-  if (invRes.rows.length === 0) return { revertedCount: 0, deletedProductsCount: 0 };
+  if (invRes.rows.length === 0) return { revertedCount: 0, deletedProductsCount: 0, deletedProductIds: [] };
   const inv = invRes.rows[0];
-  const invNum = inv.invoice_number || inv.document_number || '';
+  const invNum = (inv.invoice_number || '').trim();
+  const docNum = (inv.document_number || inv.invoice_number || '').trim();
 
   // Get all items in this purchase invoice
   const itemsRes = await clientOrPool.query(
-    "SELECT id, product_id, barcode, product_code, quantity, system_quantity FROM purchase_invoice_items WHERE purchase_invoice_id = $1",
+    "SELECT id, product_id, product_name, barcode, product_code, quantity, system_quantity FROM purchase_invoice_items WHERE purchase_invoice_id = $1",
     [invoiceId]
   );
 
   let revertedCount = 0;
-  let deletedProductsCount = 0;
   const productIdsToCheck: number[] = [];
+  const unlinkedProductNames: string[] = [];
 
   for (const item of itemsRes.rows) {
-    let prodId = item.product_id;
+    let prodId = item.product_id ? Number(item.product_id) : null;
     if (!prodId && (item.barcode || item.product_code)) {
       const pFind = await clientOrPool.query(
         "SELECT id FROM products WHERE store_id = $1 AND (barcode = $2 OR (product_code IS NOT NULL AND product_code = $3)) LIMIT 1",
         [storeId, item.barcode || '__NONE__', item.product_code || '__NONE__']
       );
       if (pFind.rows.length > 0) {
-        prodId = pFind.rows[0].id;
+        prodId = Number(pFind.rows[0].id);
       }
     }
 
@@ -1511,17 +1616,18 @@ export async function revertInvoiceStockAndProducts(
       const qtyToDeduct = item.system_quantity != null ? Number(item.system_quantity) : Number(item.quantity || 1);
       if (qtyToDeduct > 0) {
         await clientOrPool.query(
-          "UPDATE products SET stock_quantity = GREATEST(0, stock_quantity - $1) WHERE id = $2 AND store_id = $3",
+          "UPDATE products SET stock_quantity = GREATEST(0, COALESCE(stock_quantity, 0) - $1) WHERE id = $2 AND store_id = $3",
           [qtyToDeduct, prodId, storeId]
         );
         revertedCount++;
       }
       productIdsToCheck.push(prodId);
+    } else if (item.product_name) {
+      unlinkedProductNames.push(String(item.product_name));
     }
   }
 
   // Delete all stock movement logs related to this invoice
-  const cleanRevertInvNum = (invNum || '').trim();
   await clientOrPool.query(
     `DELETE FROM stock_movements 
      WHERE store_id = $1 
@@ -1529,9 +1635,11 @@ export async function revertInvoiceStockAndProducts(
        AND (
          invoice_id = $2
          OR ($3::text <> '' AND invoice_number = $3)
+         OR ($4::text <> '' AND invoice_number = $4)
          OR ($3::text <> '' AND description LIKE ('%' || $3 || '%'))
+         OR ($4::text <> '' AND description LIKE ('%' || $4 || '%'))
        )`,
-    [storeId, invoiceId, cleanRevertInvNum]
+    [storeId, invoiceId, invNum, docNum]
   );
 
   // Unlink items from product catalog so they do not show barcode/stock links
@@ -1540,45 +1648,24 @@ export async function revertInvoiceStockAndProducts(
     [invoiceId]
   );
 
-  // Check if any referenced products were auto-created exclusively for incoming invoices and have no other transactions
-  for (const pid of Array.from(new Set(productIdsToCheck))) {
-    try {
-      const prodRes = await clientOrPool.query(
-        "SELECT id, labels, stock_quantity FROM products WHERE id = $1 AND store_id = $2",
-        [pid, storeId]
-      );
-      if (prodRes.rows.length > 0) {
-        const p = prodRes.rows[0];
-        const labelsStr = JSON.stringify(p.labels || []);
-        const isAutoCreated = labelsStr.includes("yeni_fatura_urunu");
+  // Clean up any auto-created products exclusively linked to this invoice
+  const deletedProductIds = await cleanupOrphanInvoiceAutoProducts(
+    clientOrPool,
+    storeId,
+    invoiceId,
+    productIdsToCheck,
+    unlinkedProductNames
+  );
 
-        if (isAutoCreated) {
-          // Check if this product is used in any sale or other invoice
-          const saleCheck = await clientOrPool.query(
-            "SELECT 1 FROM sales_items WHERE product_id = $1 LIMIT 1",
-            [pid]
-          );
-          const otherInvCheck = await clientOrPool.query(
-            "SELECT 1 FROM purchase_invoice_items WHERE product_id = $1 AND purchase_invoice_id != $2 LIMIT 1",
-            [pid, invoiceId]
-          );
-          const movesCheck = await clientOrPool.query(
-            "SELECT 1 FROM stock_movements WHERE product_id = $1 LIMIT 1",
-            [pid]
-          );
-
-          if (saleCheck.rows.length === 0 && otherInvCheck.rows.length === 0 && movesCheck.rows.length === 0) {
-            await clientOrPool.query("DELETE FROM products WHERE id = $1 AND store_id = $2", [pid, storeId]);
-            deletedProductsCount++;
-          }
-        }
-      }
-    } catch (e) {
-      console.error(`Error cleaning auto-created product ${pid}:`, e);
-    }
+  if (revertedCount > 0 || deletedProductIds.length > 0) {
+    invalidateStoreProductsCache(storeId);
   }
 
-  return { revertedCount, deletedProductsCount };
+  return {
+    revertedCount,
+    deletedProductsCount: deletedProductIds.length,
+    deletedProductIds
+  };
 }
 
 /**
@@ -2484,6 +2571,7 @@ export async function transferAndCleanupInvoiceGeneratedProduct(
 
           // Remove the invoice-generated temporary product from inventory
           await clientOrPool.query("DELETE FROM products WHERE id = $1 AND store_id = $2", [oldProductId, storeId]);
+          invalidateStoreProductsCache(storeId);
           return { deletedOldProductId: oldProductId };
         }
       }
