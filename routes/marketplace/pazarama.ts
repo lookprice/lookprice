@@ -21,6 +21,7 @@ import {
   IndexedMarketplaceCategory,
   stripCategoryIndexFields,
 } from "./shared";
+import { formatTurkeyDateYMD, formatTurkeyTimeHMS } from "../../src/utils/turkeyTime";
 
 const router = express.Router();
 
@@ -252,9 +253,11 @@ router.post("/pazarama/sync", authenticate, async (req: any, res) => {
             taxAmount = Math.round((grandTotal - subtotal) * 100) / 100;
           }
 
+          const pzInvoiceDateYmd = formatTurkeyDateYMD(pzOrderDate);
+          const pzInvoiceTimeHms = formatTurkeyTimeHMS(pzOrderDate);
           const invoiceRes = await client.query(
-            "INSERT INTO sales_invoices (store_id, customer_id, sale_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, is_tax_inclusive, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
-            [storeId, customerId, saleId, invoiceNumber, pzOrderDate, subtotal, taxAmount, grandTotal, 'TRY', 'Pazarama Satış', `Pazarama Siparişi: ${orderId}`, 'marketplace', isPzCancelled ? 'cancelled' : 'completed', true, pzOrderDate]
+            "INSERT INTO sales_invoices (store_id, customer_id, sale_id, invoice_number, invoice_date, invoice_time, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, is_tax_inclusive, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
+            [storeId, customerId, saleId, invoiceNumber, pzInvoiceDateYmd, pzInvoiceTimeHms, subtotal, taxAmount, grandTotal, 'TRY', 'Pazarama Satış', `Pazarama Siparişi: ${orderId}`, 'marketplace', isPzCancelled ? 'cancelled' : 'completed', true, pzOrderDate]
           );
           const salesInvoiceId = invoiceRes.rows[0].id;
 

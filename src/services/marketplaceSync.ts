@@ -2,6 +2,7 @@ import { pool, logAction, addStockMovement } from "../../models/db";
 import axios, { AxiosError } from "axios";
 import { parseStringPromise } from 'xml2js';
 import { syncMarketplaceOrderTreasury } from "../../routes/store/treasurySync";
+import { parseTurkeyMarketplaceDate, formatTurkeyDateYMD, formatTurkeyTimeHMS } from "../utils/turkeyTime";
 
 /**
  * Computes net sellable stock for e-marketplaces by subtracting customer-reserved stock
@@ -477,24 +478,7 @@ export async function syncN11Orders(client: any, storeId: number, settings: any,
 }
 
 function parseN11OrderDate(rawDateStr: any): Date {
-    if (!rawDateStr) return new Date();
-    if (rawDateStr instanceof Date) return rawDateStr;
-    const str = String(rawDateStr).trim();
-    if (!str) return new Date();
-    const trMatch = str.match(/^(\d{2})[\/\.](\d{2})[\/\.](\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
-    if (trMatch) {
-        const day = parseInt(trMatch[1], 10);
-        const month = parseInt(trMatch[2], 10) - 1;
-        const year = parseInt(trMatch[3], 10);
-        const hour = trMatch[4] ? parseInt(trMatch[4], 10) : 0;
-        const min = trMatch[5] ? parseInt(trMatch[5], 10) : 0;
-        const sec = trMatch[6] ? parseInt(trMatch[6], 10) : 0;
-        const parsed = new Date(year, month, day, hour, min, sec);
-        if (!isNaN(parsed.getTime())) return parsed;
-    }
-    const parsedIso = new Date(str);
-    if (!isNaN(parsedIso.getTime())) return parsedIso;
-    return new Date();
+    return parseTurkeyMarketplaceDate(rawDateStr);
 }
 
 export async function syncStoreN11OrdersToDatabase(storeId: number, settings: any, days?: number): Promise<{ syncedCount: number; newOrdersCount: number }> {
@@ -751,6 +735,8 @@ export async function syncStoreN11OrdersToDatabase(storeId: number, settings: an
                 }
 
                 if (salesInvoiceId) {
+                    const n11InvoiceDateYmd = formatTurkeyDateYMD(n11OrderDate);
+                    const n11InvoiceTimeHms = formatTurkeyTimeHMS(n11OrderDate);
                     await client.query(
                         `UPDATE sales_invoices SET 
                            customer_id = COALESCE($1, customer_id), 
@@ -760,17 +746,22 @@ export async function syncStoreN11OrdersToDatabase(storeId: number, settings: an
                            tax_office = $4,
                            address = $5,
                            customer_email = $6,
-                           invoice_date = $7, 
+                           invoice_date = CASE
+                             WHEN ettn IS NOT NULL AND UPPER(COALESCE(integration_status, '')) IN ('APPROVED','ONAYLANDI','1300','SUCCESS','SENT','GÖNDERİLDİ','GONDERILDI','QUEUED','PROCESSING')
+                             THEN invoice_date
+                             ELSE $7::date
+                           END,
+                           invoice_time = COALESCE(NULLIF(TRIM(invoice_time), ''), $16),
                            total_amount = $8, 
                            tax_amount = $9, 
                            grand_total = $10, 
                            notes = $11, 
                            waybill_carrier_name = $12,
                            waybill_tracking_number = $13,
-                           created_at = $7,
+                           created_at = $17,
                            status = CASE WHEN $15 THEN 'cancelled' ELSE status END
                          WHERE id = $14`,
-                        [customerId, fullCustomerName, taxNumber, taxOffice, fullBillingAddressStr, customerEmail, n11OrderDate, subtotal, taxAmount, grandTotal, orderNotes, shippingCarrier, shippingTrackingNumber, salesInvoiceId, isN11Cancelled]
+                        [customerId, fullCustomerName, taxNumber, taxOffice, fullBillingAddressStr, customerEmail, n11InvoiceDateYmd, subtotal, taxAmount, grandTotal, orderNotes, shippingCarrier, shippingTrackingNumber, salesInvoiceId, isN11Cancelled, n11InvoiceTimeHms, n11OrderDate]
                     );
 
                     const existingItemsCheck = await client.query(
@@ -875,9 +866,11 @@ export async function syncStoreN11OrdersToDatabase(storeId: number, settings: an
                 );
                 const saleId = saleRes.rows[0].id;
 
+                const n11InvoiceDateYmd = formatTurkeyDateYMD(n11OrderDate);
+                const n11InvoiceTimeHms = formatTurkeyTimeHMS(n11OrderDate);
                 const invoiceRes = await client.query(
-                    "INSERT INTO sales_invoices (store_id, sale_id, customer_id, customer_name, company_title, tax_number, tax_office, address, customer_email, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, waybill_carrier_name, waybill_tracking_number, is_tax_inclusive, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id",
-                    [storeId, saleId, customerId, fullCustomerName, fullCustomerName, taxNumber, taxOffice, fullBillingAddressStr, customerEmail, invoiceNumber, n11OrderDate, subtotal, taxAmount, grandTotal, 'TRY', 'N11 Satış', orderNotes, 'marketplace', isN11Cancelled ? 'cancelled' : 'completed', shippingCarrier, shippingTrackingNumber, true, n11OrderDate]
+                    "INSERT INTO sales_invoices (store_id, sale_id, customer_id, customer_name, company_title, tax_number, tax_office, address, customer_email, invoice_number, invoice_date, invoice_time, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status, waybill_carrier_name, waybill_tracking_number, is_tax_inclusive, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id",
+                    [storeId, saleId, customerId, fullCustomerName, fullCustomerName, taxNumber, taxOffice, fullBillingAddressStr, customerEmail, invoiceNumber, n11InvoiceDateYmd, n11InvoiceTimeHms, subtotal, taxAmount, grandTotal, 'TRY', 'N11 Satış', orderNotes, 'marketplace', isN11Cancelled ? 'cancelled' : 'completed', shippingCarrier, shippingTrackingNumber, true, n11OrderDate]
                 );
                 const salesInvoiceId = invoiceRes.rows[0].id;
 
@@ -939,16 +932,7 @@ export async function syncHepsiburadaOrders(client: any, storeId: number, settin
 }
 
 function parseTrendyolOrderDate(rawDate: any): Date {
-    if (rawDate === null || rawDate === undefined || rawDate === "") return new Date();
-    if (rawDate instanceof Date && !isNaN(rawDate.getTime())) return rawDate;
-    const num = Number(rawDate);
-    if (Number.isFinite(num) && num > 0) {
-        const ms = num < 10_000_000_000 ? num * 1000 : num;
-        const d = new Date(ms);
-        if (!isNaN(d.getTime())) return d;
-    }
-    const parsed = new Date(String(rawDate));
-    return isNaN(parsed.getTime()) ? new Date() : parsed;
+    return parseTurkeyMarketplaceDate(rawDate);
 }
 
 export async function syncTrendyolOrders(client: any, storeId: number, settings: any, days: number = 28) {
@@ -1288,12 +1272,14 @@ export async function syncStoreTrendyolOrdersToDatabase(
                 );
                 const saleId = saleRes.rows[0].id;
 
+                const tyInvoiceDateYmd = formatTurkeyDateYMD(tyOrderDate);
+                const tyInvoiceTimeHms = formatTurkeyTimeHMS(tyOrderDate);
                 const invoiceRes = await client.query(
                     `INSERT INTO sales_invoices
                       (store_id, sale_id, customer_id, customer_name, company_title, tax_number, tax_office, address, customer_district, customer_city, customer_email,
-                       invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status,
+                       invoice_number, invoice_date, invoice_time, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status,
                        is_tax_inclusive, invoice_profile, gi_invoice_type, waybill_carrier_name, waybill_tracking_number, created_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
                      RETURNING id`,
                     [
                         storeId,
@@ -1308,7 +1294,8 @@ export async function syncStoreTrendyolOrdersToDatabase(
                         customerCity,
                         customerEmail,
                         invoiceNumber,
-                        tyOrderDate,
+                        tyInvoiceDateYmd,
+                        tyInvoiceTimeHms,
                         subtotal,
                         taxAmount,
                         grandTotal,

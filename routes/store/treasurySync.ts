@@ -1,6 +1,7 @@
 import { Pool, PoolClient } from "pg";
 import { pool } from "../../models/db";
 import { isShopLPStore, mapExpenseToTreasuryCategory } from "./invoiceMatching";
+import { parseTurkeyMarketplaceDateOrNull } from "../../src/utils/turkeyTime";
 
 type DbConn = Pool | PoolClient;
 
@@ -1050,36 +1051,7 @@ export async function syncCheckNoteForSource(
 }
 
 export function parseMarketplaceRawDate(raw: any): Date | null {
-  if (!raw) return null;
-  if (raw instanceof Date) {
-    return isNaN(raw.getTime()) ? null : raw;
-  }
-  if (typeof raw === "number") {
-    const ms = raw < 1e12 ? raw * 1000 : raw;
-    const d = new Date(ms);
-    return isNaN(d.getTime()) ? null : d;
-  }
-  const s = String(raw).trim();
-  if (!s) return null;
-  if (/^\d{10,13}$/.test(s)) {
-    const num = Number(s);
-    const d = new Date(s.length === 10 ? num * 1000 : num);
-    return isNaN(d.getTime()) ? null : d;
-  }
-  // Turkish DD/MM/YYYY HH:mm(:ss)? or DD.MM.YYYY HH:mm(:ss)?
-  const trMatch = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-  if (trMatch) {
-    const day = Number(trMatch[1]);
-    const month = Number(trMatch[2]) - 1;
-    const year = Number(trMatch[3]);
-    const hour = Number(trMatch[4] || 12);
-    const min = Number(trMatch[5] || 0);
-    const sec = Number(trMatch[6] || 0);
-    const d = new Date(year, month, day, hour, min, sec);
-    if (!isNaN(d.getTime()) && d.getFullYear() === year) return d;
-  }
-  const d = new Date(s);
-  return isNaN(d.getTime()) ? null : d;
+  return parseTurkeyMarketplaceDateOrNull(raw);
 }
 
 export async function syncMarketplaceOrderTreasury(

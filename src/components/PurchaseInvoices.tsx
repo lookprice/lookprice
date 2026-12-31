@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { normalizeSearch, matchesInvoiceSearch, matchProductSearch } from "../lib/searchUtils";
-import { formatDateTR, formatFileDateTR, toLocalDateInputValue } from "../utils/formatUtils";
+import { formatDateTR, formatFileDateTR, toLocalDateInputValue, toTurkeyDateInputValue, getTurkeyDefaultMonthRange } from "../utils/formatUtils";
 // import * as XLSX from 'xlsx';
 // import jsPDF from 'jspdf';
 // import autoTable from 'jspdf-autotable';
@@ -110,14 +110,8 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   }, [search, storeId]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [isBulkPrinting, setIsBulkPrinting] = useState(false);
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() - 1, 1));
-  });
-  const [endDate, setEndDate] = useState(() => {
-    const d = new Date();
-    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() + 1, 0));
-  });
+  const [startDate, setStartDate] = useState(() => getTurkeyDefaultMonthRange().startDate);
+  const [endDate, setEndDate] = useState(() => getTurkeyDefaultMonthRange().endDate);
 
   const [page, setPage] = useState(1);
   const itemsPerPage = 15;
@@ -1043,7 +1037,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       setCompanySearch(data.company_name || "");
       setInvoiceNumber(data.invoice_number);
       setWaybillNumber(data.waybill_number || "");
-      setInvoiceDate(new Date(data.invoice_date).toISOString().split('T')[0]);
+      setInvoiceDate(toTurkeyDateInputValue(data.invoice_date));
       setNotes(data.notes || "");
       setPaymentMethod((data.payment_method as any) || 'term');
       setPaymentStatus(data.payment_method === 'term' ? 'unpaid' : (data.payment_status || 'unpaid'));
@@ -1185,7 +1179,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
       const end = new Date();
       const start = new Date();
       start.setDate(end.getDate() - 90);
-      const res = await api.syncIncomingEInvoices(start.toISOString().split('T')[0], end.toISOString().split('T')[0], role === 'superadmin' ? storeId : undefined);
+      const res = await api.syncIncomingEInvoices(toTurkeyDateInputValue(start), toTurkeyDateInputValue(end), role === 'superadmin' ? storeId : undefined);
       if (res.error) throw new Error(res.error);
       const msg = isTr 
         ? `${res.importedCount || 0} yeni fatura sisteme alındı${res.updatedCount ? `, ${res.updatedCount} fatura güncellendi` : ''}!`

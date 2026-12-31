@@ -6,6 +6,7 @@ import { syncProductStockToMarketplaces } from "../../src/services/marketplaceSy
 import { deletePortfolioTxForSource, deleteCheckNoteForSource, ensureTreasurySchema, resolvePosTreasuryAccount, syncPosSaleTreasury, syncBankTransferSaleTreasury, PosSalePaymentTreasuryInput } from "./treasurySync";
 import { dispatchHorecaOrderTickets, computeSaleItemDeltas, HorecaTicketItem } from "../../src/services/backend/horecaPrinterService";
 import { recalculateProductStockFromLedger } from "./products";
+import { parseTurkeyMarketplaceDate, formatTurkeyDateYMD, formatTurkeyTimeHMS } from "../../src/utils/turkeyTime";
 import * as XLSX from "xlsx";
 
 const router = express.Router();
@@ -1957,7 +1958,11 @@ router.post("/:id/create-invoice", async (req: any, res) => {
     const eDocType = isCorporate ? 'E-FATURA' : 'E-ARSIV';
     const invProfile = isCorporate ? 'TICARIFATURA' : 'EARSIVFATURA';
     const now = new Date();
-    const timeStr = now.toLocaleTimeString('tr-TR', { hour12: false });
+    const saleOrderDate = sale.created_at ? parseTurkeyMarketplaceDate(sale.created_at) : now;
+    const ageDays = (now.getTime() - saleOrderDate.getTime()) / (1000 * 60 * 60 * 24);
+    const effectiveInvoiceDateObj = (ageDays >= -1 && ageDays <= 7) ? saleOrderDate : now;
+    const invoiceDateYmd = formatTurkeyDateYMD(effectiveInvoiceDateObj);
+    const timeStr = formatTurkeyTimeHMS(now);
 
     const normCurr = (c: any) => {
       const s = String(c || 'TRY').trim().toUpperCase();
@@ -2064,7 +2069,7 @@ router.post("/:id/create-invoice", async (req: any, res) => {
         total_amount, tax_amount, grand_total, currency, exchange_rate, payment_currency, payment_amount, notes, invoice_type, status,
         payment_method, address, customer_district, customer_city, customer_country, tax_number, tax_office, customer_email, e_document_type, invoice_profile, is_tax_inclusive
       ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7, CURRENT_DATE, $8,
+        $1, $2, $3, $4, $5, $6, $7, $27, $8,
         $9, $10, $11, $12, $13, $14, $15, $16, 'sales', 'draft',
         $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, false
       ) RETURNING id`,
@@ -2094,7 +2099,8 @@ router.post("/:id/create-invoice", async (req: any, res) => {
         finalTaxOffice,
         finalEmail,
         eDocType,
-        invProfile
+        invProfile,
+        invoiceDateYmd
       ]
     );
     

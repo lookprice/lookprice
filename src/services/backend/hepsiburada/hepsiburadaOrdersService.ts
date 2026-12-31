@@ -3,6 +3,7 @@ import { pool } from "../../../../models/db";
 import { processMarketplaceOrderLines } from "../../marketplaceSync";
 import { syncMarketplaceOrderTreasury } from "../../../../routes/store/treasurySync";
 import { HepsiburadaClient } from "./hepsiburadaClient";
+import { parseTurkeyMarketplaceDate, formatTurkeyDateYMD, formatTurkeyTimeHMS } from "../../../utils/turkeyTime";
 
 export async function fetchHepsiburadaOrders(
   client: HepsiburadaClient,
@@ -271,6 +272,10 @@ export async function syncHepsiburadaOrdersToDatabase(
 
     const subtotal = Number((grandTotal - taxAmount).toFixed(2));
 
+    const hbOrderDate = parseTurkeyMarketplaceDate(order.orderDate || order.created_at);
+    const hbInvoiceDateYmd = formatTurkeyDateYMD(hbOrderDate);
+    const hbInvoiceTimeHms = formatTurkeyTimeHMS(hbOrderDate);
+
     const invoiceNumber = orderNumber
       ? `HB-${orderNumber}`
       : `HB-${String(orderId).replace(/[^a-zA-Z0-9]/g, "").slice(0, 10)}`;
@@ -421,8 +426,8 @@ export async function syncHepsiburadaOrdersToDatabase(
 
         const saleRes = await dbClient.query(
           `INSERT INTO sales 
-            (store_id, total_amount, currency, status, customer_name, customer_id, customer_phone, customer_address, payment_method, notes) 
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+            (store_id, total_amount, currency, status, customer_name, customer_id, customer_phone, customer_address, payment_method, notes, created_at) 
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
           [
             client.storeId,
             grandTotal,
@@ -434,21 +439,23 @@ export async function syncHepsiburadaOrdersToDatabase(
             fullAddress,
             "Hepsiburada Satış",
             `Hepsiburada Siparişi: #${orderNumber || orderId}`,
+            hbOrderDate,
           ]
         );
         const saleId = saleRes.rows[0].id;
 
         const invoiceRes = await dbClient.query(
           `INSERT INTO sales_invoices 
-            (store_id, sale_id, customer_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status,
-             customer_name, company_title, tax_number, tax_office, address, customer_email, is_tax_inclusive, invoice_profile, gi_invoice_type) 
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) RETURNING id`,
+            (store_id, sale_id, customer_id, invoice_number, invoice_date, invoice_time, total_amount, tax_amount, grand_total, currency, payment_method, notes, invoice_type, status,
+             customer_name, company_title, tax_number, tax_office, address, customer_email, is_tax_inclusive, invoice_profile, gi_invoice_type, created_at) 
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id`,
           [
             client.storeId,
             saleId,
             customerId,
             invoiceNumber,
-            new Date(order.orderDate || order.created_at || Date.now()),
+            hbInvoiceDateYmd,
+            hbInvoiceTimeHms,
             subtotal,
             taxAmount,
             grandTotal,
@@ -466,6 +473,7 @@ export async function syncHepsiburadaOrdersToDatabase(
             false,
             isCompany ? "TICARIFATURA" : "EARSIVFATURA",
             "SATIS",
+            hbOrderDate,
           ]
         );
         const salesInvoiceId = invoiceRes.rows[0].id;
@@ -528,7 +536,7 @@ export async function syncHepsiburadaOrdersToDatabase(
             amount: grandTotal,
             currency: order.currency || "TRY",
             customerName,
-            date: order.orderDate || order.created_at || new Date(),
+            date: hbOrderDate,
             status: isHbCancelled ? "cancelled" : "approved",
             notes: `Hepsiburada Siparişi: #${orderNumber || orderId}`,
           });
@@ -583,7 +591,7 @@ export async function syncHepsiburadaOrdersToDatabase(
             amount: grandTotal,
             currency: order.currency || "TRY",
             customerName: order.customerName || "Hepsiburada Müşterisi",
-            date: order.orderDate || order.created_at || new Date(),
+            date: hbOrderDate,
             status: "cancelled",
           });
         } catch (trErr: any) {
@@ -676,7 +684,7 @@ export async function syncHepsiburadaOrdersToDatabase(
               amount: grandTotal,
               currency: order.currency || "TRY",
               customerName: order.customerName || "Hepsiburada Müşterisi",
-              date: order.orderDate || order.created_at || new Date(),
+              date: hbOrderDate,
               status: isHbCancelled ? "cancelled" : "approved",
               notes: `Hepsiburada Siparişi: #${orderNumber || orderId}`,
             });

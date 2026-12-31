@@ -1973,7 +1973,7 @@ router.post("/einvoice/send/:invoiceId", authenticate, async (req: any, res) => 
     const isBusinessRejection = Boolean(
       error?.isIntegratorRejection ||
       isMySoftDesignNotFoundError(errText) ||
-      /mükellef|şematron|schematron|numaratör|belge numarası|geçersiz değer|profile alanında|vergi kimlik|kimlik bilgileri/i.test(errText)
+      /mükellef|şematron|schematron|numaratör|belge numarası|geçersiz değer|profile alanında|vergi kimlik|kimlik bilgileri|api kullanım yetkisi|yetkisi tanımlı değildir|yetkiniz bulunmamaktadır|destek ekipleri/i.test(errText)
     );
     res.status(isBusinessRejection ? 422 : 500).json({ 
       error: error.message || "Bilinmeyen bir iç sunucu hatası oluştu.",

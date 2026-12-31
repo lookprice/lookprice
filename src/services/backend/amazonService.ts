@@ -2,6 +2,7 @@ import axios from "axios";
 import zlib from "zlib";
 import { pool } from "../../../models/db";
 import { syncMarketplaceOrderTreasury } from "../../../routes/store/treasurySync";
+import { parseTurkeyMarketplaceDate, formatTurkeyDateYMD, formatTurkeyTimeHMS } from "../../utils/turkeyTime";
 
 export interface AmazonSettings {
   connected?: boolean;
@@ -1835,11 +1836,15 @@ export class AmazonService {
           `Teslimat Bölgesi: ${fullAddress}`
         ].filter(Boolean).join(' | ');
 
+        const amzOrderDate = parseTurkeyMarketplaceDate(order.PurchaseDate);
+        const invoiceDate = formatTurkeyDateYMD(amzOrderDate);
+        const invoiceTime = formatTurkeyTimeHMS(amzOrderDate);
+
         // Create Sale
         const saleRes = await client.query(
           `INSERT INTO sales 
-            (store_id, total_amount, currency, status, customer_name, customer_id, customer_phone, customer_address, payment_method, source, notes) 
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+            (store_id, total_amount, currency, status, customer_name, customer_id, customer_phone, customer_address, payment_method, source, notes, created_at) 
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
           [
             this.storeId,
             grandTotal,
@@ -1852,24 +1857,25 @@ export class AmazonService {
             "Amazon / Kredi Kartı",
             "amazon",
             orderNotes,
+            amzOrderDate,
           ]
         );
         const saleId = saleRes.rows[0].id;
 
         // Create Sales Invoice (e-Arşiv / e-Fatura)
         const invoiceNumber = `AMZ-${amazonOrderId}`;
-        const invoiceDate = order.PurchaseDate ? new Date(order.PurchaseDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
 
         const invRes = await client.query(
           `INSERT INTO sales_invoices 
-            (store_id, sale_id, customer_id, invoice_number, invoice_date, total_amount, tax_amount, grand_total, currency, invoice_type, status, payment_method, address, notes, document_number, e_document_type, customer_email, customer_name, company_title, tax_number, tax_office, invoice_profile, is_tax_inclusive) 
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, true) RETURNING id`,
+            (store_id, sale_id, customer_id, invoice_number, invoice_date, invoice_time, total_amount, tax_amount, grand_total, currency, invoice_type, status, payment_method, address, notes, document_number, e_document_type, customer_email, customer_name, company_title, tax_number, tax_office, invoice_profile, is_tax_inclusive, created_at) 
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, true, $24) RETURNING id`,
           [
             this.storeId,
             saleId,
             customerId,
             invoiceNumber,
             invoiceDate,
+            invoiceTime,
             subtotal,
             taxAmount,
             grandTotal,
@@ -1886,7 +1892,8 @@ export class AmazonService {
             rawBuyerName,
             buyerTaxNumber,
             buyerTaxOffice,
-            "EARSIVFATURA"
+            "EARSIVFATURA",
+            amzOrderDate
           ]
         );
         const invoiceId = invRes.rows[0].id;

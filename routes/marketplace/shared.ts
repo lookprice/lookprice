@@ -1,5 +1,6 @@
 import { pool } from "../../models/db";
 import { getAuthorizedStoreId } from "../../middleware/auth";
+import { parseTurkeyMarketplaceDate } from "../../src/utils/turkeyTime";
 
 export async function checkIsDemoStore(storeId: number): Promise<boolean> {
   try {
@@ -18,32 +19,9 @@ export async function checkIsDemoStore(storeId: number): Promise<boolean> {
   }
 }
 
-// Helper to parse Turkish / ISO marketplace order dates safely
+// Helper to parse Turkish / ISO marketplace order dates safely in Turkey timezone (UTC+3)
 export const parseMarketplaceOrderDate = (rawDateStr: any): Date => {
-  if (!rawDateStr) return new Date();
-  if (rawDateStr instanceof Date) return rawDateStr;
-
-  const str = String(rawDateStr).trim();
-  if (!str) return new Date();
-
-  // 1. Match DD/MM/YYYY or DD.MM.YYYY (e.g., "28/09/2026 15:34:00" or "28.09.2026 15:34:00")
-  const trMatch = str.match(/^(\d{2})[\/\.](\d{2})[\/\.](\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
-  if (trMatch) {
-    const day = parseInt(trMatch[1], 10);
-    const month = parseInt(trMatch[2], 10) - 1;
-    const year = parseInt(trMatch[3], 10);
-    const hour = trMatch[4] ? parseInt(trMatch[4], 10) : 0;
-    const min = trMatch[5] ? parseInt(trMatch[5], 10) : 0;
-    const sec = trMatch[6] ? parseInt(trMatch[6], 10) : 0;
-    const parsed = new Date(year, month, day, hour, min, sec);
-    if (!isNaN(parsed.getTime())) return parsed;
-  }
-
-  // 2. Standard ISO / timestamp parse
-  const parsedIso = new Date(str);
-  if (!isNaN(parsedIso.getTime())) return parsedIso;
-
-  return new Date();
+  return parseTurkeyMarketplaceDate(rawDateStr);
 };
 
 export function resolveCategoryAttributeValue(rawVal: any, p: any): string {

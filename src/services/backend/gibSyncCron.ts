@@ -184,7 +184,15 @@ export async function runGibSyncCron(): Promise<void> {
             }
           } catch (storeSyncErr: any) {
             const msg = String(storeSyncErr?.message || '');
-            if (!msg.includes('kimlik doğrulaması başarısız') && !msg.includes('Kullanıcı tanımsızdır') && !msg.includes('tanımlanmamış')) {
+            const lowerMsg = msg.toLowerCase();
+            if (
+              !msg.includes('kimlik doğrulaması başarısız') &&
+              !msg.includes('Kullanıcı tanımsızdır') &&
+              !msg.includes('tanımlanmamış') &&
+              !lowerMsg.includes('api kullanım yetkisi') &&
+              !lowerMsg.includes('yetkisi tanımlı değildir') &&
+              !lowerMsg.includes('yetkiniz bulunmamaktadır')
+            ) {
               console.info(`[GİB-CRON] Store ${st.id} sync skipped:`, msg);
             }
           }

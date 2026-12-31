@@ -1,3 +1,10 @@
+import {
+  formatTurkeyDateYMD,
+  getTurkeyDefaultMonthRange,
+  TURKEY_TIMEZONE,
+} from "./turkeyTime";
+
+export { getTurkeyDefaultMonthRange, formatTurkeyDateYMD as toTurkeyDateInputValue };
 
 export const numberToTurkishWords = (number: number, currency: string = 'TRY') => {
   const units = ["", "Bir", "İki", "Üç", "Dört", "Beş", "Altı", "Yedi", "Sekiz", "Dokuz"];
@@ -302,20 +309,69 @@ export function parseSafeDateTR(input?: string | number | Date | null): Date | n
 
 /**
  * Formats any date strictly into Turkish dd/mm/yy format (e.g. "08/10/26"),
- * or "dd/mm/yy HH:mm" when includeTime is true.
+ * or "dd/mm/yy HH:mm" when includeTime is true, anchored to Turkey timezone (Europe/Istanbul, UTC+3)
+ * so operators in different browser timezones (e.g. Cyprus UTC+2, Europe UTC+1) always see TR time.
  */
 export function formatDateTR(input?: string | number | Date | null, includeTime: boolean = false, fallback: string = '-'): string {
+  if (input === null || input === undefined || input === '') return fallback;
+
+  // Preserve date-only inputs directly without any timezone conversion
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    const isoDateOnly = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (isoDateOnly) {
+      const dd = isoDateOnly[3];
+      const mm = isoDateOnly[2];
+      const yy = isoDateOnly[1].slice(-2);
+      return includeTime ? `${dd}/${mm}/${yy} 00:00` : `${dd}/${mm}/${yy}`;
+    }
+    const trDateOnly = trimmed.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2,4})$/);
+    if (trDateOnly) {
+      const p1 = parseInt(trDateOnly[1], 10);
+      const p2 = parseInt(trDateOnly[2], 10);
+      let year = parseInt(trDateOnly[3], 10);
+      if (year < 100) year += 2000;
+      const day = (p2 > 12 && p1 <= 12) ? p2 : p1;
+      const month = (p2 > 12 && p1 <= 12) ? p1 : p2;
+      const dd = String(day).padStart(2, '0');
+      const mm = String(month).padStart(2, '0');
+      const yy = String(year).slice(-2);
+      return includeTime ? `${dd}/${mm}/${yy} 00:00` : `${dd}/${mm}/${yy}`;
+    }
+  }
+
   const d = parseSafeDateTR(input);
   if (!d) return fallback;
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yy = String(d.getFullYear()).slice(-2);
-  if (!includeTime) {
-    return `${dd}/${mm}/${yy}`;
+
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: TURKEY_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(d);
+    const getPart = (t: string) => parts.find((p) => p.type === t)?.value || '';
+    const dd = getPart('day');
+    const mm = getPart('month');
+    const yy = getPart('year').slice(-2);
+    if (!includeTime) {
+      return `${dd}/${mm}/${yy}`;
+    }
+    const hh = getPart('hour') === '24' ? '00' : getPart('hour');
+    const min = getPart('minute');
+    return `${dd}/${mm}/${yy} ${hh}:${min}`;
+  } catch {
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    if (!includeTime) return `${dd}/${mm}/${yy}`;
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm}/${yy} ${hh}:${min}`;
   }
-  const hh = String(d.getHours()).padStart(2, '0');
-  const min = String(d.getMinutes()).padStart(2, '0');
-  return `${dd}/${mm}/${yy} ${hh}:${min}`;
 }
 
 /**

@@ -40,7 +40,7 @@ import {
   ShoppingBag
 } from "lucide-react";
 import { normalizeSearch, matchesInvoiceSearch, matchProductSearch } from "../lib/searchUtils";
-import { formatDateTR, formatFileDateTR, toLocalDateInputValue } from "../utils/formatUtils";
+import { formatDateTR, formatFileDateTR, toLocalDateInputValue, toTurkeyDateInputValue, getTurkeyDefaultMonthRange } from "../utils/formatUtils";
 import { getConnectedMarketplaces } from "../utils/marketplaceEStores";
 import { motion, AnimatePresence } from "motion/react";
 // import * as XLSX from 'xlsx';
@@ -104,14 +104,8 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       }
     } catch {}
   }, [search, storeId]);
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() - 1, 1));
-  });
-  const [endDate, setEndDate] = useState(() => {
-    const d = new Date();
-    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() + 1, 0));
-  });
+  const [startDate, setStartDate] = useState(() => getTurkeyDefaultMonthRange().startDate);
+  const [endDate, setEndDate] = useState(() => getTurkeyDefaultMonthRange().endDate);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [isBulkPrinting, setIsBulkPrinting] = useState(false);
   const [showHtmlModal, setShowHtmlModal] = useState(false);
@@ -1137,7 +1131,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       setCustomerSearch(initialSearch);
       setInvoiceNumber(data.invoice_number);
       setWaybillNumber(data.waybill_number || "");
-      setInvoiceDate(new Date(data.invoice_date).toISOString().split('T')[0]);
+      setInvoiceDate(toTurkeyDateInputValue(data.invoice_date));
       setInvoiceTime(data.invoice_time || new Date().toLocaleTimeString('tr-TR', { hour12: false }));
       setDueDate(data.due_date ? String(data.due_date).split('T')[0] : "");
       setDueDays(Number(data.due_days || 0));
@@ -1180,7 +1174,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
       setGiInvoiceType(data.gi_invoice_type);
       setIsReturn(data.gi_invoice_type === 'IADE');
       setReturnInvoiceNumber(data.return_invoice_number || "");
-      setReturnInvoiceDate(data.return_invoice_date ? new Date(data.return_invoice_date).toISOString().split('T')[0] : "");
+      setReturnInvoiceDate(data.return_invoice_date ? toTurkeyDateInputValue(data.return_invoice_date) : "");
       setExemptionReasonCode(data.gi_exemption_reason_code || "");
       setExemptionReasonText(data.gi_exemption_reason_text || data.tax_exemption_reason || "");
       setWithholdingTaxCode(data.gi_withholding_tax_code || "");

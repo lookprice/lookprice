@@ -36,6 +36,7 @@ export class MySoftService {
   }
 
   private static authBackoffMap = new Map<string, number>();
+  private static authBackoffReasonMap = new Map<string, string>();
 
   public getAuthMode(): 'client_credentials' | 'password' | 'none' {
     const clientId = (this.credentials.client_id || '').trim();
@@ -66,10 +67,24 @@ export class MySoftService {
     return Boolean(backoffUntil && Date.now() < backoffUntil);
   }
 
+  private markAuthBackoff(reason: string): void {
+    const cacheKey = this.getAuthCacheKey();
+    this.token = null;
+    this.tokenExpiry = null;
+    MySoftService.authBackoffMap.set(cacheKey, Date.now() + 60 * 60 * 1000);
+    MySoftService.authBackoffReasonMap.set(cacheKey, reason);
+    const authMode = this.getAuthMode();
+    const identLabel = authMode === 'client_credentials'
+      ? `client_id:${(this.credentials.client_id || '').trim().slice(0, 8)}...`
+      : (this.credentials.username || this.credentials.earchive_username || '').trim();
+    console.warn(`[MySoft] API erişim/yetki reddedildi (${identLabel}) — 60 dk bekleme moduna alındı: ${reason}`);
+  }
+
   private isAuthConfigError(error: any): boolean {
     const raw = error?.response?.data
       ? (typeof error.response.data === 'string' ? error.response.data : JSON.stringify(error.response.data))
       : String(error?.message || error || '');
+    const lower = raw.toLowerCase();
     return (
       raw.includes('Kullanıcı tanımsızdır') ||
       raw.includes('Authentication Error') ||
@@ -78,7 +93,11 @@ export class MySoftService {
       raw.includes('unauthorized_client') ||
       raw.includes('kimlik doğrulaması başarısız') ||
       raw.includes('kimlik bilgileri geçersiz') ||
-      raw.includes('tanımlanmamış')
+      raw.includes('tanımlanmamış') ||
+      lower.includes('api kullanım yetkisi') ||
+      lower.includes('yetkisi tanımlı değildir') ||
+      lower.includes('yetkiniz bulunmamaktadır') ||
+      lower.includes('api kullanım yetkiniz')
     );
   }
 
@@ -103,10 +122,12 @@ export class MySoftService {
       this.token = null;
       this.tokenExpiry = null;
       MySoftService.authBackoffMap.delete(cacheKey);
+      MySoftService.authBackoffReasonMap.delete(cacheKey);
     } else {
       const backoffUntil = MySoftService.authBackoffMap.get(cacheKey);
       if (backoffUntil && Date.now() < backoffUntil) {
-        throw new Error("MySoft API kimlik bilgileri geçersiz (Kullanıcı tanımsızdır).");
+        const reason = MySoftService.authBackoffReasonMap.get(cacheKey);
+        throw new Error(reason || "MySoft API kimlik bilgileri geçersiz (Kullanıcı tanımsızdır).");
       }
     }
 
@@ -151,6 +172,7 @@ export class MySoftService {
         const effectiveTtlSec = Math.max(10, expiresInSec - safetyBufferSec);
         this.tokenExpiry = new Date(Date.now() + effectiveTtlSec * 1000);
         MySoftService.authBackoffMap.delete(cacheKey);
+        MySoftService.authBackoffReasonMap.delete(cacheKey);
         return this.token;
       }
       throw new Error("Authentication response failed: No access_token returned");
@@ -421,6 +443,14 @@ export class MySoftService {
             },
             timeout: 25000
           });
+          const isSuccess = resp.data?.Succeed ?? resp.data?.succeed ?? resp.data?.Success ?? resp.data?.success ?? true;
+          if (!isSuccess) {
+            const msg = String(resp.data?.Message || resp.data?.message || '');
+            if (this.isAuthConfigError(msg)) {
+              return { authError: msg };
+            }
+            return null;
+          }
           const d = resp.data?.Data || resp.data?.data || resp.data?.Items || resp.data?.items;
           return Array.isArray(d) ? d : null;
         };
@@ -456,6 +486,11 @@ export class MySoftService {
         }
 
         const results = await Promise.all(periodPromises);
+        const primaryAuthErr = results.find((r: any) => r && !Array.isArray(r) && typeof r.authError === 'string');
+        if (primaryAuthErr) {
+          this.markAuthBackoff(primaryAuthErr.authError);
+          throw new Error(primaryAuthErr.authError);
+        }
         const uMap = new Map();
         for (const resList of results) {
           if (Array.isArray(resList)) {
@@ -472,6 +507,9 @@ export class MySoftService {
           console.log(`[MySoft] Inbox synced with limit 1000 (${windows.length} window(s), DocDate & EnvelopeDate combined). Found ${rawData.length} items.`);
         }
       } catch (err: any) {
+        if (this.isAuthConfigError(err)) {
+          throw err;
+        }
         console.warn(`[MySoft] getInvoiceInboxListForPeriod primary call failed: ${err.message}`);
       }
 
@@ -501,11 +539,10 @@ export class MySoftService {
           headers: { 'Content-Type': 'application/json' },
           data: { afterValue: 0, limit: 1000, tenantIdentifierNumber: null } 
         },
-        { url: `${this.baseUrl}/InvoiceInbox/invoiceInbox`, method: 'GET', params: { startDate, endDate, tenantIdentifierNumber: tId } },
-        { url: `${this.baseUrl}/Invoice/GetInboxInvoices`, method: 'GET', params: { StartDate: startDate, EndDate: endDate, tenantIdentifierNumber: tId } },
       ];
 
       const errors: string[] = [];
+      let fatalAuthError: string | null = null;
       for (const opt of syncOptions) {
         try {
           console.log(`Trying MySoft Inbox Sync: ${opt.method} ${opt.url}`);
@@ -518,18 +555,17 @@ export class MySoftService {
             timeout: 15000
           };
 
-          let response;
-          if (opt.method === 'POST') {
-            response = await axios.post(opt.url, opt.data, config);
-          } else {
-            response = await axios.get(opt.url, { ...config, params: opt.params });
-          }
+          const response = await axios.post(opt.url, opt.data, config);
 
           if (response.status === 200 && response.data) {
             // MySoft often returns Success: true/false inside a 200 OK
             const isSuccess = response.data.Succeed ?? response.data.succeed ?? response.data.Success ?? response.data.success ?? true;
             if (!isSuccess) {
-               const msg = response.data.Message || response.data.message || "İşlem başarısız (Succeed: false)";
+               const msg = String(response.data.Message || response.data.message || "İşlem başarısız (Succeed: false)");
+               if (this.isAuthConfigError(msg)) {
+                 fatalAuthError = msg;
+                 break;
+               }
                console.log(`MySoft Inbox variation returned Succeed: false (${opt.url}): ${msg}`);
                errors.push(`${opt.method} ${opt.url.split('/').pop()}: [200] ${msg}`);
                continue;
@@ -573,8 +609,18 @@ export class MySoftService {
             return this.getIncomingInvoices(startDate, endDate, false);
           }
 
+          if (this.isAuthConfigError(msg)) {
+            fatalAuthError = String(msg);
+            break;
+          }
+
           errors.push(`${opt.method} ${opt.url.split('/').pop()}: [${status}] ${msg}`);
         }
+      }
+
+      if (fatalAuthError) {
+        this.markAuthBackoff(fatalAuthError);
+        throw new Error(fatalAuthError);
       }
 
       if (!success) {

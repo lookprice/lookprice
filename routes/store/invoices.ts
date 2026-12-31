@@ -17,6 +17,7 @@ import { mergeProducts, recalculateProductStockFromLedger } from "./products";
 import { recalculateProductReservedStock, syncProductStockToMarketplaces } from "../../src/services/marketplaceSync";
 import { recordInboundToStore, reconcileProductDefaultLocation } from "../../src/services/backend/warehouseService";
 import { resolveEffectiveTaxInclusive } from "../../src/utils/invoiceTaxGuard";
+import { formatTurkeyDateYMD, formatTurkeyTimeHMS } from "../../src/utils/turkeyTime";
 import {
   ensureTreasurySchema,
   isTermOrUnpaidMethod,
@@ -1264,11 +1265,11 @@ router.get("/sales", async (req: any, res) => {
 
     if (startDate && (!search || search.trim() === '')) {
       params.push(startDate);
-      query += ` AND si.invoice_date >= $${params.length}`;
+      query += ` AND (si.invoice_date::date >= $${params.length}::date OR (si.invoice_date::timestamptz AT TIME ZONE 'Europe/Istanbul')::date >= $${params.length}::date)`;
     }
     if (endDate && (!search || search.trim() === '')) {
-      params.push(endDate + ' 23:59:59.999');
-      query += ` AND si.invoice_date <= $${params.length}`;
+      params.push(endDate);
+      query += ` AND (si.invoice_date::date <= $${params.length}::date OR (si.invoice_date::timestamptz AT TIME ZONE 'Europe/Istanbul')::date <= $${params.length}::date)`;
     }
     if (status && status !== 'all') {
       params.push(status);
@@ -1707,8 +1708,8 @@ router.post("/sales", async (req: any, res) => {
         customer_id || null, 
         invoice_number, 
         waybill_number || null, 
-        invoice_date || new Date(), 
-        invoice_time || new Date().toLocaleTimeString('tr-TR', { hour12: false }),
+        invoice_date || formatTurkeyDateYMD(new Date()), 
+        invoice_time || formatTurkeyTimeHMS(new Date()),
         total_amount, 
         tax_amount, 
         grand_total, 
@@ -3024,12 +3025,12 @@ router.get("/purchase", async (req: any, res) => {
  
      if (startDate && (!search || search.trim() === '')) {
        params.push(startDate);
-       query += ` AND (pi.invoice_date >= $${params.length} OR pi.status = 'pending' OR COALESCE(pi.operator_status, 'completed') = 'pending')`;
+       query += ` AND (pi.invoice_date::date >= $${params.length}::date OR (pi.invoice_date::timestamptz AT TIME ZONE 'Europe/Istanbul')::date >= $${params.length}::date OR pi.status = 'pending' OR COALESCE(pi.operator_status, 'completed') = 'pending')`;
      }
 
     if (endDate && (!search || search.trim() === '')) {
-      params.push(endDate + ' 23:59:59.999');
-      query += ` AND (pi.invoice_date <= $${params.length} OR COALESCE(pi.operator_status, 'completed') = 'pending')`;
+      params.push(endDate);
+      query += ` AND (pi.invoice_date::date <= $${params.length}::date OR (pi.invoice_date::timestamptz AT TIME ZONE 'Europe/Istanbul')::date <= $${params.length}::date OR COALESCE(pi.operator_status, 'completed') = 'pending')`;
     }
 
     query += `
