@@ -823,6 +823,36 @@ export const api = {
   publishAmazonProduct: (productId: number, storeId?: number) => api.post("/api/integrations/amazon/publish", { productId, storeId }),
   bulkPublishHepsiburadaProducts: (productIds: number[], storeId?: number) => api.post("/api/integrations/hepsiburada/bulk-publish", { productIds, storeId }),
   reviseHepsiburadaCatalog: (productIds: number[], storeId?: number) => api.post("/api/integrations/hepsiburada/revise-catalog", { productIds, storeId }),
+
+  // Marketplace Automatic Invoice Dispatch (ShopLP Only)
+  getMarketplaceInvoiceSettings: (storeId?: number) =>
+    api.get(`/api/integrations/marketplace-invoices/settings${storeId ? `?storeId=${storeId}` : ""}`),
+  saveMarketplaceInvoiceSettings: (
+    data: {
+      auto_upload_on_gib_approval?: boolean;
+      channels?: {
+        trendyol?: boolean;
+        hepsiburada?: boolean;
+        n11?: boolean;
+        pazarama?: boolean;
+        amazon?: boolean;
+      };
+      trendyol_mode?: "file" | "link";
+      hepsiburada_content_type?: "pdf" | "html";
+      public_base_url?: string;
+    },
+    storeId?: number
+  ) => api.post(`/api/integrations/marketplace-invoices/settings${storeId ? `?storeId=${storeId}` : ""}`, { ...data, storeId }),
+  dispatchMarketplaceInvoice: (invoiceId: number, options?: { force?: boolean; storeId?: number }) =>
+    api.post(
+      `/api/integrations/marketplace-invoices/dispatch/${invoiceId}${options?.storeId ? `?storeId=${options.storeId}` : ""}`,
+      { force: Boolean(options?.force), storeId: options?.storeId }
+    ),
+  dispatchMarketplaceInvoicesBatch: (options?: { limit?: number; storeId?: number }) =>
+    api.post(
+      `/api/integrations/marketplace-invoices/dispatch-batch${options?.storeId ? `?storeId=${options.storeId}` : ""}`,
+      { limit: options?.limit || 20, storeId: options?.storeId }
+    ),
   unpublishHepsiburadaProduct: (productId: number, storeId?: number) => api.post("/api/integrations/hepsiburada/unpublish", { productId, storeId }),
   unpublishAmazonProduct: (productId: number, storeId?: number) => api.post("/api/integrations/amazon/unpublish", { productId, storeId }),
   bulkUnpublishAmazonProducts: (productIds: number[], storeId?: number) => api.post("/api/integrations/amazon/bulk-unpublish", { productIds, storeId }),

@@ -9,6 +9,7 @@ import trendyolRouter, {
 } from "./marketplace/trendyol";
 import pazaramaRouter from "./marketplace/pazarama";
 import channelsRouter from "./marketplace/channels";
+import invoiceDispatchRouter from "./marketplace/invoiceDispatch";
 
 export {
   getTrendyolCategoryAttributesCached,
@@ -24,5 +25,6 @@ router.use(hepsiburadaRouter);
 router.use(trendyolRouter);
 router.use(pazaramaRouter);
 router.use(channelsRouter);
+router.use(invoiceDispatchRouter);
 
 export default router;

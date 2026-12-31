@@ -103,14 +103,35 @@ interface SuperAdminStatsProps {
       limitTB: string;
       usageGB: string;
     } | null;
+    quotaSource?: "live" | "cached" | "unavailable" | "disconnected";
     redirectUri?: string;
     lastBackupAt?: string | null;
+    lastBackupAttemptAt?: string | null;
+    lastBackupStatus?: "success" | "error" | null;
+    lastBackupError?: string | null;
+    lastBackupErrorCode?: string | null;
     lastBackupFileName?: string | null;
     lastBackupWebViewLink?: string | null;
+    lastBackupSizeKB?: number | null;
+    lastBackupUncompressedKB?: number | null;
+    lastBackupTrigger?: string | null;
     lastArchiveAt?: string | null;
+    lastArchiveAttemptAt?: string | null;
+    lastArchiveStatus?: "success" | "partial" | "error" | null;
+    lastArchiveError?: string | null;
     lastArchivedMediaCount?: number;
     lastArchivedInvoicesCount?: number;
     lastFreedKB?: number;
+    hoursSinceLastBackup?: number | null;
+    isBackupOverdue?: boolean;
+    scheduleLabel?: string;
+    authHealth?: {
+      ok: boolean;
+      code: string;
+      message: string | null;
+      rawMessage?: string | null;
+      checkedAt?: string;
+    };
   };
   backingUpDrive5TB?: boolean;
   archivingDrive5TB?: boolean;
@@ -521,14 +542,31 @@ export const SuperAdminStats: React.FC<SuperAdminStatsProps> = ({
             </span>
             <span
               className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                drive5TBStatus?.connected
+                !drive5TBStatus?.connected
+                  ? "bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300"
+                  : drive5TBStatus?.authHealth?.ok === false ||
+                    drive5TBStatus?.lastBackupStatus === "error"
                   ? showInfraDrawer
-                    ? "bg-emerald-500/20 text-emerald-300"
-                    : "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
-                  : "bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300"
+                    ? "bg-rose-500/25 text-rose-200"
+                    : "bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300"
+                  : drive5TBStatus?.isBackupOverdue
+                  ? showInfraDrawer
+                    ? "bg-amber-500/25 text-amber-200"
+                    : "bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300"
+                  : showInfraDrawer
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
               }`}
             >
-              {drive5TBStatus?.connected ? "5TB Aktif" : "Detay ▾"}
+              {!drive5TBStatus?.connected
+                ? "Detay ▾"
+                : drive5TBStatus?.authHealth?.ok === false
+                ? "5TB Yetki Hatası"
+                : drive5TBStatus?.lastBackupStatus === "error"
+                ? "Yedek Hatası"
+                : drive5TBStatus?.isBackupOverdue
+                ? "Yedek Gecikmiş"
+                : "5TB Aktif"}
             </span>
           </div>
         </button>
@@ -655,93 +693,202 @@ export const SuperAdminStats: React.FC<SuperAdminStatsProps> = ({
             </div>
 
             {/* 5TB Google Drive */}
-            <div className="md:col-span-2 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-lg border border-slate-200/70 dark:border-slate-700/60 flex flex-col justify-between">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <CloudUpload className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                  <span className="text-[11px] font-extrabold text-slate-900 dark:text-white">
-                    5TB Google Drive Yedekleme & Soğuk Arşiv
-                  </span>
-                  {drive5TBStatus?.email && (
-                    <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded">
-                      {drive5TBStatus.email}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={handleCopyUri}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
-                    title={fallbackRedirectUri}
-                  >
-                    {copiedUri ? (
-                      <>
-                        <Check className="h-3 w-3 text-emerald-600" /> URI Kopyalandı
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" /> OAuth URI
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
+            {(() => {
+              const hasAuthIssue =
+                drive5TBStatus?.connected && drive5TBStatus?.authHealth?.ok === false;
+              const hasBackupError = drive5TBStatus?.lastBackupStatus === "error";
+              const hasArchiveError = drive5TBStatus?.lastArchiveStatus === "error";
+              const isOverdue = Boolean(
+                drive5TBStatus?.connected && drive5TBStatus?.isBackupOverdue
+              );
+              const activeAlertMessage =
+                (hasAuthIssue && drive5TBStatus?.authHealth?.message) ||
+                (hasBackupError && drive5TBStatus?.lastBackupError) ||
+                (hasArchiveError && drive5TBStatus?.lastArchiveError) ||
+                null;
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                  {drive5TBStatus?.quota ? (
-                    <span>
-                      Kullanılan: <b>{drive5TBStatus.quota.usageGB} GB</b> /{" "}
-                      {drive5TBStatus.quota.limitTB} TB
-                    </span>
-                  ) : (
-                    <span>Otomatik JSON Snapshot & Soğuk Medya Arşivi</span>
-                  )}
-                  {drive5TBStatus?.lastBackupAt && (
-                    <span className="ml-2 text-emerald-600 dark:text-emerald-400 font-semibold">
-                      • Son Yedek:{" "}
-                      {new Date(drive5TBStatus.lastBackupAt).toLocaleString("tr-TR")}
-                    </span>
-                  )}
-                </div>
+              return (
+                <div
+                  className={`md:col-span-2 p-3 rounded-lg border flex flex-col justify-between gap-2 ${
+                    hasAuthIssue || hasBackupError
+                      ? "bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70"
+                      : isOverdue
+                      ? "bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70"
+                      : "bg-slate-50 dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700/60"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CloudUpload className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span className="text-[11px] font-extrabold text-slate-900 dark:text-white">
+                        5TB Google Drive Yedekleme & Soğuk Arşiv
+                      </span>
+                      {drive5TBStatus?.email && (
+                        <span className="text-[10px] font-mono text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded">
+                          {drive5TBStatus.email}
+                        </span>
+                      )}
+                      {drive5TBStatus?.connected && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                            hasAuthIssue || hasBackupError
+                              ? "bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200"
+                              : isOverdue
+                              ? "bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200"
+                              : "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200"
+                          }`}
+                        >
+                          {hasAuthIssue ? (
+                            <>
+                              <AlertTriangle className="h-2.5 w-2.5" /> Yetki Yenileme Gerekli
+                            </>
+                          ) : hasBackupError ? (
+                            <>
+                              <AlertTriangle className="h-2.5 w-2.5" /> Son Deneme Hatalı
+                            </>
+                          ) : isOverdue ? (
+                            <>
+                              <Clock className="h-2.5 w-2.5" /> Gecikmiş (
+                              {Math.floor((drive5TBStatus?.hoursSinceLastBackup || 0) / 24)} gün)
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="h-2.5 w-2.5" /> Otomatik Aktif
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={handleCopyUri}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                        title={fallbackRedirectUri}
+                      >
+                        {copiedUri ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-600" /> URI Kopyalandı
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" /> OAuth URI
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
 
-                <div className="flex items-center gap-1.5">
-                  {drive5TBStatus?.connected && onTriggerDrive5TBBackup && (
-                    <button
-                      onClick={onTriggerDrive5TBBackup}
-                      disabled={backingUpDrive5TB}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
-                    >
-                      <CloudUpload
-                        className={`h-3 w-3 ${backingUpDrive5TB ? "animate-bounce" : ""}`}
-                      />
-                      {backingUpDrive5TB ? "Yedekleniyor..." : "Şimdi Yedekle"}
-                    </button>
+                  {activeAlertMessage && (
+                    <div className="flex items-start gap-1.5 p-2 rounded-md bg-rose-100/90 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-100 text-[10px] leading-snug">
+                      <AlertTriangle className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <span className="font-bold">Yedekleme/Bağlantı Uyarısı: </span>
+                        <span>{activeAlertMessage}</span>
+                        {drive5TBStatus?.lastBackupAttemptAt && (
+                          <span className="ml-1.5 opacity-80">
+                            (Son deneme:{" "}
+                            {new Date(drive5TBStatus.lastBackupAttemptAt).toLocaleString("tr-TR")})
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   )}
-                  {drive5TBStatus?.connected && onTriggerDrive5TBArchive && (
-                    <button
-                      onClick={onTriggerDrive5TBArchive}
-                      disabled={archivingDrive5TB}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
-                    >
-                      <Archive
-                        className={`h-3 w-3 ${archivingDrive5TB ? "animate-spin" : ""}`}
-                      />
-                      {archivingDrive5TB ? "Arşivleniyor..." : "Soğuk Arşivle"}
-                    </button>
-                  )}
-                  {onConnectDrive5TB && (
-                    <button
-                      onClick={onConnectDrive5TB}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100"
-                    >
-                      <Link2 className="h-3 w-3" />
-                      {drive5TBStatus?.connected ? "Hesap Değiştir" : "5TB Drive Bağla"}
-                    </button>
-                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-slate-600 dark:text-slate-300">
+                      {drive5TBStatus?.quota ? (
+                        <span>
+                          Kullanılan:{" "}
+                          <b className="text-slate-900 dark:text-white">
+                            {drive5TBStatus.quotaSource === "unavailable" &&
+                            drive5TBStatus.quota.usageGB === "0.00"
+                              ? "Kota okunamadı"
+                              : `${drive5TBStatus.quota.usageGB} GB`}
+                          </b>{" "}
+                          / {drive5TBStatus.quota.limitTB} TB
+                        </span>
+                      ) : (
+                        <span>Otomatik Sıkıştırılmış (.gz) DB & Medya Arşivi</span>
+                      )}
+                      {drive5TBStatus?.lastBackupAt && (
+                        <span
+                          className={`font-semibold ${
+                            isOverdue
+                              ? "text-amber-700 dark:text-amber-300"
+                              : "text-emerald-700 dark:text-emerald-400"
+                          }`}
+                        >
+                          • Son Yedek:{" "}
+                          {new Date(drive5TBStatus.lastBackupAt).toLocaleString("tr-TR")}
+                          {drive5TBStatus.lastBackupSizeKB
+                            ? ` (${
+                                drive5TBStatus.lastBackupSizeKB >= 1024
+                                  ? `${(drive5TBStatus.lastBackupSizeKB / 1024).toFixed(1)} MB`
+                                  : `${drive5TBStatus.lastBackupSizeKB} KB`
+                              })`
+                            : ""}
+                        </span>
+                      )}
+                      {drive5TBStatus?.lastArchiveAt && (
+                        <span className="text-slate-500 dark:text-slate-400">
+                          • Soğuk Arşiv:{" "}
+                          {new Date(drive5TBStatus.lastArchiveAt).toLocaleString("tr-TR")}
+                        </span>
+                      )}
+                      {drive5TBStatus?.scheduleLabel && (
+                        <span className="text-slate-500 dark:text-slate-400">
+                          • Plan: {drive5TBStatus.scheduleLabel}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {drive5TBStatus?.connected && onTriggerDrive5TBBackup && (
+                        <button
+                          onClick={onTriggerDrive5TBBackup}
+                          disabled={backingUpDrive5TB}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          <CloudUpload
+                            className={`h-3 w-3 ${backingUpDrive5TB ? "animate-bounce" : ""}`}
+                          />
+                          {backingUpDrive5TB ? "Yedekleniyor..." : "Şimdi Yedekle"}
+                        </button>
+                      )}
+                      {drive5TBStatus?.connected && onTriggerDrive5TBArchive && (
+                        <button
+                          onClick={onTriggerDrive5TBArchive}
+                          disabled={archivingDrive5TB}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+                        >
+                          <Archive
+                            className={`h-3 w-3 ${archivingDrive5TB ? "animate-spin" : ""}`}
+                          />
+                          {archivingDrive5TB ? "Arşivleniyor..." : "Soğuk Arşivle"}
+                        </button>
+                      )}
+                      {onConnectDrive5TB && (
+                        <button
+                          onClick={onConnectDrive5TB}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                            hasAuthIssue
+                              ? "bg-rose-600 text-white border-rose-600 hover:bg-rose-700"
+                              : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
+                          }`}
+                        >
+                          <Link2 className="h-3 w-3" />
+                          {hasAuthIssue
+                            ? "Yeniden Yetkilendir"
+                            : drive5TBStatus?.connected
+                            ? "Hesap Değiştir"
+                            : "5TB Drive Bağla"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
           </div>
 
           {/* Cloudflare R2 ($0 Egress) & Heavy Tables Strip */}

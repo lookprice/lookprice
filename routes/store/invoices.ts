@@ -74,6 +74,14 @@ export function ensureInvoiceQueryColumns(): Promise<void> {
         ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_due_date DATE;
         ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_instrument_type TEXT;
         ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS check_bank_name TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_channel TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_status TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_sent_at TIMESTAMP;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_error TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_attempts INTEGER DEFAULT 0;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_url TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS cached_invoice_pdf_base64 TEXT;
+        ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS cached_invoice_html TEXT;
 
         ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS variant_id VARCHAR(255);
         ALTER TABLE sales_invoice_items ADD COLUMN IF NOT EXISTS variant_name VARCHAR(255);
@@ -1259,7 +1267,7 @@ router.get("/sales", async (req: any, res) => {
       query += ` AND si.invoice_date >= $${params.length}`;
     }
     if (endDate && (!search || search.trim() === '')) {
-      params.push(endDate + ' 23:59:59');
+      params.push(endDate + ' 23:59:59.999');
       query += ` AND si.invoice_date <= $${params.length}`;
     }
     if (status && status !== 'all') {
@@ -1338,7 +1346,8 @@ router.get("/sales", async (req: any, res) => {
     query += " ORDER BY si.invoice_date DESC, si.created_at DESC";
 
     const result = await pool.query(query, params);
-    res.json(result.rows);
+    const leanRows = result.rows.map(({ cached_invoice_pdf_base64: _pdf, cached_invoice_html: _html, ...rest }: any) => rest);
+    res.json(leanRows);
   } catch (e: any) {
     console.error("[GET /sales-invoices] Error:", e?.message || e);
     res.status(400).json({ error: e.message });
@@ -3019,7 +3028,7 @@ router.get("/purchase", async (req: any, res) => {
      }
 
     if (endDate && (!search || search.trim() === '')) {
-      params.push(endDate + ' 23:59:59');
+      params.push(endDate + ' 23:59:59.999');
       query += ` AND (pi.invoice_date <= $${params.length} OR COALESCE(pi.operator_status, 'completed') = 'pending')`;
     }
 

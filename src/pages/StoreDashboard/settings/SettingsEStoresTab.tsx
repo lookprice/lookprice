@@ -40,6 +40,7 @@ import { TrendyolIntegrationForm } from "@/components/marketplace/TrendyolIntegr
 import { AmazonIntegrationForm } from "@/components/marketplace/AmazonIntegrationForm";
 import { PazaramaIntegrationForm } from "@/components/marketplace/PazaramaIntegrationForm";
 import { N11IntegrationForm } from "@/components/marketplace/N11IntegrationForm";
+import { MarketplaceAutoInvoiceCard } from "@/components/marketplace/MarketplaceAutoInvoiceCard";
 
 
 interface SettingsEStoresTabProps {
@@ -1173,6 +1174,9 @@ export const SettingsEStoresTab = ({
           })}
         </div>
       </div>
+
+      {/* Automatic GİB -> Marketplace Invoice Dispatch Settings (ShopLP Only) */}
+      <MarketplaceAutoInvoiceCard currentStoreId={currentStoreId} lang={lang} />
 
       {/* ========================================================================= */}
       {/* HEPSIBURADA INTEGRATION CARD                                              */}

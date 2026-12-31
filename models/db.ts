@@ -1391,7 +1391,31 @@ export async function initDb() {
       ALTER TABLE hepsiburada_orders ADD COLUMN IF NOT EXISTS invoice_sent BOOLEAN DEFAULT FALSE;
       ALTER TABLE hepsiburada_orders ADD COLUMN IF NOT EXISTS invoice_sent_at TIMESTAMP;
       ALTER TABLE trendyol_orders ADD COLUMN IF NOT EXISTS sales_invoice_id INTEGER REFERENCES sales_invoices(id) ON DELETE SET NULL;
+      ALTER TABLE trendyol_orders ADD COLUMN IF NOT EXISTS invoice_sent BOOLEAN DEFAULT FALSE;
+      ALTER TABLE trendyol_orders ADD COLUMN IF NOT EXISTS invoice_sent_at TIMESTAMP;
+      ALTER TABLE trendyol_orders ADD COLUMN IF NOT EXISTS invoice_error TEXT;
       ALTER TABLE pazarama_orders ADD COLUMN IF NOT EXISTS sales_invoice_id INTEGER REFERENCES sales_invoices(id) ON DELETE SET NULL;
+      ALTER TABLE pazarama_orders ADD COLUMN IF NOT EXISTS invoice_sent BOOLEAN DEFAULT FALSE;
+      ALTER TABLE pazarama_orders ADD COLUMN IF NOT EXISTS invoice_sent_at TIMESTAMP;
+      ALTER TABLE pazarama_orders ADD COLUMN IF NOT EXISTS invoice_error TEXT;
+      ALTER TABLE n11_orders ADD COLUMN IF NOT EXISTS invoice_sent BOOLEAN DEFAULT FALSE;
+      ALTER TABLE n11_orders ADD COLUMN IF NOT EXISTS invoice_sent_at TIMESTAMP;
+      ALTER TABLE n11_orders ADD COLUMN IF NOT EXISTS invoice_error TEXT;
+      ALTER TABLE amazon_orders ADD COLUMN IF NOT EXISTS invoice_sent BOOLEAN DEFAULT FALSE;
+      ALTER TABLE amazon_orders ADD COLUMN IF NOT EXISTS invoice_sent_at TIMESTAMP;
+      ALTER TABLE amazon_orders ADD COLUMN IF NOT EXISTS invoice_error TEXT;
+      ALTER TABLE hepsiburada_orders ADD COLUMN IF NOT EXISTS invoice_error TEXT;
+
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_channel TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_status TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_sent_at TIMESTAMP;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_error TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_attempts INTEGER DEFAULT 0;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS marketplace_invoice_url TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS cached_invoice_pdf_base64 TEXT;
+      ALTER TABLE sales_invoices ADD COLUMN IF NOT EXISTS cached_invoice_html TEXT;
+
+      ALTER TABLE stores ADD COLUMN IF NOT EXISTS marketplace_invoice_settings JSONB DEFAULT '{}'::jsonb;
 
       CREATE TABLE IF NOT EXISTS stock_transfers (
         id SERIAL PRIMARY KEY,

@@ -44,6 +44,9 @@ interface SalesInvoiceTableProps {
   handleDelete: (id: number) => void;
   handleOpenWaybillModal?: (inv: any) => void;
   handleMarketplaceShip?: (inv: any) => void;
+  handleDispatchMarketplaceInvoice?: (inv: any) => void;
+  dispatchingMpInvoiceId?: number | null;
+  isShopLpStore?: boolean;
   page: number;
   totalPages: number;
   setPage: React.Dispatch<React.SetStateAction<number>>;
@@ -71,6 +74,9 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
   handleDelete,
   handleOpenWaybillModal,
   handleMarketplaceShip,
+  handleDispatchMarketplaceInvoice,
+  dispatchingMpInvoiceId = null,
+  isShopLpStore = false,
   page,
   totalPages,
   setPage,
@@ -130,6 +136,20 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
     branding?.store_name?.toUpperCase().includes('GAP');
 
   const isPortfolio = !isGapStore && (branding?.store_type === 'real_estate' || branding?.store_type === 'motor_vehicle' || branding?.store_type === 'portfolio' || branding?.page_layout_settings?.sector === 'real_estate' || branding?.page_layout_settings?.sector === 'automotive');
+
+  const isMarketplaceInvoiceRow = (inv: any): boolean => {
+    if (!inv) return false;
+    if (inv.marketplace_invoice_channel) return true;
+    if (String(inv.invoice_type || '').toLowerCase() === 'marketplace') return true;
+    const pm = String(inv.payment_method || '').toLowerCase();
+    const invNo = String(inv.invoice_number || '').toUpperCase();
+    const notes = String(inv.notes || '').toLowerCase();
+    return (
+      pm.includes('trendyol') || pm.includes('hepsiburada') || pm.includes('n11') || pm.includes('pazarama') || pm.includes('amazon') ||
+      invNo.startsWith('TY-') || invNo.startsWith('HB-') || invNo.startsWith('N11-') || invNo.startsWith('AMZ-') || invNo.startsWith('PZR-') || invNo.startsWith('PAZARAMA-') ||
+      notes.includes('trendyol siparişi') || notes.includes('hepsiburada siparişi') || notes.includes('n11 siparişi') || notes.includes('pazarama siparişi') || notes.includes('amazon siparişi')
+    );
+  };
 
   const toggleRow = async (inv: any) => {
     const isExpanded = expandedRowIds.includes(inv.id);
@@ -457,6 +477,42 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
                                     {inv.waybill_number}
                                   </div>
                                 </div>
+                              )}
+                              {isShopLpStore && isMarketplaceInvoiceRow(inv) && !isCancelled && (
+                                (() => {
+                                  const mpSt = String(inv.marketplace_invoice_status || '').toLowerCase();
+                                  if (mpSt === 'sent') {
+                                    return (
+                                      <div
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[8px] font-medium border border-emerald-200 bg-emerald-50 text-emerald-700 w-fit"
+                                        title={inv.marketplace_invoice_sent_at ? `Pazaryerine iletildi (${formatDateTR(inv.marketplace_invoice_sent_at)})` : 'Fatura pazaryerine iletildi'}
+                                      >
+                                        {isTr ? 'E-MARKET İLETİLDİ' : 'MP SENT'}
+                                      </div>
+                                    );
+                                  }
+                                  if (mpSt === 'failed') {
+                                    return (
+                                      <div
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[8px] font-medium border border-rose-300 bg-rose-50 text-rose-700 w-fit"
+                                        title={inv.marketplace_invoice_error || 'Pazaryeri fatura yükleme hatası'}
+                                      >
+                                        {isTr ? 'E-MARKET HATA' : 'MP ERROR'}
+                                      </div>
+                                    );
+                                  }
+                                  if (isApproved && inv.ettn) {
+                                    return (
+                                      <div
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[8px] font-medium border border-amber-200 bg-amber-50 text-amber-800 w-fit"
+                                        title={isTr ? 'GİB onaylı fatura pazaryerine yüklenmeyi bekliyor' : 'Approved invoice pending marketplace upload'}
+                                      >
+                                        {isTr ? 'E-MARKET BEKLİYOR' : 'MP PENDING'}
+                                      </div>
+                                    );
+                                  }
+                                  return null;
+                                })()
                               )}
                             </div>
                           );
@@ -981,7 +1037,37 @@ export const SalesInvoiceTable: React.FC<SalesInvoiceTableProps> = ({
             </div>
           )}
 
-          {/* Marketplace Ship */}
+          {/* Marketplace Invoice Upload & Ship (ShopLP Only) */}
+          {!isViewer && isShopLpStore && handleDispatchMarketplaceInvoice && isMarketplaceInvoiceRow(activeInvoiceForMenu) && activeInvoiceForMenu.ettn && !['cancelled', 'iptal', 'iptal edildi'].includes((activeInvoiceForMenu.status || '').toLowerCase()) && (
+            <div className="py-1 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={dispatchingMpInvoiceId === activeInvoiceForMenu.id}
+                onClick={() => {
+                  const inv = activeInvoiceForMenu;
+                  setOpenActionMenuId(null);
+                  setActiveInvoiceForMenu(null);
+                  setMenuPos(null);
+                  handleDispatchMarketplaceInvoice(inv);
+                }}
+                className="w-full px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {dispatchingMpInvoiceId === activeInvoiceForMenu.id ? (
+                  <Loader2 className="w-3.5 h-3.5 text-indigo-600 animate-spin shrink-0" />
+                ) : (
+                  <CloudUpload className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                )}
+                <span>
+                  {activeInvoiceForMenu.marketplace_invoice_status === 'sent'
+                    ? (isTr ? "Pazaryerine Tekrar Yükle" : "Re-upload to Marketplace")
+                    : activeInvoiceForMenu.marketplace_invoice_status === 'failed'
+                    ? (isTr ? "Pazaryerine Tekrar Gönder" : "Retry Marketplace Upload")
+                    : (isTr ? "Pazaryerine Fatura Yükle" : "Upload Invoice to Marketplace")}
+                </span>
+              </button>
+            </div>
+          )}
+
           {!isViewer && activeInvoiceForMenu.invoice_type === 'marketplace' && handleMarketplaceShip && (
             <div className="py-1 border-t border-slate-100">
               <button

@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { normalizeSearch, matchesInvoiceSearch, matchProductSearch } from "../lib/searchUtils";
-import { formatDateTR, formatFileDateTR } from "../utils/formatUtils";
+import { formatDateTR, formatFileDateTR, toLocalDateInputValue } from "../utils/formatUtils";
 // import * as XLSX from 'xlsx';
 // import jsPDF from 'jspdf';
 // import autoTable from 'jspdf-autotable';
@@ -112,11 +112,11 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const [isBulkPrinting, setIsBulkPrinting] = useState(false);
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth() - 1, 1).toISOString().split('T')[0];
+    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() - 1, 1));
   });
   const [endDate, setEndDate] = useState(() => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().split('T')[0];
+    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() + 1, 0));
   });
 
   const [page, setPage] = useState(1);
@@ -339,7 +339,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
   const [companyId, setCompanyId] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [waybillNumber, setWaybillNumber] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split('T')[0]);
+  const [invoiceDate, setInvoiceDate] = useState(() => toLocalDateInputValue());
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<any[]>([]);
   const [productSearch, setProductSearch] = useState("");
@@ -801,7 +801,7 @@ export default function PurchaseInvoices({ storeId: initialStoreId, currentStore
     setCompanySearch("");
     setInvoiceNumber("");
     setWaybillNumber("");
-    setInvoiceDate(new Date().toISOString().split('T')[0]);
+    setInvoiceDate(toLocalDateInputValue());
     setNotes("");
     setItems([]);
     setProductSearch("");

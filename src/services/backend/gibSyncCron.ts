@@ -1,6 +1,10 @@
 import { pool } from '../../../models/db';
 import { getEInvoiceService, importIncomingInvoicesForStore } from '../../../routes/einvoice';
 import { logAudit } from './auditService';
+import {
+  runPendingMarketplaceInvoiceDispatches,
+  triggerAutoMarketplaceInvoiceDispatchIfApproved,
+} from './marketplaceInvoiceDispatchService';
 
 /**
  * GİB & Entegratör (MySoft) Otomatik Sağlık, Önbellek Tazeleme ve Durum Senkronizasyon Servisi
@@ -131,6 +135,7 @@ export async function runGibSyncCron(): Promise<void> {
                WHERE id = $3`,
               [statusResult.status, statusResult.message || '', inv.id]
             );
+            await triggerAutoMarketplaceInvoiceDispatchIfApproved(Number(inv.store_id), Number(inv.id), statusResult.status);
           }
         } catch (err: any) {
           // ignore status check error during background cron
@@ -187,6 +192,16 @@ export async function runGibSyncCron(): Promise<void> {
       }
     } catch (cronInboxErr: any) {
       // ignore background inbox check issues
+    }
+
+    // 5. ADIM: GİB Onaylı Pazaryeri Faturalarını Otomatik Olarak İlgili E-Marketlere İlet (Yalnızca shopLP)
+    try {
+      const mpRes = await runPendingMarketplaceInvoiceDispatches();
+      if (mpRes.processed > 0) {
+        console.log(`[GİB-CRON] Marketplace invoice dispatch sweep: processed=${mpRes.processed}, sent=${mpRes.sent}, failed=${mpRes.failed}`);
+      }
+    } catch (mpCronErr: any) {
+      console.warn('[GİB-CRON] Marketplace invoice sweep skipped:', mpCronErr?.message || mpCronErr);
     }
 
     console.log('[GİB-CRON] Synchronization cycle finished successfully.');

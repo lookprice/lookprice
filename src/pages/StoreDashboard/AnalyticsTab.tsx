@@ -14,6 +14,7 @@ import { useLanguage } from "../../contexts/LanguageContext";
 import { CorporateWebsiteAnalyticsView } from "./analytics/CorporateWebsiteAnalyticsView";
 import { AnalyticsKpiAndHorecaRow } from "./analytics/AnalyticsKpiAndHorecaRow";
 import { AnalyticsChartsAndTables } from "./analytics/AnalyticsChartsAndTables";
+import { toLocalDateInputValue } from "../../utils/formatUtils";
 
 interface AnalyticsTabProps {
   analytics: any;
@@ -60,13 +61,9 @@ const AnalyticsTab = ({
 
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth() - 1, 1)
-      .toISOString()
-      .split("T")[0];
+    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() - 1, 1));
   });
-  const [endDate, setEndDate] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  const [endDate, setEndDate] = useState(() => toLocalDateInputValue());
   const [activePreset, setActivePreset] = useState<
     "this_month" | "last_30" | "custom"
   >("this_month");
@@ -82,17 +79,15 @@ const AnalyticsTab = ({
   const handlePresetChange = (preset: "this_month" | "last_30") => {
     setActivePreset(preset);
     const now = new Date();
-    const endStr = now.toISOString().split("T")[0];
+    const endStr = toLocalDateInputValue(now);
     let startStr = "";
 
     if (preset === "this_month") {
-      startStr = new Date(now.getFullYear(), now.getMonth(), 1)
-        .toISOString()
-        .split("T")[0];
+      startStr = toLocalDateInputValue(new Date(now.getFullYear(), now.getMonth(), 1));
     } else {
       const d = new Date();
       d.setDate(d.getDate() - 30);
-      startStr = d.toISOString().split("T")[0];
+      startStr = toLocalDateInputValue(d);
     }
 
     setStartDate(startStr);

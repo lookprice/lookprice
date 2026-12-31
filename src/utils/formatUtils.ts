@@ -337,6 +337,18 @@ export function formatFileDateTR(input: string | number | Date = new Date()): st
 }
 
 /**
+ * Formats a Date into local YYYY-MM-DD for HTML <input type="date"> and API date range filters
+ * without UTC timezone shift (prevents UTC+3 midnight from rolling back to the previous day).
+ */
+export function toLocalDateInputValue(input: Date = new Date()): string {
+  const d = input instanceof Date && !isNaN(input.getTime()) ? input : new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
  * Formats a numeric/text input value with Turkish thousand separators (.)
  * while preserving optional decimal entry with comma (,) up to 2 decimal places.
  * Example: "10000" -> "10.000", "10000,5" -> "10.000,5", 12500.75 -> "12.500,75"

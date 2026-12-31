@@ -1,7 +1,8 @@
 import React, { useState, useRef } from "react";
-import { Building2, RefreshCw, ShieldCheck, Tag, Key, Save, CheckCircle2, FlaskConical, Truck, Upload, Eye, EyeOff, AlertTriangle, XCircle, Lock } from "lucide-react";
+import { Building2, RefreshCw, ShieldCheck, Tag, Key, Save, CheckCircle2, FlaskConical, Truck, Upload, Eye, EyeOff, AlertTriangle, XCircle, Lock, BookOpen } from "lucide-react";
 import { motion } from "motion/react";
 import { api } from "../../../services/api";
+import { MySoftSetupGuide } from "./MySoftSetupGuide";
 
 interface SettingsEInvoiceTabProps {
   branding: any;
@@ -23,7 +24,7 @@ export const SettingsEInvoiceTab = ({
   const [testResult, setTestResult] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [showClientSecret, setShowClientSecret] = useState(false);
   const [csvImportMsg, setCsvImportMsg] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'integrator' | 'gib' | 'prefixes'>('integrator');
+  const [activeSubTab, setActiveSubTab] = useState<'integrator' | 'gib' | 'prefixes' | 'guide'>('integrator');
   const csvFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleTestEInvoice = async () => {
@@ -233,6 +234,21 @@ export const SettingsEInvoiceTab = ({
                 <Tag className="w-3.5 h-3.5" />
                 <span>{txt('Seriler', 'Series', 'Σειρές')}</span>
               </button>
+
+              {branding?.einvoice_settings?.provider === 'mysoft' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('guide')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                    activeSubTab === 'guide'
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50"
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>{txt('Kurulum Rehberi', 'Setup Guide', 'Οδηγός Ρύθμισης')}</span>
+                </button>
+              )}
             </div>
 
             {branding?.einvoice_settings?.provider === 'mysoft' && (
@@ -309,6 +325,30 @@ export const SettingsEInvoiceTab = ({
                   />
                 </div>
               </div>
+
+              {branding.einvoice_settings?.provider === 'mysoft' ? (
+                <MySoftSetupGuide
+                  einvoiceSettings={branding.einvoice_settings}
+                  isEWaybillActive={isEWaybillActive}
+                  lang={lang}
+                  mode="compact"
+                  testResult={testResult}
+                  testingEInvoice={testingEInvoice}
+                  onNavigateTab={setActiveSubTab}
+                  onTestConnection={handleTestEInvoice}
+                />
+              ) : (
+                <div className="px-3 py-2 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-800/60 text-[11px] font-medium text-indigo-900 dark:text-indigo-200 flex items-center gap-2">
+                  <BookOpen className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>
+                    {txt(
+                      'Adım adım API kurulum yol haritası ve dökümantasyonu görmek için yukarıdan "MySoft Dijital Dönüşüm (GİB)" sağlayıcısını seçin.',
+                      'Select "MySoft Dijital Dönüşüm (GİB)" above to reveal the step-by-step API setup guide and checklist.',
+                      'Επιλέξτε MySoft παραπάνω για να δείτε τον οδηγό ρύθμισης API.'
+                    )}
+                  </span>
+                </div>
+              )}
 
               {/* Isolated E-Waybill Sandbox / Test Mode Panel (Never touches live E-Invoice) */}
               {isEWaybillActive && branding.einvoice_settings?.provider === 'mysoft' && (
@@ -865,6 +905,22 @@ export const SettingsEInvoiceTab = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* SUB-TAB 4: MYSOFT SETUP GUIDE & ROADMAP */}
+          {activeSubTab === 'guide' && branding?.einvoice_settings?.provider === 'mysoft' && (
+            <MySoftSetupGuide
+              einvoiceSettings={branding.einvoice_settings}
+              isEWaybillActive={isEWaybillActive}
+              lang={lang}
+              mode="full"
+              testResult={testResult}
+              testingEInvoice={testingEInvoice}
+              savingBranding={savingBranding}
+              onNavigateTab={setActiveSubTab}
+              onTestConnection={handleTestEInvoice}
+              onSaveBranding={onSaveBranding}
+            />
           )}
         </div>
       )}

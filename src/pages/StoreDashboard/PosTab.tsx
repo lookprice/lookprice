@@ -19,7 +19,7 @@ import {
 import { translations } from "../../translations";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { api } from "../../services/api";
-import { formatDateTR } from "../../utils/formatUtils";
+import { formatDateTR, toLocalDateInputValue } from "../../utils/formatUtils";
 
 const getStoreWebsiteDomain = (branding?: any) => {
   if (branding?.custom_domain) {
@@ -225,16 +225,16 @@ const PosTab = ({
     const end = new Date();
     const start = new Date();
     start.setDate(end.getDate() - 30);
-    onStartDateChange(start.toISOString().split('T')[0]);
-    onEndDateChange(end.toISOString().split('T')[0]);
+    onStartDateChange(toLocalDateInputValue(start));
+    onEndDateChange(toLocalDateInputValue(end));
   };
 
   const handleSetThisMonth = () => {
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
     const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    onStartDateChange(start.toISOString().split('T')[0]);
-    onEndDateChange(end.toISOString().split('T')[0]);
+    onStartDateChange(toLocalDateInputValue(start));
+    onEndDateChange(toLocalDateInputValue(end));
   };
 
   const handleClearDates = () => {

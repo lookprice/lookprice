@@ -417,13 +417,11 @@ export function useSuperAdminDashboard(lang: string) {
   const handleTriggerDrive5TBBackup = async () => {
     try {
       setBackingUpDrive5TB(true);
-      const res = await api.triggerGoogleDrive5TBBackup();
-      if (res?.success) {
-        await fetchDrive5TBStatus();
-      }
+      await api.triggerGoogleDrive5TBBackup();
     } catch (err: any) {
       console.error("Drive 5TB backup error:", err);
     } finally {
+      await fetchDrive5TBStatus();
       setBackingUpDrive5TB(false);
     }
   };
@@ -431,13 +429,11 @@ export function useSuperAdminDashboard(lang: string) {
   const handleTriggerDrive5TBArchive = async () => {
     try {
       setArchivingDrive5TB(true);
-      const res = await api.triggerGoogleDrive5TBArchive();
-      if (res?.success) {
-        await fetchSupabaseStatus(true);
-      }
+      await api.triggerGoogleDrive5TBArchive();
     } catch (err: any) {
       console.error("Drive 5TB archive error:", err);
     } finally {
+      await fetchSupabaseStatus(true);
       setArchivingDrive5TB(false);
     }
   };
@@ -501,7 +497,10 @@ export function useSuperAdminDashboard(lang: string) {
   useEffect(() => {
     fetchData();
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "google_drive_5tb_connected") {
+      if (
+        event.data === "google_drive_5tb_connected" ||
+        event.data?.type === "google_drive_5tb_connected"
+      ) {
         fetchDrive5TBStatus();
       }
     };

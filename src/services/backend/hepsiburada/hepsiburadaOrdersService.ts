@@ -732,32 +732,44 @@ export async function sendHepsiburadaInvoice(
     invoiceUrl?: string;
     totalAmount: number;
     taxAmount: number;
+    contentType?: "pdf" | "html";
+    orderNumber?: string;
   }
 ): Promise<any> {
-  const url = `${client.omsBaseUrl}/packages/merchantid/${client.config.merchantId}/invoice`;
+  const pkgNo = String(orderNumberOrPackageNumber || "").trim();
+  const url = `${client.omsBaseUrl}/packages/merchantid/${encodeURIComponent(client.config.merchantId)}/packagenumber/${encodeURIComponent(pkgNo)}/invoice`;
+  const arrangementDate = invoiceData.invoiceDate
+    ? new Date(invoiceData.invoiceDate).toISOString().slice(0, 19)
+    : new Date().toISOString().slice(0, 19);
+  const contentType = invoiceData.contentType === "html" ? "html" : "pdf";
+  const invoiceLink = invoiceData.invoiceUrl || "";
 
   const payload = {
-    packageNumber: orderNumberOrPackageNumber,
-    invoiceNumber: invoiceData.invoiceNumber,
-    invoiceDate: invoiceData.invoiceDate,
-    invoiceUrl: invoiceData.invoiceUrl || "",
-    totalAmount: invoiceData.totalAmount,
-    taxAmount: invoiceData.taxAmount,
+    arrangementDate,
+    invoiceLink,
+    invoices: [
+      {
+        orderNumber: invoiceData.orderNumber || pkgNo,
+        invoiceLink,
+        arrangementDate,
+        contentType,
+      },
+    ],
   };
 
   try {
     const responseData = await client.withAuthRetry(
       async (headers) => {
-        const response = await axios.post(url, payload, { headers, timeout: 20000 });
+        const response = await axios.put(url, payload, { headers, timeout: 20000 });
         return response.data;
       },
       { channel: "oms" }
     );
     await pool.query(
       `UPDATE hepsiburada_orders 
-       SET invoice_sent = true, invoice_sent_at = NOW() 
+       SET invoice_sent = true, invoice_sent_at = NOW(), invoice_error = NULL 
        WHERE store_id = $1 AND (hepsiburada_order_id = $2 OR package_number = $2)`,
-      [client.storeId, orderNumberOrPackageNumber]
+      [client.storeId, pkgNo]
     );
     return responseData;
   } catch (error: any) {

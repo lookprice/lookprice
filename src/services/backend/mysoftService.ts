@@ -1006,6 +1006,113 @@ export class MySoftService {
     }
   }
 
+  // 7b. Get Outbox Invoice PDF (Additive method for Marketplace Automatic Invoice Upload)
+  async getInvoicePdf(ettn: string, docType?: string): Promise<Buffer | null> {
+    if (!ettn || !String(ettn).trim()) return null;
+    try {
+      const token = await this.authenticate();
+      const tId = this.credentials.tenant_id;
+      const storeVkn = this.credentials.vkn;
+      const normalizedDocType = String(docType || '').trim().toLocaleUpperCase('tr-TR').replace(/Ş/g, 'S').replace(/İ/g, 'I');
+      const isEArchive = normalizedDocType === 'E-ARSIV' || normalizedDocType === 'E-ARCHIVE' || normalizedDocType === 'EARSIV' || normalizedDocType === 'EARSIVFATURA';
+
+      const config: any = {
+        headers: {
+          Authorization: token.toLowerCase().startsWith('bearer') ? token : `Bearer ${token}`
+        },
+        responseType: 'arraybuffer',
+        timeout: 12000
+      };
+      if (this.credentials.tenant_id) {
+        config.headers['TenantId'] = this.credentials.tenant_id;
+        config.headers['ApplicationId'] = this.credentials.tenant_id;
+      }
+
+      const attempts: { url: string; method: 'get' | 'post'; params: any }[] = [];
+      const seen = new Set<string>();
+      const addAttempt = (url: string, method: 'get' | 'post', params: any) => {
+        const key = `${method}:${url.toLowerCase()}:${JSON.stringify(params).toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          attempts.push({ url, method, params });
+        }
+      };
+
+      if (isEArchive) {
+        addAttempt(`${this.baseUrl}/EArchiveInvoice/GetEArchiveInvoicePDFAsZip`, 'get', { invoiceETTN: ettn, tenantIdentifierNumber: storeVkn });
+        addAttempt(`${this.baseUrl}/EArchiveInvoice/GetEArchiveInvoicePDFAsZip`, 'post', { InvoiceUuid: ettn, TenantIdentifierNumber: storeVkn });
+        addAttempt(`${this.baseUrl}/EArchive/GetEArchiveInvoicePDFAsZip`, 'get', { invoiceETTN: ettn, tenantIdentifierNumber: storeVkn });
+      }
+      addAttempt(`${this.baseUrl}/InvoiceOutbox/getInvoiceOutboxPdfAsZip`, 'get', { invoiceETTN: ettn, tenantIdentifierNumber: storeVkn });
+      addAttempt(`${this.baseUrl}/InvoiceOutbox/GetInvoiceOutboxPDFAsZip`, 'get', { invoiceETTN: ettn, tenantIdentifierNumber: storeVkn });
+      addAttempt(`${this.baseUrl}/InvoiceOutbox/GetInvoiceOutboxPDFAsZip`, 'get', { invoiceETTN: ettn, tenantIdentifierNumber: tId });
+      addAttempt(`${this.baseUrl}/InvoiceOutbox/GetInvoiceOutboxPDFAsZip`, 'get', { invoiceETTN: ettn });
+      addAttempt(`${this.baseUrl}/InvoiceOutbox/GetInvoiceOutboxPDFAsZip`, 'post', { InvoiceUuid: ettn, TenantIdentifierNumber: storeVkn });
+      addAttempt(`${this.baseUrl}/InvoiceOutbox/GetInvoiceOutboxPDF`, 'get', { invoiceETTN: ettn, tenantIdentifierNumber: storeVkn });
+
+      const extractPdfBuffer = (rawBuf: Buffer): Buffer | null => {
+        if (!rawBuf || rawBuf.length < 16) return null;
+        // Direct PDF header (%PDF)
+        if (rawBuf[0] === 0x25 && rawBuf[1] === 0x50 && rawBuf[2] === 0x44 && rawBuf[3] === 0x46) {
+          return rawBuf;
+        }
+        // Direct ZIP header (PK)
+        if (rawBuf[0] === 0x50 && rawBuf[1] === 0x4b) {
+          try {
+            const zip = new AdmZip(rawBuf);
+            for (const entry of zip.getEntries()) {
+              const entryBuf = entry.getData();
+              if (
+                entry.entryName.toLowerCase().endsWith('.pdf') ||
+                (entryBuf.length > 4 && entryBuf[0] === 0x25 && entryBuf[1] === 0x50 && entryBuf[2] === 0x44 && entryBuf[3] === 0x46)
+              ) {
+                return entryBuf;
+              }
+            }
+          } catch {
+            return null;
+          }
+        }
+        // JSON envelope with base64 PDF or base64 ZIP
+        const str = rawBuf.toString('utf8').trim();
+        if (str.startsWith('{')) {
+          try {
+            const jsonObj = JSON.parse(str);
+            const b64 = jsonObj?.data || jsonObj?.Data || jsonObj?.pdf || jsonObj?.Pdf;
+            if (typeof b64 === 'string' && b64.length > 20) {
+              const decoded = Buffer.from(b64, 'base64');
+              return extractPdfBuffer(decoded);
+            }
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      };
+
+      for (const { url, method, params } of attempts) {
+        try {
+          const response = method === 'get'
+            ? await axios.get(url, { ...config, params })
+            : await axios.post(url, params, config);
+          if (response.data) {
+            const pdf = extractPdfBuffer(Buffer.from(response.data));
+            if (pdf) {
+              console.log(`[PDF-FETCH] SUCCESS from ${url} (${pdf.length} bytes)`);
+              return pdf;
+            }
+          }
+        } catch {
+          // silently try next MySoft PDF endpoint variant
+        }
+      }
+      return null;
+    } catch (err: any) {
+      console.warn(`[PDF-FETCH] MySoft PDF unavailable for ${ettn}:`, err?.message || err);
+      return null;
+    }
+  }
+
   // --- E-İRSALİYE (Waybill / DespatchAdvice) METHODS ---
 
   // 1. Send E-Waybill (Sevk İrsaliyesi Gönderimi)

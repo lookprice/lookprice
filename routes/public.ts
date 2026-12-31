@@ -21,6 +21,7 @@ import customersAndOAuthRouter, {
 import storefrontRouter from "./publicModules/storefront";
 import checkoutAndWebhooksRouter from "./publicModules/checkoutAndWebhooks";
 import portfolioAndHorecaRouter from "./publicModules/portfolioAndHoreca";
+import marketplaceInvoiceFilesRouter from "./publicModules/marketplaceInvoiceFiles";
 
 export type { SignedCustomerOAuthState };
 export {
@@ -46,5 +47,6 @@ router.use(storefrontRouter);
 router.use(customersAndOAuthRouter);
 router.use(checkoutAndWebhooksRouter);
 router.use(portfolioAndHorecaRouter);
+router.use(marketplaceInvoiceFilesRouter);
 
 export default router;

@@ -40,7 +40,7 @@ import {
   ShoppingBag
 } from "lucide-react";
 import { normalizeSearch, matchesInvoiceSearch, matchProductSearch } from "../lib/searchUtils";
-import { formatDateTR, formatFileDateTR } from "../utils/formatUtils";
+import { formatDateTR, formatFileDateTR, toLocalDateInputValue } from "../utils/formatUtils";
 import { getConnectedMarketplaces } from "../utils/marketplaceEStores";
 import { motion, AnimatePresence } from "motion/react";
 // import * as XLSX from 'xlsx';
@@ -106,11 +106,11 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   }, [search, storeId]);
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth() - 1, 1).toISOString().split('T')[0];
+    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() - 1, 1));
   });
   const [endDate, setEndDate] = useState(() => {
     const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().split('T')[0];
+    return toLocalDateInputValue(new Date(d.getFullYear(), d.getMonth() + 1, 0));
   });
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [isBulkPrinting, setIsBulkPrinting] = useState(false);
@@ -328,7 +328,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
   const [companyId, setCompanyId] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [waybillNumber, setWaybillNumber] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split('T')[0]);
+  const [invoiceDate, setInvoiceDate] = useState(() => toLocalDateInputValue());
   const [invoiceTime, setInvoiceTime] = useState(new Date().toLocaleTimeString('tr-TR', { hour12: false }));
   const [dueDate, setDueDate] = useState("");
   const [dueDays, setDueDays] = useState<number>(0);
@@ -461,6 +461,53 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
 
   const selectedCompany = companies.find((c: any) => String(c.id) === String(companyId));
   const selectedCustomer = customers.find((c: any) => String(c.id) === String(customerId));
+
+  const [dispatchingMpInvoiceId, setDispatchingMpInvoiceId] = useState<number | null>(null);
+  const [batchDispatchingMp, setBatchDispatchingMp] = useState(false);
+
+  const handleDispatchMarketplaceInvoice = async (inv: any) => {
+    if (!isShopLpStore || !inv?.id) return;
+    setDispatchingMpInvoiceId(inv.id);
+    try {
+      const targetStoreId = role === 'superadmin' ? (storeId || undefined) : undefined;
+      const force = inv.marketplace_invoice_status === 'sent';
+      const res: any = await api.dispatchMarketplaceInvoice(inv.id, { force, storeId: targetStoreId });
+      if (res?.success) {
+        toast.success(res.message || (isTr ? "Fatura pazaryerine başarıyla yüklendi." : "Invoice uploaded to marketplace."));
+      } else {
+        toast.error(res?.message || (isTr ? "Pazaryerine fatura yüklenemedi." : "Marketplace invoice upload failed."));
+      }
+      fetchInvoicesData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || err?.response?.data?.error || err?.message || (isTr ? "Pazaryerine fatura yüklenirken hata oluştu." : "Marketplace invoice upload error."));
+      fetchInvoicesData();
+    } finally {
+      setDispatchingMpInvoiceId(null);
+    }
+  };
+
+  const handleBatchDispatchMarketplaceInvoices = async () => {
+    if (!isShopLpStore) return;
+    setBatchDispatchingMp(true);
+    try {
+      const targetStoreId = role === 'superadmin' ? (storeId || undefined) : undefined;
+      const res: any = await api.dispatchMarketplaceInvoicesBatch({ limit: 25, storeId: targetStoreId });
+      if (res?.processed === 0) {
+        toast.info(isTr ? "Pazaryerine yükleme bekleyen GİB onaylı fatura bulunamadı." : "No pending GİB-approved marketplace invoices found.");
+      } else {
+        toast.success(
+          isTr
+            ? `Pazaryeri toplu fatura gönderimi: ${res.sent || 0} iletildi, ${res.failed || 0} hatalı.`
+            : `Marketplace batch invoice dispatch: ${res.sent || 0} sent, ${res.failed || 0} failed.`
+        );
+      }
+      fetchInvoicesData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || err?.message || (isTr ? "Toplu pazaryeri fatura gönderimi başarısız." : "Batch marketplace dispatch failed."));
+    } finally {
+      setBatchDispatchingMp(false);
+    }
+  };
 
   const handleMarketplaceShip = (inv: any) => {
     setSelectedMarketplaceInv(inv);
@@ -880,7 +927,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
     setCustomerSearch("");
     setInvoiceNumber("");
     setWaybillNumber("");
-    setInvoiceDate(new Date().toISOString().split('T')[0]);
+    setInvoiceDate(toLocalDateInputValue());
     setInvoiceTime(new Date().toLocaleTimeString('tr-TR', { hour12: false }));
     setDueDate("");
     setDueDays(0);
@@ -1740,9 +1787,26 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
                 )}
               </div>
 
-              {/* CONTEMPORARY E-MARKETPLACE FILTER POPOVER (NO PRIMITIVE EMOJIS) */}
+              {/* CONTEMPORARY E-MARKETPLACE FILTER POPOVER & BATCH INVOICE DISPATCH (ShopLP Only) */}
               {showMarketplaceFilter && (
-                <div className="relative shrink-0 ml-auto" ref={marketplaceDropdownRef}>
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  {!isViewer && (
+                    <button
+                      type="button"
+                      disabled={batchDispatchingMp}
+                      onClick={handleBatchDispatchMarketplaceInvoices}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 dark:text-indigo-300 dark:border-indigo-800 font-medium text-xs rounded-xl shadow-2xs transition-all cursor-pointer disabled:opacity-60"
+                      title={isTr ? "GİB onaylı ve henüz pazaryerine yüklenmemiş faturaları topluca gönder" : "Dispatch pending GİB-approved marketplace invoices"}
+                    >
+                      {batchDispatchingMp ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <CloudUpload className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="hidden md:inline">{isTr ? "Pazaryerine Fatura Gönder" : "Push MP Invoices"}</span>
+                    </button>
+                  )}
+                <div className="relative shrink-0" ref={marketplaceDropdownRef}>
                   <button
                     type="button"
                     onClick={() => setMarketplaceDropdownOpen(!marketplaceDropdownOpen)}
@@ -1881,6 +1945,7 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
                     </div>
                   )}
                 </div>
+                </div>
               )}
             </div>
           </motion.div>
@@ -1905,6 +1970,9 @@ export default function SalesInvoices({ storeId: initialStoreId, currentStoreId,
         handleDelete={handleDelete}
         handleOpenWaybillModal={handleOpenWaybillModal}
         handleMarketplaceShip={handleMarketplaceShip}
+        handleDispatchMarketplaceInvoice={isShopLpStore ? handleDispatchMarketplaceInvoice : undefined}
+        dispatchingMpInvoiceId={dispatchingMpInvoiceId}
+        isShopLpStore={isShopLpStore}
         page={safePage}
         totalPages={Math.ceil(filteredInvoices.length / itemsPerPage)}
         setPage={setPage}

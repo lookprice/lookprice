@@ -8,6 +8,7 @@ import { UNIT_CODES, TAX_CODES } from "../src/lib/ubl-codes";
 import { numberToTurkishWords } from "../src/utils/formatUtils";
 import { resolveEffectiveTaxInclusive } from "../src/utils/invoiceTaxGuard";
 import { findMatchingProduct, findOrCreateProductForInvoiceItem, saveSupplierMapping, sanitizeInvoiceItemCodes, isValidStandardBarcode, resolveExpenseClassification, isShopLPStore, isNonStockFeeOrServiceItem, parseOfficialInvoiceLines } from "./store/invoiceMatching";
+import { triggerAutoMarketplaceInvoiceDispatchIfApproved } from "../src/services/backend/marketplaceInvoiceDispatchService";
 
 const router = express.Router();
 
@@ -2013,6 +2014,12 @@ router.get("/einvoice/status/:invoiceId", authenticate, async (req: any, res) =>
       "UPDATE sales_invoices SET integration_status = $1, integration_message = $2 WHERE id = $3", 
       [status.status, status.message, invoiceId]
     );
+
+    // Strictly isolated additive hook: auto-dispatch approved marketplace invoice for ShopLP stores
+    const reqHost = String(req.get("x-forwarded-host") || req.get("host") || "").trim();
+    const reqProto = String(req.get("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim();
+    const reqOrigin = reqHost && (reqProto === "http" || reqProto === "https") ? `${reqProto}://${reqHost}` : undefined;
+    void triggerAutoMarketplaceInvoiceDispatchIfApproved(Number(storeId), Number(invoiceId), status.status, reqOrigin);
 
     res.json(status);
   } catch (error: any) {

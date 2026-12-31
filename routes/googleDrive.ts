@@ -7,8 +7,205 @@ import PDFDocument from "pdfkit";
 import { PassThrough } from "stream";
 import fs from "fs";
 import path from "path";
+import zlib from "zlib";
 
 const router = express.Router();
+
+function escapeHtmlBasic(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+interface ClassifiedDriveError {
+  code: "auth_expired" | "invalid_client" | "scope_limited" | "folder_not_found" | "quota_exceeded" | "network_error" | "unknown";
+  message: string;
+  raw: string;
+}
+
+function classifyDriveError(err: any): ClassifiedDriveError {
+  const status = Number(err?.code || err?.status || err?.response?.status || 0);
+  const oauthErr = String(err?.response?.data?.error || "").toLowerCase();
+  const oauthDesc = String(err?.response?.data?.error_description || "");
+  const apiReason = String(
+    err?.errors?.[0]?.reason ||
+      err?.response?.data?.error?.errors?.[0]?.reason ||
+      ""
+  ).toLowerCase();
+  const rawMsg = String(err?.message || oauthDesc || oauthErr || "Bilinmeyen Google Drive hatası");
+  const combined = `${oauthErr} ${oauthDesc} ${apiReason} ${rawMsg}`.toLowerCase();
+
+  if (oauthErr === "invalid_client" || combined.includes("invalid_client") || combined.includes("client secret is invalid")) {
+    return {
+      code: "invalid_client",
+      message:
+        "Google OAuth Client Secret geçersiz veya eşleşmiyor (invalid_client). Google Cloud Console'daki güncel GOOGLE_CLIENT_ID ve GOOGLE_CLIENT_SECRET değerlerini sunucu ortam değişkenlerine (Render/Env) kaydedip ardından 'Yeniden Yetkilendir' butonuna tıklayın.",
+      raw: `${oauthErr || status || "401"}: ${oauthDesc || rawMsg}`.slice(0, 220),
+    };
+  }
+
+  if (
+    oauthErr === "invalid_grant" ||
+    combined.includes("invalid_grant") ||
+    combined.includes("token has been expired or revoked") ||
+    combined.includes("unauthorized_client") ||
+    combined.includes("invalid credentials") ||
+    status === 401
+  ) {
+    return {
+      code: "auth_expired",
+      message:
+        "Google Drive yetki anahtarı (refresh token) süresi dolmuş veya iptal edilmiş (invalid_grant). Lütfen 'Yeniden Yetkilendir' butonu ile hesabı yeniden bağlayın. (Google Cloud Console > OAuth Consent Screen 'Testing' modundaysa yetki 7 günde bir düşer; 'In Production' yapmanız gerekir.)",
+      raw: `${oauthErr || status || "401"}: ${oauthDesc || rawMsg}`.slice(0, 220),
+    };
+  }
+
+  if (
+    status === 403 &&
+    (combined.includes("insufficient") ||
+      combined.includes("scope") ||
+      combined.includes("permission") ||
+      apiReason.includes("insufficient"))
+  ) {
+    return {
+      code: "scope_limited",
+      message:
+        "Google Drive yetki kapsamı yetersiz (drive.file/kota erişimi kısıtlı). Hesabı yeniden yetkilendirin.",
+      raw: rawMsg.slice(0, 220),
+    };
+  }
+
+  if (combined.includes("storagequotaexceeded") || combined.includes("quota exceeded")) {
+    return {
+      code: "quota_exceeded",
+      message: "Google Drive depolama kotası dolmuş.",
+      raw: rawMsg.slice(0, 220),
+    };
+  }
+
+  if (status === 404 || apiReason === "notfound" || combined.includes("file not found")) {
+    return {
+      code: "folder_not_found",
+      message: "Hedef Google Drive klasörü bulunamadı veya silinmiş.",
+      raw: rawMsg.slice(0, 220),
+    };
+  }
+
+  if (isTransientDriveError(err)) {
+    return {
+      code: "network_error",
+      message: "Google Drive sunucusuna erişilirken geçici bağlantı/zaman aşımı hatası oluştu. Bir sonraki döngüde otomatik tekrar denenecektir.",
+      raw: rawMsg.slice(0, 220),
+    };
+  }
+
+  return {
+    code: "unknown",
+    message: `Google Drive işlem hatası: ${rawMsg.slice(0, 180)}`,
+    raw: rawMsg.slice(0, 220),
+  };
+}
+
+function attachSuperAdminTokenPersistence(oauth2Client: InstanceType<typeof google.auth.OAuth2>) {
+  oauth2Client.on("tokens", (tokens) => {
+    if (tokens.access_token || tokens.refresh_token) {
+      saveSuperAdminDriveConfig({
+        ...(tokens.access_token ? { access_token: tokens.access_token } : {}),
+        ...(tokens.expiry_date ? { expiry_date: tokens.expiry_date } : {}),
+        ...(tokens.refresh_token ? { refresh_token: tokens.refresh_token } : {}),
+      }).catch(() => {});
+    }
+  });
+}
+
+async function ensureSuperAdminDriveFolder(
+  drive: ReturnType<typeof google.drive>,
+  folderName: string,
+  cachedFolderId?: string | null,
+  forceRecreate = false
+): Promise<string | null> {
+  if (cachedFolderId && !forceRecreate) {
+    return cachedFolderId;
+  }
+  const escapedName = folderName.replace(/'/g, "\\'");
+  const folderSearch = await drive.files.list({
+    q: `mimeType='application/vnd.google-apps.folder' and name='${escapedName}' and trashed=false`,
+    fields: "files(id, name)",
+    pageSize: 5,
+  });
+  if (folderSearch.data.files && folderSearch.data.files.length > 0) {
+    return folderSearch.data.files[0].id || null;
+  }
+  const createdFolder = await drive.files.create({
+    requestBody: {
+      name: folderName,
+      mimeType: "application/vnd.google-apps.folder",
+    },
+    fields: "id",
+  });
+  return createdFolder.data.id || null;
+}
+
+const HEAVY_BACKUP_STRIP_FIELDS = new Set([
+  "cached_invoice_pdf_base64",
+  "cached_invoice_html",
+  "ubl_xml",
+  "raw_xml",
+  "pdf_base64",
+]);
+
+function stripHeavyBlobColumns(rows: any[]): any[] {
+  return rows.map((row) => {
+    if (!row || typeof row !== "object") return row;
+    let mutated = false;
+    const next: Record<string, any> = {};
+    for (const [key, val] of Object.entries(row)) {
+      if (HEAVY_BACKUP_STRIP_FIELDS.has(key)) {
+        mutated = true;
+        continue;
+      }
+      if (typeof val === "string" && val.length > 150_000 && (val.startsWith("data:") || key.includes("base64") || key.includes("html"))) {
+        mutated = true;
+        next[key] = `[OMITTED_LARGE_BLOB_${Math.round(val.length / 1024)}KB]`;
+        continue;
+      }
+      next[key] = val;
+    }
+    return mutated ? next : row;
+  });
+}
+
+export async function getSuperAdminDriveBackupHealth(): Promise<{
+  connected: boolean;
+  lastBackupAt: string | null;
+  lastBackupAttemptAt: string | null;
+  lastBackupStatus: string | null;
+  lastBackupErrorCode: string | null;
+  hoursSinceLastBackup: number | null;
+  isOverdue: boolean;
+}> {
+  const record = await getSuperAdminDriveConfig(true);
+  const cfg = record?.config || {};
+  const connected = Boolean(cfg.connected && cfg.refresh_token);
+  const lastBackupAt = cfg.lastBackupAt || null;
+  const hoursSinceLastBackup = lastBackupAt
+    ? Number(((Date.now() - new Date(lastBackupAt).getTime()) / (1000 * 60 * 60)).toFixed(1))
+    : null;
+  // Overdue if connected and never backed up or > 96 hours (4 days) since last backup
+  const isOverdue = connected && (hoursSinceLastBackup === null || hoursSinceLastBackup > 96);
+  return {
+    connected,
+    lastBackupAt,
+    lastBackupAttemptAt: cfg.lastBackupAttemptAt || null,
+    lastBackupStatus: cfg.lastBackupStatus || (lastBackupAt ? "success" : null),
+    lastBackupErrorCode: cfg.lastBackupErrorCode || null,
+    hoursSinceLastBackup,
+    isOverdue,
+  };
+}
 
 function getRedirectUri(req: express.Request): string {
   if (process.env.GOOGLE_REDIRECT_URI) {
@@ -34,16 +231,18 @@ function getRedirectUri(req: express.Request): string {
 }
 
 function getOAuth2Client(req: express.Request, customClientId?: string, customClientSecret?: string) {
-  const oauthClientId =
-    customClientId ||
+  const oauthClientId = String(
     process.env.GOOGLE_CLIENT_ID ||
-    process.env.CLIENT_ID ||
-    "";
-  const oauthClientSecret =
-    customClientSecret ||
+      process.env.CLIENT_ID ||
+      customClientId ||
+      ""
+  ).trim();
+  const oauthClientSecret = String(
     process.env.GOOGLE_CLIENT_SECRET ||
-    process.env.CLIENT_SECRET ||
-    "";
+      process.env.CLIENT_SECRET ||
+      customClientSecret ||
+      ""
+  ).trim();
 
   const redirectUrl = getRedirectUri(req);
 
@@ -90,8 +289,8 @@ async function getSuperAdminDriveConfig(forceRefresh = false): Promise<any | nul
 
 async function saveSuperAdminDriveConfig(configData: any): Promise<void> {
   const existing = await getSuperAdminDriveConfig(true);
-  const clientId = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || existing?.client_id || "";
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || existing?.client_secret || "";
+  const clientId = String(process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || existing?.client_id || "").trim();
+  const clientSecret = String(process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || existing?.client_secret || "").trim();
   const mergedConfig = {
     ...(existing?.config || {}),
     ...configData
@@ -119,7 +318,7 @@ router.get("/superadmin-status", authenticate, async (req: any, res) => {
 
   try {
     const redirectUri = getRedirectUri(req);
-    const record = await getSuperAdminDriveConfig();
+    const record = await getSuperAdminDriveConfig(true);
     const cfg = record?.config || {};
     if (!cfg.connected || !cfg.refresh_token) {
       return res.json({
@@ -129,11 +328,22 @@ router.get("/superadmin-status", authenticate, async (req: any, res) => {
         usageGB: 0,
         quota: {
           limitTB: "5.00",
-          usageGB: "0.0"
+          usageGB: "0.00"
         },
+        quotaSource: "disconnected",
         redirectUri,
         lastBackupAt: cfg.lastBackupAt || null,
-        lastBackupFileName: cfg.lastBackupFileName || null
+        lastBackupFileName: cfg.lastBackupFileName || null,
+        lastBackupStatus: cfg.lastBackupStatus || null,
+        lastBackupError: cfg.lastBackupError || null,
+        lastBackupErrorCode: cfg.lastBackupErrorCode || null,
+        authHealth: {
+          ok: false,
+          code: "disconnected",
+          message: "Google Drive hesabı bağlı değil.",
+          checkedAt: new Date().toISOString()
+        },
+        scheduleLabel: "Çarşamba & Pazar 03:30 (TR) + Gecikmeli Otomatik Kurtarma"
       });
     }
 
@@ -143,23 +353,83 @@ router.get("/superadmin-status", authenticate, async (req: any, res) => {
       refresh_token: cfg.refresh_token,
       expiry_date: cfg.expiry_date
     });
+    attachSuperAdminTokenPersistence(oauth2Client);
 
     let email = cfg.email || "lookprice.me@gmail.com";
-    let limitGB = 5120;
-    let usageGB = 0;
+    let limitGB = Number(cfg.cachedLimitGB || 5120);
+    let usageGB = Number(cfg.cachedUsageGB || 0);
+    let quotaSource: "live" | "cached" | "unavailable" = cfg.cachedUsageGB ? "cached" : "unavailable";
+    let authHealth: {
+      ok: boolean;
+      code: string;
+      message: string | null;
+      rawMessage?: string | null;
+      checkedAt: string;
+    } = {
+      ok: true,
+      code: "ok",
+      message: null,
+      checkedAt: new Date().toISOString()
+    };
 
     try {
       const drive = google.drive({ version: "v3", auth: oauth2Client });
-      const aboutRes = await drive.about.get({ fields: "user(emailAddress,displayName),storageQuota(limit,usage)" });
+      const aboutRes = await drive.about.get({
+        fields: "user(emailAddress,displayName),storageQuota(limit,usage,usageInDrive)"
+      });
       if (aboutRes.data?.user?.emailAddress) {
         email = aboutRes.data.user.emailAddress;
       }
       const qLimit = Number(aboutRes.data?.storageQuota?.limit || 0);
-      const qUsage = Number(aboutRes.data?.storageQuota?.usage || 0);
+      const qUsage = Math.max(
+        Number(aboutRes.data?.storageQuota?.usage || 0),
+        Number(aboutRes.data?.storageQuota?.usageInDrive || 0)
+      );
       if (qLimit > 0) limitGB = parseFloat((qLimit / (1024 * 1024 * 1024)).toFixed(1));
-      if (qUsage > 0) usageGB = parseFloat((qUsage / (1024 * 1024 * 1024)).toFixed(2));
-    } catch {
-      // Fallback to cached info if Drive about call only has drive.file scope
+      if (qUsage >= 0) usageGB = parseFloat((qUsage / (1024 * 1024 * 1024)).toFixed(2));
+      quotaSource = "live";
+
+      const lastQuotaUpdateMs = cfg.quotaUpdatedAt ? new Date(cfg.quotaUpdatedAt).getTime() : 0;
+      if (Date.now() - lastQuotaUpdateMs > 30 * 60 * 1000 || cfg.cachedUsageGB !== usageGB || cfg.cachedLimitGB !== limitGB) {
+        saveSuperAdminDriveConfig({
+          email,
+          cachedLimitGB: limitGB,
+          cachedUsageGB: usageGB,
+          quotaUpdatedAt: new Date().toISOString()
+        }).catch(() => {});
+      }
+    } catch (aboutErr: any) {
+      const classified = classifyDriveError(aboutErr);
+      console.warn(`[5TB Drive Status] about.get failed (${classified.code}): ${classified.raw}`);
+      authHealth = {
+        ok: classified.code === "scope_limited",
+        code: classified.code,
+        message: classified.message,
+        rawMessage: classified.raw,
+        checkedAt: new Date().toISOString()
+      };
+      if (classified.code === "scope_limited") {
+        // drive.file scope may restrict about.get on some accounts; test token liveness via files.list
+        try {
+          const drive = google.drive({ version: "v3", auth: oauth2Client });
+          await drive.files.list({ pageSize: 1, fields: "files(id)" });
+          authHealth = {
+            ok: true,
+            code: "ok_quota_restricted",
+            message: null,
+            checkedAt: new Date().toISOString()
+          };
+        } catch (listErr: any) {
+          const listClassified = classifyDriveError(listErr);
+          authHealth = {
+            ok: false,
+            code: listClassified.code,
+            message: listClassified.message,
+            rawMessage: listClassified.raw,
+            checkedAt: new Date().toISOString()
+          };
+        }
+      }
     }
 
     let remainingMediaInDb = 0;
@@ -167,6 +437,12 @@ router.get("/superadmin-status", authenticate, async (req: any, res) => {
       const remRes = await pool.query("SELECT COUNT(*)::INT as cnt FROM app_storage_files WHERE data IS NOT NULL");
       remainingMediaInDb = Number(remRes.rows[0]?.cnt || 0);
     } catch {}
+
+    const lastBackupAt = cfg.lastBackupAt || null;
+    const hoursSinceLastBackup = lastBackupAt
+      ? Number(((Date.now() - new Date(lastBackupAt).getTime()) / (1000 * 60 * 60)).toFixed(1))
+      : null;
+    const isBackupOverdue = hoursSinceLastBackup === null || hoursSinceLastBackup > 96;
 
     return res.json({
       connected: true,
@@ -177,15 +453,33 @@ router.get("/superadmin-status", authenticate, async (req: any, res) => {
         limitTB: (limitGB / 1024).toFixed(2),
         usageGB: usageGB.toFixed(2)
       },
+      quotaSource,
+      quotaUpdatedAt: cfg.quotaUpdatedAt || null,
       redirectUri,
-      lastBackupAt: cfg.lastBackupAt || null,
+      lastBackupAt,
+      lastBackupAttemptAt: cfg.lastBackupAttemptAt || null,
+      lastBackupStatus: cfg.lastBackupStatus || (lastBackupAt ? "success" : null),
+      lastBackupError: cfg.lastBackupError || null,
+      lastBackupErrorCode: cfg.lastBackupErrorCode || null,
       lastBackupFileName: cfg.lastBackupFileName || null,
+      lastBackupWebViewLink: cfg.lastBackupWebViewLink || null,
       lastBackupSizeKB: cfg.lastBackupSizeKB || null,
+      lastBackupUncompressedKB: cfg.lastBackupUncompressedKB || null,
+      lastBackupDurationMs: cfg.lastBackupDurationMs || null,
+      lastBackupTrigger: cfg.lastBackupTrigger || null,
+      backupHistory: Array.isArray(cfg.backupHistory) ? cfg.backupHistory.slice(0, 8) : [],
       lastArchiveAt: cfg.lastArchiveAt || null,
+      lastArchiveAttemptAt: cfg.lastArchiveAttemptAt || null,
+      lastArchiveStatus: cfg.lastArchiveStatus || (cfg.lastArchiveAt ? "success" : null),
+      lastArchiveError: cfg.lastArchiveError || null,
       lastArchivedMediaCount: cfg.lastArchivedMediaCount || 0,
       lastArchivedInvoicesCount: cfg.lastArchivedInvoicesCount || 0,
       lastFreedKB: cfg.lastFreedKB || 0,
       remainingMediaInDb,
+      hoursSinceLastBackup,
+      isBackupOverdue,
+      authHealth,
+      scheduleLabel: "Çarşamba & Pazar 03:30 (TR) + Gecikmeli Otomatik Kurtarma",
       batchProgress: archiveBatchProgress
     });
   } catch (error: any) {
@@ -218,139 +512,238 @@ router.get("/superadmin-auth-url", authenticate, async (req: any, res) => {
 });
 
 function getStandaloneSuperAdminOAuth2Client(customClientId?: string, customClientSecret?: string) {
-  const oauthClientId =
-    customClientId ||
+  const oauthClientId = String(
     process.env.GOOGLE_CLIENT_ID ||
-    process.env.CLIENT_ID ||
-    "";
-  const oauthClientSecret =
-    customClientSecret ||
+      process.env.CLIENT_ID ||
+      customClientId ||
+      ""
+  ).trim();
+  const oauthClientSecret = String(
     process.env.GOOGLE_CLIENT_SECRET ||
-    process.env.CLIENT_SECRET ||
-    "";
+      process.env.CLIENT_SECRET ||
+      customClientSecret ||
+      ""
+  ).trim();
   const redirectUrl = process.env.GOOGLE_REDIRECT_URI?.trim() || "https://lookprice.net/api/google-drive/callback";
   return new google.auth.OAuth2(oauthClientId, oauthClientSecret, redirectUrl);
 }
 
-export async function runAutomatedSuperAdminDriveBackup(req?: express.Request) {
-  const record = await getSuperAdminDriveConfig();
+export async function runAutomatedSuperAdminDriveBackup(
+  req?: express.Request,
+  trigger: "manual" | "cron" | "catchup" = req ? "manual" : "cron"
+) {
+  const startedAt = Date.now();
+  const attemptIso = new Date().toISOString();
+  const record = await getSuperAdminDriveConfig(true);
   const cfg = record?.config || {};
   if (!cfg.connected || !cfg.refresh_token) {
     throw new Error("Önce '5 TB Drive Bağla' butonu ile Google Drive hesabınızı bağlayın.");
   }
 
-  const oauth2Client = req
-    ? getOAuth2Client(req, record?.client_id, record?.client_secret)
-    : getStandaloneSuperAdminOAuth2Client(record?.client_id, record?.client_secret);
+  const prevHistory = Array.isArray(cfg.backupHistory) ? cfg.backupHistory : [];
 
-  oauth2Client.setCredentials({
-    access_token: cfg.access_token,
-    refresh_token: cfg.refresh_token,
-    expiry_date: cfg.expiry_date
-  });
+  try {
+    const oauth2Client = req
+      ? getOAuth2Client(req, record?.client_id, record?.client_secret)
+      : getStandaloneSuperAdminOAuth2Client(record?.client_id, record?.client_secret);
 
-  const drive = google.drive({ version: "v3", auth: oauth2Client });
+    oauth2Client.setCredentials({
+      access_token: cfg.access_token,
+      refresh_token: cfg.refresh_token,
+      expiry_date: cfg.expiry_date
+    });
+    attachSuperAdminTokenPersistence(oauth2Client);
 
-  // 1. Find or create 'LookPrice_5TB_Backups' folder on Google Drive
-  let folderId = cfg.backupFolderId || null;
-  if (!folderId) {
-    try {
-      const folderSearch = await drive.files.list({
-        q: "mimeType='application/vnd.google-apps.folder' and name='LookPrice_5TB_Backups' and trashed=false",
-        fields: "files(id, name)"
-      });
-      if (folderSearch.data.files && folderSearch.data.files.length > 0) {
-        folderId = folderSearch.data.files[0].id || null;
-      } else {
-        const createdFolder = await drive.files.create({
-          requestBody: {
-            name: "LookPrice_5TB_Backups",
-            mimeType: "application/vnd.google-apps.folder"
-          },
-          fields: "id"
+    const drive = google.drive({ version: "v3", auth: oauth2Client });
+
+    // 1. Pre-flight check & find/create 'LookPrice_5TB_Backups' folder BEFORE dumping DB (avoids wasted DB egress if OAuth token is expired!)
+    let folderId = await ensureSuperAdminDriveFolder(drive, "LookPrice_5TB_Backups", cfg.backupFolderId || null);
+    // If cached folderId was used, verify OAuth token is alive via cheap 1-item query before pulling DB tables
+    if (cfg.backupFolderId && folderId === cfg.backupFolderId) {
+      try {
+        await drive.files.get({ fileId: folderId, fields: "id, trashed" }).then(async (r) => {
+          if (r.data?.trashed) {
+            folderId = await ensureSuperAdminDriveFolder(drive, "LookPrice_5TB_Backups", null, true);
+          }
         });
-        folderId = createdFolder.data.id || null;
+      } catch (folderCheckErr: any) {
+        const classifiedCheck = classifyDriveError(folderCheckErr);
+        if (classifiedCheck.code === "folder_not_found") {
+          folderId = await ensureSuperAdminDriveFolder(drive, "LookPrice_5TB_Backups", null, true);
+        } else {
+          throw folderCheckErr;
+        }
       }
-    } catch {
-      folderId = null;
     }
-  }
 
-  // 2. Collect core database tables in safe sequential queries
-  const tablesToBackup = [
-    { name: "stores", query: "SELECT * FROM stores ORDER BY id ASC" },
-    { name: "users", query: "SELECT id, store_id, email, role, name, full_name, phone, is_active, created_at FROM users ORDER BY id ASC" },
-    { name: "products", query: "SELECT * FROM products ORDER BY id ASC" },
-    { name: "customers", query: "SELECT * FROM customers ORDER BY id ASC" },
-    { name: "companies", query: "SELECT * FROM companies ORDER BY id ASC" },
-    { name: "sales_invoices", query: "SELECT * FROM sales_invoices ORDER BY id DESC LIMIT 5000" },
-    { name: "purchase_invoices", query: "SELECT id, store_id, supplier_id, supplier_name, tax_number, invoice_number, document_number, ettn, invoice_date, total_amount, tax_amount, grand_total, currency, status, created_at FROM purchase_invoices ORDER BY id DESC LIMIT 5000" },
-    { name: "real_estate_properties", query: "SELECT * FROM real_estate_properties ORDER BY id DESC" },
-    { name: "vehicles", query: "SELECT * FROM vehicles ORDER BY id DESC" },
-    { name: "developer_projects", query: "SELECT * FROM developer_projects ORDER BY id ASC" },
-    { name: "developer_project_units", query: "SELECT * FROM developer_project_units ORDER BY id ASC" },
-    { name: "developer_internal_staff", query: "SELECT * FROM developer_internal_staff ORDER BY id ASC" },
-    { name: "developer_launch_events", query: "SELECT * FROM developer_launch_events ORDER BY id ASC" }
-  ];
+    // 2. Collect core database tables in safe sequential queries (strip heavy regenerable HTML/PDF base64 caches to stay well under 320MB RAM)
+    const tablesToBackup = [
+      { name: "stores", query: "SELECT * FROM stores ORDER BY id ASC" },
+      { name: "users", query: "SELECT id, store_id, email, role, name, full_name, phone, is_active, created_at FROM users ORDER BY id ASC" },
+      { name: "products", query: "SELECT * FROM products ORDER BY id ASC" },
+      { name: "customers", query: "SELECT * FROM customers ORDER BY id ASC" },
+      { name: "companies", query: "SELECT * FROM companies ORDER BY id ASC" },
+      { name: "sales_invoices", query: "SELECT * FROM sales_invoices ORDER BY id DESC LIMIT 5000" },
+      { name: "purchase_invoices", query: "SELECT id, store_id, supplier_id, supplier_name, tax_number, invoice_number, document_number, ettn, invoice_date, total_amount, tax_amount, grand_total, currency, status, created_at FROM purchase_invoices ORDER BY id DESC LIMIT 5000" },
+      { name: "real_estate_properties", query: "SELECT * FROM real_estate_properties ORDER BY id DESC" },
+      { name: "vehicles", query: "SELECT * FROM vehicles ORDER BY id DESC" },
+      { name: "developer_projects", query: "SELECT * FROM developer_projects ORDER BY id ASC" },
+      { name: "developer_project_units", query: "SELECT * FROM developer_project_units ORDER BY id ASC" },
+      { name: "developer_internal_staff", query: "SELECT * FROM developer_internal_staff ORDER BY id ASC" },
+      { name: "developer_launch_events", query: "SELECT * FROM developer_launch_events ORDER BY id ASC" }
+    ];
 
-  const backupPayload: Record<string, any> = {
-    meta: {
-      exportedAt: new Date().toISOString(),
-      platform: "LookPrice & Enrakipsiz 5TB Cloud Backup",
-      counts: {}
-    },
-    data: {}
-  };
+    const backupPayload: Record<string, any> = {
+      meta: {
+        exportedAt: new Date().toISOString(),
+        platform: "LookPrice & Enrakipsiz 5TB Cloud Backup",
+        format: "json.gz",
+        trigger,
+        counts: {}
+      },
+      data: {}
+    };
 
-  for (const tbl of tablesToBackup) {
+    for (const tbl of tablesToBackup) {
+      try {
+        const qRes = await pool.query(tbl.query);
+        const sanitizedRows =
+          tbl.name === "sales_invoices" || tbl.name === "stores" || tbl.name === "products"
+            ? stripHeavyBlobColumns(qRes.rows)
+            : qRes.rows;
+        backupPayload.data[tbl.name] = sanitizedRows;
+        backupPayload.meta.counts[tbl.name] = sanitizedRows.length;
+      } catch {
+        backupPayload.data[tbl.name] = [];
+        backupPayload.meta.counts[tbl.name] = 0;
+      }
+    }
+
+    // Compact JSON + GZIP compression (~85% smaller file & dramatically lower peak RAM vs pretty-printed JSON)
+    const rawJsonBuffer = Buffer.from(JSON.stringify(backupPayload), "utf-8");
+    const uncompressedKB = Math.round(rawJsonBuffer.length / 1024);
+    const gzipBuffer = zlib.gzipSync(rawJsonBuffer, { level: 6 });
+    const sizeKB = Math.max(1, Math.round(gzipBuffer.length / 1024));
+    const dateStamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const fileName = `LookPrice_Full_DB_Backup_${dateStamp}.json.gz`;
+
+    const uploadWithFolder = async (targetFolderId: string | null) => {
+      const fileStream = new PassThrough();
+      fileStream.end(gzipBuffer);
+      return await drive.files.create({
+        requestBody: {
+          name: fileName,
+          mimeType: "application/gzip",
+          ...(targetFolderId ? { parents: [targetFolderId] } : {})
+        },
+        media: {
+          mimeType: "application/gzip",
+          body: fileStream
+        },
+        fields: "id, name, webViewLink"
+      });
+    };
+
+    let uploadRes;
     try {
-      const qRes = await pool.query(tbl.query);
-      backupPayload.data[tbl.name] = qRes.rows;
-      backupPayload.meta.counts[tbl.name] = qRes.rows.length;
-    } catch {
-      backupPayload.data[tbl.name] = [];
-      backupPayload.meta.counts[tbl.name] = 0;
+      uploadRes = await uploadWithFolder(folderId);
+    } catch (uploadErr: any) {
+      if (folderId && classifyDriveError(uploadErr).code === "folder_not_found") {
+        folderId = await ensureSuperAdminDriveFolder(drive, "LookPrice_5TB_Backups", null, true);
+        uploadRes = await uploadWithFolder(folderId);
+      } else {
+        throw uploadErr;
+      }
     }
+
+    const durationMs = Date.now() - startedAt;
+    const completedIso = new Date().toISOString();
+
+    // Also refresh Drive storage quota cache on successful backup
+    let quotaPatch: Record<string, any> = {};
+    try {
+      const aboutRes = await drive.about.get({ fields: "storageQuota(limit,usage,usageInDrive)" });
+      const qLimit = Number(aboutRes.data?.storageQuota?.limit || 0);
+      const qUsage = Math.max(
+        Number(aboutRes.data?.storageQuota?.usage || 0),
+        Number(aboutRes.data?.storageQuota?.usageInDrive || 0)
+      );
+      if (qLimit > 0) {
+        quotaPatch = {
+          cachedLimitGB: parseFloat((qLimit / (1024 * 1024 * 1024)).toFixed(1)),
+          cachedUsageGB: parseFloat((qUsage / (1024 * 1024 * 1024)).toFixed(2)),
+          quotaUpdatedAt: completedIso
+        };
+      }
+    } catch {}
+
+    const historyEntry = {
+      at: completedIso,
+      status: "success",
+      trigger,
+      fileName,
+      sizeKB,
+      uncompressedKB,
+      durationMs,
+      error: null
+    };
+
+    await saveSuperAdminDriveConfig({
+      ...quotaPatch,
+      backupFolderId: folderId,
+      lastBackupAt: completedIso,
+      lastBackupAttemptAt: attemptIso,
+      lastBackupStatus: "success",
+      lastBackupError: null,
+      lastBackupErrorCode: null,
+      lastBackupFileName: fileName,
+      lastBackupFileId: uploadRes.data.id,
+      lastBackupWebViewLink: uploadRes.data.webViewLink || null,
+      lastBackupSizeKB: sizeKB,
+      lastBackupUncompressedKB: uncompressedKB,
+      lastBackupDurationMs: durationMs,
+      lastBackupTrigger: trigger,
+      backupHistory: [historyEntry, ...prevHistory].slice(0, 10)
+    });
+
+    return {
+      success: true,
+      fileId: uploadRes.data.id,
+      fileName,
+      webViewLink: uploadRes.data.webViewLink || null,
+      sizeKB,
+      uncompressedKB,
+      durationMs,
+      counts: backupPayload.meta.counts,
+      message: `Tam sistem yedeği (${sizeKB} KB sıkıştırılmış / ${uncompressedKB} KB ham) 5 TB Google Drive 'LookPrice_5TB_Backups' klasörüne başarıyla kaydedildi.`
+    };
+  } catch (err: any) {
+    const durationMs = Date.now() - startedAt;
+    const classified = classifyDriveError(err);
+    const historyEntry = {
+      at: new Date().toISOString(),
+      status: "error",
+      trigger,
+      fileName: null,
+      sizeKB: null,
+      durationMs,
+      errorCode: classified.code,
+      error: classified.message
+    };
+    await saveSuperAdminDriveConfig({
+      lastBackupAttemptAt: attemptIso,
+      lastBackupStatus: "error",
+      lastBackupError: classified.message,
+      lastBackupErrorCode: classified.code,
+      lastBackupDurationMs: durationMs,
+      lastBackupTrigger: trigger,
+      backupHistory: [historyEntry, ...prevHistory].slice(0, 10)
+    }).catch(() => {});
+
+    const wrappedError: any = new Error(classified.message);
+    wrappedError.code = classified.code;
+    throw wrappedError;
   }
-
-  const jsonString = JSON.stringify(backupPayload, null, 2);
-  const buffer = Buffer.from(jsonString, "utf-8");
-  const sizeKB = Math.round(buffer.length / 1024);
-  const dateStamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const fileName = `LookPrice_Full_DB_Backup_${dateStamp}.json`;
-
-  const fileStream = new PassThrough();
-  fileStream.end(buffer);
-
-  const uploadRes = await drive.files.create({
-    requestBody: {
-      name: fileName,
-      mimeType: "application/json",
-      ...(folderId ? { parents: [folderId] } : {})
-    },
-    media: {
-      mimeType: "application/json",
-      body: fileStream
-    },
-    fields: "id, name, webViewLink"
-  });
-
-  await saveSuperAdminDriveConfig({
-    backupFolderId: folderId,
-    lastBackupAt: new Date().toISOString(),
-    lastBackupFileName: fileName,
-    lastBackupFileId: uploadRes.data.id,
-    lastBackupSizeKB: sizeKB
-  });
-
-  return {
-    success: true,
-    fileId: uploadRes.data.id,
-    fileName,
-    sizeKB,
-    counts: backupPayload.meta.counts,
-    message: `Tam sistem yedeği (${sizeKB} KB) 5 TB Google Drive 'LookPrice_5TB_Backups' klasörüne başarıyla kaydedildi.`
-  };
 }
 
 let cachedMediaFolderId: string | null = null;
@@ -741,7 +1134,8 @@ const archiveBatchProgress = {
 
 // Step 2 & Faz 3: E-Invoice Ledger Archiving + 25-Item Checkpointed Batch Media Offloading & PostgreSQL Slimming
 export async function runSuperAdminArchiveAndSlimDB(req?: express.Request) {
-  const record = await getSuperAdminDriveConfig();
+  const attemptIso = new Date().toISOString();
+  const record = await getSuperAdminDriveConfig(true);
   const cfg = record?.config || {};
   if (!cfg.connected || !cfg.refresh_token) {
     throw new Error("Önce '5 TB Drive Bağla' butonu ile Google Drive hesabınızı bağlayın.");
@@ -762,8 +1156,37 @@ export async function runSuperAdminArchiveAndSlimDB(req?: express.Request) {
       refresh_token: cfg.refresh_token,
       expiry_date: cfg.expiry_date
     });
+    attachSuperAdminTokenPersistence(oauth2Client);
 
     const drive = google.drive({ version: "v3", auth: oauth2Client });
+
+    // Pre-flight check: verify Drive OAuth token is alive BEFORE dumping DB / falsely marking archive succeeded
+    let invoicesFolderId: string | null = null;
+    try {
+      invoicesFolderId = await ensureSuperAdminDriveFolder(drive, "LookPrice_5TB_Invoices", cfg.invoicesFolderId || null);
+      if (cfg.invoicesFolderId && invoicesFolderId === cfg.invoicesFolderId) {
+        try {
+          const check = await drive.files.get({ fileId: invoicesFolderId, fields: "id, trashed" });
+          if (check.data?.trashed) {
+            invoicesFolderId = await ensureSuperAdminDriveFolder(drive, "LookPrice_5TB_Invoices", null, true);
+          }
+        } catch (folderErr: any) {
+          if (classifyDriveError(folderErr).code === "folder_not_found") {
+            invoicesFolderId = await ensureSuperAdminDriveFolder(drive, "LookPrice_5TB_Invoices", null, true);
+          } else {
+            throw folderErr;
+          }
+        }
+      }
+    } catch (authErr: any) {
+      const classified = classifyDriveError(authErr);
+      await saveSuperAdminDriveConfig({
+        lastArchiveAttemptAt: attemptIso,
+        lastArchiveStatus: "error",
+        lastArchiveError: classified.message
+      }).catch(() => {});
+      throw new Error(classified.message);
+    }
 
     // Measure DB size before slimming
     let dbSizeBeforeBytes = 0;
@@ -772,34 +1195,11 @@ export async function runSuperAdminArchiveAndSlimDB(req?: express.Request) {
       dbSizeBeforeBytes = parseInt(sizeBeforeRes.rows[0]?.size || "0", 10);
     } catch {}
 
-    // 1. Find or create 'LookPrice_5TB_Invoices' folder on 5 TB Google Drive
-    let invoicesFolderId = cfg.invoicesFolderId || null;
-    if (!invoicesFolderId) {
-      try {
-        const folderSearch = await drive.files.list({
-          q: "mimeType='application/vnd.google-apps.folder' and name='LookPrice_5TB_Invoices' and trashed=false",
-          fields: "files(id, name)"
-        });
-        if (folderSearch.data.files && folderSearch.data.files.length > 0) {
-          invoicesFolderId = folderSearch.data.files[0].id || null;
-        } else {
-          const createdFolder = await drive.files.create({
-            requestBody: {
-              name: "LookPrice_5TB_Invoices",
-              mimeType: "application/vnd.google-apps.folder"
-            },
-            fields: "id"
-          });
-          invoicesFolderId = createdFolder.data.id || null;
-        }
-      } catch {
-        invoicesFolderId = null;
-      }
-    }
-
     // 2. Export complete E-Invoice, Purchase Invoice, Sales Invoice & Reconciliation Archive to 'LookPrice_5TB_Invoices'
     let archivedInvoicesCount = 0;
     let invoiceArchiveFileName = "";
+    let invoiceUploadSucceeded = false;
+    let invoiceUploadError: string | null = null;
     try {
       const [salesInvRes, salesItemsRes, purchInvRes, purchItemsRes, reconRes] = await Promise.allSettled([
         pool.query("SELECT * FROM sales_invoices ORDER BY id DESC LIMIT 10000"),
@@ -809,9 +1209,9 @@ export async function runSuperAdminArchiveAndSlimDB(req?: express.Request) {
         pool.query("SELECT * FROM company_reconciliations ORDER BY id DESC LIMIT 5000")
       ]);
 
-      const salesInvoices = salesInvRes.status === "fulfilled" ? salesInvRes.value.rows : [];
+      const salesInvoices = salesInvRes.status === "fulfilled" ? stripHeavyBlobColumns(salesInvRes.value.rows) : [];
       const salesInvoiceItems = salesItemsRes.status === "fulfilled" ? salesItemsRes.value.rows : [];
-      const purchaseInvoices = purchInvRes.status === "fulfilled" ? purchInvRes.value.rows : [];
+      const purchaseInvoices = purchInvRes.status === "fulfilled" ? stripHeavyBlobColumns(purchInvRes.value.rows) : [];
       const purchaseInvoiceItems = purchItemsRes.status === "fulfilled" ? purchItemsRes.value.rows : [];
       const reconciliations = reconRes.status === "fulfilled" ? reconRes.value.rows : [];
 
@@ -821,6 +1221,7 @@ export async function runSuperAdminArchiveAndSlimDB(req?: express.Request) {
         meta: {
           archivedAt: new Date().toISOString(),
           vault: "LookPrice 5TB E-Invoice & Ledger Vault",
+          format: "json.gz",
           counts: {
             salesInvoices: salesInvoices.length,
             salesInvoiceItems: salesInvoiceItems.length,
@@ -836,27 +1237,31 @@ export async function runSuperAdminArchiveAndSlimDB(req?: express.Request) {
         company_reconciliations: reconciliations
       };
 
-      const invBuffer = Buffer.from(JSON.stringify(invoicePayload, null, 2), "utf-8");
+      const invRawBuffer = Buffer.from(JSON.stringify(invoicePayload), "utf-8");
+      const invGzipBuffer = zlib.gzipSync(invRawBuffer, { level: 6 });
       const dateStamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      invoiceArchiveFileName = `LookPrice_EInvoice_Ledger_Archive_${dateStamp}.json`;
+      invoiceArchiveFileName = `LookPrice_EInvoice_Ledger_Archive_${dateStamp}.json.gz`;
 
       const invStream = new PassThrough();
-      invStream.end(invBuffer);
+      invStream.end(invGzipBuffer);
 
       await drive.files.create({
         requestBody: {
           name: invoiceArchiveFileName,
-          mimeType: "application/json",
+          mimeType: "application/gzip",
           ...(invoicesFolderId ? { parents: [invoicesFolderId] } : {})
         },
         media: {
-          mimeType: "application/json",
+          mimeType: "application/gzip",
           body: invStream
         },
         fields: "id, name"
       });
+      invoiceUploadSucceeded = true;
     } catch (invErr: any) {
-      console.warn("[5TB Archive] Invoice ledger archive warning:", invErr?.message || invErr);
+      const classified = classifyDriveError(invErr);
+      invoiceUploadError = classified.message;
+      console.warn("[5TB Archive] Invoice ledger archive warning:", classified.raw);
     }
 
     // 3. Checkpointed 25-Item Batch Worker: Offload heavy binary files from 'app_storage_files' AND sync '/uploads/lookdocu' into 5 TB Google Drive 'LookPrice_5TB_Media'
@@ -1015,15 +1420,22 @@ export async function runSuperAdminArchiveAndSlimDB(req?: express.Request) {
     archiveBatchProgress.inProgress = false;
     archiveBatchProgress.stepLabel = "Tamamlandı";
 
+    const archiveStatus = invoiceUploadSucceeded ? "success" : (archivedMediaCount > 0 ? "partial" : "error");
     await saveSuperAdminDriveConfig({
       invoicesFolderId,
       ...(cachedMediaFolderId ? { mediaFolderId: cachedMediaFolderId } : {}),
-      lastArchiveAt: new Date().toISOString(),
+      ...(invoiceUploadSucceeded || archivedMediaCount > 0 ? { lastArchiveAt: new Date().toISOString() } : {}),
+      lastArchiveAttemptAt: attemptIso,
+      lastArchiveStatus: archiveStatus,
+      lastArchiveError: invoiceUploadError,
       lastArchivedMediaCount: totalDriveMediaFiles,
-      lastArchivedInvoicesCount: archivedInvoicesCount,
-      lastFreedKB: (Number(cfg.lastFreedKB || 0) + freedKB),
-      lastInvoiceArchiveFileName: invoiceArchiveFileName
+      ...(invoiceUploadSucceeded ? { lastArchivedInvoicesCount: archivedInvoicesCount, lastInvoiceArchiveFileName: invoiceArchiveFileName } : {}),
+      lastFreedKB: (Number(cfg.lastFreedKB || 0) + freedKB)
     });
+
+    if (archiveStatus === "error") {
+      throw new Error(invoiceUploadError || "Google Drive fatura/medya arşivleme başarısız oldu.");
+    }
 
     return {
       success: true,
@@ -1163,19 +1575,26 @@ router.get("/callback", async (req: any, res) => {
         if (userInfo.data?.email) email = userInfo.data.email;
       } catch {}
 
+      const existingRec = await getSuperAdminDriveConfig(true);
+      const prevRefresh = existingRec?.config?.refresh_token || null;
+
       await saveSuperAdminDriveConfig({
         connected: true,
         email,
         access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
+        refresh_token: tokens.refresh_token || prevRefresh,
         expiry_date: tokens.expiry_date,
-        connectedAt: new Date().toISOString()
+        connectedAt: new Date().toISOString(),
+        lastBackupError: null,
+        lastBackupErrorCode: null,
+        lastArchiveError: null
       });
 
+      const safeEmail = escapeHtmlBasic(email);
       return res.send(
         "<html><body style='font-family:sans-serif;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;'><div style='text-align:center;padding:32px;background:#1e293b;border-radius:16px;border:1px solid #334155;'><h2 style='color:#34d399;margin-top:0;'>5 TB Google Drive Kasası Bağlandı!</h2><p>Hesap: " +
-          email +
-          "</p><p style='color:#94a3b8;font-size:13px;'>Bu pencere otomatik kapanıyor...</p></div><script>if(window.opener){window.opener.postMessage('google_drive_5tb_connected','*');}setTimeout(() => window.close(), 1800);</script></body></html>"
+          safeEmail +
+          "</p><p style='color:#94a3b8;font-size:13px;'>Bu pencere otomatik kapanıyor...</p></div><script>if(window.opener){window.opener.postMessage({type:'google_drive_5tb_connected'},'*');}setTimeout(() => window.close(), 1800);</script></body></html>"
       );
     }
 

@@ -7,7 +7,11 @@ import { AmazonService } from './backend/amazonService';
 import { IntegrationService } from './IntegrationService';
 import { fetchTCMBRatesWithRetry } from '../utils/tcmbFetcher';
 import { syncStoreN11OrdersToDatabase, syncStoreTrendyolOrdersToDatabase, computeSellableStock } from './marketplaceSync';
-import { runAutomatedSuperAdminDriveBackup, runSuperAdminArchiveAndSlimDB } from '../../routes/googleDrive';
+import {
+  runAutomatedSuperAdminDriveBackup,
+  runSuperAdminArchiveAndSlimDB,
+  getSuperAdminDriveBackupHealth
+} from '../../routes/googleDrive';
 
 const activeCronJobs = new Set<string>();
 
@@ -101,27 +105,73 @@ export function startCronJobs() {
     await withCronLock('tcmb_rates', () => syncTCMBRates());
   });
 
-  // Weekly Full Database Backup to 5 TB Google Drive Vault (Sundays 03:30 AM — cuts daily full-table dump egress by 85%)
-  cron.schedule('30 3 * * 0', async () => {
-    console.log("[CRON] Running Weekly Full Database Backup to 5 TB Google Drive Vault (Sunday 03:30)...");
-    try {
-      const res = await withCronLock('drive_backup', () => runAutomatedSuperAdminDriveBackup());
-      if (res) console.log(`[CRON-5TB-BACKUP] Success: ${res.fileName} (${res.sizeKB} KB)`);
-    } catch (err: any) {
-      console.warn("[CRON-5TB-BACKUP] Skipped or failed:", err?.message || err);
-    }
-  });
+  // Twice-Weekly Full Database Backup to 5 TB Google Drive Vault (Wednesday & Sunday 03:30 TR time, GZIP-compressed & low egress)
+  cron.schedule(
+    '30 3 * * 0,3',
+    async () => {
+      console.log("[CRON] Running Scheduled Full Database Backup to 5 TB Google Drive Vault (03:30 TR)...");
+      try {
+        const res = await withCronLock('drive_backup', () => runAutomatedSuperAdminDriveBackup(undefined, 'cron'));
+        if (res) console.log(`[CRON-5TB-BACKUP] Success: ${res.fileName} (${res.sizeKB} KB gzip / ${res.uncompressedKB} KB raw)`);
+      } catch (err: any) {
+        console.warn("[CRON-5TB-BACKUP] Failed:", err?.message || err);
+      }
+    },
+    { timezone: 'Europe/Istanbul' }
+  );
 
-  // Weekly E-Invoice Ledger Archiving & PostgreSQL DB Slimming to 5 TB Google Drive (Sundays 03:45 AM)
-  cron.schedule('45 3 * * 0', async () => {
-    console.log("[CRON] Running Weekly E-Invoice Archive & DB Slimming to 5 TB Google Drive (Sunday 03:45)...");
+  // Missed-Backup Auto-Recovery (Catch-Up): Checks 90s after startup and every 6 hours in production.
+  // Ensures server restarts/redeploys during scheduled window never skip backups for weeks!
+  const runOverdueDriveBackupCheck = async () => {
+    if (process.env.NODE_ENV !== 'production') return;
     try {
-      const res = await withCronLock('drive_archive', () => runSuperAdminArchiveAndSlimDB());
-      if (res) console.log(`[CRON-5TB-ARCHIVE] Success: ${res.message}`);
+      const health = await getSuperAdminDriveBackupHealth();
+      if (!health.connected || !health.isOverdue) return;
+
+      // Respect intelligent retry backoff when previous attempt failed
+      if (health.lastBackupStatus === 'error' && health.lastBackupAttemptAt) {
+        const hoursSinceAttempt = (Date.now() - new Date(health.lastBackupAttemptAt).getTime()) / (1000 * 60 * 60);
+        const minBackoffHours = health.lastBackupErrorCode === 'auth_expired' || health.lastBackupErrorCode === 'invalid_client' ? 24 : 6;
+        if (hoursSinceAttempt < minBackoffHours) {
+          console.log(`[CRON-5TB-CATCHUP] Overdue backup waiting for retry backoff (${hoursSinceAttempt.toFixed(1)}h / ${minBackoffHours}h, code=${health.lastBackupErrorCode}).`);
+          return;
+        }
+      }
+
+      console.log(`[CRON-5TB-CATCHUP] Last backup is overdue (${health.hoursSinceLastBackup ?? 'never'}h ago). Triggering catch-up backup...`);
+      const res = await withCronLock('drive_backup', () => runAutomatedSuperAdminDriveBackup(undefined, 'catchup'));
+      if (res) console.log(`[CRON-5TB-CATCHUP] Catch-up backup succeeded: ${res.fileName} (${res.sizeKB} KB)`);
     } catch (err: any) {
-      console.warn("[CRON-5TB-ARCHIVE] Skipped or failed:", err?.message || err);
+      console.warn("[CRON-5TB-CATCHUP] Catch-up backup failed:", err?.message || err);
     }
-  });
+  };
+
+  setTimeout(() => {
+    runOverdueDriveBackupCheck().catch(() => {});
+  }, 90_000);
+
+  cron.schedule(
+    '15 */6 * * *',
+    async () => {
+      await runOverdueDriveBackupCheck();
+    },
+    { timezone: 'Europe/Istanbul' }
+  );
+
+  // Weekly E-Invoice Ledger Archiving & PostgreSQL DB Slimming to 5 TB Google Drive (Sundays 03:45 TR time)
+  cron.schedule(
+    '45 3 * * 0',
+    async () => {
+      console.log("[CRON] Running Weekly E-Invoice Archive & DB Slimming to 5 TB Google Drive (Sunday 03:45 TR)...");
+      try {
+        const res = await withCronLock('drive_archive', () => runSuperAdminArchiveAndSlimDB());
+        if (res) console.log(`[CRON-5TB-ARCHIVE] Success: ${res.message}`);
+      } catch (err: any) {
+        console.warn("[CRON-5TB-ARCHIVE] Skipped or failed:", err?.message || err);
+      }
+    },
+    { timezone: 'Europe/Istanbul' }
+  );
 
   console.log("Cron jobs started.");
 }
