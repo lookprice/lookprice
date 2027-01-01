@@ -263,6 +263,25 @@ async function startServer() {
   app.get("/s/:storeSlug/feed.xml", sendMerchantFeed);
   app.get("/s/:storeSlug/google-merchant.xml", sendMerchantFeed);
 
+  // Helper: Explicit CDN / Cloudflare Edge Cache directives (RFC 9213) so Cloudflare caches immutable media & hashed assets at the edge instead of hitting Render on every request
+  const setEdgeCacheHeaders = (res: express.Response, maxAgeSec: number, immutable = false) => {
+    const directive = immutable
+      ? `public, max-age=${maxAgeSec}, immutable`
+      : `public, max-age=${maxAgeSec}`;
+    res.setHeader("Cache-Control", immutable
+      ? `public, max-age=${maxAgeSec}, s-maxage=${maxAgeSec}, immutable`
+      : `public, max-age=${maxAgeSec}, s-maxage=${maxAgeSec}`);
+    res.setHeader("CDN-Cache-Control", directive);
+    res.setHeader("Cloudflare-CDN-Cache-Control", directive);
+    res.setHeader("Surrogate-Control", `max-age=${maxAgeSec}`);
+  };
+
+  const setEdgeNoStoreHeaders = (res: express.Response) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("CDN-Cache-Control", "no-store");
+    res.setHeader("Cloudflare-CDN-Cache-Control", "no-store");
+  };
+
   // 1. Serve Static Files FIRST (Highest Priority)
   if (process.env.NODE_ENV === "production") {
     const distPath = path.join(process.cwd(), "dist");
@@ -270,16 +289,29 @@ async function startServer() {
       index: false,
       maxAge: "1y",
       immutable: true,
-      etag: true
+      etag: true,
+      setHeaders: (res, filePath) => {
+        if (!filePath.endsWith(".html")) {
+          setEdgeCacheHeaders(res, 31536000, true);
+        }
+      }
     }));
   }
   app.use(express.static(path.join(process.cwd(), "public"), {
     maxAge: "1d",
-    etag: true
+    etag: true,
+    setHeaders: (res, filePath) => {
+      if (!filePath.endsWith(".html")) {
+        setEdgeCacheHeaders(res, 86400, false);
+      }
+    }
   }));
   app.use("/uploads", express.static(uploadsDir, {
     maxAge: "7d",
-    etag: true
+    etag: true,
+    setHeaders: (res) => {
+      setEdgeCacheHeaders(res, 604800, false);
+    }
   }));
 
   // Dynamic Robots.txt Handler (Optimized for Googlebot, Google AI, ChatGPT, Perplexity & Claude)
@@ -974,11 +1006,11 @@ function sanitizeFilename(originalName: string): string {
     const cachedItem = storageRamCache.get(filePath);
     if (cachedItem) {
       res.setHeader("X-LookPrice-Storage-Source", "RAM-CACHE");
+      setEdgeCacheHeaders(res, 31536000, true);
+      res.setHeader("ETag", cachedItem.etag);
       if (req.headers["if-none-match"] === cachedItem.etag) {
         return res.status(304).end();
       }
-      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      res.setHeader("ETag", cachedItem.etag);
       if (cachedItem.contentType) res.setHeader("Content-Type", cachedItem.contentType);
       if (cachedItem.contentLength) res.setHeader("Content-Length", cachedItem.contentLength);
       return res.send(cachedItem.buffer);
@@ -1016,11 +1048,11 @@ function sanitizeFilename(originalName: string): string {
           if (!stats.isFile()) continue;
           const etag = `"${stats.size}-${stats.mtimeMs}"`;
           res.setHeader("X-LookPrice-Storage-Source", "LOCAL-DISK");
+          setEdgeCacheHeaders(res, 31536000, true);
+          res.setHeader("ETag", etag);
           if (req.headers["if-none-match"] === etag) {
             return res.status(304).end();
           }
-          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-          res.setHeader("ETag", etag);
           return res.sendFile(resolved);
         } catch (e) {
           // fallback to next
@@ -1145,11 +1177,11 @@ function sanitizeFilename(originalName: string): string {
     if (remoteResult.file) {
       const f = remoteResult.file;
       res.setHeader("X-LookPrice-Storage-Source", f.source);
+      setEdgeCacheHeaders(res, 31536000, true);
+      res.setHeader("ETag", f.etag);
       if (req.headers["if-none-match"] === f.etag) {
         return res.status(304).end();
       }
-      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      res.setHeader("ETag", f.etag);
       res.setHeader("Content-Type", f.mimetype);
       res.setHeader("Content-Length", f.buffer.length);
       return res.send(f.buffer);
@@ -1196,7 +1228,7 @@ function sanitizeFilename(originalName: string): string {
 
       // Never serve an SVG placeholder if a transient storage/Drive error occurred OR for non-logo product images
       if (hadTransientError || !isLogoRequest) {
-        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        setEdgeNoStoreHeaders(res);
         return res.status(hadTransientError ? 503 : 404).json({
           error: hadTransientError ? "Storage temporarily unavailable" : "Storage image not found",
         });
@@ -1206,7 +1238,7 @@ function sanitizeFilename(originalName: string): string {
       const cachedFallback = storageRamCache.get(fallbackCacheKey);
       if (cachedFallback) {
         res.setHeader("Content-Type", "image/svg+xml");
-        res.setHeader("Cache-Control", "public, max-age=60");
+        setEdgeCacheHeaders(res, 60, false);
         res.setHeader("ETag", cachedFallback.etag);
         return res.status(200).send(cachedFallback.buffer);
       }
@@ -1232,12 +1264,12 @@ function sanitizeFilename(originalName: string): string {
       });
 
       res.setHeader("Content-Type", "image/svg+xml");
-      res.setHeader("Cache-Control", "public, max-age=60");
+      setEdgeCacheHeaders(res, 60, false);
       res.setHeader("ETag", etag);
       return res.status(200).send(svgBuffer);
     }
 
-    res.setHeader("Cache-Control", "no-store");
+    setEdgeNoStoreHeaders(res);
     res.status(hadTransientError ? 503 : 404).json({ error: "Storage item unavailable" });
   });
 
