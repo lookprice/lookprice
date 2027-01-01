@@ -39,6 +39,7 @@ import axios from "axios";
 import sharp from "sharp";
 import https from "https";
 import http from "http";
+import { getR2Config, getR2PublicUrl } from "./src/services/backend/r2StorageService";
 
 const FALLBACK_IMAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="20" x="2" y="2" rx="4" fill="#f8fafc"/><path d="m21 8-9-4-9 4v8l9 4 9-4V8z"/><path d="M3.27 6.96 12 12.01l8.73-5.05"/><path d="M12 22.08V12"/></svg>`;
 const FALLBACK_IMAGE_BUFFER = Buffer.from(FALLBACK_IMAGE_SVG);
@@ -926,6 +927,34 @@ function sanitizeFilename(originalName: string): string {
   const failedSupabaseStorageSet = new Map<string, number>();
   let supabaseStorageCircuitOpenUntil = 0;
 
+  // Bounded index of filenames confirmed to live in Cloudflare R2 so /api/storage/* can redirect straight
+  // to the custom R2 CDN domain (e.g. https://media.lookprice.net) with cf-cache-status: HIT and $0 Render egress.
+  const r2EdgeRedirectCache = new Map<string, { url: string; expiry: number }>();
+  const R2_REDIRECT_CACHE_MAX = 5000;
+  const R2_REDIRECT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+  const getCustomR2EdgeUrl = (filename: string): string | null => {
+    const cfg = getR2Config();
+    if (!cfg.configured || !cfg.publicUrl) return null;
+    if (cfg.publicUrl.includes(".r2.dev") || cfg.publicUrl.includes(".r2.cloudflarestorage.com")) {
+      return null;
+    }
+    return getR2PublicUrl(filename);
+  };
+
+  const rememberR2EdgeFile = (requestPath: string, r2Key?: string) => {
+    const targetUrl = getCustomR2EdgeUrl(r2Key || requestPath);
+    if (!targetUrl) return;
+    if (r2EdgeRedirectCache.size >= R2_REDIRECT_CACHE_MAX) {
+      const oldestKey = r2EdgeRedirectCache.keys().next().value;
+      if (oldestKey) r2EdgeRedirectCache.delete(oldestKey);
+    }
+    r2EdgeRedirectCache.set(requestPath, {
+      url: targetUrl,
+      expiry: Date.now() + R2_REDIRECT_CACHE_TTL_MS,
+    });
+  };
+
   // Bounded 3-minute SEO meta/snapshot cache for HTML storefront pages (slashes Supabase Disk IO & slow queries by 90%+)
   const seoHtmlCache = new Map<string, { meta: string; body: string; expiry: number }>();
   const SEO_HTML_CACHE_MAX = 80;
@@ -937,6 +966,9 @@ function sanitizeFilename(originalName: string): string {
     const now = Date.now();
     for (const [k, v] of seoHtmlCache.entries()) {
       if (now >= v.expiry) seoHtmlCache.delete(k);
+    }
+    for (const [k, v] of r2EdgeRedirectCache.entries()) {
+      if (now >= v.expiry) r2EdgeRedirectCache.delete(k);
     }
     const mem = process.memoryUsage();
     const rssMb = Math.round(mem.rss / (1024 * 1024));
@@ -969,7 +1001,7 @@ function sanitizeFilename(originalName: string): string {
   const inFlightStorageFetches = new Map<
     string,
     Promise<{
-      file: { buffer: Buffer; mimetype: string; etag: string; source: string } | null;
+      file: { buffer: Buffer; mimetype: string; etag: string; source: string; filename?: string } | null;
       transientError: boolean;
     }>
   >();
@@ -1001,6 +1033,19 @@ function sanitizeFilename(originalName: string): string {
     }
     const filePath = safeFilePath;
     const isImage = /\.(jpeg|jpg|png|webp|svg|gif|ico|bmp)$/i.test(filePath);
+    const allowEdgeRedirect = req.query.proxy !== "1" && (req.method === "GET" || req.method === "HEAD");
+
+    // -1. Fast path: redirect confirmed Cloudflare R2 files straight to custom CDN domain (e.g. media.lookprice.net)
+    if (allowEdgeRedirect) {
+      const r2Redirect = r2EdgeRedirectCache.get(filePath);
+      if (r2Redirect && Date.now() < r2Redirect.expiry) {
+        res.setHeader("X-LookPrice-Storage-Source", "R2-EDGE-REDIRECT");
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.redirect(302, r2Redirect.url);
+      } else if (r2Redirect) {
+        r2EdgeRedirectCache.delete(filePath);
+      }
+    }
 
     // 0. Check in-memory RAM cache first (0 disk I/O, 0 network, 0 db query)
     const cachedItem = storageRamCache.get(filePath);
@@ -1089,12 +1134,17 @@ function sanitizeFilename(originalName: string): string {
               }
             } catch {}
 
+            if (dbFile.source === "CLOUDFLARE-R2") {
+              rememberR2EdgeFile(filePath, dbFile.filename || filePath);
+            }
+
             return {
               file: {
                 buffer: dbFile.buffer,
                 mimetype: contentType,
                 etag,
                 source: dbFile.source || "CLOUDFLARE-R2",
+                filename: dbFile.filename || filePath,
               },
               transientError: false,
             };
@@ -1295,7 +1345,7 @@ function sanitizeFilename(originalName: string): string {
       "img-src 'self' data: blob: https: http: https://maps.googleapis.com https://*.google-analytics.com https://*.analytics.google.com https://stats.g.doubleclick.net https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://sanalpos.halkbank.com.tr https://*.insales-cdn.com; " +
       "font-src 'self' data: https://fonts.gstatic.com https://*.iyzipay.com https://*.iyzico.com; " +
       "media-src 'self' blob: data: https://assets.mixkit.co https://*.googlevideo.com https://*.youtube.com; " +
-      "connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* wss://*.run.app:* https://maps.googleapis.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://stats.g.doubleclick.net https://*.doubleclick.net https://*.run.app https://*.onrender.com https://generativelanguage.googleapis.com https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://*.bkm.com.tr https://*.halkbank.com.tr https://*.garanti.com.tr https://*.isbank.com.tr https://*.youtube.com https://*.youtube-nocookie.com https://*.googlevideo.com; " +
+      "connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* wss://*.run.app:* https://media.lookprice.net https://maps.googleapis.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://stats.g.doubleclick.net https://*.doubleclick.net https://*.run.app https://*.onrender.com https://generativelanguage.googleapis.com https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://*.bkm.com.tr https://*.halkbank.com.tr https://*.garanti.com.tr https://*.isbank.com.tr https://*.youtube.com https://*.youtube-nocookie.com https://*.googlevideo.com; " +
       "frame-src 'self' https://*.google.com https://www.google.com https://maps.google.com https://drive.google.com https://*.googletagmanager.com https://www.googletagmanager.com https://*.youtube.com https://www.youtube.com https://*.youtube-nocookie.com https://www.youtube-nocookie.com https://youtube.com https://youtube-nocookie.com https://*.iyzipay.com https://*.iyzico.com https://*.payten.com.tr https://*.bkm.com.tr https://*.halkbank.com.tr https://*.garanti.com.tr https://*.isbank.com.tr https://cdn.pannellum.org; " +
       "form-action 'self' https: http:; " +
       "frame-ancestors 'self' https://*.google.com https://*.google.internal https://ai.studio https://*.run.app;"
